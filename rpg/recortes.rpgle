@@ -251,8 +251,9 @@ end-proc;
 
 // ------------------------------------------------------------------ preparar una tanda
 // Deja en el grupo q los nR recortes que hay en pC desde el r0, con sus aristas en pA, partidos por bandas: juntos
-// los de cada banda, en su orden, y sin perder el de las aristas de cada camino. Una arista en una banda son 32
-// bytes: x en su primera linea, avance por linea, primera linea y final (contadas en la banda) y sentido.
+// los de cada banda, en su orden, y sin perder el de las aristas de cada camino. Una arista en una banda son 16
+// bytes, que son muchas y van de un hilo a otro: x en su primera linea, en float(8); avance por linea, en float(4); y,
+// en un entero, primera linea y final (contadas en la banda) y si es de subida.
 dcl-proc reGrupo;
   dcl-pi *n;
     q  int(20) value;
@@ -270,8 +271,10 @@ dcl-proc reGrupo;
   dcl-s pE pointer;
   dcl-s e  int(10) dim(1) based(pE);
   dcl-s t  float(8) dim(1) based(pE);
-  dcl-s pL pointer;
-  dcl-s l  int(10) dim(1) based(pL);
+  dcl-s pB pointer;
+  dcl-s ex float(8) dim(1) based(pB);
+  dcl-s ed float(4) dim(1) based(pB);
+  dcl-s ek int(10) dim(1) based(pB);
   dcl-s r  int(20);
   dcl-s i  int(20);
   dcl-s i0 int(20);
@@ -292,7 +295,7 @@ dcl-proc reGrupo;
   tope = (reCaja(4) - reCaja(2)) * SUB;
   i0 = c(r0 * 8 + 1);
   n = c((r0 + nR - 1) * 8 + 1) + c((r0 + nR - 1) * 8 + 2) - i0;
-  pL = reserva(n * 8 + 8);
+  pE = reserva(n * 32 + 32);     // aqui, 32: x, avance, primera linea, final y sentido
   n = nR * reNBan + 3;
   if n > ca(q * 8 + 3);
     libera(gr(q * 8 + 1));
@@ -300,8 +303,8 @@ dcl-proc reGrupo;
     ca(q * 8 + 3) = n;
   endif;
   pI = gr(q * 8 + 1);
-  if pI = *null or pL = *null;
-    libera(pL);
+  if pI = *null or pE = *null;
+    libera(pE);
     ca(q * 8 + 3) = 0;
     reMal = *on;
     return;
@@ -316,9 +319,14 @@ dcl-proc reGrupo;
     for i = c((r0 + r) * 8 + 1) - i0 to c((r0 + r) * 8 + 1) + c((r0 + r) * 8 + 2) - i0 - 1;
       k0 = %int(cTecho(%max(0 : %min(tope : (a((i + i0) * 5 + 2) - reCaja(2)) * SUB - 0.5))));
       k1 = %int(cTecho(%max(0 : %min(tope : (a((i + i0) * 5 + 4) - reCaja(2)) * SUB - 0.5))));
-      l(i * 2 + 1) = k0;
-      l(i * 2 + 2) = k1;
+      e(i * 8 + 5) = k0;
+      e(i * 8 + 6) = k1;
       if k0 < k1;
+        y0 = a((i + i0) * 5 + 2);
+        dx = (a((i + i0) * 5 + 3) - a((i + i0) * 5 + 1)) / (a((i + i0) * 5 + 4) - y0);
+        t(i * 4 + 1) = a((i + i0) * 5 + 1) + (reCaja(2) + (k0 + 0.5) * INVSUB - y0) * dx;
+        t(i * 4 + 2) = dx * INVSUB;
+        e(i * 8 + 7) = %int(a((i + i0) * 5 + 5));
         for b = %shr(k0 : 7) to %shr(k1 - 1 : 7);
           ix(f + b * nR + 1) = ix(f + b * nR + 1) + 1;
           s += 1;
@@ -329,11 +337,11 @@ dcl-proc reGrupo;
   if s > ca(q * 8 + 4) or gr(q * 8 + 2) = *null;
     libera(gr(q * 8 + 2));
     ca(q * 8 + 4) = s + %shr(s : 2);
-    gr(q * 8 + 2) = reserva(ca(q * 8 + 4) * 32 + 32);
+    gr(q * 8 + 2) = reserva(ca(q * 8 + 4) * 16 + 32);
   endif;
-  pE = gr(q * 8 + 2);
-  if pE = *null;
-    libera(pL);
+  pB = gr(q * 8 + 2);
+  if pB = *null;
+    libera(pE);
     ca(q * 8 + 4) = 0;
     reMal = *on;
     return;
@@ -347,25 +355,46 @@ dcl-proc reGrupo;
   for r = 0 to nR - 1;
     f = r + 2;
     for i = c((r0 + r) * 8 + 1) - i0 to c((r0 + r) * 8 + 1) + c((r0 + r) * 8 + 2) - i0 - 1;
-      k0 = l(i * 2 + 1);
-      k1 = l(i * 2 + 2);
+      k0 = e(i * 8 + 5);
+      k1 = e(i * 8 + 6);
       if k0 < k1;
-        y0 = a((i + i0) * 5 + 2);
-        dx = (a((i + i0) * 5 + 3) - a((i + i0) * 5 + 1)) / (a((i + i0) * 5 + 4) - y0);
         for b = %shr(k0 : 7) to %shr(k1 - 1 : 7);
           s = ix(f + b * nR);
           ix(f + b * nR) = %int(s + 1);
           m0 = %max(k0 : b * RE_LIN);
-          t(s * 4 + 1) = a((i + i0) * 5 + 1) + (reCaja(2) + (m0 + 0.5) * INVSUB - y0) * dx;
-          t(s * 4 + 2) = dx * INVSUB;
-          e(s * 8 + 5) = m0 - b * RE_LIN;
-          e(s * 8 + 6) = %min(k1 - b * RE_LIN : RE_LIN);
-          e(s * 8 + 7) = %int(a((i + i0) * 5 + 5));
+          ex(s * 2 + 1) = t(i * 4 + 1) + (m0 - k0) * t(i * 4 + 2);
+          ed(s * 4 + 3) = t(i * 4 + 2);
+          ek(s * 4 + 4) = m0 - b * RE_LIN + %shl(%min(k1 - b * RE_LIN : RE_LIN) : 8) + %shl(%si(e(i * 8 + 7) > 0 : 1 : 0) : 16);
         endfor;
       endif;
     endfor;
   endfor;
-  libera(pL);
+  libera(pE);
+end-proc;
+
+// Las m aristas de un recorte en una banda, de como las deja reGrupo (pB) a 32 bytes: x en su primera linea y avance,
+// en float(8); primera linea, final y sentido, en int(10)
+dcl-proc reTrae;
+  dcl-pi *n;
+    pB pointer value;
+    m  int(10) value;
+    pE pointer value;
+  end-pi;
+  dcl-s ex float(8) dim(1) based(pB);
+  dcl-s ed float(4) dim(1) based(pB);
+  dcl-s ek int(10) dim(1) based(pB);
+  dcl-s t  float(8) dim(1) based(pE);
+  dcl-s e  int(10) dim(1) based(pE);
+  dcl-s i  int(20);
+  dcl-s k  int(10);
+  for i = 0 to m - 1;
+    k = ek(i * 4 + 4);
+    t(i * 4 + 1) = ex(i * 2 + 1);
+    t(i * 4 + 2) = ed(i * 4 + 3);
+    e(i * 8 + 5) = %bitand(k : 255);
+    e(i * 8 + 6) = %bitand(%shr(k : 8) : 255);
+    e(i * 8 + 7) = %shr(k : 16) * 2 - 1;
+  endfor;
 end-proc;
 
 dcl-proc rePrepara;              // un hilo: grupos de RE_GRUPO recortes
@@ -1162,7 +1191,10 @@ dcl-proc reBanda;
   pS = *null;
   pU = *null;
   pC = reserva(ancho * 4 + 8);
-  if pC = *null;
+  pE = reserva(RE_MAX * 32 + 32);  // las aristas de un recorte
+  if pC = *null or pE = *null;
+    libera(pC);
+    libera(pE);
     reMal = *on;
     return *null;
   endif;
@@ -1204,8 +1236,8 @@ dcl-proc reBanda;
       enddo;
       pI = gr(q * 8 + 1);
       o = ix(f + r);
-      pE = gr(q * 8 + 2) + o * 32;
       m = ix(f + r + 1) - o;
+      reTrae(gr(q * 8 + 2) + o * 16 : m : pE);
       par = c(r * 8 + 3) <> 0;
       k = reFacil(pE : m : %addr(li) : par : %addr(tocan) : nT);
       if k = 1;
@@ -1392,6 +1424,7 @@ dcl-proc reBanda;
   libera(pS);
   libera(pU);
   libera(pC);
+  libera(pE);
   return *null;
 end-proc;
 
