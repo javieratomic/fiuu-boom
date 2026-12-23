@@ -1,4 +1,4 @@
-"""Pruebas de Fiuu-Boom: python pruebas.py semillas|funciones|bucles|forma|recortes|largos|roto [SEMILLA]
+"""Pruebas de Fiuu-Boom: python pruebas.py semillas|funciones|bucles|forma|recortes|largos|roto|jbig2 [SEMILLA]
 
 Necesitan numpy y un clon de https://github.com/devruso-php-caca/pdf-arena en la carpeta ARENA (variable de entorno;
 por defecto, ./pdf-arena), de donde salen el generador y las respuestas calculadas.
@@ -886,6 +886,82 @@ def prueba_roto(sem):
     return n, mal, 0
 
 
+def pdf_jbig2(datos, globales=None, w=399, h=400):
+    """Una pagina de w x h puntos con una sola imagen JBIG2 que la llena."""
+    st = lambda d, dic=b"": b"<</Length %d%s>>stream\n%s\nendstream" % (len(d), dic, d)
+    objs = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 %d %d]>>" % (w, h),
+            b"<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</XObject<</I 5 0 R>>>>>>",
+            st(b"%d 0 0 %d 0 0 cm /I Do" % (w, h)),
+            st(datos, b"/Subtype/Image/Width %d/Height %d/ColorSpace/DeviceGray/BitsPerComponent 1/Filter/JBIG2Decode%s"
+               % (w, h, b"/DecodeParms<</JBIG2Globals 6 0 R>>" if globales is not None else b""))]
+    objs += [st(globales)] if globales is not None else []
+    out, off = b"%PDF-1.7\n", []
+    for n, o in enumerate(objs, 1):
+        off.append(len(out))
+        out += b"%d 0 obj\n%s\nendobj\n" % (n, o)
+    x = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1) + b"".join(b"%010d 00000 n \n" % o for o in off)
+    return out + b"trailer<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % (len(objs) + 1, x)
+
+
+def prueba_jbig2(sem):
+    """Los flujos JBIG2 de la arena, uno a uno y pixel a pixel (solo en el primer lote); y estropeados, contra el
+    binario con comprobaciones: puede dar error, nunca caerse ni colgarse."""
+    r = random.Random(sem)
+    carpeta = os.path.join(ARENA, "jbig2")
+    lee = lambda n: open(os.path.join(carpeta, n), "rb").read()
+    casos = []
+    for f in sorted(os.listdir(carpeta)):
+        if f.endswith(".jb2") and not f.endswith(".globales.jb2"):
+            g = f[:-4] + ".globales.jb2"
+            casos.append((f[:-4], lee(f), lee(g) if os.path.exists(os.path.join(carpeta, g)) else None))
+    n = mal = 0
+    ruta = os.path.join(TMP, f"j{sem}.pdf")
+    if sem % 6 == 1:
+        bits = np.frombuffer(lee("imagen.pbm").split(b"\n", 2)[2], np.uint8).reshape(400, -1)
+        ref = 255 * (1 - np.unpackbits(bits, axis=1)[:, :399].astype(int))
+        for nombre, d, g in casos:
+            open(ruta, "wb").write(pdf_jbig2(d, g))
+            for exe in (EXE, UB):
+                n += 1
+                rc, sal, img = dibuja(ruta, 400, exe, f"j{sem}")
+                if img is None or img.shape[:2] != (400, 399) or (img[:, :, 0] != ref).any():
+                    mal += 1
+                    print("MAL", nombre, os.path.basename(exe), hex(rc & 0xffffffff),
+                          sal.split('"error":')[-1].strip()[:80] if img is None else "otro dibujo")
+    chicos = [c for c in casos if len(c[1]) < 30000]
+    for i in range(400):
+        nombre, d, g = r.choice(chicos if r.random() < .97 else casos)
+        partes = [bytearray(d), None if g is None else bytearray(g)]
+        for _ in range(r.choice([1, 1, 1, 2, 4, 12])):
+            d = r.choice([p for p in partes if p])
+            q, k = r.randrange(len(d)), r.randrange(8)
+            if r.random() < .4:             # mas a menudo en las cabeceras, que es donde hacen dano
+                q = min(q, r.randrange(90))
+            if k < 2: d[q] ^= 1 << r.randrange(8)
+            elif k == 2: d[q] = r.choice([0, 1, 127, 128, 255, r.randrange(256)])
+            elif k == 3: d[q:q + 4] = r.choice([b"\xff\xff\xff\xff", b"\x7f\xff\xff\xff", b"\0\0\xff\xff", b"\0\0\0\0", b"\x80\0\0\0"])
+            elif k == 4: del d[q:q + r.randint(1, 20)]
+            elif k == 5: del d[max(20, q):]
+            elif k == 6: d[q:q] = d[r.randrange(len(d)):][:r.randint(1, 60)]
+            else: d[q:q] = bytes(r.randrange(256) for _ in range(r.randint(1, 8)))
+            if not d:
+                d += b"\0"
+        w, h = r.choice([(399, 400)] * 6 + [(1, 1), (64, 1000), (5000, 7)])
+        datos = pdf_jbig2(bytes(partes[0]), partes[1] and bytes(partes[1]), w, h)
+        open(ruta, "wb").write(datos)
+        n += 1
+        try:
+            rc = dibuja(ruta, 64, UB, f"j{sem}", 25)[0]
+        except subprocess.TimeoutExpired:
+            rc = "cuelgue"
+        if rc not in (0, 1):
+            mal += 1
+            print("MAL", nombre, sem, i, rc if isinstance(rc, str) else hex(rc & 0xffffffff))
+            open(os.path.join(AQUI, "salida", f"cae_jbig2_{sem}_{i}.pdf"), "wb").write(datos)
+    return n, mal, 0
+
+
 if __name__ == "__main__":
     que = sys.argv[1]
     base = int(sys.argv[2]) if len(sys.argv) > 2 else 1
@@ -901,7 +977,7 @@ if __name__ == "__main__":
         for r in ("issue3566", "bug1027533", "endchar", "text_clip_cff_cid", "issue11131_reduced", "issue4668"):
             if os.path.exists(os.path.join(reales, r + ".pdf")):
                 CONFORMES += [sin_comprimir(open(os.path.join(reales, r + ".pdf"), "rb").read())] * 8
-    lotes = range(base, base + (6 if que in ("funciones", "bucles", "roto") else 1))
+    lotes = range(base, base + (6 if que in ("funciones", "bucles", "roto", "jbig2") else 1))
     with ThreadPoolExecutor(6) as ex:
         res = list(ex.map(f, lotes))
     n, mal, salt = map(sum, zip(*res))
