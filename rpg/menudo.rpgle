@@ -3353,7 +3353,7 @@ end-proc;
 
 // El principio de un contenido lo pinta el interprete, de corrido; mientras, otros hilos van dando la primera
 // vuelta a lo demas. El trozo 1 queda para cuando se sepa donde empieza.
-dcl-c ME_ADEL 16777216;      // bytes de contenido para que compense
+dcl-c ME_ADEL 4194304;      // bytes de contenido para que compense
 dcl-s meIds   int(20) dim(64);
 dcl-s meHay   int(10);       // hilos en ello
 dcl-proc meAdelanta;
