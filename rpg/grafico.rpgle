@@ -560,6 +560,8 @@ dcl-proc trazaSub;
   dcl-s total float(8) inz(0);
   dcl-s cuantos int(20) inz(0);
   dcl-s primero ind inz(*on);
+  dcl-s v0   float(8);               // parte del tramo que puede verse
+  dcl-s v1   float(8);
   cierra = cm(b) = 3;
   nd = %int(g(G_NGUION));
   if nd > 0;
@@ -610,7 +612,13 @@ dcl-proc trazaSub;
       tramo(cx(i - 1) : cy(i - 1) : cx(i) : cy(i) : ux : uy);
     else;
       hecho = 0;
+      tramoVisible(cx(i - 1) : cy(i - 1) : ux : uy : l : v0 : v1);
       dow hecho < l;
+        if hecho + total < v0;       // fuera de la pagina se saltan periodos enteros
+          hecho += total * cSuelo((v0 - hecho) / total);
+        elseif hecho > v1 and hecho + total < l;
+          hecho += total * cSuelo((l - hecho) / total);
+        endif;
         d = %min(resto : l - hecho);
         if pinta;
           tramo(cx(i - 1) + ux * hecho : cy(i - 1) + uy * hecho :
@@ -665,7 +673,15 @@ dcl-proc aristasTrazo;
   dcl-s i   int(20);
   dcl-s ini int(20) inz(1);
   dcl-s esc float(8);
+  dcl-s nd  float(8);
   ariEmpieza();
+  nd = g(G_NGUION);
+  ciclo = cicloGuion();
+  if ciclo >= 0;
+    g(G_NGUION) = 0;                 // promediados: el trazo entero
+  else;
+    ciclo = 1;
+  endif;
   esc = %sqrt(%abs(g(1) * g(4) - g(2) * g(3)));
   medio = g(G_GROSOR) / 2;
   if medio * esc < 0.00001 and esc > 0;
@@ -680,6 +696,7 @@ dcl-proc aristasTrazo;
   if nCam > 0;
     trazaSub(ini : nCam);
   endif;
+  g(G_NGUION) = nd;
 end-proc;
 
 // ------------------------------------------------------------------ rasterizador
@@ -1185,6 +1202,7 @@ dcl-proc pintaFila;
       al = al * fil(i + 4);
     endif;
     if capaKo;
+      f = f * ciclo;
       if fuente = F_CAPA or fuente = F_SOMBRA;   // la forma del objeto es donde hay algo
         f = f * fil(i + 4);
         al = al / %max(fil(i + 4) : 1e-9);

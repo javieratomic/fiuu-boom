@@ -15,6 +15,7 @@ ctl-opt main(main);
 /copy bucle.rpgle
 /copy operadores.rpgle
 /copy grafico.rpgle
+/copy guiones.rpgle
 /copy color.rpgle
 /copy sombra.rpgle
 /copy malla.rpgle

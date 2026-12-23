@@ -575,7 +575,11 @@ dcl-proc pintaCamino;
   if traza;
     if ponFuente(G_TRAZ : recursos : prof);
       aristasTrazo();
+      if not capaKo;                 // en un knockout es forma, no opacidad: va en pintaFila
+        fuAlfa *= ciclo;
+      endif;
       rasteriza(*off : 1);
+      ciclo = 1;
     endif;
     quitaFuente();
   endif;
