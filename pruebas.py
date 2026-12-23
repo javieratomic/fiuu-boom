@@ -574,6 +574,7 @@ def prueba_roto(sem):
     bases = list(ENIGMAS) * 4 + CONFORMES
     bases += [pdf(texto(rondas(r)), (0, 1000, 0, 1000), flate=False) for _ in range(3)]
     bases += [pdf(texto(rondas(r)), (0, 1000, 0, 1000), cont="/S sh") for _ in range(2)]
+    bases += [pdf(texto(bucles(r)), (-2, 1, -1.5, 1.5), cont="/S sh", flate=False) for _ in range(12)]
     n = mal = 0
     for i in range(110):
         d = bytearray(r.choice(bases))
