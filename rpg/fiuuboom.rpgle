@@ -22,6 +22,7 @@ ctl-opt main(main);
 /copy primo16.rpgle
 /copy bucle.rpgle
 /copy orbita.rpgle
+/copy ciclos.rpgle
 /copy operadores.rpgle
 /copy grafico.rpgle
 /copy raster.rpgle

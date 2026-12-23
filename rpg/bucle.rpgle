@@ -1019,7 +1019,7 @@ dcl-proc blEjecuta;
     nT   int(10) value;
   end-pi;
   dcl-s mal   int(20) dim(4096);        // LOTE tandas
-  dcl-s lis   int(10) dim(4096);        // pixeles por hacer, y grupos de vueltas que les faltan
+  dcl-s lis   int(10) dim(4104);        // pixeles por hacer, y grupos de vueltas que les faltan
   dcl-s fal   int(10) dim(4096);
   dcl-s lis2  int(10) dim(4096);
   dcl-s fal2  int(10) dim(4096);
@@ -1028,10 +1028,20 @@ dcl-proc blEjecuta;
   dcl-s total int(10);
   dcl-s resto int(10);
   dcl-s hechas ind inz(*off);
+  dcl-s rapido ind inz(*off);           // lo ha hecho coBucle, menos lo que hay en las listas
   dcl-s l     int(10);
   dcl-s pR    pointer;                  // registros
   total = %div(sgVeces(s) : POR_VEZ);
   resto = %rem(sgVeces(s) : POR_VEZ);
+  if coHay(s);
+    rapido = coBucle(s : pTab : nT : %addr(lis) : n : %addr(lis2) : %addr(fal2) : m);
+    if rapido and n = 0 and m = 0;
+      return *on;
+    endif;
+    for l = 1 to n;
+      fal(l) = total;
+    endfor;
+  endif;
   pR = tomaBloque();
   if pR = *null;
     falla('no hay memoria para un bucle');
@@ -1039,10 +1049,10 @@ dcl-proc blEjecuta;
   endif;
   blConstantes(s : pR);
   // las vueltas que no llenan un grupo, primero
-  if resto > 0 and obHay(s);
+  if resto > 0 and obHay(s) and not rapido;
     hechas = obSueltas(s : pTab : nT : resto : %addr(mal));
   endif;
-  for l = 1 to nT * TANDA;
+  for l = 1 to %si(rapido : 0 : nT * TANDA);
     if resto > 0 and (not hechas or mal(l) <> 0);
       n += 1;
       lis(n) = l;
@@ -1053,8 +1063,13 @@ dcl-proc blEjecuta;
       fal2(m) = total;
     endif;
   endfor;
-  if n > 0;
+  if n > 0 and resto > 0;
     n = blSueltas(s : pTab : pR : %addr(lis) : %addr(fal) : n : resto);
+  elseif n > 0;                         // de coBucle: casi todos se quedan quietos en una vuelta o dos
+    for l = 1 to n;
+      fal(l) = fal(l) - 1;
+    endfor;
+    n = blSueltas(s : pTab : pR : %addr(lis) : %addr(fal) : n : POR_VEZ);
   endif;
   // y lo demas: primero por el camino de siempre, y lo que se salga de el, aqui
   if obHay(s) and m > 0;
