@@ -791,6 +791,8 @@ dcl-proc contenido;
   dcl-s caIni  int(20) inz(0);     // ultima cadena
   dcl-s caFin  int(20) inz(0);
   dcl-s lista  int(20) inz(-1);    // detras del ultimo [
+  dcl-s vez    int(20) inz(65536); // desde donde probar con menudo()
+  dcl-s enTex  ind inz(*off);
   suelo = nivel;
   ocIni = oculto;
   nCam = 0;
@@ -1002,8 +1004,10 @@ dcl-proc contenido;
     // --- texto
     elseif cl = c_BmayTmay;
       textoEmpieza();
+      enTex = *on;
     elseif cl = c_EmayTmay;
       textoAcaba();
+      enTex = *off;
     elseif cl = c_Tmayc and nNum >= 1;
       g(G_TC) = num(nNum);
     elseif cl = c_Tmayw and nNum >= 1;
@@ -1055,6 +1059,9 @@ dcl-proc contenido;
     caFin = 0;
     caIni = 0;
     lista = -1;
+    if pos >= vez and nCam = 0 and corte = 0 and not enTex;
+      vez = menudo(pBuf : tam : pos : recursos : suelo);
+    endif;
   enddo;
   dow nivel > suelo;
     desapila();
@@ -1317,6 +1324,7 @@ dcl-proc dibuja;
   g(G_REC + 4) = alto;
 
   copia(%addr(matBase) : %addr(g) : 48);
+  meFallos = 0;
 
   tam = ancho;
   tam = tam * alto;
