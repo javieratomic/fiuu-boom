@@ -283,6 +283,8 @@ dcl-proc mascaraSuave;
   dcl-s i     int(20);
   dcl-s k     int(10);
   dcl-s luzM  ind;
+  dcl-s y     int(10);
+  dcl-s vis   int(10) dim(4);    // parte que se ve
   dcl-s pT    pointer;
   dcl-s t     float(8) dim(1) based(pT);
   form = dato(sm : '/G');
@@ -301,7 +303,13 @@ dcl-proc mascaraSuave;
   oculto = 0;
   pCapa = capa;
   capaKo = *off;
+  for k = 1 to 4;                // el recorte de este nivel solo puede encoger: fuera no se mira nunca
+    vis(k) = %int(g(G_REC + k));
+  endfor;
   if apilaLimpio(*off);
+    for k = 1 to 4;
+      g(G_REC + k) = vis(k);
+    endfor;
     if luzM and dato(sm : '/BC') >= 0;
       esp = espacio(dato(dato(form : '/Group') : '/CS') : recursos);
       k = numeros(dato(sm : '/BC') : %addr(comp) : MAXCOMP);
@@ -327,14 +335,18 @@ dcl-proc mascaraSuave;
   pCapa = antes;
   capaKo = koAnt;
   oculto = ocAnt;
-  for i = 1 to n;
-    if luzM;
-      mas(i) = 0.3 * (c(4 * i - 3) + (1 - c(4 * i)) * fondo(1))
-               + 0.59 * (c(4 * i - 2) + (1 - c(4 * i)) * fondo(2))
-               + 0.11 * (c(4 * i - 1) + (1 - c(4 * i)) * fondo(3));
-    else;
-      mas(i) = c(4 * i);
-    endif;
+  for y = vis(2) to vis(4) - 1;
+    n = y;
+    n = n * ancho;
+    for i = n + vis(1) + 1 to n + vis(3);
+      if luzM;
+        mas(i) = 0.3 * (c(4 * i - 3) + (1 - c(4 * i)) * fondo(1))
+                 + 0.59 * (c(4 * i - 2) + (1 - c(4 * i)) * fondo(2))
+                 + 0.11 * (c(4 * i - 1) + (1 - c(4 * i)) * fondo(3));
+      else;
+        mas(i) = c(4 * i);
+      endif;
+    endfor;
   endfor;
   libera(capa);
   tr = dato(sm : '/TR');
@@ -344,8 +356,12 @@ dcl-proc mascaraSuave;
       t(i) = (i - 1) / 1023.0;
     endfor;
     if fnEvalua(tr : pT : pT + BYTESV : 0) >= 1;
-      for i = 1 to n;
-        mas(i) = entre(t(TANDA + %int(entre(mas(i) : 0 : 1) * 1023 + 0.5) + 1) : 0 : 1);
+      for y = vis(2) to vis(4) - 1;
+        n = y;
+        n = n * ancho;
+        for i = n + vis(1) + 1 to n + vis(3);
+          mas(i) = entre(t(TANDA + %int(entre(mas(i) : 0 : 1) * 1023 + 0.5) + 1) : 0 : 1);
+        endfor;
       endfor;
     endif;
     libera(pT);
@@ -679,9 +695,36 @@ dcl-proc formulario;
   capaKo = koAnt;
   fuente = F_CAPA;
   pFuCapa = capa;
-  fuAlfa = g(G_RELL + C_ALFA);
-  pintaTodo();
+  if apila();
+    encogeForm(xo);
+    fuAlfa = g(G_RELL + C_ALFA);
+    pintaTodo();
+    desapila();
+  endif;
   quitaFuente();
+end-proc;
+
+// Deja el recorte rectangular en lo que ocupa la /BBox de un formulario: fuera, su capa esta vacia
+dcl-proc encogeForm;
+  dcl-pi *n;
+    xo int(20) value;
+  end-pi;
+  dcl-s m    float(8) dim(6);
+  dcl-s caja float(8) dim(4);
+  if numeros(dato(xo : '/BBox') : %addr(caja) : 4) <> 4;
+    return;
+  endif;
+  if numeros(dato(xo : '/Matrix') : %addr(m) : 6) = 6;
+    multiplica(%addr(m) : %addr(g) : %addr(g));
+  endif;
+  nCam = 0;
+  rectangulo(caja(1) : caja(2) : caja(3) - caja(1) : caja(4) - caja(2));
+  aristasRelleno();                // de paso, deja su extension en pixeles
+  nCam = 0;
+  if ariX1 >= ariX0;
+    encoge(entre(cSuelo(ariX0) : 0 : ancho) : entre(cSuelo(ariY0) : 0 : alto) :
+           entre(cTecho(ariX1) : 0 : ancho) : entre(cTecho(ariY1) : 0 : alto));
+  endif;
 end-proc;
 
 // ------------------------------------------------------------------ interprete de contenido

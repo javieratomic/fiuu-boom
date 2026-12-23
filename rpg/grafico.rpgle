@@ -27,6 +27,7 @@ dcl-s pG       pointer;
 dcl-s g        float(8) dim(NE) based(pG);
 dcl-s pRecorte pointer dim(MAXESTADO);      // mascara de recorte (uns(3) por pixel) o *null
 dcl-s esMio    ind dim(MAXESTADO);          // la creo este nivel: la puede cambiar y la libera
+dcl-s tamMio   int(20) dim(MAXESTADO);      // bytes de esa mascara, para poder reutilizarla
 dcl-s pSuave   pointer dim(MAXESTADO);      // mascara suave (float(4) por pixel) o *null
 dcl-s suaveMio ind dim(MAXESTADO);
 
@@ -55,7 +56,8 @@ end-proc;
 
 dcl-proc desapila;
   if esMio(nivel);
-    libera(pRecorte(nivel));
+    recorteSuelta(pRecorte(nivel) : tamMio(nivel));
+    tamMio(nivel) = 0;
   endif;
   if suaveMio(nivel);
     libera(pSuave(nivel));
@@ -886,6 +888,44 @@ dcl-proc recortaFila;
   endfor;
 end-proc;
 
+// Las mascaras de recorte que se sueltan se quedan para la siguiente: pedir y devolver una a cada recorte
+// hacia que el sistema la estrenase a cada vez
+dcl-c MAXSUELTAS 4;
+dcl-s pSueltas pointer dim(MAXSUELTAS);
+dcl-s nSueltas int(10);
+dcl-s tamSuelta int(20);     // todas miden esto
+
+dcl-proc recortePide;
+  dcl-pi *n pointer;
+    n int(20) value;
+  end-pi;
+  if n <> tamSuelta;         // otro tamano de pagina
+    dow nSueltas > 0;
+      libera(pSueltas(nSueltas));
+      nSueltas -= 1;
+    enddo;
+    tamSuelta = n;
+  endif;
+  if nSueltas > 0;
+    nSueltas -= 1;
+    return pSueltas(nSueltas + 1);
+  endif;
+  return reserva(n);
+end-proc;
+
+dcl-proc recorteSuelta;
+  dcl-pi *n;
+    p pointer value;
+    n int(20) value;
+  end-pi;
+  if nSueltas >= MAXSUELTAS or n <> tamSuelta;
+    libera(p);
+    return;
+  endif;
+  nSueltas += 1;
+  pSueltas(nSueltas) = p;
+end-proc;
+
 // Interseca el recorte con las aristas que hay
 dcl-proc recorta;
   dcl-pi *n;
@@ -917,7 +957,7 @@ dcl-proc recorta;
   n = ancho;
   n = n * alto;
   if not esMio(nivel);
-    p = reserva(n);
+    p = recortePide(n);
     if p = *null;
       falla('no hay memoria para un recorte');
       return;
@@ -931,6 +971,7 @@ dcl-proc recorta;
     endif;
     pRecorte(nivel) = p;
     esMio(nivel) = *on;
+    tamMio(nivel) = n;
   endif;
   rasteriza(parImpar : 2);
   encoge(cSuelo(x0) : cSuelo(y0) : cTecho(x1) : cTecho(y1));
