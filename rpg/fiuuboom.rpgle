@@ -16,6 +16,7 @@ ctl-opt main(main);
 /copy operadores.rpgle
 /copy grafico.rpgle
 /copy raster.rpgle
+/copy finas.rpgle
 /copy recortes.rpgle
 /copy color.rpgle
 /copy sombra.rpgle
