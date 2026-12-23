@@ -1,4 +1,116 @@
 **FREE
+dcl-c MAPAMIN   4194304;       // los ficheros mas pequenos se leen y ya esta
+dcl-c MAPAEXTRA 17179869184;
+
+// ------------------------------------------------------------------ ficheros grandes sin copiarlos a memoria
+dcl-pr wiAbre int(20) extproc('CreateFileA');
+  ruta  pointer value;
+  acceso uns(10) value;
+  comparte uns(10) value;
+  segur pointer value;
+  como  uns(10) value;
+  atrib uns(10) value;
+  plant pointer value;
+end-pr;
+dcl-pr wiCierra int(10) extproc('CloseHandle');
+  h     int(20) value;
+end-pr;
+dcl-pr wiTamano int(10) extproc('GetFileSizeEx');
+  h     int(20) value;
+  tam   pointer value;
+end-pr;
+dcl-pr wiMapa int(20) extproc('CreateFileMappingA');
+  h     int(20) value;
+  segur pointer value;
+  prot  uns(10) value;
+  alto  uns(10) value;
+  bajo  uns(10) value;
+  nombre pointer value;
+end-pr;
+dcl-pr wiVista pointer extproc('MapViewOfFileEx');
+  h     int(20) value;
+  acceso uns(10) value;
+  alto  uns(10) value;
+  bajo  uns(10) value;
+  bytes int(20) value;
+  donde pointer value;
+end-pr;
+dcl-pr wiSuelta int(10) extproc('UnmapViewOfFile');
+  p     pointer value;
+end-pr;
+dcl-pr wiReserva pointer extproc('VirtualAlloc');
+  p     pointer value;
+  bytes int(20) value;
+  modo  uns(10) value;
+  prot  uns(10) value;
+end-pr;
+dcl-pr wiDevuelve int(10) extproc('VirtualFree');
+  p     pointer value;
+  bytes int(20) value;
+  modo  uns(10) value;
+end-pr;
+
+// El fichero en memoria, con hueco detras para lo que se le anada (hasta MAPAEXTRA). *null si no se puede.
+// Solo se mapean trozos enteros de 64 KB, de solo lectura; el resto se copia al hueco.
+dcl-proc mapaAbre;
+  dcl-pi *n pointer;
+    ruta pointer value;
+    tam  int(20);
+    cap  int(20);
+  end-pi;
+  dcl-s f   int(20);
+  dcl-s m   int(20) inz(0);
+  dcl-s n   int(20) inz(0);
+  dcl-s ent int(20);
+  dcl-s p   pointer;
+  dcl-s q   pointer;
+  f = wiAbre(ruta : 2147483648 : 1 : *null : 3 : 0 : *null);
+  if f = -1;
+    return *null;
+  endif;
+  wiTamano(f : %addr(n));
+  tam = n;
+  if n >= MAPAMIN;
+    m = wiMapa(f : *null : 2 : 0 : 0 : *null);
+  endif;
+  if m <> 0;
+    ent = %shr(n : 16) * 65536;
+    p = wiReserva(*null : ent + MAPAEXTRA : 8192 : 1);       // para saber donde hay hueco para todo seguido
+    if p <> *null;
+      wiDevuelve(p : 0 : 32768);
+      p = wiVista(m : 4 : 0 : 0 : ent : p);
+    endif;
+    if p <> *null;
+      cap = ent + 1048576;
+      if wiReserva(p + ent : MAPAEXTRA : 8192 : 4) = *null or wiReserva(p + ent : 1048576 : 4096 : 4) = *null;
+        wiSuelta(p);
+        p = *null;
+      elseif n > ent;
+        q = wiVista(m : 4 : %shr(ent : 32) : %bitand(ent : 4294967295) : n - ent : *null);
+        if q = *null;
+          p = *null;
+        else;
+          copia(p + ent : q : n - ent);
+          wiSuelta(q);
+        endif;
+      endif;
+    endif;
+    wiCierra(m);
+  endif;
+  wiCierra(f);
+  return p;
+end-proc;
+
+// Sitio hasta el byte cap
+dcl-proc mapaCrece;
+  dcl-pi *n ind;
+    p    pointer value;
+    hay  int(20) value;
+    cap  int(20) value;
+  end-pi;
+  return wiReserva(p + hay : cap - hay : 4096 : 4) <> *null;
+end-proc;
+
 dcl-pr cuantosNucleos int(10) extproc('pthread_num_processors_np');
 end-pr;
 
