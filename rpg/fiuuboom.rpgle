@@ -107,6 +107,7 @@ dcl-proc main;
     return 2;
   endif;
   numHilos = cuantosNucleos();
+  rpEstrena();
   psPrepara();
 
   t0 = segundos();
