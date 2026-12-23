@@ -550,7 +550,7 @@ dcl-proc ponFuente;
 end-proc;
 
 dcl-proc quitaFuente;
-  libera(pFuCapa);
+  sueltaCapa(pFuCapa);
   pFuCapa = *null;
 end-proc;
 

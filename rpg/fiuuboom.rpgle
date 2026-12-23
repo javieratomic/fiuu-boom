@@ -6,6 +6,7 @@ ctl-opt main(main);
 /copy base.rpgle
 /copy sistema_$SO.rpgle
 /copy flate.rpgle
+/copy inflahilos.rpgle
 /copy pdf.rpgle
 /copy filtros.rpgle
 /copy cifra.rpgle
@@ -18,6 +19,7 @@ ctl-opt main(main);
 /copy color.rpgle
 /copy sombra.rpgle
 /copy malla.rpgle
+/copy mallahilos.rpgle
 /copy imagen.rpgle
 /copy nombres.rpgle
 /copy fuentes.rpgle
