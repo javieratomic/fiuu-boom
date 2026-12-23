@@ -381,6 +381,22 @@ def prueba_forma(_):
         if ims[0] is None or ims[1] is None or np.abs(ims[0] - ims[1]).max() > 1:
             mal += 1
             print("MAL: en masa no sale lo mismo", cab)
+    # lo mismo con miles de pinturas escritas igual (moldes), y bastantes para repartirlas entre hilos
+    for cab in ("1 J 450 w .001 0 0 .001 0 0 cm", "1 J 38 w .006 0 0 .006 -3 2 cm 0 0 6000 6300 re W n",
+                "2 J 90 w .002 .001 -.001 .002 9 -9 cm"):
+        ops, filas = [], []
+        for _ in range(500):
+            x, y, d, e = r.randint(-900, 9000), r.randint(-900, 9000), r.choice((1, -1, 0)), r.choice((1, 900))
+            f = r.choice(("{x} {y} m {x} {y} l S", "{x}. {y} m\n{x}.0 {y} l\nS", "{x} {y} m {u} {v} l S",
+                          "{x} {y} 340 270 re f", "{x} {y} m {x} {v}.00 l {u} {v} l {u} {y} l h f", "{x} {y} m {u} {v} l {x} {v} l f"))
+            filas.append([f.format(x=x + 12 * i, y=y, u=x + 12 * i + d * e, v=y + e) for i in range(r.choice((3, 40, 90)))])
+        ops = sum(filas, [])
+        cab += " .2 .6 .9 rg .2 .6 .9 RG "
+        ims = [parecida(cab + s.join(ops)) for s in ("\n", " %\n")]
+        n += 1
+        if len("\n".join(ops)) < 530000 or ims[0] is None or ims[1] is None or np.abs(ims[0] - ims[1]).max() > 1:
+            mal += 1
+            print("MAL: en masa y con moldes no sale lo mismo", cab)
     for nombre, cont, esp in (
             ("guiones finísimos", "[1e-6 3e-6] 0 d 40 w 0 20 m 40 20 l S".replace("1e-6 3e-6", ".000001 .000003"), 191.25),
             ("con remate", "2 J [.000001 .000003] 0 d 40 w 0 20 m 40 20 l S", 0),
