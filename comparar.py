@@ -5,7 +5,8 @@
 Genera el PDF con esa semilla y lo dibuja al lado de su ronda (992 o 1008 px). Las pasadas van alternadas y en serie; el
 que falla o no llega a tiempo no se repite. El tiempo es el que da cada lector, abrir más dibujar, y al lado va el del
 proceso entero, que nadie declara. Cada imagen se compara con la respuesta de la arena y pasa por su testigo.
-ARENA, como en pruebas.py; MONSTRUOS, carpeta de los PDF; LIMITE, segundos por proceso (90); MEMORIA, GB por proceso (12; solo se vigila en Linux).
+ARENA, como en pruebas.py; MONSTRUOS, carpeta de los PDF; LIMITE, segundos por proceso (90); MEMORIA, GB por proceso (12; solo se vigila en Linux);
+SIN_REF=1, sin calcular la respuesta, que en algunos tarda minutos.
 """
 import json
 import os
@@ -106,7 +107,7 @@ def main():
                 datos[n].append((s, t))
                 img[n] = im if im is not None else img.get(n)
                 print(f"{m}:{pag}", n, s, t, flush=True)
-        ref = mo.respuesta(m, pag, semilla)
+        ref = None if os.environ.get("SIN_REF") else mo.respuesta(m, pag, semilla)
         for n, r in datos.items():
             s = [x[0] for x in r if x[0] is not None]
             if len(s) < len(r):

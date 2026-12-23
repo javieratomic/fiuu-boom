@@ -3056,6 +3056,12 @@ dcl-proc mePintores;
     if mal >= 0;
       meFalla(mal);
     endif;
+    // el tramo siguiente, con contexto nuevo: si queda algo de este, lo que se sabe pintar depende del reparto
+    meQuitaCtx(pC);
+    pC = meNuevoCtx();
+    if pC = *null;
+      return *null;
+    endif;
   enddo;
   meQuitaCtx(pC);
   return *null;

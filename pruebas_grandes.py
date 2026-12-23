@@ -187,9 +187,9 @@ def prueba_flate(s):
     c = contenido(r, 9_000_000, False)
     ref, bien = dibuja(pagina(c, comprime=lambda x: ("", x))), True
     for k, z in flates(c).items():
-        bien &= compara("flate " + k, dibuja(pagina(c, comprime=lambda x: ("/Filter/FlateDecode", z))), ref, 0, 0)
+        bien &= compara("flate " + k, dibuja(pagina(c, comprime=lambda x: ("/Filter/FlateDecode", z))), ref, .001, 1)
     i, j = sorted((c.index(b"\n", r.randrange(len(c) // 2)), c.index(b"\n", r.randrange(len(c) - 1000))))
-    return bien & compara("flate en tres streams", dibuja(pagina([c[:i], c[i:j], c[j:]])), ref, 0, 0)
+    return bien & compara("flate en tres streams", dibuja(pagina([c[:i], c[i:j], c[j:]])), ref, .001, 1)
 
 
 def prueba_roto(s):

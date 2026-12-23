@@ -40,7 +40,7 @@ jobs:
       matrix:
         mac: [macos-15, macos-26, macos-latest]   # el que tenga hueco
     runs-on: ${{ matrix.mac }}
-    timeout-minutes: 50
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -82,8 +82,25 @@ jobs:
           command -v php && set -- "$@" "Churro=php -d memory_limit=-1 -d opcache.enable_cli=1 -d opcache.jit=tracing -d opcache.jit_buffer_size=128M $ARENA/medir/adaptadores/churro/churro.php"
           python medir.py 5 $((RANDOM * 1000 + RANDOM)) "$@" | tee medida.txt
           sed -n '/^Enigma/,$p' medida.txt >> "$GITHUB_STEP_SUMMARY"
+      # Los demas monstruos, sin calcular la respuesta (eso ya se comprueba en Linux) y sin el gigapixel, que no cabe
+      - name: Medir los demas monstruos
+        run: |
+          set -- "Fiuu-Boom=bin/fiuuboom"
+          for r in "KriptaPDF=rivales/kriptapdf/kriptapdf" "ZigZagPdf=rivales/zigzagpdf/zigzagpdf" "goPDF=rivales/gopdf/gopdf"; do
+            [ -x "${r#*=}" ] && set -- "$@" "$r"
+          done
+          semilla=$((RANDOM * 1000 + RANDOM))
+          for m in guiones babel fractal oraculo firmamento cebolla ovillo malla abismo infinito helipuerto; do
+            SIN_REF=1 LIMITE=45 python comparar.py $m $semilla 3 "$@" > un.txt 2>&1 || tail -3 un.txt
+            cat un.txt >> monstruos.txt
+            sed -n '/^### /,$p' un.txt >> "$GITHUB_STEP_SUMMARY"
+            rm -rf salida/monstruos
+          done
+        shell: bash
         shell: bash
       - uses: actions/upload-artifact@v4
         with:
           name: medida-${{ matrix.mac }}
-          path: medida.txt
+          path: |
+            medida.txt
+            monstruos.txt
