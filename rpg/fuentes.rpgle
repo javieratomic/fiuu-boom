@@ -16,6 +16,7 @@ dcl-s aglPen int(20);                   // nombre a la espera de su codigo
 dcl-s nomTab pointer dim(1500);         // 1-391: CFF; luego Standard, MacRoman y WinAnsi (256 cada una) y post (258)
 dcl-s nomIr  int(10);
 dcl-s nomHay ind;
+dcl-s aglHay ind;
 
 dcl-proc resumen;                       // resumen de n bytes (FNV), nunca 0
   dcl-pi *n int(20);
@@ -129,7 +130,6 @@ end-proc;
 dcl-proc nombresListos;
   if not nomHay;
     nomHay = *on;
-    tablaAgl();
     tablasNombres();
   endif;
 end-proc;
@@ -168,6 +168,10 @@ dcl-proc aUnicode;                      // de nombre de glifo a Unicode, o 0
       leave;
     endif;
   endfor;
+  if not aglHay;
+    aglHay = *on;
+    tablaAgl();
+  endif;
   s = aglSitio(resumen(nom : n));
   if aglCl(s) <> 0;
     return aglUni(s);
@@ -191,7 +195,7 @@ dcl-proc aUnicode;                      // de nombre de glifo a Unicode, o 0
 end-proc;
 
 // ------------------------------------------------------------------ datos de la fuente activa
-dcl-s foPos   int(20) dim(MAXFU);       // posicion + 1 del diccionario; 0 = libre
+dcl-s foPos   int(20) dim(MAXFU);       // posicion + 2 del diccionario; 0 = libre
 dcl-s foTipo  int(10) dim(MAXFU);
 dcl-s foCid   ind dim(MAXFU);           // Type0
 dcl-s foDat   pointer dim(MAXFU);
@@ -521,44 +525,7 @@ dcl-proc ttPorNombre;                   // busca en post (formato 2)
   dcl-pi *n int(10);
     nom pointer value;
   end-pi;
-  dcl-s t int(20);
-  dcl-s n int(20);
-  dcl-s i int(20);
-  dcl-s k int(20) inz(0);
-  dcl-s o int(20);
-  dcl-s cl int(20);
-  dcl-s l int(20);
-  t = ft(X_POST);
-  if t = 0 or fl(t) <> 131072 or t >= nFt;
-    return 0;
-  endif;
-  cl = resumen(nom : largoC(nom));
-  n = fw(t + 32);
-  for i = 0 to n - 1;                   // los 258 primeros nombres no estan en la fuente
-    k = fw(t + 34 + 2 * i);
-    if k < 258;
-      if resumen(nomTab(1160 + k) : largoC(nomTab(1160 + k))) = cl;
-        return %int(i);
-      endif;
-    endif;
-  endfor;
-  k = 0;
-  o = t + 34 + 2 * n;
-  dow o < nFt and k < n;
-    l = fb(o);
-    if o + 1 + l <= nFt and l > 0;
-      if resumen(pFt + o + 1 : l) = cl;
-        for i = 0 to n - 1;
-          if fw(t + 34 + 2 * i) = 258 + k;
-            return %int(i);
-          endif;
-        endfor;
-      endif;
-    endif;
-    o += 1 + l;
-    k += 1;
-  enddo;
-  return 0;
+  return %int(%max(tnBusca(nombresDe() : resumenC(nom)) : 0));
 end-proc;
 
 dcl-proc ttAncho;                       // avance en em
@@ -1109,41 +1076,10 @@ dcl-proc cffPorNombre;                  // glifo por su nombre, o -1
   dcl-pi *n int(10);
     nom pointer value;
   end-pi;
-  dcl-s cl  int(20);
-  dcl-s sid int(20) inz(-1);
-  dcl-s i   int(20);
-  dcl-s o   int(20);
-  dcl-s l   int(20);
   if nom = *null;
     return -1;
   endif;
-  cl = resumen(nom : largoC(nom));
-  for i = 1 to 391;
-    if resumen(nomTab(i) : largoC(nomTab(i))) = cl;
-      sid = i - 1;
-      leave;
-    endif;
-  endfor;
-  if sid < 0;
-    for i = 0 to ixN(ft(X_STR)) - 1;
-      o = ixDato(ft(X_STR) : i : l);
-      if o > 0 and l > 0;
-        if resumen(pFt + o : l) = cl;
-          sid = 391 + i;
-          leave;
-        endif;
-      endif;
-    endfor;
-  endif;
-  if sid < 0;
-    return -1;
-  endif;
-  for i = 0 to foNG(fA) - 1;
-    if cffSid(i) = sid;
-      return %int(i);
-    endif;
-  endfor;
-  return -1;
+  return %int(tnBusca(nombresDe() : resumenC(nom)));
 end-proc;
 
 dcl-proc cffCodigo;                     // glifo de un codigo por la codificacion de la propia fuente
@@ -1749,21 +1685,10 @@ dcl-proc t1PorNombre;
   dcl-pi *n int(10);
     nom pointer value;
   end-pi;
-  dcl-s pG1 pointer;
-  dcl-s gl  int(20) dim(1) based(pG1);
-  dcl-s cl  int(20);
-  dcl-s i   int(10);
   if nom = *null;
     return -1;
   endif;
-  pG1 = foT1g(fA);
-  cl = resumen(nom : largoC(nom));
-  for i = 0 to foNG(fA) - 1;
-    if resumen(pFt + gl(i * 4 + 1) : gl(i * 4 + 2)) = cl;
-      return i;
-    endif;
-  endfor;
-  return -1;
+  return %int(tnBusca(nombresDe() : resumenC(nom)));
 end-proc;
 
 dcl-s otra   float(8) dim(64);           // pila de PostScript de callothersubr

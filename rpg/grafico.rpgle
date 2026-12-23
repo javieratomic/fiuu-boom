@@ -954,6 +954,7 @@ dcl-c F_LISO    1;           // un color
 dcl-c F_SOMBRA  2;           // sombreado preparado
 dcl-c F_IMAGEN  3;
 dcl-c F_CAPA    4;           // otra capa del mismo tamano
+dcl-c F_ESTAMPA 5;           // un patron a traves de una mascara de estampar
 dcl-s fuente    int(10);
 dcl-s fuR       float(8);
 dcl-s fuG       float(8);
@@ -1165,6 +1166,9 @@ dcl-proc pintaFila;
   if fuente <> F_LISO;
     colorFila(y : a : z);
   endif;
+  if pintaRapida(pD : pR : pM : a : z : modo);
+    return;
+  endif;
   for x = a + 1 to z;
     f = %min(cob(x) : 1.0);
     if f <= 0;
@@ -1185,7 +1189,7 @@ dcl-proc pintaFila;
       al = al * fil(i + 4);
     endif;
     if capaKo;
-      if fuente = F_CAPA or fuente = F_SOMBRA;   // la forma del objeto es donde hay algo
+      if fuente = F_CAPA or fuente = F_SOMBRA or fuente = F_ESTAMPA;   // la forma del objeto es donde hay algo
         f = f * fil(i + 4);
         al = al / %max(fil(i + 4) : 1e-9);
       endif;
@@ -1272,6 +1276,8 @@ dcl-proc colorFila;
       sombraLote(x : y : %min(TANDA : z - x));
       x += TANDA;
     enddo;
+  elseif fuente = F_ESTAMPA;
+    estampaFila(y : a : z);
   else;
     imagenFila(y : a : z);
   endif;
