@@ -103,6 +103,7 @@ dcl-proc liPrepara;
   if pCapa <> liCapa;
     return *on;
   endif;
+  colaVuelca();
   if fuente = F_LISO and fuR = 1 and fuG = 1 and fuB = 1 and g(G_FUSION) = 0 and not capaKo;
     a = %max(a : liA(y + 1));
     z = %min(z : liB(y + 1));
@@ -123,12 +124,16 @@ dcl-proc liVale;
     z int(10) value;
   end-pi;
   if p = liCapa;
+    colaVuelca();            // en un hilo no hay nada: lo pinto quien lo lanza
     liFila(y : a : z);
   endif;
 end-proc;
 
 dcl-proc liCaja;             // que valga todo lo que deja el recorte rectangular
   dcl-s y int(10);
+  if pCapa = liCapa;
+    colaVuelca();
+  endif;
   if pCapa = liCapa and numHilos > 1 and (g(G_REC + 3) - g(G_REC + 1)) * (g(G_REC + 4) - g(G_REC + 2)) > 200000;
     obra(OB_BLANCO : %int(g(G_REC + 2)) : %int(g(G_REC + 4)) : %int(g(G_REC + 3) - g(G_REC + 1)) : 16);
   elseif pCapa = liCapa;

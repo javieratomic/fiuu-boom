@@ -29,6 +29,7 @@ ctl-opt main(main);
 /copy recortes.rpgle
 /copy guiones.rpgle
 /copy lienzo.rpgle
+/copy cola.rpgle
 /copy pinta.rpgle
 /copy tintas.rpgle
 /copy camino.rpgle

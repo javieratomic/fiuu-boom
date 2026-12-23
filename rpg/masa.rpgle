@@ -1441,6 +1441,7 @@ dcl-proc masa;
     endfor;
   endif;
   franjasVuelca();                 // lo guardado va debajo
+  colaVuelca();
   fuR = g(base + 1);
   fuG = g(base + 2);
   fuB = g(base + 3);

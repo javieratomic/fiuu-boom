@@ -84,6 +84,7 @@ dcl-proc lanzaObreros;
     n      int(10) value;
   end-pi;
   dcl-s id int(20);
+  colaVuelca();
   if not rpListo;
     cierreInicia(%addr(rpCierre) : *null);
     cierreInicia(%addr(rpTurno) : *null);

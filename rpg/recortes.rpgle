@@ -1157,6 +1157,7 @@ end-proc;
 dcl-proc reAplica;
   dcl-s p pointer;
   dcl-s n int(20);
+  colaVuelca();
   reEspera();
   if nReC = 0 or pError <> *null;
     return;
