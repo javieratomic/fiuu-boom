@@ -984,8 +984,7 @@ dcl-proc raHilo;
       if pBit <> *null and pK <> *null;
         if raFina(%int(b) : pT : y0 : y1 : xa : xb : pBit : pK : pSal : pRaLim + b * FILASB * 8);
           iter;
-        endif;
-        fiSigno = 0;             // si en una banda no sale, en las demas casi seguro que tampoco
+        endif;                   // si no sale, cada banda lo prueba: lo que se dibuja no depende de quien acabe antes
       endif;
     endif;
     n = raTabla(%int(b) : pT : y0 * SUB : y1 * SUB : xb);
@@ -1130,7 +1129,7 @@ dcl-proc rasteriza;
       fiEmpareja(*null);
     endif;
     fiSigno = 0;                 // con muchas tiras, por bits; si no, como si no hubiera ninguna
-    if (fiMas + fiMenos) * 8 > nAri;
+    if (fiMas + fiMenos) * 8 > nAri and %min(fiMas : fiMenos) * 64 <= %max(fiMas : fiMenos);   // si no, no saldria
       fiSigno = %si(fiMas >= fiMenos : 1 : -1);
     endif;
     reparte(%paddr(raHilo) : %div(raY1 - raY0 + FILASB - 1 : FILASB));
