@@ -2525,9 +2525,12 @@ dcl-proc meOtroTrozo;
   end-pi;
   dcl-s k int(10) inz(0);
   cierreEcha(%addr(meCierre));
-  if meTSig(t) < meTFin(t) and meMal < 0;
-    k = meTSig(t);
-    meTSig(t) = k + 1;
+  // tras un fallo se sigue con lo de antes: el primero tiene que salir siempre el mismo, los repartan como los repartan
+  if meTSig(t) < meTFin(t);
+    if meMal < 0 or meIni(meTSig(t)) < meMal;
+      k = meTSig(t);
+      meTSig(t) = k + 1;
+    endif;
   endif;
   cierreQuita(%addr(meCierre));
   return k;
