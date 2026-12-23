@@ -1,7 +1,7 @@
 **FREE
 // Fiuu-Boom: descompresor Flate (RFC 1950 y 1951), con todas las lecturas y escrituras acotadas.
 
-dcl-c MAXSALIDA 1073741824;   // 1 GB: freno para las bombas de descompresion
+dcl-c MAXSALIDA 2147483648;   // 2 GB: freno para las bombas de descompresion
 
 dcl-s zEnt    pointer;        // entrada
 dcl-s zN      int(20);
@@ -180,6 +180,7 @@ dcl-proc zHueco;
     return *on;
   endif;
   if zTam + n > MAXSALIDA;
+    falla('datos comprimidos demasiado grandes');
     zMal = *on;
     return *off;
   endif;

@@ -339,6 +339,10 @@ def prueba_forma(_):
         if rc != 1 or '"error"' not in sal:
             mal += 1
             print("MAL, debía dar error:", nombre, rc, sal[-150:])
+    def parecida(cont):
+        ruta = os.path.join(TMP, "forma.pdf")
+        open(ruta, "wb").write(pdf(f, cont=cont))
+        return dibuja(ruta, 40, nombre="forma")[2]
     igual("normal", pdf(f))
     igual("sin comprimir", pdf(f, flate=False))
     igual("flate sin comprimir", pdf(f, nivel=0))
@@ -362,6 +366,35 @@ def prueba_forma(_):
     da_error("llave sin cerrar", pdf("{ dup { 1 "))
     da_error("Flate roto", pdf(f).replace(b"x\x9c", b"x\x9d"))
     da_error("pila enorme", pdf("{" + " 1" * 300 + "}"))
+    # pinturas en masa: un comentario tras cada una obliga a ir por el camino general, y tiene que salir lo mismo
+    r = random.Random(7)
+    for k, cab in enumerate(("1 J 1.7 w", "1 J 9 w 0 1 -1 0 40 0 cm", "2 J .8 w .8 .6 -.6 .8 9 -9 cm", "0 J 3 w 5 5 m 38 9 l 20 38 l h W n")):
+        ops = []
+        for _ in range((300, 12000)[k % 2]):
+            x, y, u, v = (round(r.uniform(-4, 44), 3) for _ in range(4))
+            c, d = round(x + r.uniform(-1, 1), 3), round(y + r.uniform(-1, 1), 3)
+            ops.append(r.choice((f"{x} {y} m {x} {y} l S", f"{x} {y} m {c} {d} l S", f"{x} {y} .7 -.6 re f",
+                                 f"{x} {y} m {c} {y} l {c} {d} l {x} {u / 40 + y} l h f") + (f"{x} {y} m {u} {v} l S",) * (k == 0)))
+        cab += " .2 .6 .9 rg .2 .6 .9 RG "
+        ims = [parecida(cab + s.join(ops)) for s in ("\n", " %\n")]
+        n += 1
+        if ims[0] is None or ims[1] is None or np.abs(ims[0] - ims[1]).max() > 1:
+            mal += 1
+            print("MAL: en masa no sale lo mismo", cab)
+    for nombre, cont, esp in (
+            ("guiones finísimos", "[1e-6 3e-6] 0 d 40 w 0 20 m 40 20 l S".replace("1e-6 3e-6", ".000001 .000003"), 191.25),
+            ("con remate", "2 J [.000001 .000003] 0 d 40 w 0 20 m 40 20 l S", 0),
+            ("patrón impar", "[.000001 .000003 .000002] .5 d 40 w 0 20 m 40 20 l S", 127.5)):
+        img = parecida(cont)
+        n += 1
+        if img is None or np.abs(img - esp).max() > 1:
+            mal += 1
+            print("MAL:", nombre)
+    img = parecida("[3 2] 1 d 40 w -1000000005 20 m 40 20 l S")      # casi todos los guiones, fuera de la página
+    n += 1
+    if img is None or np.abs(img[20, :, 0] - [0 if (x + 1) % 5 < 3 else 255 for x in range(40)]).max() > 1:
+        mal += 1
+        print("MAL: guiones que vienen de fuera")
     da_error("vacío", b"")
     da_error("no es PDF", b"hola" * 500)
     return n, mal, 0
