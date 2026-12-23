@@ -1278,6 +1278,9 @@ dcl-proc leeContenido;
   return todo;
 end-proc;
 
+dcl-s pLienzo pointer;       // la capa de la pagina
+dcl-s nLienzo int(20);       // pixeles que caben
+
 // Dibuja la pagina en pImagen (la reserva). *off si hay error.
 dcl-proc dibuja;
   dcl-pi *n ind;
@@ -1399,7 +1402,17 @@ dcl-proc dibuja;
   tam = ancho;
   tam = tam * alto;
   pImagen = reserva(tam * 3);
-  pCapa = nuevaCapa();
+  vaciaTexturas();
+  vaciaLosas();
+  if tam > nLienzo;
+    libera(pLienzo);
+    pLienzo = reserva(tam * 16);   // se pinta entera de blanco
+    nLienzo = tam;
+    if pLienzo = *null;
+      nLienzo = 0;
+    endif;
+  endif;
+  pCapa = pLienzo;
   libera(pCob);
   libera(pFila);
   pCob = reservaCeros(ancho + 2 : 4);
@@ -1424,9 +1437,6 @@ dcl-proc dibuja;
     desapila();
   enddo;
   desapila();
-  libera(pCapa);
-  pCapa = *null;
-  vaciaTexturas();
-  vaciaLosas();
+  pCapa = *null;                 // el lienzo y lo guardado se quedan para la siguiente, o hasta salir
   return pError = *null;
 end-proc;
