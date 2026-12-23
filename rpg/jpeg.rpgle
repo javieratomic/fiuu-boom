@@ -149,7 +149,7 @@ dcl-proc jOcho;
   endfor;
 end-proc;
 
-// Junta en fSal los planos de un JPEG de 1 o 3 componentes. transf: vienen en YCbCr.
+// Junta en fSal los planos de un JPEG. transf: vienen en YCbCr, o en YCCK si son 4.
 dcl-proc jJunta;
   dcl-pi *n ind;
     transf ind value;
@@ -165,11 +165,11 @@ dcl-proc jFilasColor;
     transf ind value;
   end-pi;
   dcl-s pE pointer;                     // una fila de cada componente, estirada a lo ancho
-  dcl-s p  pointer dim(3);
+  dcl-s p  pointer dim(4);
   dcl-s y  int(20);
   dcl-s c  int(10);
   dcl-s sy int(20);
-  dcl-s ant int(20) dim(3);             // fila + 1 que ya esta estirada
+  dcl-s ant int(20) dim(4);             // fila + 1 que ya esta estirada
   pE = reserva(jNc * (jW + 16));
   if pE = *null;
     return *off;
@@ -188,12 +188,57 @@ dcl-proc jFilasColor;
     endfor;
     if jNc = 1;
       copia(fSal + y * jW : p(1) : jW);
+    elseif jNc <> 3;
+      jVarios(%addr(p) : fSal + y * jW * jNc : transf and jNc = 4);
     else;
       jColor(p(1) : p(2) : p(3) : fSal + y * jW * 3 : transf);
     endif;
   endfor;
   libera(pE);
   return *on;
+end-proc;
+
+// Una fila de un JPEG de 2 o 4 componentes. transf: de YCCK a CMYK (la K no se toca)
+dcl-proc jVarios;
+  dcl-pi *n;
+    pP pointer value;
+    pS pointer value;
+    transf ind value;
+  end-pi;
+  dcl-s p  pointer dim(4) based(pP);
+  dcl-s pL pointer;
+  dcl-s l  uns(3) dim(1) based(pL);
+  dcl-s s  uns(3) dim(1) based(pS);
+  dcl-s x  int(20);
+  dcl-s c  int(20);
+  dcl-s n  int(20);
+  dcl-s y  float(4);
+  dcl-s cb float(4);
+  dcl-s cr float(4);
+  dcl-s r  float(4);
+  dcl-s g1 float(4);
+  dcl-s b  float(4);
+  n = jNc;
+  for c = 1 to n;
+    pL = p(c);
+    for x = 0 to jW - 1;
+      s(x * n + c) = l(x + 1);
+    endfor;
+  endfor;
+  if not transf;
+    return;
+  endif;
+  for x = 0 to jW - 1;
+    y = s(4 * x + 1);
+    cb = s(4 * x + 2) - 128.0;
+    cr = s(4 * x + 3) - 128.0;
+    r = y + 1.402 * cr;
+    g1 = y - 0.344136 * cb - 0.714136 * cr;
+    b = y + 1.772 * cb;
+    s(4 * x + 1) = 255 - %int(%min(%max(r + 0.5 : 0) : 255));
+    s(4 * x + 2) = 255 - %int(%min(%max(g1 + 0.5 : 0) : 255));
+    s(4 * x + 3) = 255 - %int(%min(%max(b + 0.5 : 0) : 255));
+  endfor;
 end-proc;
 
 dcl-proc jEstira;                       // repite muestras hasta llenar el ancho de la imagen

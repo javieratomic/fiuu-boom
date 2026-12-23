@@ -126,7 +126,8 @@ end-proc;
 // ------------------------------------------------------------------ convertir
 
 // Pasa los datos de una imagen a pImRgb (y a pImA los que quita /Mask). Devuelve 1 si lo ha hecho,
-// 0 si no es de las faciles y -1 si hay un error. Los datos siguen siendo de quien llama.
+// 0 si no es de las faciles y -1 si hay un error. Los datos siguen siendo de quien llama, salvo que
+// devuelva 2: ya eran asi y se los queda pImRgb.
 dcl-proc imConvierte;
   dcl-pi *n int(10);
     datos pointer value;
@@ -169,6 +170,7 @@ dcl-proc imConvierte;
       if tab(4 * i + 1) <> tab(4 * i + 2) or tab(4 * i + 1) <> tab(4 * i + 3);
         gris = *off;
       endif;
+      igual = igual and tab(4 * i + 1) = i;
     endfor;
     imPaso = %si(gris : 1 : 3);
   else;
@@ -182,6 +184,10 @@ dcl-proc imConvierte;
         pes(c * 256 + i + 1) = q * 2 - cel(c * 256 + i + 1);
       endfor;
     endfor;
+  endif;
+  if hay = imH and nCla = 0 and igual and (n = 3 or (n = 1 and bits = 8 and gris));
+    pImRgb = datos;
+    return 2;
   endif;
   pImRgb = reserva(imW * imH * imPaso);
   if nCla > 0;
