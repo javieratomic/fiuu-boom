@@ -175,6 +175,11 @@ dcl-proc fzBloque$T;
       leave;
     endif;
     // un simbolo sin prisa: codigos largos, fin de bloque y los ultimos bytes de la entrada
+    if pos <= lim;
+      bits = %bitor(bits : %shl(fzLee8(pI + pos) : nb));
+      pos += %shr(63 - nb : 3);
+      nb = %bitor(nb : 56);
+    endif;
     dow nb <= 48;
       b = 0;
       if pos < n;

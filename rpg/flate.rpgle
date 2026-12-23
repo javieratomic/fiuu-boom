@@ -88,7 +88,7 @@ dcl-proc fzLee8;             // ocho bytes seguidos (las dos arquitecturas van c
   return v;
 end-proc;
 
-// Simbolo * 16 + longitud del codigo con el que empiezan los bits, o -1
+// Simbolo * 16 + longitud del codigo con el que empiezan los bits, o -1. Los codigos, de fzOrdena.
 dcl-proc fzLento;
   dcl-pi *n int(10);
     pE    pointer value;
@@ -101,8 +101,18 @@ dcl-proc fzLento;
   dcl-s cod int(10) inz(0);
   dcl-s pri int(10) inz(0);
   dcl-s i   int(10) inz(0);
+  dcl-s ini int(10) inz(1);
   pC = pE + donde;
-  for l = 1 to 15;
+  cod = 2 * fzInvierte(%int(%bitand(bits : FZ_NT - 1)) : FZ_LT);
+  if cod >= c(320);                          // casi siempre: no cabe en la tabla
+    ini = FZ_LT + 1;
+    pri = c(320);
+    i = c(319);
+    bits = %shr(bits : FZ_LT);
+  else;
+    cod = 0;
+  endif;
+  for l = ini to 15;
     cod += %bitand(bits : 1);
     bits = %shr(bits : 1);
     if cod - pri < c(l + 1);
@@ -141,6 +151,10 @@ dcl-proc fzOrdena;
   for l = 1 to 15;
     sobra -= c(l + 1) * %shr(32768 : l);
     sig(l + 2) = sig(l + 1) + c(l + 1);
+    if l = FZ_LT;                            // para que fzLento empiece por los que no caben en la tabla
+      c(319) = sig(l + 2);
+      c(320) = %shr(32768 - sobra : 14 - FZ_LT);
+    endif;
   endfor;
   for i = 1 to n;
     l = lon(i);
