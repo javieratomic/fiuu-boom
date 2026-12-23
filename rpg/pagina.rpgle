@@ -1628,8 +1628,9 @@ dcl-proc dibuja;
   endif;
   ancho = %max(ancho : 1);
   alto = %max(alto : 1);
-  sx = ancho / ptAncho;
-  sy = alto / ptAlto;
+  // la misma escala a lo ancho y a lo alto: el lado menor se redondea a pixeles, y ajustarlo deformaba el dibujo
+  sx = lado / %max(ptAncho : ptAlto);
+  sy = sx;
 
   nivel = 1;
   pG = %addr(estados);
