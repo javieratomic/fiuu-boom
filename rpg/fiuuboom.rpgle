@@ -30,6 +30,7 @@ ctl-opt main(main);
 /copy color.rpgle
 /copy sombra.rpgle
 /copy malla.rpgle
+/copy mallahilos.rpgle
 /copy imagen.rpgle
 /copy imagenes.rpgle
 /copy gigante.rpgle
@@ -42,6 +43,7 @@ ctl-opt main(main);
 /copy capas.rpgle
 /copy grupos.rpgle
 /copy teselas.rpgle
+/copy menudo.rpgle
 /copy pagina.rpgle
 
 dcl-s linea char(1) dim(4096);

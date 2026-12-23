@@ -550,6 +550,10 @@ dcl-proc leeStream;
     falla('se esperaba un stream');
     return *null;
   endif;
+  p = streamHilos(dic : ini : tam : 0);
+  if p <> *null;
+    return p;
+  endif;
   p = pPdf + ini;                 // si el fichero esta mapeado no se mueve: no hace falta copiarlo
   if not mapeado or ciStm <> CI_NADA;
     p = duplica(p : tam);

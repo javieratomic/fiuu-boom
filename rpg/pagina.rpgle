@@ -557,7 +557,7 @@ dcl-proc ponFuente;
 end-proc;
 
 dcl-proc quitaFuente;
-  libera(pFuCapa);
+  sueltaCapa(pFuCapa);
   pFuCapa = *null;
 end-proc;
 
@@ -838,6 +838,8 @@ dcl-proc contenido;
   dcl-s caFin  int(20) inz(0);
   dcl-s lista  int(20) inz(-1);    // detras del ultimo [
   dcl-s seguidas int(10) inz(0);   // trazos y rellenos sencillos
+  dcl-s vez    int(20) inz(65536); // desde donde probar con menudo()
+  dcl-s enTex  ind inz(*off);
   suelo = nivel;
   ocIni = oculto;
   nCam = 0;
@@ -1063,8 +1065,10 @@ dcl-proc contenido;
     // --- texto
     elseif cl = c_BmayTmay;
       textoEmpieza();
+      enTex = *on;
     elseif cl = c_EmayTmay;
       textoAcaba();
+      enTex = *off;
     elseif cl = c_Tmayc and nNum >= 1;
       g(G_TC) = num(nNum);
     elseif cl = c_Tmayw and nNum >= 1;
@@ -1116,6 +1120,9 @@ dcl-proc contenido;
     caFin = 0;
     caIni = 0;
     lista = -1;
+    if pos >= vez and nCam = 0 and corte = 0 and not enTex and reEstado = 0 and not apuntando;
+      vez = menudo(pBuf : tam : pos : recursos : suelo);
+    endif;
   enddo;
   reCierra();
   dow nivel > suelo;
@@ -1213,6 +1220,7 @@ dcl-proc leeContenido;
   end-pi;
   dcl-s q     int(20);
   dcl-s v     int(20);
+  dcl-s ini   int(20);
   dcl-s todo  pointer;
   dcl-s parte pointer;
   dcl-s p     pointer;
@@ -1242,6 +1250,24 @@ dcl-proc leeContenido;
     if v < 0 or not saltaValor(q);
       falla('/Contents mal escrito');
       return *null;
+    endif;
+    ini = sitioStream(v : n);          // si es enorme, se descomprime con sitio delante para los anteriores
+    parte = *null;
+    if ini >= 0 and tam <= n;
+      parte = streamHilos(v : ini : n : tam);
+    endif;
+    if parte <> *null;
+      copia(parte : todo : tam);
+      libera(todo);
+      todo = amplia(parte : tam + n + 1);
+      if todo = *null;
+        falla('no hay memoria para el contenido');
+        return *null;
+      endif;
+      tam += n + 1;
+      cap = tam;
+      b(tam) = 10;
+      iter;
     endif;
     parte = leeStream(v : n);
     if parte = *null;
@@ -1381,6 +1407,8 @@ dcl-proc dibuja;
   g(G_REC + 4) = alto;
 
   copia(%addr(matBase) : %addr(g) : 48);
+  meFallos = 0;
+  meSalto = 65536;
 
   tam = ancho;
   tam = tam * alto;

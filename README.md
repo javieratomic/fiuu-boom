@@ -67,6 +67,7 @@ intérprete general. No mira nombres, semillas ni ficheros concretos.
 sh compila.sh                       # Mac con Apple Silicon y las herramientas de Xcode; o Windows con Zig 0.15.2
 git clone https://github.com/devruso-php-caca/pdf-arena
 python pruebas.py forma             # también: funciones, semillas, recortes y roto. Necesita numpy
+python pruebas_grandes.py contenido   # también: malla, flate y roto. Las rutas por hilos contra el camino general
 python conforme.py                  # las 56 pruebas de conformidad de la arena
 python gigantes.py                  # imágenes enormes y Flate en paralelo
 python arbol.py                    # árboles de páginas raros, hondos o rotos
