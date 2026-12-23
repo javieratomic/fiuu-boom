@@ -1,0 +1,134 @@
+name: ARM
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  ARENA: ${{ github.workspace }}/pdf-arena
+  ARENA_COMMIT: a465783085fd698e35b23f9dd6b0dfb3102d843f
+jobs:
+  pruebas:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - run: pip install numpy
+      - name: Clonar la arena
+        run: git clone -q https://github.com/devruso-php-caca/pdf-arena "$ARENA" && git -C "$ARENA" checkout -q "$ARENA_COMMIT"
+      - run: sh compila.sh
+      - run: python pruebas.py forma
+      - run: python pruebas.py funciones
+      - run: python pruebas.py semillas
+      - run: python pruebas.py roto
+      - run: python conforme.py
+  medir:
+    runs-on: macos-14
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - uses: actions/setup-go@v5
+        with: { go-version: stable, cache: false }
+      - run: pip install numpy
+      - run: sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
+      - name: Clonar la arena
+        run: git clone -q https://github.com/devruso-php-caca/pdf-arena "$ARENA" && git -C "$ARENA" checkout -q "$ARENA_COMMIT"
+      - run: sh compila.sh
+      # Los rivales, con las recetas y versiones de la arena. Si uno no compila, se mide el resto.
+      - name: KriptaPDF
+        continue-on-error: true
+        run: |
+          cmake -S "$ARENA/medir/adaptadores/kriptapdf" -B rivales/kriptapdf -DCMAKE_BUILD_TYPE=Release
+          cmake --build rivales/kriptapdf --parallel
+      - name: ZigZagPdf
+        continue-on-error: true
+        run: |
+          cmake -S "$ARENA/medir/adaptadores/zigzagpdf" -B rivales/zigzagpdf -DCMAKE_BUILD_TYPE=Release
+          cmake --build rivales/zigzagpdf
+      - name: goPDF
+        continue-on-error: true
+        run: |
+          git clone -q --depth 1 -b v0.1.2 https://github.com/antooro/goPDF.git rivales/gopdf
+          cd rivales/gopdf && CGO_ENABLED=0 go build -trimpath -o gopdf ./cmd/gopdf
+      - name: PHP para Churro
+        continue-on-error: true
+        run: |
+          command -v php || brew install php
+          php -v
+      - name: Medir
+        run: |
+          set -- "Fiuu-Boom=bin/fiuuboom"
+          [ -x rivales/kriptapdf/kriptapdf ] && set -- "$@" "KriptaPDF=rivales/kriptapdf/kriptapdf"
+          [ -x rivales/zigzagpdf/zigzagpdf ] && set -- "$@" "ZigZagPdf=rivales/zigzagpdf/zigzagpdf"
+          [ -x rivales/gopdf/gopdf ] && set -- "$@" "goPDF=rivales/gopdf/gopdf"
+          command -v php && set -- "$@" "Churro=php -d memory_limit=-1 -d opcache.enable_cli=1 -d opcache.jit=tracing -d opcache.jit_buffer_size=128M $ARENA/medir/adaptadores/churro/churro.php"
+          python medir.py 5 $((RANDOM * 1000 + RANDOM)) "$@" | tee medida.txt
+          sed -n '/^Enigma/,$p' medida.txt >> "$GITHUB_STEP_SUMMARY"
+        shell: bash
+  pruebas-linux-arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - run: sudo apt-get -q install -y fonts-liberation php-cli > /dev/null
+      - run: pip install numpy
+      - name: Clonar la arena
+        run: git clone -q https://github.com/devruso-php-caca/pdf-arena "$ARENA" && git -C "$ARENA" checkout -q "$ARENA_COMMIT"
+      - run: sh compila.sh
+      - run: python pruebas.py forma
+      - run: python pruebas.py funciones
+      - run: python pruebas.py semillas
+      - run: python pruebas.py roto
+      - run: python conforme.py
+  medir-linux-arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - uses: actions/setup-go@v5
+        with: { go-version: stable, cache: false }
+      - run: sudo apt-get -q install -y fonts-liberation php-cli > /dev/null
+      - run: pip install numpy
+      - run: lscpu | grep -E "Model name|^CPU\(s\)"
+      - name: Clonar la arena
+        run: git clone -q https://github.com/devruso-php-caca/pdf-arena "$ARENA" && git -C "$ARENA" checkout -q "$ARENA_COMMIT"
+      - run: sh compila.sh
+      # Los rivales, con las recetas y versiones de la arena. Si uno no compila, se mide el resto.
+      - name: KriptaPDF
+        continue-on-error: true
+        run: |
+          cmake -S "$ARENA/medir/adaptadores/kriptapdf" -B rivales/kriptapdf -DCMAKE_BUILD_TYPE=Release
+          cmake --build rivales/kriptapdf --parallel
+      - name: ZigZagPdf
+        continue-on-error: true
+        run: |
+          cmake -S "$ARENA/medir/adaptadores/zigzagpdf" -B rivales/zigzagpdf -DCMAKE_BUILD_TYPE=Release
+          cmake --build rivales/zigzagpdf
+      - name: goPDF
+        continue-on-error: true
+        run: |
+          git clone -q --depth 1 -b v0.1.2 https://github.com/antooro/goPDF.git rivales/gopdf
+          cd rivales/gopdf && CGO_ENABLED=0 go build -trimpath -o gopdf ./cmd/gopdf
+      - name: PHP para Churro
+        continue-on-error: true
+        run: |
+          command -v php || brew install php
+          php -v
+      - name: Medir
+        run: |
+          set -- "Fiuu-Boom=bin/fiuuboom"
+          [ -x rivales/kriptapdf/kriptapdf ] && set -- "$@" "KriptaPDF=rivales/kriptapdf/kriptapdf"
+          [ -x rivales/zigzagpdf/zigzagpdf ] && set -- "$@" "ZigZagPdf=rivales/zigzagpdf/zigzagpdf"
+          [ -x rivales/gopdf/gopdf ] && set -- "$@" "goPDF=rivales/gopdf/gopdf"
+          command -v php && set -- "$@" "Churro=php -d memory_limit=-1 -d opcache.enable_cli=1 -d opcache.jit=tracing -d opcache.jit_buffer_size=128M $ARENA/medir/adaptadores/churro/churro.php"
+          python medir.py 5 $((RANDOM * 1000 + RANDOM)) "$@" | tee medida.txt
+          sed -n '/^Enigma/,$p' medida.txt >> "$GITHUB_STEP_SUMMARY"
+        shell: bash

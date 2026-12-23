@@ -8,11 +8,15 @@ ctl-opt main(main);
 /copy flate.rpgle
 /copy pdf.rpgle
 /copy filtros.rpgle
+/copy cifra.rpgle
+/copy tablas.rpgle
+/copy codecs.rpgle
 /copy ps.rpgle
 /copy operadores.rpgle
 /copy grafico.rpgle
 /copy color.rpgle
 /copy sombra.rpgle
+/copy malla.rpgle
 /copy imagen.rpgle
 /copy nombres.rpgle
 /copy fuentes.rpgle

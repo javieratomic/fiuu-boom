@@ -4,8 +4,8 @@ Lector de PDF escrito en **RPG IV**, el lenguaje de los AS/400, para [PDF Arena]
 
 **Estado: en construcción.**
 
-- **Conformidad: 44 de 56.** Faltan JPEG, CCITT, las mallas (sombreados 4 a 7) y el cifrado.
-- **PDF reales: 644 de 816** de los que juzga la arena, comparando solo con PDFium (la arena usa cuatro jueces).
+- **Conformidad: 56 de 56.**
+- **PDF reales: 719 de 816** de los que juzga la arena, comparando solo con PDFium (la arena usa cuatro jueces).
 - **Monstruos: 1**, el Enigma. Los demás todavía no terminan a tiempo o dan error.
 - Lo que sabe que no sabe dibujar da error, nunca una página a medias.
 
@@ -27,10 +27,13 @@ el RPG de IBM i:
 | `rpg/pdf.rpgle` | Objetos, tabla de referencias (y su reconstrucción si está rota), árbol de páginas, streams |
 | `rpg/flate.rpgle` | Descompresor Flate, con lecturas y escrituras acotadas |
 | `rpg/filtros.rpgle` | LZW, ASCII85, ASCIIHex, RunLength, predictores, object streams y tablas de referencias comprimidas |
+| `rpg/codecs.rpgle`, `rpg/tablas.rpgle` | JPEG (secuencial y progresivo) y CCITT (grupos 3 y 4) |
+| `rpg/cifra.rpgle` | PDF cifrados con contraseña vacía: RC4, AES-128 y AES-256 |
 | `rpg/pagina.rpgle` | Contenido de la página, formularios, grupos, máscaras suaves, mosaicos, capas opcionales y anotaciones |
 | `rpg/grafico.rpgle` | Estado gráfico, caminos, trazos, rasterizador, recortes y modos de fusión |
 | `rpg/color.rpgle` | Funciones de tipo 0, 2 y 3, y espacios de color |
 | `rpg/sombra.rpgle` | Sombreados de función, axiales y radiales; los de función PostScript, repartidos entre hilos |
+| `rpg/malla.rpgle` | Mallas de triángulos y de parches (sombreados 4 a 7) |
 | `rpg/imagen.rpgle` | Imágenes y sus máscaras |
 | `rpg/fuentes.rpgle` | Programas de fuente: TrueType, CFF y Type 1 |
 | `rpg/texto.rpgle` | Codificaciones, CMaps, Type0, Type3 y operadores de texto |
@@ -55,8 +58,9 @@ python reales.py                    # los PDF reales de pdf.js, contra PDFium (p
 python medir.py 5 12345 "Fiuu-Boom=bin/fiuuboom"
 ```
 
-GitHub Actions pasa las pruebas en un Mac y mide el Enigma junto a otros lectores de la arena, compilados con las
-recetas de esta. Son máquinas virtuales con pocos núcleos: sirven para comparar, no para predecir la marca oficial.
+GitHub Actions pasa las pruebas en un Mac y en Linux, los dos con ARM64, y mide el Enigma junto a otros lectores de la
+arena, compilados con las recetas de esta. Son máquinas virtuales con pocos núcleos: sirven para comparar, no para
+predecir la marca oficial.
 
 ## Licencia
 

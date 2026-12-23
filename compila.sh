@@ -12,6 +12,10 @@ if [ "$(uname)" = Darwin ]; then
   SO=macos "$PY" rpgc.py rpg/fiuuboom.rpgle bin/fiuuboom.c || exit 1
   cc -O3 $O -mcpu=apple-m1 bin/fiuuboom.c -o bin/fiuuboom || exit 1
   cc $UB $O bin/fiuuboom.c -o bin/fiuuboom_ub || exit 1
+elif [ "$(uname)" = Linux ]; then
+  SO=linux "$PY" rpgc.py rpg/fiuuboom.rpgle bin/fiuuboom.c || exit 1
+  clang -O3 $O -mcpu=native bin/fiuuboom.c -o bin/fiuuboom -lpthread -lm || exit 1
+  clang $UB $O bin/fiuuboom.c -o bin/fiuuboom_ub -lpthread -lm || exit 1
 else
   Z="${ZIG:-zig}"
   SO=windows "$PY" rpgc.py rpg/fiuuboom.rpgle bin/fiuuboom.c || exit 1

@@ -1,0 +1,509 @@
+**FREE
+// Fiuu-Boom: sombreados de malla. Tipos 4 y 5 (triangulos de Gouraud) y 6 y 7 (parches de Coons
+// y tensoriales). Se dibujan en una capa del tamano de la pagina, que luego se compone.
+
+dcl-s mP      pointer;       // datos
+dcl-s mN      int(20);       // en bits
+dcl-s mPos    int(20);
+dcl-s mCapa   pointer;
+dcl-s mMat    float(8) dim(6);
+dcl-s mConFn  ind;           // el color es un numero para /Function
+dcl-s mBc     int(10);       // bits por coordenada, componente y bandera
+dcl-s mBk     int(10);
+dcl-s mBf     int(10);
+dcl-s mDec    float(8) dim(72);
+dcl-s mComp   int(10);
+dcl-s mEsp    int(20);
+dcl-s pMcol   pointer;       // lote para convertir un color
+
+dcl-proc mBits;
+  dcl-pi *n uns(20);
+    n int(10) value;
+  end-pi;
+  dcl-s b uns(3) dim(1) based(mP);
+  dcl-s v uns(20) inz(0);
+  dcl-s k int(10);
+  dow n > 0;
+    k = %min(n : 8 - %int(%rem(mPos : 8)));
+    v = %shl(v : k);
+    if mPos < mN;
+      v += %bitand(%shr(b(%div(mPos : 8) + 1) : 8 - %rem(mPos : 8) - k) : %shl(1 : k) - 1);
+    endif;
+    mPos += k;
+    n -= k;
+  enddo;
+  return v;
+end-proc;
+
+dcl-proc mNumero;            // un valor de n bits, llevado a su /Decode
+  dcl-pi *n float(8);
+    n int(10) value;
+    i int(10) value;         // pareja de /Decode, desde 0
+  end-pi;
+  dcl-s m float(8);
+  m = cPotencia(2 : n) - 1;
+  return mDec(2 * i + 1) + mBits(n) * (mDec(2 * i + 2) - mDec(2 * i + 1)) / m;
+end-proc;
+
+dcl-proc mPunto;             // a pixeles
+  dcl-pi *n;
+    pP pointer value;        // x, y
+  end-pi;
+  dcl-s p float(8) dim(2) based(pP);
+  dcl-s x float(8);
+  dcl-s y float(8);
+  x = mNumero(mBc : 0);
+  y = mNumero(mBc : 1);
+  p(1) = entre(x * mMat(1) + y * mMat(3) + mMat(5) : -1e7 : 1e7);
+  p(2) = entre(x * mMat(2) + y * mMat(4) + mMat(6) : -1e7 : 1e7);
+end-proc;
+
+dcl-proc mColor;             // r g b, o el parametro de la funcion entre 0 y 1
+  dcl-pi *n;
+    pC pointer value;
+  end-pi;
+  dcl-s c float(8) dim(3) based(pC);
+  dcl-s t float(8) dim(1) based(pMcol);
+  dcl-s v float(8) dim(MAXCOMP);
+  dcl-s i int(10);
+  dcl-s k int(10);
+  if mConFn;
+    c(1) = 0;
+    v(1) = mNumero(mBk : 2);
+    if mDec(6) <> mDec(5);
+      c(1) = (v(1) - mDec(5)) / (mDec(6) - mDec(5));
+    endif;
+    return;
+  endif;
+  for k = 1 to mComp;
+    v(k) = mNumero(mBk : 1 + k);
+  endfor;
+  if mEsp = E_RGB;
+    for k = 1 to 3;
+      c(k) = entre(v(k) : 0 : 1);
+    endfor;
+    return;
+  elseif mEsp = E_GRIS;
+    for k = 1 to 3;
+      c(k) = entre(v(1) : 0 : 1);
+    endfor;
+    return;
+  endif;
+  for k = 1 to mComp;
+    for i = 1 to TANDA;
+      t((k - 1) * TANDA + i) = v(k);
+    endfor;
+  endfor;
+  if aRgb(mEsp : pMcol : pMcol + MAXCOMP * BYTESV : 0);
+    copiaColor(pMcol + MAXCOMP * BYTESV : pC);
+  endif;
+end-proc;
+
+dcl-proc mAlinea;
+  mPos = %div(mPos + 7 : 8) * 8;
+end-proc;
+
+// Triangulo con los pixeles cuyo centro cae dentro; un lado compartido es de uno solo de los dos
+dcl-proc triangulo;
+  dcl-pi *n;
+    pA pointer value;        // x y c1 c2 c3 cada vertice
+    pB pointer value;
+    pC pointer value;
+  end-pi;
+  dcl-s a   float(8) dim(5) based(pA);
+  dcl-s b   float(8) dim(5) based(pB);
+  dcl-s c   float(8) dim(5) based(pC);
+  dcl-s d   float(4) dim(1) based(mCapa);
+  dcl-s tab float(8) dim(3072) based(pTabla);
+  dcl-s y0  int(10);
+  dcl-s y1  int(10);
+  dcl-s x0  int(10);
+  dcl-s x1  int(10);
+  dcl-s y   int(10);
+  dcl-s x   int(10);
+  dcl-s k   int(10);
+  dcl-s o   int(20);
+  dcl-s cy  float(8);
+  dcl-s l   float(8);
+  dcl-s r   float(8);
+  dcl-s det float(8);
+  dcl-s gx  float(8) dim(3);
+  dcl-s gy  float(8) dim(3);
+  dcl-s v   float(8) dim(3);
+  dcl-s nk  int(10) inz(3);
+  dcl-s q   float(8);
+  dcl-s i   int(10);
+  det = (b(1) - a(1)) * (c(2) - a(2)) - (c(1) - a(1)) * (b(2) - a(2));
+  if not (%abs(det) > 1e-12);
+    return;
+  endif;
+  if mConFn;
+    nk = 1;
+  endif;
+  for k = 1 to nk;
+    gx(k) = ((b(2 + k) - a(2 + k)) * (c(2) - a(2)) - (c(2 + k) - a(2 + k)) * (b(2) - a(2))) / det;
+    gy(k) = ((c(2 + k) - a(2 + k)) * (b(1) - a(1)) - (b(2 + k) - a(2 + k)) * (c(1) - a(1))) / det;
+  endfor;
+  y0 = %int(entre(cTecho(%min(a(2) : %min(b(2) : c(2))) - 0.5) : 0 : alto));
+  y1 = %int(entre(cTecho(%max(a(2) : %max(b(2) : c(2))) - 0.5) : 0 : alto));
+  for y = y0 to y1 - 1;
+    cy = y + 0.5;
+    l = 1e30;
+    r = -1e30;
+    mCorte(pA : pB : cy : l : r);
+    mCorte(pB : pC : cy : l : r);
+    mCorte(pC : pA : cy : l : r);
+    x0 = %int(entre(cTecho(l - 0.5) : 0 : ancho));
+    x1 = %int(entre(cTecho(r - 0.5) : 0 : ancho));
+    for x = x0 to x1 - 1;
+      for k = 1 to nk;
+        v(k) = %min(%max(a(2 + k) + gx(k) * (x + 0.5 - a(1)) + gy(k) * (cy - a(2)) : 0) : 1);
+      endfor;
+      o = y;
+      o = (o * ancho + x) * 4;
+      if mConFn;
+        q = v(1) * 1023;
+        i = %min(%int(q) : 1022);
+        q = q - i;
+        for k = 1 to 3;
+          v(k) = tab((k - 1) * TANDA + i + 1) * (1 - q) + tab((k - 1) * TANDA + i + 2) * q;
+        endfor;
+      endif;
+      d(o + 1) = v(1);
+      d(o + 2) = v(2);
+      d(o + 3) = v(3);
+      d(o + 4) = 1;
+    endfor;
+  endfor;
+end-proc;
+
+dcl-proc mCorte;             // corte de un lado con la linea cy
+  dcl-pi *n;
+    pA pointer value;
+    pB pointer value;
+    cy float(8) value;
+    l  float(8);
+    r  float(8);
+  end-pi;
+  dcl-s a float(8) dim(5) based(pA);
+  dcl-s b float(8) dim(5) based(pB);
+  dcl-s x float(8);
+  // siempre de arriba abajo, para que los dos triangulos que comparten el lado den lo mismo
+  if a(2) <= cy and b(2) > cy;
+    x = a(1) + (cy - a(2)) * (b(1) - a(1)) / (b(2) - a(2));
+  elseif b(2) <= cy and a(2) > cy;
+    x = b(1) + (cy - b(2)) * (a(1) - b(1)) / (a(2) - b(2));
+  else;
+    return;
+  endif;
+  l = %min(l : x);
+  r = %max(r : x);
+end-proc;
+
+dcl-proc mLibre;             // tipo 4
+  dcl-s v   float(8) dim(15);         // tres vertices de 5
+  dcl-s nue float(8) dim(5);
+  dcl-s f   int(10);
+  dcl-s n   int(10) inz(0);           // vertices reunidos del triangulo nuevo
+  dcl-s hay ind inz(*off);
+  dow mPos + mBf + 2 * mBc + mComp * mBk <= mN and pError = *null;
+    f = %int(%bitand(mBits(mBf) : 3));
+    mPunto(%addr(nue));
+    mColor(%addr(nue) + 16);
+    mAlinea();
+    if n > 0 or f = 0 or not hay;
+      copia(%addr(v) + n * 40 : %addr(nue) : 40);
+      n += 1;
+      if n < 3;
+        iter;
+      endif;
+      n = 0;
+      hay = *on;
+    else;
+      if f = 1;                       // comparte b y c
+        copia(%addr(v) : %addr(v) + 40 : 40);
+      endif;                          // f = 2: comparte a y c
+      copia(%addr(v) + 40 : %addr(v) + 80 : 40);
+      copia(%addr(v) + 80 : %addr(nue) : 40);
+    endif;
+    triangulo(%addr(v) : %addr(v) + 40 : %addr(v) + 80);
+  enddo;
+end-proc;
+
+dcl-proc mReticula;          // tipo 5
+  dcl-pi *n;
+    col int(20) value;
+  end-pi;
+  dcl-s p1  pointer;
+  dcl-s p2  pointer;
+  dcl-s pT  pointer;
+  dcl-s hay ind inz(*off);
+  dcl-s i   int(20);
+  if col < 2 or col > 10000000;
+    falla('malla con /VerticesPerRow no valido');
+    return;
+  endif;
+  p1 = reservaCeros(col : 40);
+  p2 = reservaCeros(col : 40);
+  dow p1 <> *null and p2 <> *null and mPos + col * (2 * mBc + mComp * mBk) <= mN and pError = *null;
+    for i = 0 to col - 1;
+      mPunto(p2 + i * 40);
+      mColor(p2 + i * 40 + 16);
+      mAlinea();
+    endfor;
+    if hay;
+      for i = 0 to col - 2;
+        triangulo(p1 + i * 40 : p1 + i * 40 + 40 : p2 + i * 40);
+        triangulo(p1 + i * 40 + 40 : p2 + i * 40 + 40 : p2 + i * 40);
+      endfor;
+    endif;
+    hay = *on;
+    pT = p1;
+    p1 = p2;
+    p2 = pT;
+  enddo;
+  libera(p1);
+  libera(p2);
+end-proc;
+
+dcl-c MAXTROZOS 64;
+
+// Un parche: 16 puntos p(fila, columna) y las esquinas c00 c03 c33 c30
+dcl-proc mParche;
+  dcl-pi *n;
+    pP pointer value;        // x e y de 16 puntos: 4 filas de 4
+    pC pointer value;        // 4 colores de 3
+  end-pi;
+  dcl-s p   float(8) dim(32) based(pP);
+  dcl-s c   float(8) dim(12) based(pC);
+  dcl-s f1  float(8) dim(325);        // dos filas de vertices (65 de 5)
+  dcl-s f2  float(8) dim(325);
+  dcl-s bu  float(8) dim(4);
+  dcl-s bv  float(8) dim(4);
+  dcl-s x0  float(8) inz(1e30);
+  dcl-s x1  float(8) inz(-1e30);
+  dcl-s y0  float(8) inz(1e30);
+  dcl-s y1  float(8) inz(-1e30);
+  dcl-s n   int(10);
+  dcl-s i   int(10);
+  dcl-s j   int(10);
+  dcl-s k   int(10);
+  dcl-s l   int(10);
+  dcl-s u   float(8);
+  dcl-s v   float(8);
+  dcl-s w   float(8);
+  for i = 0 to 15;
+    x0 = %min(x0 : p(2 * i + 1));
+    x1 = %max(x1 : p(2 * i + 1));
+    y0 = %min(y0 : p(2 * i + 2));
+    y1 = %max(y1 : p(2 * i + 2));
+  endfor;
+  if x1 < 0 or y1 < 0 or x0 > ancho or y0 > alto;
+    return;
+  endif;
+  n = %int(entre(%max(x1 - x0 : y1 - y0) / 6 : 4 : MAXTROZOS));
+  for i = 0 to n;
+    u = i;
+    bernstein(u / n : %addr(bu));
+    u = u / n;
+    for j = 0 to n;
+      v = j;
+      v = v / n;
+      bernstein(v : %addr(bv));
+      f2(j * 5 + 1) = 0;
+      f2(j * 5 + 2) = 0;
+      for k = 0 to 3;
+        for l = 0 to 3;
+          w = bu(k + 1) * bv(l + 1);
+          f2(j * 5 + 1) = f2(j * 5 + 1) + w * p((k * 4 + l) * 2 + 1);
+          f2(j * 5 + 2) = f2(j * 5 + 2) + w * p((k * 4 + l) * 2 + 2);
+        endfor;
+      endfor;
+      for k = 1 to 3;
+        f2(j * 5 + 2 + k) = (1 - u) * ((1 - v) * c(k) + v * c(3 + k)) + u * ((1 - v) * c(9 + k) + v * c(6 + k));
+      endfor;
+    endfor;
+    if i > 0;
+      for j = 0 to n - 1;
+        triangulo(%addr(f1) + j * 40 : %addr(f1) + j * 40 + 40 : %addr(f2) + j * 40);
+        triangulo(%addr(f1) + j * 40 + 40 : %addr(f2) + j * 40 + 40 : %addr(f2) + j * 40);
+      endfor;
+    endif;
+    copia(%addr(f1) : %addr(f2) : (n + 1) * 40);
+  endfor;
+end-proc;
+
+dcl-proc bernstein;
+  dcl-pi *n;
+    t  float(8) value;
+    pB pointer value;
+  end-pi;
+  dcl-s b float(8) dim(4) based(pB);
+  b(1) = (1 - t) * (1 - t) * (1 - t);
+  b(2) = 3 * t * (1 - t) * (1 - t);
+  b(3) = 3 * t * t * (1 - t);
+  b(4) = t * t * t;
+end-proc;
+
+dcl-proc mParches;           // tipos 6 y 7
+  dcl-pi *n;
+    tensor ind value;
+  end-pi;
+  // orden en que vienen los puntos: borde y luego interior. fila * 4 + columna
+  dcl-s ord  int(10) dim(16);
+  dcl-s p    float(8) dim(32);
+  dcl-s a    float(8) dim(32);        // el parche anterior
+  dcl-s c    float(8) dim(12);
+  dcl-s ca   float(8) dim(12);
+  dcl-s f    int(10);
+  dcl-s i    int(10);
+  dcl-s d    int(10);
+  dcl-s np   int(10);
+  dcl-s hay  ind inz(*off);
+  ord(1) = 0;
+  ord(2) = 1;
+  ord(3) = 2;
+  ord(4) = 3;
+  ord(5) = 7;
+  ord(6) = 11;
+  ord(7) = 15;
+  ord(8) = 14;
+  ord(9) = 13;
+  ord(10) = 12;
+  ord(11) = 8;
+  ord(12) = 4;
+  ord(13) = 5;
+  ord(14) = 6;
+  ord(15) = 10;
+  ord(16) = 9;
+  np = 12;
+  if tensor;
+    np = 16;
+  endif;
+  dow mPos + mBf + (np - 4) * 2 * mBc + 2 * mComp * mBk <= mN and pError = *null;
+    f = %int(%bitand(mBits(mBf) : 3));
+    if not hay;
+      f = 0;
+    endif;
+    d = 0;
+    if f > 0;                         // cuatro puntos y dos colores, del lado del anterior
+      for i = 0 to 3;
+        copia(%addr(p) + ord(i + 1) * 16 : %addr(a) + ord(%rem(3 * f + i : 12) + 1) * 16 : 16);
+      endfor;
+      copia(%addr(c) : %addr(ca) + f * 24 : 24);
+      copia(%addr(c) + 24 : %addr(ca) + %rem(f + 1 : 4) * 24 : 24);
+      d = 4;
+    endif;
+    for i = d to np - 1;
+      mPunto(%addr(p) + ord(i + 1) * 16);
+    endfor;
+    for i = %div(d : 2) to 3;
+      mColor(%addr(c) + i * 24);
+    endfor;
+    mAlinea();
+    if not tensor;
+      for i = 1 to 2;                 // los puntos interiores de Coons salen del borde
+        p(5 * 2 + i) = (-4 * p(i) + 6 * (p(2 + i) + p(8 + i)) - 2 * (p(6 + i) + p(24 + i))
+                        + 3 * (p(26 + i) + p(14 + i)) - p(30 + i)) / 9;
+        p(6 * 2 + i) = (-4 * p(6 + i) + 6 * (p(4 + i) + p(14 + i)) - 2 * (p(i) + p(30 + i))
+                        + 3 * (p(28 + i) + p(8 + i)) - p(24 + i)) / 9;
+        p(9 * 2 + i) = (-4 * p(24 + i) + 6 * (p(26 + i) + p(16 + i)) - 2 * (p(30 + i) + p(i))
+                        + 3 * (p(2 + i) + p(22 + i)) - p(6 + i)) / 9;
+        p(10 * 2 + i) = (-4 * p(30 + i) + 6 * (p(28 + i) + p(22 + i)) - 2 * (p(24 + i) + p(6 + i))
+                         + 3 * (p(4 + i) + p(16 + i)) - p(i)) / 9;
+      endfor;
+    endif;
+    mParche(%addr(p) : %addr(c));
+    copia(%addr(a) : %addr(p) : 256);
+    copia(%addr(ca) : %addr(c) : 96);
+    hay = *on;
+  enddo;
+end-proc;
+
+// Dibuja la malla en una capa nueva, o *null. pM: matriz a pixeles.
+dcl-proc mallaCapa;
+  dcl-pi *n pointer;
+    sh       int(20) value;
+    pM       pointer value;
+    esPatron ind value;
+    recursos int(20) value;
+  end-pi;
+  dcl-s tipo  int(10);
+  dcl-s datos pointer;
+  dcl-s tam   int(20);
+  dcl-s t     float(8) dim(1) based(pLote);
+  dcl-s i     int(20);
+  dcl-s c     float(8) dim(MAXCOMP);
+  dcl-s f     float(8) dim(3);
+  dcl-s d     float(4) dim(1) based(mCapa);
+  dcl-s n     int(10);
+  tipo = %int(numero(dato(sh : '/ShadingType') : 0));
+  if pTabla = *null;
+    pTabla = reserva(3 * BYTESV);
+    pLote = reserva((MAXCOMP + 8) * BYTESV);
+  endif;
+  if pMcol = *null;
+    pMcol = reserva((MAXCOMP + 3) * BYTESV);
+  endif;
+  copia(%addr(mMat) : pM : 48);
+  mEsp = espacio(dato(sh : '/ColorSpace') : recursos);
+  mComp = espComp(mEsp);
+  mConFn = dato(sh : '/Function') >= 0;
+  mBc = %int(entre(numero(dato(sh : '/BitsPerCoordinate') : 0) : 0 : 32));
+  mBk = %int(entre(numero(dato(sh : '/BitsPerComponent') : 0) : 0 : 16));
+  mBf = %int(entre(numero(dato(sh : '/BitsPerFlag') : 0) : 0 : 8));
+  n = numeros(dato(sh : '/Decode') : %addr(mDec) : 72);
+  if mBc < 1 or mBk < 1 or (mBf < 1 and tipo <> 5) or mComp < 1 or n < 6;
+    falla('malla mal escrita');
+    return *null;
+  endif;
+  mCapa = nuevaCapa();
+  if mCapa = *null;
+    return *null;
+  endif;
+  n = numeros(dato(sh : '/Background') : %addr(c) : MAXCOMP);
+  if esPatron and n = mComp and mEsp <> E_NADA;
+    for i = 0 to n * TANDA - 1;
+      t(i + 1) = c(%int(%div(i : TANDA)) + 1);
+    endfor;
+    if aRgb(mEsp : pLote : pTabla : 0);
+      copiaColor(pTabla : %addr(f));
+      i = ancho;
+      for i = 0 to i * alto - 1;
+        d(4 * i + 1) = f(1);
+        d(4 * i + 2) = f(2);
+        d(4 * i + 3) = f(3);
+        d(4 * i + 4) = 1;
+      endfor;
+    endif;
+  endif;
+  if mConFn;
+    for i = 1 to TANDA;
+      t(i) = mDec(5) + (i - 1) / 1023.0 * (mDec(6) - mDec(5));
+    endfor;
+    n = fnColor(dato(sh : '/Function') : pLote : pLote + BYTESV);
+    if n < mComp or not aRgb(mEsp : pLote + BYTESV : pTabla : 0);
+      falla('funcion de malla no soportada');
+      libera(mCapa);
+      return *null;
+    endif;
+    mComp = 1;
+  endif;
+  datos = leeStream(sh : tam);
+  if datos = *null;
+    libera(mCapa);
+    return *null;
+  endif;
+  mP = datos;
+  mN = tam * 8;
+  mPos = 0;
+  if tipo = 4;
+    mLibre();
+  elseif tipo = 5;
+    mReticula(%int(numero(dato(sh : '/VerticesPerRow') : 0)));
+  else;
+    mParches(tipo = 7);
+  endif;
+  libera(datos);
+  return mCapa;
+end-proc;
