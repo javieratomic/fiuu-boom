@@ -795,6 +795,7 @@ dcl-proc contenido;
   dcl-s caIni  int(20) inz(0);     // ultima cadena
   dcl-s caFin  int(20) inz(0);
   dcl-s lista  int(20) inz(-1);    // detras del ultimo [
+  dcl-s seguidas int(10) inz(0);   // trazos y rellenos sencillos
   suelo = nivel;
   ocIni = oculto;
   nCam = 0;
@@ -876,6 +877,12 @@ dcl-proc contenido;
         aristasRelleno();
         recorta(corte = 2);
         corte = 0;
+      elseif (cl = c_Smay or cl = c_f) and nCam <= 5;
+        seguidas += 1;
+        if seguidas = 16;            // quiza vengan millones
+          seguidas = 0;
+          masa(pBuf : tam : pos : cl = c_Smay);
+        endif;
       endif;
       nCam = 0;
 
