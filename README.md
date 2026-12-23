@@ -4,7 +4,7 @@ Lector de PDF escrito en **RPG IV**, el lenguaje de los AS/400, para [PDF Arena]
 
 **Estado: en construcción.**
 
-- **Conformidad: 61 de 61** (`conforme.py` de la arena).
+- **Conformidad: 61 de 68.** Las siete que faltan son de imágenes JBIG2, que todavía no lee.
 - **PDF reales: 730 de 816** de los que juzga la arena, comparando solo con PDFium (la arena usa cuatro jueces).
 - **Monstruos: los 13**, y las páginas sueltas del infinito y de babel. Todos pasan los testigos de la arena que tienen.
 - Lo que sabe que no sabe dibujar da error, nunca una página a medias.
@@ -44,6 +44,9 @@ el RPG de IBM i:
 | `rpg/grafico.rpgle` | Estado gráfico, caminos, trazos, rasterizador, recortes y modos de fusión |
 | `rpg/lienzo.rpgle` | La capa de la página, que se blanquea según se pinta, y su paso a bytes |
 | `rpg/pinta.rpgle` | Composición rápida de una fila en los casos corrientes |
+| `rpg/raster.rpgle`, `rpg/finas.rpgle` | Rasterizador por líneas de muestreo y por bandas entre hilos; las agujas más finas que un píxel, por parejas de lados y en bits |
+| `rpg/recortes.rpgle`, `rpg/tandas.rpgle` | Recortes encadenados, sin repintar, y su lectura entre todos los hilos |
+| `rpg/camino.rpgle` | Caminos de muchísimos puntos: lectura y aristas entre todos los hilos |
 | `rpg/color.rpgle` | Funciones de tipo 0, 2 y 3, y espacios de color |
 | `rpg/tintas.rpgle` | CMYK a pantalla y los últimos colores puestos |
 | `rpg/sombra.rpgle` | Sombreados de función, axiales y radiales; los de función PostScript, repartidos entre hilos |
@@ -71,7 +74,7 @@ intérprete general. No mira nombres, semillas ni ficheros concretos.
 ```sh
 sh compila.sh                       # Mac con Apple Silicon y las herramientas de Xcode; o Windows con Zig 0.15.2
 git clone https://github.com/devruso-php-caca/pdf-arena
-python pruebas.py forma             # también: funciones, bucles, semillas, recortes y roto. Necesita numpy
+python pruebas.py forma             # también: funciones, bucles, semillas, recortes, largos y roto. Necesita numpy
 python pruebas_grandes.py contenido   # también: malla, flate y roto. Las rutas por hilos contra el camino general
 python conforme.py                  # las pruebas de conformidad de la arena
 python gigantes.py                  # imágenes enormes y Flate en paralelo

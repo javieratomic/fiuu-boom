@@ -4,6 +4,7 @@
 //   - con pocas aristas, los cortes de cada linea ordenados: exacta a lo largo de la linea;
 //   - con muchisimas (agujas mas finas que un pixel), el numero de vueltas en CELDAS puntos por pixel
 //     y linea: cada arista suma su sentido en la celda que cruza y se acumula de izquierda a derecha.
+//     Si casi todas van por parejas (los dos lados de una tira finisima), sale antes en bits: finas.rpgle.
 // Si hay mucho que cruzar, las filas se reparten por bandas entre hilos y luego se pintan en orden.
 
 dcl-c CELDAS   64;               // puntos por pixel en cada linea, a lo denso
@@ -11,10 +12,16 @@ dcl-c PASOX    67108864;         // una celda, en la coma fija de lo denso (2^32
 dcl-c BITSC    26;
 dcl-c FILASB   16;               // filas de pixeles por banda
 dcl-c FILASD   2;                // filas de cada pasada, a lo denso
+dcl-c RA_POCAS 64;               // hasta cuantas aristas activas van las filas por franjas (raFila)
+dcl-c RA_FRANJAS 3;              // y con cuantas franjas, como mucho
+dcl-c RA_ZONAS 16;
+dcl-c RA_SITIO 2304;             // bytes que necesita: 4 listas de RA_POCAS + 1 numeros, y las zonas
 dcl-c TOPEDX   2000000000.0;     // tope de avance por linea: solo se pasa de ahi si cruza una sola
 
 dcl-s pMesa    pointer;          // sitio de trabajo del camino sin hilos, que se reaprovecha
 dcl-s capMesa  int(20);
+dcl-s pMesaD   pointer;          // y ancho + 3 numeros a cero para raFila
+dcl-s capMesaD int(10);
 dcl-s pTab     pointer;
 dcl-s capTab   int(20);
 
@@ -282,10 +289,280 @@ dcl-proc raVueltas;
   endif;
 end-proc;
 
+// Lo que tapa, en n lineas seguidas, todo lo que queda a la derecha de una arista (sg: 1, sumarlo; -1, quitarlo). En
+// pD, cada pixel lleva lo que cambia respecto al de su izquierda. Las zonas tocadas, en pZ: cuantas son y, de cada
+// una, el primer pixel y el ultimo.
+dcl-proc raLado;
+  dcl-pi *n;
+    pD pointer value;
+    pZ pointer value;
+    x  float(8) value;
+    dx float(8) value;
+    n  int(10) value;
+    sg float(8) value;
+  end-pi;
+  dcl-s d float(8) dim(1) based(pD);
+  dcl-s z int(10) dim(1) based(pZ);
+  dcl-s y float(8);
+  dcl-s u float(8);
+  dcl-s i int(10);
+  dcl-s j int(10);
+  dcl-s k int(10);
+  dcl-s p int(10);
+  y = x + (n - 1) * dx;
+  i = %int(%max(0 : %min(ancho : %min(x : y))));
+  j = %int(%max(0 : %min(ancho : %max(x : y))));
+  if i = j and x >= 0 and y >= 0 and x <= ancho and y <= ancho;   // en un solo pixel: todas las lineas de una vez
+    u = (i + 1) * n - (n * x + dx * %shr(n * (n - 1) : 1));
+    d(i + 1) = d(i + 1) + u * sg;
+    d(i + 2) = d(i + 2) + (n - u) * sg;
+  else;
+    for k = 0 to n - 1;
+      y = %max(0 : %min(ancho : x + k * dx));
+      p = %int(y);
+      u = p + 1 - y;
+      d(p + 1) = d(p + 1) + u * sg;
+      d(p + 2) = d(p + 2) + (1 - u) * sg;
+    endfor;
+  endif;
+  j += 1;
+  k = z(1);
+  for p = 1 to k;
+    if i <= z(p * 2 + 1) + 1 and j >= z(p * 2) - 1;
+      z(p * 2) = %min(z(p * 2) : i);
+      z(p * 2 + 1) = %max(z(p * 2 + 1) : j);
+      return;
+    endif;
+  endfor;
+  if k = RA_ZONAS;               // no caben: se estira la primera
+    z(2) = %min(z(2) : i);
+    z(3) = %max(z(3) : j);
+    return;
+  endif;
+  z(1) = k + 1;
+  z(k * 2 + 2) = i;
+  z(k * 2 + 3) = j;
+end-proc;
+
+// Los lados de n aristas ya ordenadas, durante nL lineas: donde se pasa de fuera a dentro y al reves
+dcl-proc raFranja;
+  dcl-pi *n;
+    pXs pointer value;
+    pDx pointer value;
+    pSg pointer value;
+    n   int(10) value;
+    nL  int(10) value;
+    m   int(10) value;           // 1 si es par-impar, y si no, -1
+    pD  pointer value;
+    pZ  pointer value;
+  end-pi;
+  dcl-s xs float(8) dim(1) based(pXs);
+  dcl-s dx float(8) dim(1) based(pDx);
+  dcl-s sg int(20) dim(1) based(pSg);
+  dcl-s i  int(10);
+  dcl-s v  int(10) inz(0);
+  dcl-s dentro ind inz(*off);
+  for i = 1 to n;
+    v += sg(i);
+    if (%bitand(v : m) <> 0) <> dentro;
+      dentro = not dentro;
+      raLado(pD : pZ : xs(i) : dx(i) : nL : %si(dentro : 1 : -1));
+    endif;
+  endfor;
+  if dentro;                     // se cierra a la derecha de lo que se ve
+    raLado(pD : pZ : ancho : 0 : nL : -1);
+  endif;
+end-proc;
+
+// La cobertura de una fila que cruzan pocas aristas, en pC (que esta a cero), y sus limites en pL. La fila se parte en
+// franjas de lineas donde las aristas son las mismas; si en una no se cruzan, el orden y las vueltas valen para todas
+// sus lineas. l: su primera linea. pD: ancho + 3 numeros a cero, que se dejan a cero; pW: RA_SITIO bytes.
+// Devuelve 1 si todas las aristas son verticales y cruzan la fila entera; 0 si no; y -1, sin hacer nada, si hay
+// demasiadas franjas (letras y curvas) y sale mejor ir linea a linea.
+dcl-proc raFila;
+  dcl-pi *n int(10);
+    pT   pointer value;
+    pAc  pointer value;
+    nAct int(20) value;
+    l    int(10) value;
+    parImpar ind value;
+    pC   pointer value;
+    pL   pointer value;
+    pD   pointer value;
+    pW   pointer value;
+  end-pi;
+  dcl-s t   float(8) dim(1) based(pT);
+  dcl-s e   int(10) dim(1) based(pT);
+  dcl-s act int(10) dim(1) based(pAc);
+  dcl-s c   float(4) dim(1) based(pC);
+  dcl-s lim int(10) dim(3) based(pL);
+  dcl-s d   float(8) dim(1) based(pD);
+  dcl-s xs  float(8) dim(1) based(pW);     // de cada arista de la franja: x en su primera linea, en la ultima,
+  dcl-s pY  pointer;                       // avance y sentido
+  dcl-s ys  float(8) dim(1) based(pY);
+  dcl-s pX1 pointer;
+  dcl-s dxs float(8) dim(1) based(pX1);
+  dcl-s pS  pointer;
+  dcl-s sg  int(20) dim(1) based(pS);
+  dcl-s pZ  pointer;
+  dcl-s z   int(10) dim(1) based(pZ);
+  dcl-s recta ind inz(*on);
+  dcl-s cruza ind;
+  dcl-s cor int(10) inz(0);      // en que lineas empieza o acaba alguna, en bits
+  dcl-s m   int(10) inz(-1);
+  dcl-s n   int(10);
+  dcl-s i   int(10);
+  dcl-s j   int(10);
+  dcl-s k   int(10);
+  dcl-s h   int(10);
+  dcl-s p   int(10);
+  dcl-s q   int(10);
+  dcl-s ka  int(10);
+  dcl-s kb  int(10);
+  dcl-s x   float(8);
+  dcl-s y   float(8);
+  dcl-s dx  float(8);
+  dcl-s s   int(20);
+  dcl-s v   float(8) inz(0);
+  dcl-s w   float(4);
+  pY = pW + (RA_POCAS + 1) * 8;
+  pX1 = pY + (RA_POCAS + 1) * 8;
+  pS = pX1 + (RA_POCAS + 1) * 8;
+  pZ = pS + (RA_POCAS + 1) * 8;
+  z(1) = 0;
+  if parImpar;
+    m = 1;
+  endif;
+  for i = 1 to nAct;
+    j = act(i);
+    ka = %max(e(j * 8 + 5) - l : 0);
+    kb = %min(e(j * 8 + 6) - l : SUB);
+    cor = %bitor(cor : %bitor(%shl(1 : ka) : %shl(1 : kb)));
+    recta = recta and ka = 0 and kb = SUB and t(j * 4 + 2) = 0;
+  endfor;
+  if %bits(%bitand(cor : 65535)) > RA_FRANJAS;
+    return -1;
+  endif;
+  p = 0;
+  dow p < SUB;
+    q = %shr(%bitor(cor : 65536) : p + 1);           // hasta la siguiente en la que cambia alguna
+    q = p + 1 + %ceros(q);
+    n = 0;
+    cruza = *off;
+    for i = 1 to nAct;
+      j = act(i);
+      ka = %max(e(j * 8 + 5) - l : 0);
+      if ka <= p and e(j * 8 + 6) - l >= q;
+        dx = t(j * 4 + 2);
+        x = t(j * 4 + 1) + (p - ka) * dx;
+        y = x + (q - p - 1) * dx;
+        k = n;                                      // por donde pasan a mitad de la franja
+        dow k > 0;
+          if xs(k) + ys(k) <= x + y;
+            leave;
+          endif;
+          xs(k + 1) = xs(k);
+          ys(k + 1) = ys(k);
+          dxs(k + 1) = dxs(k);
+          sg(k + 1) = sg(k);
+          k -= 1;
+        enddo;
+        xs(k + 1) = x;
+        ys(k + 1) = y;
+        dxs(k + 1) = dx;
+        sg(k + 1) = e(j * 8 + 7);
+        n += 1;
+      endif;
+    endfor;
+    for i = 2 to n;
+      cruza = cruza or xs(i) < xs(i - 1) or ys(i) < ys(i - 1);
+    endfor;
+    if not cruza;
+      raFranja(pW : pX1 : pS : n : q - p : m : pD : pZ);
+    else;
+      for h = p to q - 1;                            // linea a linea, ordenando otra vez
+        for i = 2 to n;
+          x = xs(i);
+          dx = dxs(i);
+          s = sg(i);
+          k = i;
+          dow k > 1;
+            if xs(k - 1) <= x;
+              leave;
+            endif;
+            xs(k) = xs(k - 1);
+            dxs(k) = dxs(k - 1);
+            sg(k) = sg(k - 1);
+            k -= 1;
+          enddo;
+          xs(k) = x;
+          dxs(k) = dx;
+          sg(k) = s;
+        endfor;
+        raFranja(pW : pX1 : pS : n : 1 : m : pD : pZ);
+        for i = 1 to n;
+          xs(i) = xs(i) + dxs(i);
+        endfor;
+      endfor;
+    endif;
+    p = q;
+  enddo;
+  for i = 1 to nAct;                                 // para la fila siguiente
+    j = act(i);
+    ka = %max(e(j * 8 + 5) - l : 0);
+    kb = %min(e(j * 8 + 6) - l : SUB);
+    t(j * 4 + 1) = t(j * 4 + 1) + (kb - ka) * t(j * 4 + 2);
+  endfor;
+  // de los cambios a la cobertura: pixel a pixel en las zonas tocadas, y de un tiron entre una y otra
+  for i = 2 to z(1);
+    p = z(i * 2);
+    q = z(i * 2 + 1);
+    k = i;
+    dow k > 1;
+      if z(k * 2 - 2) <= p;
+        leave;
+      endif;
+      z(k * 2) = z(k * 2 - 2);
+      z(k * 2 + 1) = z(k * 2 - 1);
+      k -= 1;
+    enddo;
+    z(k * 2) = p;
+    z(k * 2 + 1) = q;
+  endfor;
+  lim(1) = ancho;
+  lim(2) = 0;
+  if z(1) > 0;
+    lim(1) = z(2);
+    p = z(2);                    // siguiente pixel
+    for h = 1 to z(1);
+      if v > 0.000001;
+        w = v * INVSUB;
+        for i = p + 1 to z(h * 2);
+          c(i) = w;
+        endfor;
+      endif;
+      for i = %max(p : z(h * 2)) + 1 to z(h * 2 + 1) + 1;
+        v += d(i);
+        d(i) = 0;
+        if i <= ancho;
+          c(i) = v * INVSUB;
+        endif;
+      endfor;
+      p = %max(p : z(h * 2 + 1) + 1);
+    endfor;
+    lim(2) = %min(p : ancho);
+    if lim(1) >= lim(2);
+      lim(1) = ancho;
+      lim(2) = 0;
+    endif;
+  endif;
+  return %si(recta : 1 : 0);
+end-proc;
+
 // Filas [y0, y1) con los cortes ordenados. Cada fila va a pSal (una tras otra, con sus limites en pLim)
 // o, si es *null, se compone en pCob y se pinta (accion 1) o recorta (accion 2) ya.
-// La mesa: cabeza de lista por fila, lo apuntado para raJunta, aristas activas y, por linea, x y sentido
-// de cada corte.
+// La mesa: sitio para raFila, cabeza de lista por fila, lo apuntado para raJunta, aristas activas y, por linea, x y
+// sentido de cada corte. pD: lo que pide raFila.
 dcl-proc raExacta;
   dcl-pi *n;
     pT       pointer value;
@@ -294,16 +571,18 @@ dcl-proc raExacta;
     y1       int(10) value;
     parImpar ind value;
     pM       pointer value;
+    pD       pointer value;
     pSal     pointer value;
     pLim     pointer value;
     accion   int(10) value;
   end-pi;
   dcl-s t    float(8) dim(1) based(pT);
   dcl-s e    int(10) dim(1) based(pT);
-  dcl-s cab  int(10) dim(1) based(pM);
+  dcl-s pCab pointer;
+  dcl-s cab  int(10) dim(1) based(pCab);
   dcl-s pDif pointer;
   dcl-s dif  int(10) dim(1) based(pDif);
-  dcl-s pD   pointer;
+  dcl-s difLista ind inz(*off);
   dcl-s pAc  pointer;
   dcl-s act  int(10) dim(1) based(pAc);
   dcl-s pX   pointer;
@@ -331,12 +610,10 @@ dcl-proc raExacta;
   dcl-s misma ind inz(*off);      // y son las de la fila anterior: vale su cobertura
   dcl-s filas int(20);
   filas = y1 - y0;
-  pDif = pM + filas * 4;
+  pCab = pM + RA_SITIO;
+  pDif = pCab + filas * 4;
   pAc = pDif + (ancho + 2) * 4;
-  pX = pM + %shr((filas + ancho + 2 + nT) * 4 + 7 : 3) * 8;
-  for k = 1 to ancho + 2;
-    dif(k) = 0;
-  endfor;
+  pX = pCab + %shr((filas + ancho + 2 + nT) * 4 + 7 : 3) * 8;
   pS = pX + nT * SUB * 8;
   for i = 1 to filas;
     cab(i) = -1;
@@ -388,19 +665,31 @@ dcl-proc raExacta;
             act(j) = c;
           endfor;
         endif;
-        recta = nAct <= 64;
+      endif;
+      k = 0;
+      if nAct > 0;
+        k = -1;
+        if nAct <= RA_POCAS;
+          k = raFila(pT : pAc : nAct : l : parImpar : pC : %addr(lim) : pD : pM);
+        endif;
+        recta = k = 1;
+      endif;
+      if k < 0;
         for k = 1 to SUB;
           cnt(k) = 0;
         endfor;
+        if not difLista;
+          difLista = *on;
+          for k = 1 to ancho + 2;
+            dif(k) = 0;
+          endfor;
+        endif;
         for i = 1 to nAct;
           j = act(i);
           ka = %max(e(j * 8 + 5) - l : 0);
           kb = %min(e(j * 8 + 6) - l : SUB);
           x = t(j * 4 + 1);
           dx = t(j * 4 + 2);
-          if ka > 0 or kb < SUB or dx <> 0;
-            recta = *off;
-          endif;
           for k = ka to kb - 1;
             c = cnt(k + 1);
             cx(k * nT + c + 1) = x;
@@ -410,23 +699,23 @@ dcl-proc raExacta;
           endfor;
           t(j * 4 + 1) = x;
         endfor;
-        if recta;
-          raOrdena(pX : pS : cnt(1) : orden);
-          raVueltas(pX : pS : cnt(1) : parImpar : pC : 1 : %addr(lim) : *null);
-        else;
-          pD = *null;
-          if nAct > 3;
-            pD = pDif;
-          endif;
-          for k = 0 to SUB - 1;
-            if cnt(k + 1) > 0;
+        for k = 0 to SUB - 1;
+          if cnt(k + 1) > 0;
+            if cnt(k + 1) <> 2;
               raOrdena(pX + k * nT * 8 : pS + k * nT * 4 : cnt(k + 1) : orden);
-              raVueltas(pX + k * nT * 8 : pS + k * nT * 4 : cnt(k + 1) : parImpar : pC : INVSUB : %addr(lim) : pD);
+            elseif cx(k * nT + 1) > cx(k * nT + 2);
+              x = cx(k * nT + 1);
+              cx(k * nT + 1) = cx(k * nT + 2);
+              cx(k * nT + 2) = x;
+              c = cs(k * nT + 1);
+              cs(k * nT + 1) = cs(k * nT + 2);
+              cs(k * nT + 2) = c;
             endif;
-          endfor;
-          if lim(3) <> 0;
-            raJunta(pC : pDif : lim(1) : lim(2));
+            raVueltas(pX + k * nT * 8 : pS + k * nT * 4 : cnt(k + 1) : parImpar : pC : INVSUB : %addr(lim) : pDif);
           endif;
+        endfor;
+        if lim(3) <> 0;
+          raJunta(pC : pDif : lim(1) : lim(2));
         endif;
       endif;
       misma = recta or nAct = 0;
@@ -629,30 +918,6 @@ dcl-proc raSuelta;
   endfor;
 end-proc;
 
-// Por que bandas de la tanda pasa cada arista (de una que no pasa por ninguna, la primera es mayor)
-dcl-proc raReparteAristas;
-  dcl-s a   float(8) dim(1) based(pAri);
-  dcl-s ban int(5) dim(1) based(pRaBan);
-  dcl-s i   int(20);
-  dcl-s y0  float(8);
-  dcl-s y1  float(8);
-  dcl-s f0  float(8);
-  dcl-s f1  float(8);
-  f0 = raY0;
-  f1 = raY1;
-  for i = 0 to nAri - 1;
-    y0 = a(i * 5 + 2);
-    y1 = a(i * 5 + 4);
-    if y1 > f0 and y0 < f1;
-      ban(i * 2 + 1) = %int((%max(y0 : f0) - f0) / FILASB);
-      ban(i * 2 + 2) = %int((%min(y1 : f1) - f0) / FILASB);
-    else;
-      ban(i * 2 + 1) = 1;
-      ban(i * 2 + 2) = 0;
-    endif;
-  endfor;
-end-proc;
-
 // Un hilo: bandas de FILASB filas de la tanda, hasta que no quedan
 dcl-proc raHilo;
   dcl-pi *n pointer;
@@ -660,8 +925,11 @@ dcl-proc raHilo;
   end-pi;
   dcl-s pT   pointer;
   dcl-s pM   pointer;
+  dcl-s pD   pointer;
   dcl-s pCel pointer;
   dcl-s pF   pointer;
+  dcl-s pBit pointer;
+  dcl-s pK   pointer;
   dcl-s capF int(20) inz(0);
   dcl-s cap  int(20) inz(0);
   dcl-s capM int(20) inz(0);
@@ -677,8 +945,11 @@ dcl-proc raHilo;
   dcl-s pSal pointer;
   pT = *null;
   pM = *null;
+  pD = *null;
   pCel = *null;
   pF = *null;
+  pBit = *null;
+  pK = *null;
   xa = %int(g(G_REC + 1));
   xb = %int(g(G_REC + 3));
   dow *on;
@@ -696,15 +967,28 @@ dcl-proc raHilo;
     if n > cap;
       cap = n + %div(n : 4);
       libera(pT);
-      pT = reserva(cap * 32 + 32);
+      pT = reserva(cap * 32 + 128);
     endif;
     if pT = *null and n > 0;
       raMal = *on;
       leave;
     endif;
-    n = raTabla(%int(b) : pT : y0 * SUB : y1 * SUB : xb);
     i = b * FILASB;
     pSal = pRaCob + i * ancho * 4;
+    if fiSigno <> 0 and n >= 1024 and n >= 8 * (xb - xa);
+      if pBit = *null;
+        i = (xb - xa) * SUB;
+        pBit = reservaCeros(i * FILASB : 8);
+        pK = reserva(FI_TOPE * 4 + 64);
+      endif;
+      if pBit <> *null and pK <> *null;
+        if raFina(%int(b) : pT : y0 : y1 : xa : xb : pBit : pK : pSal : pRaLim + b * FILASB * 8);
+          iter;
+        endif;
+        fiSigno = 0;             // si en una banda no sale, en las demas casi seguro que tampoco
+      endif;
+    endif;
+    n = raTabla(%int(b) : pT : y0 * SUB : y1 * SUB : xb);
     if n >= 1024 and n >= 8 * (xb - xa) and xb - xa <= 4096;
       if pCel = *null;
         i = ((xb - xa) * CELDAS + 1) * FILASD;
@@ -723,21 +1007,27 @@ dcl-proc raHilo;
         iter;
       endif;
     endif;
-    if (FILASB + ancho) * 4 + n * 204 + 32 > capM;
-      capM = (FILASB + ancho) * 4 + n * 255 + 32;
+    if RA_SITIO + (FILASB + ancho) * 4 + n * 204 + 32 > capM;
+      capM = RA_SITIO + (FILASB + ancho) * 4 + n * 255 + 32;
       libera(pM);
       pM = reserva(capM);
     endif;
-    if pM = *null;
+    if pD = *null;
+      pD = reservaCeros(ancho + 3 : 8);
+    endif;
+    if pM = *null or pD = *null;
       raMal = *on;
       leave;
     endif;
-    raExacta(pT : n : y0 : y1 : raPar : pM : pSal : pRaLim + b * FILASB * 8 : 0);
+    raExacta(pT : n : y0 : y1 : raPar : pM : pD : pSal : pRaLim + b * FILASB * 8 : 0);
   enddo;
   libera(pT);
   libera(pM);
+  libera(pD);
   libera(pCel);
   libera(pF);
+  libera(pBit);
+  libera(pK);
   return *null;
 end-proc;
 
@@ -777,9 +1067,12 @@ dcl-proc rasteriza;
     falla('demasiadas aristas en un camino');
     return;
   endif;
-  if nAri >= 256 and numHilos > 1;
+  if nAri >= 256;
     for i = 0 to nAri - 1;
       cruces += %max(0 : %min(a(i * 5 + 4) : y1) - %max(a(i * 5 + 2) : y0));
+      if cruces * SUB >= 400000;
+        leave;
+      endif;
     endfor;
   endif;
   if cruces * SUB < 400000;       // unos milisegundos: no compensa lanzar hilos
@@ -793,19 +1086,24 @@ dcl-proc rasteriza;
       n = raTabla(-1 : pTab : y0 * SUB : y1 * SUB : g(G_REC + 3));
     endif;
     i = y1 - y0;
-    i = (i + ancho) * 4 + n * 204 + 32;
+    i = RA_SITIO + (i + ancho) * 4 + n * 204 + 32;
     if i > capMesa;
       capMesa = i * 2;
       libera(pMesa);
       pMesa = reserva(capMesa);
     endif;
-    if pTab = *null or pMesa = *null;
+    if ancho > capMesaD;
+      libera(pMesaD);
+      pMesaD = reservaCeros(ancho + 3 : 8);
+      capMesaD = %si(pMesaD = *null : 0 : ancho);
+    endif;
+    if pTab = *null or pMesa = *null or pMesaD = *null;
       capTab = 0;
       capMesa = 0;
       falla('no hay memoria para rasterizar');
       return;
     endif;
-    raExacta(pTab : n : y0 : y1 : parImpar : pMesa : *null : *null : accion);
+    raExacta(pTab : n : y0 : y1 : parImpar : pMesa : pMesaD : *null : *null : accion);
     return;
   endif;
   // por tandas de filas, para no pasar de 64 MB de cobertura
@@ -814,13 +1112,27 @@ dcl-proc rasteriza;
   pRaCob = reservaCeros(tanda * ancho : 4);
   pRaLim = reserva(tanda * 8);
   pRaBan = reserva(nAri * 4);
+  pFiPar = *null;                // si es muy ancho o par-impar no se buscan tiras
+  if not parImpar and nAri >= 1024 and g(G_REC + 3) - g(G_REC + 1) <= 4096;
+    pFiPar = reserva(nAri);
+    fiPrepara();
+  endif;
   raPar = parImpar;
   raMal = pRaCob = *null or pRaLim = *null or pRaBan = *null;
   guarda = pCob;
   raY0 = y0;
   dow raY0 < y1 and not raMal;
     raY1 = %int(%min(raY0 + tanda : y1));
-    raReparteAristas();
+    fiMas = 0;
+    fiMenos = 0;
+    reparte(%paddr(fiEmpareja) : %div(nAri + FI_TROZO - 1 : FI_TROZO));
+    if reSig < reTope;
+      fiEmpareja(*null);
+    endif;
+    fiSigno = 0;                 // con muchas tiras, por bits; si no, como si no hubiera ninguna
+    if (fiMas + fiMenos) * 8 > nAri;
+      fiSigno = %si(fiMas >= fiMenos : 1 : -1);
+    endif;
     reparte(%paddr(raHilo) : %div(raY1 - raY0 + FILASB - 1 : FILASB));
     if reSig < reTope and not raMal;
       raHilo(*null);
@@ -851,6 +1163,7 @@ dcl-proc rasteriza;
   libera(pRaCob);
   libera(pRaLim);
   libera(pRaBan);
+  libera(pFiPar);
   pRaCob = *null;
   pRaLim = *null;
 end-proc;

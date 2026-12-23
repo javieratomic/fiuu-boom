@@ -7,7 +7,7 @@ Diferencias con el RPG de IBM i, a propósito:
 la aritmética entera y float(4) se hace en el tipo de los operandos (como C),
 sin decimal intermedio ni comprobación de desbordamiento. Extensiones: %shl y %shr
 (desplazar bits), %si(condición : a : b), %ceros(x) (ceros por la derecha de un
-uns(20) que no sea 0), $SO en un /copy, que vale windows, linux o macos (variable de entorno SO),
+uns(20) que no sea 0), %bits(x) (cuántos unos), $SO en un /copy, que vale windows, linux o macos (variable de entorno SO),
 y /copy fuente.rpgle $X=valor..., que cambia $X por ese valor en lo copiado (el mismo código para dos tipos de dato).
 """
 import os
@@ -463,7 +463,8 @@ class Compilador:
             return f"({a[0]} {dos[f]} {a[1]})"
         una = {"%int": "((int32_t)%s)", "%uns": "((uint32_t)%s)", "%float": "((double)%s)", "%addr": "((void *)&%s)",
                "%size": "((int32_t)sizeof(%s))", "%bitnot": "(~%s)", "%sqrt": "__builtin_sqrt(%s)",
-               "%abs": "__builtin_fabs(%s)", "%ceros": "((int32_t)__builtin_ctzll(%s))"}
+               "%abs": "__builtin_fabs(%s)", "%ceros": "((int32_t)__builtin_ctzll(%s))",
+               "%bits": "((int32_t)__builtin_popcountll(%s))"}
         if f in una:
             return una[f] % a[0]
         if f == "%si":                       # extensión: condición ? a : b

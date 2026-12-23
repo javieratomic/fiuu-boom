@@ -739,8 +739,10 @@ dcl-proc pintaCamino;
     teDirecto = *off;
     copia(%addr(g) + G_REC * 8 : %addr(rec4) : 32);
     if hay;
-      aristasRelleno();
-      rayasFinas();
+      if not caAristas();
+        aristasRelleno();
+        rayasFinas();
+      endif;
       empiezaFilas();
       rasteriza(rellena = 2 : 1);
       acabaFilas();
@@ -1083,9 +1085,11 @@ dcl-proc contenido;
   dcl-s seguidas int(10) inz(0);   // trazos y rellenos sencillos
   dcl-s vez    int(20) inz(65536); // desde donde probar con menudo()
   dcl-s enTex  ind inz(*off);
+  dcl-s largo  int(20) inz(CA_MIN);
   suelo = nivel;
   ocIni = oculto;
   nCam = 0;
+  taSigue = 0;
   if prof = 0;
     meAdelanta(pBuf : tam);
   endif;
@@ -1186,6 +1190,7 @@ dcl-proc contenido;
         endif;
       endif;
       nCam = 0;
+      largo = CA_MIN;
 
     // --- estado
     elseif cl = c_q;
@@ -1371,6 +1376,12 @@ dcl-proc contenido;
     lista = -1;
     if pos >= vez and nCam = 0 and corte = 0 and not enTex and reEstado = 0 and not apuntando;
       vez = menudo(pBuf : tam : pos : recursos : suelo);
+    endif;
+    if nCam >= largo and not apuntando;              // un camino larguisimo: lo que falta, entre todos (camino.rpgle)
+      largo = caLee(pBuf : tam : pos);
+    endif;
+    if reEstado = 2 and pos >= taSigue and nCam = 0 and corte = 0;    // muchos recortes seguidos (tandas.rpgle)
+      taLee(pBuf : tam : pos);
     endif;
   enddo;
   if prof = 0 and meHay > 0;

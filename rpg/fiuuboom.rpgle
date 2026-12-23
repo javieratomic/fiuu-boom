@@ -25,11 +25,14 @@ ctl-opt main(main);
 /copy operadores.rpgle
 /copy grafico.rpgle
 /copy raster.rpgle
+/copy finas.rpgle
 /copy recortes.rpgle
 /copy guiones.rpgle
 /copy lienzo.rpgle
 /copy pinta.rpgle
 /copy tintas.rpgle
+/copy camino.rpgle
+/copy tandas.rpgle
 /copy color.rpgle
 /copy sombra.rpgle
 /copy malla.rpgle
