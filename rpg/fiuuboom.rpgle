@@ -26,6 +26,10 @@ ctl-opt main(main);
 /copy fuentes.rpgle
 /copy texto.rpgle
 /copy masa.rpgle
+/copy reparto.rpgle
+/copy capas.rpgle
+/copy grupos.rpgle
+/copy teselas.rpgle
 /copy pagina.rpgle
 
 dcl-s linea char(1) dim(4096);

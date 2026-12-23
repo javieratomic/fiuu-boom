@@ -25,15 +25,21 @@ TODOS = ["fractal", "gigapixel", "abismo", "malla", "infinito:1", "infinito:9823
          "oraculo", "firmamento", "enigma", "guiones", "ovillo", "cebolla", "helipuerto"]
 
 
+def lado(m, s):
+    """La página de babel está hecha a la medida del lado de su ronda (992 o 1008): a otro, no casa con su respuesta."""
+    import generar
+    return generar.lado_de(s) if m == "babel" else LADO
+
+
 def respuesta(m, pag, s, calcula=True):
     """La respuesta de la arena (0-255), o None si ese monstruo no tiene (malla y abismo)."""
-    f = os.path.join(MON, f"ref_{m}_{pag}_{s}.npy")
+    f = os.path.join(MON, f"ref_{m}_{pag}_{s}{'_%d' % lado(m, s) if m == 'babel' else ''}.npy")
     if os.path.exists(f):
         return np.load(f)
     if not calcula or m in ("malla", "abismo"):
         return None
     import referencia as r
-    r.N = LADO
+    r.N = lado(m, s)
     t = time.time()
     a = {"babel": lambda: r.ref_babel(pag == 2, True, semilla=s), "oraculo": lambda: r.ref_oraculo(semilla=s),
          "firmamento": lambda: r.ref_firmamento(s), "enigma": lambda: r.ref_enigma(semilla=s),
@@ -46,13 +52,13 @@ def respuesta(m, pag, s, calcula=True):
     return a
 
 
-def dibuja(exe, m, pag, limite):
+def dibuja(exe, m, pag, limite, px=LADO):
     pre = os.path.join(p.TMP, m)
     sal = f"{pre}_p{pag}.ppm"
     if os.path.exists(sal):
         os.remove(sal)
     try:
-        r = subprocess.run([exe, os.path.join(MON, f"singularidad_{m}.pdf"), str(LADO), pre, str(pag)], capture_output=True,
+        r = subprocess.run([exe, os.path.join(MON, f"singularidad_{m}.pdf"), str(px), pre, str(pag)], capture_output=True,
                            timeout=limite)
     except subprocess.TimeoutExpired:
         return None, None, f"no termina en {limite} s"
@@ -81,7 +87,7 @@ if __name__ == "__main__":
         pag = int(pag or 1)
         ts, img, err = [], None, ""
         for _ in range(a.pasadas):
-            t, img, err = dibuja(a.exe, m, pag, int(os.environ.get("LIMITE", 90)))
+            t, img, err = dibuja(a.exe, m, pag, int(os.environ.get("LIMITE", 90)), lado(m, a.semilla))
             if img is None:
                 break
             ts.append(t)

@@ -760,6 +760,10 @@ dcl-proc rasteriza;
   dcl-s tanda int(20);
   dcl-s cruces float(8) inz(0);
   dcl-s guarda pointer;
+  if apuntando;                  // letras y demas: el patron no se puede apuntar
+    noApto = *on;
+    return;
+  endif;
   y0 = %int(entre(cSuelo(ariY0) : g(G_REC + 2) : g(G_REC + 4)));
   y1 = %int(entre(cTecho(ariY1) : g(G_REC + 2) : g(G_REC + 4)));
   if accion = 2;

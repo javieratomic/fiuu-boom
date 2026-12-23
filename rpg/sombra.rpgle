@@ -402,7 +402,7 @@ dcl-proc sombraHilos;
   dcl-s i     int(10);
   dcl-s n     int(10);
   dcl-s hay   int(10) inz(0);
-  if shTipo <> 1 or shHayCaja or shHayFondo or (shEsp <> E_RGB and shEsp <> E_GRIS) or fuAlfa <> 1
+  if apuntando or shTipo <> 1 or shHayCaja or shHayFondo or (shEsp <> E_RGB and shEsp <> E_GRIS) or fuAlfa <> 1
      or g(G_FUSION) <> 0 or capaKo or oculto > 0 or pRecorte(nivel) <> *null or pSuave(nivel) <> *null;
     return *off;
   endif;
