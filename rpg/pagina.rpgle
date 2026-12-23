@@ -564,6 +564,11 @@ dcl-proc pintaCamino;
   if oculto > 0 or nCam = 0;
     return;
   endif;
+  if reEstado > 0;
+    if rePinta(rellena : traza);
+      return;
+    endif;
+  endif;
   if rellena > 0;
     if ponFuente(G_RELL : recursos : prof);
       aristasRelleno();
@@ -833,6 +838,12 @@ dcl-proc contenido;
       endfor;
     endif;
 
+    if reEstado > 0;               // recortes seguidos sin aplicar todavia (recortes.rpgle)
+      if not reNeutro(cl);
+        reCierra();
+      endif;
+    endif;
+
     // --- caminos
     if cl = c_m and nNum >= 2;
       punto(num(nNum - 1) : num(nNum) : 1);
@@ -870,7 +881,9 @@ dcl-proc contenido;
       endif;
       if corte > 0;
         aristasRelleno();
-        recorta(corte = 2);
+        if not reRecorta(corte = 2);
+          recorta(corte = 2);
+        endif;
         corte = 0;
       endif;
       nCam = 0;
@@ -1056,6 +1069,7 @@ dcl-proc contenido;
     caIni = 0;
     lista = -1;
   enddo;
+  reCierra();
   dow nivel > suelo;
     desapila();
   enddo;

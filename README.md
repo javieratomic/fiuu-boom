@@ -52,7 +52,7 @@ intérprete general. No mira nombres, semillas ni ficheros concretos.
 ```sh
 sh compila.sh                       # Mac con Apple Silicon y las herramientas de Xcode; o Windows con Zig 0.15.2
 git clone https://github.com/devruso-php-caca/pdf-arena
-python pruebas.py forma             # también: funciones, semillas y roto. Necesita numpy
+python pruebas.py forma             # también: funciones, semillas, recortes y roto. Necesita numpy
 python conforme.py                  # las 56 pruebas de conformidad de la arena
 python reales.py                    # los PDF reales de pdf.js, contra PDFium (pide pypdfium2)
 python medir.py 5 12345 "Fiuu-Boom=bin/fiuuboom"
