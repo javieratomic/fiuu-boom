@@ -9,7 +9,7 @@ dcl-c E_CMYK   -4;
 dcl-c E_PATRON -5;
 dcl-c E_NADA   -1;
 
-dcl-s lote    int(10) inz(TANDA);         // cuantos valores de cada bloque importan (1 al poner un color)
+dcl-s lote    int(10) inz(TANDA);         // cuantos valores de cada bloque importan (1 al poner un color); solo del hilo principal
 
 dcl-c MAXCACHE 64;
 dcl-s fnPos   int(20) dim(MAXCACHE);      // funciones ya preparadas: programa o tabla
@@ -58,6 +58,7 @@ dcl-proc fnPostScript;
   dcl-s s     int(10);
   dcl-s i     int(10);
   dcl-s n     int(10);
+  dcl-s bien  ind;
   s = fnSitio(fn : nueva);
   if nueva;
     datos = leeStream(fn : tam);
@@ -82,15 +83,15 @@ dcl-proc fnPostScript;
   for i = 1 to MAXPILA;
     idx(i) = i;
   endfor;
+  psN = lote;
   for i = 1 to nIn;
     tip(i) = TV_REAL;
-    copia(pPilaPs + (i - 1) * BYTESV : pIn + (i - 1) * BYTESV : BYTESV);
-    if lote < TANDA;                    // el programa va siempre por tandas enteras
-      repite(pPilaPs + (i - 1) * BYTESV);
-    endif;
+    copia(pPilaPs + (i - 1) * BYTESV : pIn + (i - 1) * BYTESV : lote * 8);
   endfor;
   n = nIn;
-  if not psEjecuta(pPilaPs : %addr(idx) : %addr(tip) : n : 1 : nOps + 1);
+  bien = psEjecuta(pPilaPs : %addr(idx) : %addr(tip) : n : 1 : nOps + 1);
+  psN = TANDA;
+  if not bien;
     return 0;
   endif;
   if n < nOut;
@@ -98,20 +99,9 @@ dcl-proc fnPostScript;
     return 0;
   endif;
   for i = 1 to nOut;
-    copia(pOut + (i - 1) * BYTESV : hueco(pPilaPs : %addr(idx) : n - nOut + i) : BYTESV);
+    copia(pOut + (i - 1) * BYTESV : hueco(pPilaPs : %addr(idx) : n - nOut + i) : lote * 8);
   endfor;
   return nOut;
-end-proc;
-
-dcl-proc repite;                        // el primer valor, en toda la tanda
-  dcl-pi *n;
-    p pointer value;
-  end-pi;
-  dcl-s v float(8) dim(TANDA) based(p);
-  dcl-s i int(10);
-  for i = 2 to TANDA;
-    v(i) = v(1);
-  endfor;
 end-proc;
 
 dcl-proc fnMuestras;
@@ -131,6 +121,8 @@ dcl-proc fnMuestras;
   dcl-s tam   float(8) dim(8);
   dcl-s cod   float(8) dim(16);
   dcl-s dec   float(8) dim(64);
+  dcl-s lado  int(10) dim(8);
+  dcl-s ac    float(8) dim(32);
   dcl-s pT    pointer;
   dcl-s t     float(4) dim(1) based(pT);
   dcl-s datos pointer;
@@ -162,7 +154,8 @@ dcl-proc fnMuestras;
       falla('funcion de muestras mal escrita');
       return 0;
     endif;
-    total *= %int(tam(k));
+    lado(k) = %int(tam(k));
+    total *= lado(k);
     cod(2 * k - 1) = 0;
     cod(2 * k) = tam(k) - 1;
     if total > 50000000;
@@ -230,26 +223,30 @@ dcl-proc fnMuestras;
       f(k) = x - e(k);
     endfor;
     for c = 1 to nOut;
-      x = 0;
-      for j = 0 to %shl(1 : nIn) - 1;
-        peso = 1;
-        paso = 1;
-        donde = 0;
-        for k = 1 to nIn;
-          if %bitand(%shr(j : k - 1) : 1) = 1;
-            peso = peso * f(k);
-            donde += paso * %min(e(k) + 1 : %int(tam(k)) - 1);
-          else;
-            peso = peso * (1 - f(k));
-            donde += paso * e(k);
-          endif;
-          paso *= %int(tam(k));
-        endfor;
-        if peso > 0;
-          x += peso * t(donde * nOut + c);
+      ac(c) = 0;
+    endfor;
+    for j = 0 to %shl(1 : nIn) - 1;
+      peso = 1;
+      paso = 1;
+      donde = 0;
+      for k = 1 to nIn;
+        if %bitand(%shr(j : k - 1) : 1) = 1;
+          peso = peso * f(k);
+          donde += paso * %min(e(k) + 1 : lado(k) - 1);
+        else;
+          peso = peso * (1 - f(k));
+          donde += paso * e(k);
         endif;
+        paso *= lado(k);
       endfor;
-      sal((c - 1) * TANDA + i) = dec(2 * c - 1) + x * (dec(2 * c) - dec(2 * c - 1));
+      if peso > 0;
+        for c = 1 to nOut;
+          ac(c) = ac(c) + peso * t(donde * nOut + c);
+        endfor;
+      endif;
+    endfor;
+    for c = 1 to nOut;
+      sal((c - 1) * TANDA + i) = dec(2 * c - 1) + ac(c) * (dec(2 * c) - dec(2 * c - 1));
     endfor;
   endfor;
   return nOut;
@@ -556,6 +553,32 @@ dcl-proc gammaSrgb;
   return %min(1.055 * cPotencia(x : 1 / 2.4) - 0.055 : 1);
 end-proc;
 
+// La misma curva, de una tabla de 4096 tramos rectos: el error no llega a la centesima de nivel
+dcl-s gaTab   float(8) dim(4098);
+dcl-s gaHay   ind;
+
+dcl-proc gammaPrepara;
+  dcl-s i int(10);
+  if gaHay;
+    return;
+  endif;
+  for i = 0 to 4097;
+    gaTab(i + 1) = gammaSrgb(i / 4096.0);
+  endfor;
+  gaHay = *on;
+end-proc;
+
+dcl-proc gammaTabla inline;
+  dcl-pi *n float(8);
+    x float(8) value;
+  end-pi;
+  dcl-s i int(10);
+  x = %min(%max(x : 0) : 1) * 4096;     // en este orden, un NaN queda en 0
+  i = %int(x);
+  x = x - i;
+  return gaTab(i + 1) + x * (gaTab(i + 2) - gaTab(i + 1));
+end-proc;
+
 // Lote de colores de un espacio, a rgb entre 0 y 1
 dcl-proc aRgb;
   dcl-pi *n ind;
@@ -675,6 +698,9 @@ dcl-proc aRgb;
   return bien;
 end-proc;
 
+dcl-s caDic   int(20);                  // el espacio (mas 1) del que son las tablas de sus gammas
+dcl-s caTab   float(8) dim(768);
+
 dcl-proc calRgb;
   dcl-pi *n;
     dic  int(20) value;
@@ -692,6 +718,7 @@ dcl-proc calRgb;
   dcl-s x   float(8);
   dcl-s y   float(8);
   dcl-s z   float(8);
+  dcl-s u   float(8);
   for k = 1 to 3;
     w(k) = 1;
     gam(k) = 1;
@@ -702,20 +729,52 @@ dcl-proc calRgb;
   numeros(dato(dic : '/WhitePoint') : %addr(w) : 3);
   numeros(dato(dic : '/Gamma') : %addr(gam) : 3);
   numeros(dato(dic : '/Matrix') : %addr(m) : 9);
-  for i = 1 to lote;
+  if lote = 1;                          // un color suelto: sin tablas
     for k = 1 to 3;
-      c(k) = entre(ent((k - 1) * TANDA + i) : 0 : 1);
+      c(k) = entre(ent((k - 1) * TANDA + 1) : 0 : 1);
       if gam(k) <> 1;
         c(k) = cPotencia(c(k) : gam(k));
+      endif;
+    endfor;
+    x = (m(1) * c(1) + m(4) * c(2) + m(7) * c(3)) / %max(w(1) : 0.01) * 0.95047;
+    y = (m(2) * c(1) + m(5) * c(2) + m(8) * c(3)) / %max(w(2) : 0.01);
+    z = (m(3) * c(1) + m(6) * c(2) + m(9) * c(3)) / %max(w(3) : 0.01) * 1.08883;
+    sal(1) = gammaSrgb(3.2404542 * x - 1.5371385 * y - 0.4985314 * z);
+    sal(TANDA + 1) = gammaSrgb(-0.9692660 * x + 1.8760108 * y + 0.0415560 * z);
+    sal(2 * TANDA + 1) = gammaSrgb(0.0556434 * x - 0.2040259 * y + 1.0572252 * z);
+    return;
+  endif;
+  gammaPrepara();
+  // las muestras de 8 bits caen justo en los valores de la tabla
+  if caDic <> dic + 1;
+    for k = 1 to 3;
+      for i = 0 to 255;
+        caTab((k - 1) * 256 + i + 1) = i / 255.0;
+        if gam(k) <> 1;
+          caTab((k - 1) * 256 + i + 1) = cPotencia(i / 255.0 : gam(k));
+        endif;
+      endfor;
+    endfor;
+    caDic = dic + 1;
+  endif;
+  for i = 1 to lote;
+    for k = 1 to 3;
+      u = entre(ent((k - 1) * TANDA + i) : 0 : 1);
+      if %int(u * 255 + 0.5) / 255.0 = u;
+        c(k) = caTab((k - 1) * 256 + %int(u * 255 + 0.5) + 1);
+      elseif gam(k) <> 1;
+        c(k) = cPotencia(u : gam(k));
+      else;
+        c(k) = u;
       endif;
     endfor;
     // el blanco del espacio se lleva al de sRGB
     x = (m(1) * c(1) + m(4) * c(2) + m(7) * c(3)) / %max(w(1) : 0.01) * 0.95047;
     y = (m(2) * c(1) + m(5) * c(2) + m(8) * c(3)) / %max(w(2) : 0.01);
     z = (m(3) * c(1) + m(6) * c(2) + m(9) * c(3)) / %max(w(3) : 0.01) * 1.08883;
-    sal(i) = gammaSrgb(3.2404542 * x - 1.5371385 * y - 0.4985314 * z);
-    sal(TANDA + i) = gammaSrgb(-0.9692660 * x + 1.8760108 * y + 0.0415560 * z);
-    sal(2 * TANDA + i) = gammaSrgb(0.0556434 * x - 0.2040259 * y + 1.0572252 * z);
+    sal(i) = gammaTabla(3.2404542 * x - 1.5371385 * y - 0.4985314 * z);
+    sal(TANDA + i) = gammaTabla(-0.9692660 * x + 1.8760108 * y + 0.0415560 * z);
+    sal(2 * TANDA + i) = gammaTabla(0.0556434 * x - 0.2040259 * y + 1.0572252 * z);
   endfor;
 end-proc;
 

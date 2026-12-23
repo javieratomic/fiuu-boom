@@ -26,6 +26,15 @@ dcl-s cierre   int(20) dim(16);
 dcl-s sigTanda int(20);
 dcl-s numPix   int(20);
 
+// Los ultimos ejes de colores calculados: funcion (mas 1), espacio y dominio
+dcl-c MAXEJES 16;
+dcl-s ejFn    int(20) dim(MAXEJES);
+dcl-s ejEsp   int(20) dim(MAXEJES);
+dcl-s ejA     float(8) dim(MAXEJES);
+dcl-s ejB     float(8) dim(MAXEJES);
+dcl-s pEjes   pointer;
+dcl-s ejToca  int(10);
+
 // Deja listo un sombreado. pM: matriz de su espacio a pixeles.
 dcl-proc sombraPrepara;
   dcl-pi *n ind;
@@ -105,6 +114,12 @@ dcl-proc sombraPrepara;
   endif;
   shAntes = esVerdad(elemento(dato(sh : '/Extend') : 1) : *off);
   shDespues = esVerdad(elemento(dato(sh : '/Extend') : 2) : *off);
+  for k = 1 to MAXEJES;                 // la misma pagina suele repetir unos pocos
+    if ejFn(k) = shFn + 1 and ejEsp(k) = shEsp and ejA(k) = shDom(1) and ejB(k) = shDom(2);
+      copia(pTabla : pEjes + (k - 1) * 3 * BYTESV : 3 * BYTESV);
+      return *on;
+    endif;
+  endfor;
   for i = 1 to TANDA;
     t(i) = shDom(1) + (i - 1) / 1023.0 * (shDom(2) - shDom(1));
   endfor;
@@ -113,7 +128,21 @@ dcl-proc sombraPrepara;
     falla('la funcion del sombreado no da todos los colores');
     return *off;
   endif;
-  return aRgb(shEsp : pLote + BYTESV : pTabla : 0);
+  if not aRgb(shEsp : pLote + BYTESV : pTabla : 0);
+    return *off;
+  endif;
+  if pEjes = *null;
+    pEjes = reserva(MAXEJES * 3 * BYTESV);
+  endif;
+  if pEjes <> *null and pError = *null;
+    ejToca = %rem(ejToca : MAXEJES) + 1;
+    ejFn(ejToca) = shFn + 1;
+    ejEsp(ejToca) = shEsp;
+    ejA(ejToca) = shDom(1);
+    ejB(ejToca) = shDom(2);
+    copia(pEjes + (ejToca - 1) * 3 * BYTESV : pTabla : 3 * BYTESV);
+  endif;
+  return *on;
 end-proc;
 
 dcl-proc copiaColor;
