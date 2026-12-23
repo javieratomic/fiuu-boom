@@ -329,6 +329,31 @@ dcl-proc enHilos;
   endfor;
 end-proc;
 
+// Es un stream grande con solo /FlateDecode y sin cifrar? Deja en parms sus parametros
+dcl-proc soloFlate;
+  dcl-pi *n ind;
+    dic   int(20) value;
+    tam   int(20) value;
+    parms int(20);
+  end-pi;
+  dcl-s f int(20);
+  if tam < FP_MIN or ciStm <> CI_NADA;
+    return *off;
+  endif;
+  f = dato(dic : '/Filter');
+  parms = dato(dic : '/DecodeParms');
+  if esLista(f);
+    if elemento(f : 2) >= 0;
+      return *off;
+    endif;
+    f = elemento(f : 1);
+  endif;
+  if esLista(parms);
+    parms = elemento(parms : 1);
+  endif;
+  return esNombre(f : '/FlateDecode');
+end-proc;
+
 // Un stream grande con solo /FlateDecode y sin cifrar, directamente desde el fichero. *null si no es el caso
 dcl-proc streamHilos;
   dcl-pi *n pointer;
@@ -337,25 +362,10 @@ dcl-proc streamHilos;
     tam int(20);             // entra lo que ocupa; sale lo descomprimido, si va bien
     hueco1 int(20) value;   // bytes libres delante
   end-pi;
-  dcl-s f int(20);
   dcl-s d int(20);
   dcl-s p pointer;
   dcl-s n int(20);
-  if tam < FP_MIN or ciStm <> CI_NADA;
-    return *null;
-  endif;
-  f = dato(dic : '/Filter');
-  d = dato(dic : '/DecodeParms');
-  if esLista(f);
-    if elemento(f : 2) >= 0;
-      return *null;
-    endif;
-    f = elemento(f : 1);
-  endif;
-  if esLista(d);
-    d = elemento(d : 1);
-  endif;
-  if not esNombre(f : '/FlateDecode');
+  if not soloFlate(dic : tam : d);
     return *null;
   endif;
   p = descomprimeHilos(pPdf + ini : tam : n : hueco1);

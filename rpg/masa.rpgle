@@ -52,6 +52,10 @@ dcl-s msDesde  int(20);          // donde empieza el siguiente, o -1 si no se sa
 dcl-s msHasta  int(20);          // donde acaba lo que encaja
 dcl-s msPara   ind;              // detras de msHasta hay algo que no se entiende
 dcl-s msAviso  int(20) dim(16);
+dcl-s msTubo   ind;              // el contenido se esta descomprimiendo aun (flatepar.rpgle): msTam es lo que hay
+dcl-s msAcabado ind;             // y ya no va a crecer
+dcl-s msEnObra int(10);          // hilos leyendo o pintando
+dcl-s msFilas  pointer;          // una fila de cobertura por hilo
 dcl-s msBuf    pointer;
 dcl-s msTam    int(20);
 dcl-s msTrazos ind;            // se admiten trazos
@@ -384,9 +388,9 @@ dcl-proc msLee;
   dcl-s mal  uns(3);
   dcl-s w    uns(20);
   pB = msBuf;
-  n = msTam;
   i = msIni(c);
   hasta = msFin(c);
+  n = %min(msTam : hasta + MS_TROZO);  // siempre igual, aunque el contenido aun este saliendo
   msLlega(c) = i;
   t = c - 1;
   pF = msFigs + t * MS_FIGS;
@@ -752,6 +756,47 @@ dcl-proc msPar;
   endif;
 end-proc;
 
+// Lo que tapa una figura menor que un pixel en los cuatro que puede tocar, sin saltos: lo que sale 0 no cambia nada.
+// En pD, lo que deja pasar el hilo desde el primero.
+dcl-proc msCuatro inline;
+  dcl-pi *n;
+    pD  pointer value;
+    pR  pointer value;           // el recorte, o *null
+    c00 float(8) value;
+    c01 float(8) value;
+    c10 float(8) value;
+    c11 float(8) value;
+    al  float(8) value;
+  end-pi;
+  dcl-s d float(4) dim(1) based(pD);
+  dcl-s rec uns(3) dim(1) based(pR);
+  dcl-s f float(4) dim(4);
+  dcl-s v float(4) dim(4);
+  dcl-s i int(10);
+  if pR <> *null;
+    c00 = c00 * rec(1) / 255;
+    c01 = c01 * rec(2) / 255;
+    c10 = c10 * rec(ancho + 1) / 255;
+    c11 = c11 * rec(ancho + 2) / 255;
+  endif;
+  f(1) = c00 * al;
+  f(2) = c01 * al;
+  f(3) = c10 * al;
+  f(4) = c11 * al;
+  v(1) = d(1);
+  v(2) = d(2);
+  v(3) = d(ancho + 1);
+  v(4) = d(ancho + 2);
+  for i = 1 to 4;
+    v(i) = v(i) * (1 - f(i));
+    v(i) = %si(v(i) < 1e-20 : 0 : v(i));
+  endfor;
+  d(1) = v(1);
+  d(2) = v(2);
+  d(ancho + 1) = v(3);
+  d(ancho + 2) = v(4);
+end-proc;
+
 // Un punto o un tramo muy corto, con todos sus pixeles entre las columnas rA y rB?
 dcl-proc msChico;
   dcl-pi *n ind;
@@ -828,6 +873,8 @@ dcl-proc msPinta;
   dcl-s fin  float(8);
   dcl-s c0   float(8);
   dcl-s c1   float(8);
+  dcl-s cuatro ind;                  // se puede con msCuatro
+  dcl-s pR   pointer;
   t = c - 1;
   pF = msFigs + t * MS_FIGS;
   pP = msPuntos + t * MS_PUNTOS * 16;
@@ -840,6 +887,8 @@ dcl-proc msPinta;
   lMax = %int(g(G_REC + 4)) * SUB;
   cA = ancho;
   cB = 0;
+  cuatro = not directo;
+  pR = pRecorte(nivel);
   for i = 1 to nF;
     f = fig(i);
     if f = MF_CAJA;
@@ -848,6 +897,18 @@ dcl-proc msPinta;
       a = p(1);
       b = p(3);
       pP = pP + 32;
+      y = %shr(sA : 4);
+      if cuatro and sA >= lMin and sB <= (y + 2) * SUB and (y + 2) * SUB <= lMax and a >= rA and b < rB - 1
+         and %int(b) - %int(a) <= 1;
+        x = %min(b : %int(a) + 1);
+        s = %min(sB : (y + 1) * SUB);
+        t = y;
+        t = t * ancho + %int(a);
+        fila0 = %min(fila0 : y);
+        fila1 = %max(fila1 : %min(y + 1 : alto - 1));
+        msCuatro(pT + t * 4 : %si(pR = *null : pR : pR + t) : (s - sA) * (x - a) : (s - sA) * (b - x) : (sB - s) * (x - a) : (sB - s) * (b - x) : al);
+        iter;
+      endif;
       dow sA < sB;
         y = %div(sA : SUB);
         s = %min(sB : (y + 1) * SUB);
@@ -1149,14 +1210,23 @@ dcl-proc msCoge;                 // siguiente trozo, o 0
   return c;
 end-proc;
 
-// Siguiente trozo que leer, o 0 si no lo hay o no hay hueco. Con msCierre echado.
+// Siguiente trozo que leer, o 0 si no lo hay (aun) o no hay hueco. Con msCierre echado.
 dcl-proc msToma;
   dcl-pi *n int(10);
   end-pi;
   dcl-s h int(10);
   dcl-s q int(20);
   h = %rem(msLeidos + 1 : msHuecos) + 1;
-  if msPara or msDesde < 0 or msDesde >= msTam or msEstado(h) <> 0;
+  if msPara or msDesde < 0 or msEstado(h) <> 0;
+    return 0;
+  endif;
+  if not msAcabado and msDesde + 2 * MS_TROZO + MS_HOLGURA >= msTam;
+    msTam = fpHueco + fpAsoma(msAcabado);
+    if not msAcabado and msDesde + 2 * MS_TROZO + MS_HOLGURA >= msTam;
+      return 0;                        // los trozos se cortan igual que con todo el contenido delante
+    endif;
+  endif;
+  if msDesde >= msTam;
     return 0;
   endif;
   msLeidos += 1;
@@ -1195,63 +1265,84 @@ dcl-proc msEncaja;
   enddo;
 end-proc;
 
+// La primera vez que se usa la parte de msDejan del hilo h: todo pasa
+dcl-proc msEstrena;
+  dcl-pi *n;
+    h int(10) value;
+  end-pi;
+  dcl-s pT pointer;
+  dcl-s d  float(4) dim(1) based(pT);
+  dcl-s t  int(20);
+  if msNuevo(h);
+    t = h - 1;
+    pT = msDejan + t * msPix * 4;
+    for t = 1 to msPix;
+      d(t) = 1;
+    endfor;
+    msNuevo(h) = *off;
+  endif;
+end-proc;
+
+// Hace una cosa: pinta un trozo ya leido o lee otro. Devuelve 1; 0 si ahora no hay nada que hacer, o -1 si ya se ha
+// acabado. Con espera, solo -1 o 1. h: numero del hilo.
+dcl-proc msHaz;
+  dcl-pi *n int(10);
+    h      int(10) value;
+    espera ind value;
+  end-pi;
+  dcl-s c  int(10);
+  dcl-s t  int(20);
+  dcl-s pT pointer;
+  if h > msHilos;
+    return 0;
+  endif;
+  cierreEcha(%addr(msCierre));
+  dow *on;
+    if msPintados < msValen;
+      msPintados += 1;
+      msEnObra += 1;
+      c = %rem(msPintados : msHuecos) + 1;
+      cierreQuita(%addr(msCierre));
+      t = h - 1;
+      pT = msDejan + t * msPix * 4;
+      msEstrena(h);
+      msPinta(c : pT : msFilas + t * (ancho + 16) * 4 : *off : msY0(h) : msY1(h));
+      cierreEcha(%addr(msCierre));
+      msEstado(c) = 0;
+      leave;
+    endif;
+    c = msToma();
+    if c > 0;
+      msEnObra += 1;
+      cierreQuita(%addr(msCierre));
+      msLee(%rem(c : msHuecos) + 1);
+      cierreEcha(%addr(msCierre));
+      msEncaja(c);
+      leave;
+    endif;
+    if msEnObra = 0 and (msPara or msAcabado and msDesde >= msTam);   // ni queda ni va a quedar nada que pintar
+      hiloAvisaTodos(%addr(msAviso));
+      cierreQuita(%addr(msCierre));
+      return -1;
+    elseif not espera;
+      cierreQuita(%addr(msCierre));
+      return 0;
+    endif;
+    hiloEspera(%addr(msAviso) : %addr(msCierre));
+  enddo;
+  msEnObra -= 1;
+  hiloAvisaTodos(%addr(msAviso));
+  cierreQuita(%addr(msCierre));
+  return 1;
+end-proc;
+
 dcl-proc msObrero;
   dcl-pi *n pointer;
     arg pointer value;
   end-pi;
   dcl-s h  int(10) based(arg);
-  dcl-s c  int(10);
-  dcl-s t  int(20);
-  dcl-s i  int(20);
-  dcl-s pT pointer;
-  dcl-s d  float(4) dim(1) based(pT);
-  dcl-s pC pointer;
-  dcl-s y0 int(10);
-  dcl-s y1 int(10);
-  t = h - 1;
-  pT = msDejan + t * msPix * 4;
-  if msNuevo(h);
-    for i = 1 to msPix;
-      d(i) = 1;
-    endfor;
-    msNuevo(h) = *off;
-  endif;
-  pC = reservaCeros(ancho + 2 : 4);
-  if pC = *null;
-    return *null;                // si no puede ninguno, no se avanza y sigue el interprete general
-  endif;
-  y0 = alto;
-  y1 = -1;
-  cierreEcha(%addr(msCierre));
-  dow *on;
-    if msPintados < msValen;
-      msPintados += 1;
-      c = %rem(msPintados : msHuecos) + 1;
-      cierreQuita(%addr(msCierre));
-      msPinta(c : pT : pC : *off : y0 : y1);
-      cierreEcha(%addr(msCierre));
-      msEstado(c) = 0;
-      hiloAvisaTodos(%addr(msAviso));
-      iter;
-    endif;
-    c = msToma();
-    if c > 0;
-      cierreQuita(%addr(msCierre));
-      msLee(%rem(c : msHuecos) + 1);
-      cierreEcha(%addr(msCierre));
-      msEncaja(c);
-      hiloAvisaTodos(%addr(msAviso));
-      iter;
-    endif;
-    if msPara or msValen = msLeidos;   // ni queda ni va a quedar nada que pintar
-      leave;
-    endif;
-    hiloEspera(%addr(msAviso) : %addr(msCierre));
+  dow msHaz(h : *on) > 0;
   enddo;
-  cierreQuita(%addr(msCierre));
-  msY0(h) = y0;
-  msY1(h) = y1;
-  libera(pC);
   return *null;
 end-proc;
 
@@ -1446,10 +1537,17 @@ dcl-proc masa;
   fuB = g(base + 3);
   fuAlfa = g(base + C_ALFA);
   msBuf = pBuf;
-  msTam = tam;
+  msTubo = fpVivo and pBuf = fpTodo;
 
   liCaja();
-  dow sigue1 and pos < tam;
+  dow sigue1 and (pos < tam or msTubo);
+    if msTubo and tam - pos <= 3 * MS_TROZO;
+      tam = fpHueco + fpEspera(pos - fpHueco + 3 * MS_TROZO + 1);
+      if pos >= tam;
+        leave;
+      endif;
+    endif;
+    msTam = tam;
     if paso > MS_TROZO and tam - pos > 2 * MS_TROZO and msReserva();
       msReparte(pos);
       return;
@@ -1476,6 +1574,11 @@ dcl-proc msReparte;
     msY0(i) = alto;
     msY1(i) = -1;
   endfor;
+  msFilas = reservaCeros(msHilos : (ancho + 16) * 4);
+  if msFilas = *null;
+    return;                            // sigue el interprete general
+  endif;
+  cierreEcha(%addr(msCierre));         // algun hilo puede estar mirando si aun queda algo de la vez anterior
   msHuecos = %min(4 * msHilos : MS_TROZOS);
   for i = 1 to msHuecos;
     msEstado(i) = 0;
@@ -1486,7 +1589,15 @@ dcl-proc msReparte;
   msDesde = pos;
   msHasta = pos;
   msPara = *off;
-  msLanza(*off : 1 : msHilos);
+  msEnObra = 0;
+  msAcabado = not msTubo;
+  cierreQuita(%addr(msCierre));
+  if msTubo;
+    fpPintaMasa();
+  else;
+    msLanza(*off : 1 : msHilos);
+  endif;
+  libera(msFilas);
   pos = msHasta;
   y0 = alto;
   for i = 1 to msHilos;
@@ -1494,6 +1605,7 @@ dcl-proc msReparte;
     y1 = %max(y1 : msY1(i));
   endfor;
   if y1 >= y0;
+    msEstrena(1);                      // sobre esta se juntan las demas
     msLanza(*on : y0 + 1 : y1 + 1);
   endif;
 end-proc;
