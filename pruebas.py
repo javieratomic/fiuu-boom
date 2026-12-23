@@ -293,10 +293,10 @@ def prueba_funciones(sem):
 def evalua_np(prog, x, y):
     """Lo mismo que evalua para todos los puntos a la vez y solo con reales. Las cuentas son las mismas, bit a bit."""
     st = [x, y]
-    una = {"neg": lambda a: -a, "abs": np.abs, "sqrt": lambda a: np.sqrt(np.maximum(a, 0)), "floor": np.floor, "not": lambda a: ~a,
+    una = {"cvi": np.trunc, "neg": lambda a: -a, "abs": np.abs, "sqrt": lambda a: np.sqrt(np.maximum(a, 0)), "floor": np.floor, "not": lambda a: ~a,
            "sin": lambda a: np.sin(np.fmod(a, 360) * (math.pi / 180)), "cos": lambda a: np.cos(np.fmod(a, 360) * (math.pi / 180))}
     dos = {"add": np.add, "sub": np.subtract, "mul": np.multiply, "div": np.divide, "lt": np.less, "le": np.less_equal,
-           "gt": np.greater, "ge": np.greater_equal, "eq": np.equal, "ne": np.not_equal}
+           "gt": np.greater, "ge": np.greater_equal, "eq": np.equal, "ne": np.not_equal, "mod": np.fmod}
 
     def corre(p):
         i = 0
@@ -418,6 +418,21 @@ def bucles(r):
     return p + frac + ["exch"] + frac + ["exch", 3, -1, "roll", 0.013, "mul"] + frac + [5, -2, "roll", "pop", "pop"]
 
 
+def rondas_largas(r):
+    """Rondas modulo un numero de 12 bits (casi siempre impar) en rachas largas, a veces partidas por otro modulo."""
+    p = ["cvi", "exch", "cvi"]
+    m = r.randrange(2101, 4096, 2) if r.random() < .9 else r.randrange(2100, 4096)
+    for _ in range(r.randint(32, 220)):
+        if r.random() < .01:
+            m = r.randrange(2101, 4096, 2)
+        k = r.choice([0, 1, m - 1, r.randrange(m), r.randrange(m)])
+        c = r.choice([1, 2, m - 1, r.randrange(1, m), r.randrange(1, m)])
+        f = r.choice([["dup", "dup", "mul"], ["dup", "dup", "mul"], ["dup", c, "mul"], ["dup", "dup", r.randint(1, 5), "add", "mul"]
+                      if r.random() < .05 else ["dup", c, "mul"]])
+        p += f + [k, "add", 3, -1, "roll", "add", m, "mod"]
+    return p + ["exch", 4096, "div", "exch", 4096, "div", 0.5]
+
+
 def prueba_bucles(sem):
     r = random.Random(sem)
     casos = mal = saltadas = 0
@@ -425,11 +440,16 @@ def prueba_bucles(sem):
         prog = bucles(r)
         dom = r.choice([(-2, 1, -1.5, 1.5), (-0.8, 0.4, -0.6, 0.6), (-1.7, 0.9, 0.1, 2.3)])
         L = r.choice([40, 72, 100])
+        if i % 8 == 7:
+            prog, dom = rondas_largas(r), r.choice([(0, 1000, 0, 1000), (0, 3999, 0, 50), (0, 30001, 0, 2001)])
+            L = 72                                       # con estos dominios, ningun punto cae cerca de un entero
         w, h = dom[1] - dom[0], dom[3] - dom[2]
         # la matriz del lector, invertida, no da exactamente x0 + (k + .5) * w / L: se redondea lejos de las fronteras
         x, y = np.meshgrid((np.arange(L) + .5) * (w / L) + dom[0], (L - np.arange(L) - .5) * (h / L) + dom[2])
-        x, y = np.floor(x * 1024 + 0.3717) / 1024, np.floor(y * 1024 + 0.3717) / 1024
-        redondea = ["exch", 1024, "mul", 0.3717, "add", "floor", 1024, "div"] * 2
+        redondea = []
+        if i % 8 != 7:
+            x, y = np.floor(x * 1024 + 0.3717) / 1024, np.floor(y * 1024 + 0.3717) / 1024
+            redondea = ["exch", 1024, "mul", 0.3717, "add", "floor", 1024, "div"] * 2
         x, y = x.ravel(), y.ravel()
         try:
             v = evalua_np(prog, x, y)

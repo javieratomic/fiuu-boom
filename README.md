@@ -39,6 +39,8 @@ el RPG de IBM i:
 | `rpg/texto.rpgle` | Codificaciones, CMaps, Type0, Type3 y operadores de texto |
 | `rpg/nombres.rpgle` | Nombres de glifos (generado) |
 | `rpg/ps.rpgle` | Funciones PostScript (tipo 4) |
+| `rpg/primo16.rpgle` | Rondas módulo un primo con enteros de 16 bits (Montgomery) |
+| `rpg/bucle.rpgle`, `rpg/orbita.rpgle` | Funciones PostScript con pasos repetidos: bucles, ciclos exactos y mapas cuadráticos |
 | `rpg/base.rpgle`, `rpg/sistema_*.rpgle` | Lo que se pide al sistema: biblioteca de C e hilos POSIX |
 
 Un intérprete general ejecuta cualquier función PostScript por tandas de 1024 píxeles. Además hay una **ruta rápida**:
