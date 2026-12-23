@@ -178,7 +178,8 @@ class Compilador:
         while not self.es(";"):
             if self.es("extproc"):
                 self.pide("(")
-                ext = self.sig().strip("'")
+                ptr = self.t[self.p][0] == "id"      # un puntero a procedimiento, global: llama a quien apunte
+                ext = self.sig().strip("'") + ("_*" if ptr else "")
                 self.pide(")")
             else:
                 ret = tipo_c(*self.tipo())
@@ -233,6 +234,9 @@ class Compilador:
             elif self.es("dcl-pr"):
                 n = self.sig()
                 ret, ext, ps = self.interfaz("end-pr")
+                if ext and ext.endswith("*"):
+                    self.funcs[n] = (f"(({self.firma(ret, '(*)', ps)}){ext[:-1]})", ps)
+                    continue
                 self.funcs[n] = (ext or n + "_", ps)
                 self.protos.append(self.firma(ret, ext or n + "_", ps) + ";")
             elif self.v == "dcl-proc":

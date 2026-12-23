@@ -37,6 +37,8 @@ el RPG de IBM i:
 | `rpg/cifra.rpgle` | PDF cifrados con contraseña vacía: RC4, AES-128 y AES-256 |
 | `rpg/pagina.rpgle` | Contenido de la página, formularios, grupos, máscaras suaves, mosaicos, capas opcionales y anotaciones |
 | `rpg/teselas.rpgle` | Mosaicos de mosaicos: el color de cada píxel se busca bajando por los niveles, con el color medio de las celdas diminutas |
+| `rpg/losas.rpgle` | Mosaicos corrientes: cada tesela se dibuja en un lienzo de su tamaño y se guarda por si otra cae igual en los píxeles |
+| `rpg/tiras.rpgle` | Curvas trazadas en una sola tira, en lugar de una pieza por tramo |
 | `rpg/grupos.rpgle` | Grupos de transparencia repetidos: cada uno se dibuja una vez por tamaño y se coloca con su matriz |
 | `rpg/capas.rpgle`, `rpg/reparto.rpgle` | Capas, sombreados y máscaras enteros, por filas entre hilos |
 | `rpg/grafico.rpgle` | Estado gráfico, caminos, trazos, rasterizador, recortes y modos de fusión |

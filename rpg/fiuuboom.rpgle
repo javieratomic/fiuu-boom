@@ -43,6 +43,8 @@ ctl-opt main(main);
 /copy masa.rpgle
 /copy reparto.rpgle
 /copy capas.rpgle
+/copy tiras.rpgle
+/copy losas.rpgle
 /copy grupos.rpgle
 /copy teselas.rpgle
 /copy menudo.rpgle
