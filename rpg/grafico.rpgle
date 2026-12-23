@@ -1156,7 +1156,7 @@ dcl-proc pintaFila;
   if z <= a;
     return;
   endif;
-  if fuente = F_CAPA and not capaKo;
+  if (fuente = F_CAPA or fuente = F_TESELAS) and not capaKo;
     filaDeCapa(y : a : z);
     return;
   endif;
