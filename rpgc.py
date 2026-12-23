@@ -6,7 +6,8 @@
 Diferencias con el RPG de IBM i, a propósito:
 la aritmética entera y float(4) se hace en el tipo de los operandos (como C),
 sin decimal intermedio ni comprobación de desbordamiento. Extensiones: %shl y %shr
-(desplazar bits), %si(condición : a : b), y $SO en un /copy, que vale windows o macos (variable de entorno SO).
+(desplazar bits), %si(condición : a : b), $SO en un /copy, que vale windows, linux o macos (variable de entorno SO),
+y /copy fuente.rpgle $X=valor..., que cambia $X por ese valor en lo copiado (el mismo código para dos tipos de dato).
 """
 import os
 import re
@@ -49,8 +50,8 @@ class Compilador:
         self.protos, self.globs, self.cuerpos = [], [], []
         self.firmas_previas()
 
-    def lee(self, ruta):
-        """Trocea un fuente; `/copy otro.rpgle` mete otro en su sitio."""
+    def lee(self, ruta, cambios=()):
+        """Trocea un fuente; `/copy otro.rpgle [$X=valor...]` mete otro en su sitio."""
         so = os.environ.get("SO", "windows" if os.name == "nt" else "macos")
         with open(ruta, encoding="utf-8") as f:
             lineas = f.read().split("\n")
@@ -58,9 +59,12 @@ class Compilador:
             raise ErrorRPG(f"{ruta}: falta **FREE en la primera línea")
         for n, l in enumerate(lineas[1:], 2):
             donde = f"{os.path.basename(ruta)}:{n}"
-            m = re.match(r"\s*/copy\s+(\S+)\s*$", l, re.I)
+            for a, b in cambios:
+                l = l.replace(a, b)
+            m = re.match(r"\s*/copy\s+(\S+)((?:\s+\$\w+=\S+)*)\s*$", l, re.I)
             if m:
-                self.lee(os.path.join(os.path.dirname(ruta), m.group(1).replace("$so", so).replace("$SO", so)))
+                self.lee(os.path.join(os.path.dirname(ruta), m.group(1).replace("$so", so).replace("$SO", so)),
+                         [x.split("=", 1) for x in m.group(2).split()])
                 continue
             i = 0
             while i < len(l):
