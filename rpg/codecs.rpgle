@@ -96,11 +96,24 @@ dcl-proc fFax;
     n     int(20) value;
     parms int(20) value;
   end-pi;
-  dcl-s k      int(10);
-  dcl-s col    int(20);
-  dcl-s filas  int(20);
-  dcl-s negro1 ind;
-  dcl-s alinea ind;
+  faxDescifra(e : n : %int(entre(numero(dato(parms : '/K') : 0) : -1 : 1))
+              : %int(entre(numero(dato(parms : '/Columns') : 1728) : 1 : 1000000))
+              : %int(entre(numero(dato(parms : '/Rows') : 0) : 0 : 1000000))
+              : esVerdad(dato(parms : '/BlackIs1') : *off) : esVerdad(dato(parms : '/EncodedByteAlign') : *off));
+end-proc;
+
+dcl-s faxMal ind;                       // no estaban todas las filas, o alguna venia rota
+
+dcl-proc faxDescifra;                   // lo mismo con los parametros ya leidos; bxPos queda donde acaban los datos
+  dcl-pi *n;
+    e      pointer value;
+    n      int(20) value;
+    k      int(10) value;
+    col    int(20) value;
+    filas  int(20) value;
+    negro1 ind value;
+    alinea ind value;
+  end-pi;
   dcl-s fila   int(20);
   dcl-s pRef   pointer;
   dcl-s ref    int(20) dim(1) based(pRef);
@@ -127,11 +140,6 @@ dcl-proc fFax;
     faxHay = *on;
     tablasFax();
   endif;
-  k = %int(entre(numero(dato(parms : '/K') : 0) : -1 : 1));
-  col = %int(entre(numero(dato(parms : '/Columns') : 1728) : 1 : 1000000));
-  filas = %int(entre(numero(dato(parms : '/Rows') : 0) : 0 : 1000000));
-  negro1 = esVerdad(dato(parms : '/BlackIs1') : *off);
-  alinea = esVerdad(dato(parms : '/EncodedByteAlign') : *off);
   fila = %div(col + 7 : 8);
   fEmpieza(fila * (filas + 64));
   pRef = reserva((col + 8) * 8);
@@ -294,6 +302,7 @@ dcl-proc fFax;
     pAct = pTmp;
     nRef = nAct;
   enddo;
+  faxMal = mal or y < filas;
   dow fSal <> *null and y < filas;      // lo que falte, en blanco
     for i = 1 to fila;
       fPon(255);
