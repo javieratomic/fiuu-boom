@@ -391,6 +391,9 @@ dcl-s sitDe   float(8) dim(10);  // con que se han calculado
 dcl-s pSuma   pointer;       // sumas por columna de la imagen, uns(5)
 dcl-s nSuma   int(20);
 
+dcl-s sitX0 int(10);          // pixeles que tienen sitio
+dcl-s sitX1 int(10);
+
 // Donde cae cada muestra de una fila de la pagina entera
 dcl-proc preparaSitios;
   dcl-pi *n ind;
@@ -443,7 +446,9 @@ dcl-proc preparaSitios;
     sx(x) = 0;
     sa(x) = 0;
   endfor;
-  for x = %int(entre(x0 - 2 : 0 : ancho)) to %int(entre(x1 + 2 : 0 : ancho)) - 1;
+  sitX0 = %int(entre(x0 - 2 : 0 : ancho));
+  sitX1 = %int(entre(x1 + 2 : 0 : ancho));
+  for x = sitX0 to sitX1 - 1;
     for i = 1 to nx;
       u = m * (x + (i - 0.5) / nx) + n;
       if girada;
@@ -496,6 +501,17 @@ dcl-proc filaRecta;
   endif;
   if not preparaSitios(nx : girada);
     return *off;
+  endif;
+  // la fila puede traer pixeles de mas a los lados, sin cobertura: ahi no hay imagen
+  for x = a to z - 1;
+    if x < sitX0 or x >= sitX1;
+      ponSuma(x : 1 : 0 : 0 : 0 : 1);
+    endif;
+  endfor;
+  a = %max(a : sitX0);
+  z = %min(z : sitX1);
+  if z <= a;
+    return *on;
   endif;
   for j = 1 to ny;
     cy = y + (j - 0.5) / ny;
