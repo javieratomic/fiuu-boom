@@ -4,9 +4,9 @@ Lector de PDF escrito en **RPG IV**, el lenguaje de los AS/400, para [PDF Arena]
 
 **Estado: en construcción.**
 
-- **Conformidad: 56 de 56.**
-- **PDF reales: 719 de 816** de los que juzga la arena, comparando solo con PDFium (la arena usa cuatro jueces).
-- **Monstruos: 1**, el Enigma. Los demás todavía no terminan a tiempo o dan error.
+- **Conformidad: 61 de 61** (`conforme.py` de la arena).
+- **PDF reales: 729 de 816** de los que juzga la arena, comparando solo con PDFium (la arena usa cuatro jueces).
+- **Monstruos: los 13**, y las páginas sueltas del infinito y de babel. Todos pasan los testigos de la arena que tienen.
 - Lo que sabe que no sabe dibujar da error, nunca una página a medias.
 
 ## Es RPG, con un asterisco
@@ -70,7 +70,7 @@ sh compila.sh                       # Mac con Apple Silicon y las herramientas d
 git clone https://github.com/devruso-php-caca/pdf-arena
 python pruebas.py forma             # también: funciones, bucles, semillas, recortes y roto. Necesita numpy
 python pruebas_grandes.py contenido   # también: malla, flate y roto. Las rutas por hilos contra el camino general
-python conforme.py                  # las 56 pruebas de conformidad de la arena
+python conforme.py                  # las pruebas de conformidad de la arena
 python gigantes.py                  # imágenes enormes y Flate en paralelo
 python arbol.py                    # árboles de páginas raros, hondos o rotos
 python reales.py                    # los PDF reales de pdf.js, contra PDFium (pide pypdfium2)

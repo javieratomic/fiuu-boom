@@ -2627,6 +2627,9 @@ dcl-proc meTrozo;
           bien = bien and meRellena(pC : cl = c_fast or cl = c_Bmayast or cl = c_bast);
         endif;
         if cl <> c_f and cl <> c_Fmay and cl <> c_fast;
+          if cl <> c_Smay and cl <> c_s and e(G_TRAZ + C_ALFA) < 1;
+            bien = *off;                 // relleno y trazo son un solo objeto (pintaJuntos)
+          endif;
           bien = bien and meTraza(pC);
         endif;
       endif;
