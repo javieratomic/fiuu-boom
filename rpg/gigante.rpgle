@@ -890,6 +890,7 @@ dcl-proc gzPasada;
   dcl-s hay  int(10) inz(0);
   dcl-s bien ind;
   gzSolo = n = 1;
+  cierreInicia(%addr(gzCierre) : *null);     // en macOS, uno a cero no cierra nada
   gzFallo = *off;
   gzRoto = *off;
   k = gzNr;

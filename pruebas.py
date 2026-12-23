@@ -4,7 +4,9 @@ Necesitan numpy y un clon de https://github.com/devruso-php-caca/pdf-arena en la
 por defecto, ./pdf-arena), de donde salen el generador y las respuestas calculadas.
 """
 import math
+import glob
 import os
+import re
 import random
 import subprocess
 import sys
@@ -505,10 +507,26 @@ def prueba_semillas(_):
     return n, mal, 0
 
 
+def sin_iniciar():
+    """Cerrojos y avisos que se usan sin inicializar: en Windows y Linux da igual, y en macOS no cierran nada."""
+    usados, puestos = set(), set()
+    for f in glob.glob(os.path.join(AQUI, "rpg", "*.rpgle")):
+        for m in re.finditer(r"(\w+)\(%addr\((\w+)\)(?: *: *%addr\((\w+)\))?", open(f, encoding="utf-8").read()):
+            if m[1] in ("cierreInicia", "avisoInicia"):
+                puestos.add(m[2].lower())
+            elif m[1] in ("cierreEcha", "hiloEspera", "hiloAvisaTodos"):
+                usados |= {x.lower() for x in m.groups()[1:] if x}
+    return usados - puestos
+
+
 def prueba_forma(_):
     """Estructura del PDF: tablas rotas, giros, sin comprimir, y cosas no soportadas que deben dar error."""
     f = "{ 40 div exch 40 div exch 0.25 }"
     n = mal = 0
+    if sin_iniciar():
+        print("MAL cerrojos sin iniciar:", sin_iniciar())
+        mal += 1
+    n += 1
 
     def igual(nombre, datos, giro=0):
         nonlocal n, mal

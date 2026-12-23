@@ -14,7 +14,9 @@ if [ "$(uname)" = Darwin ]; then
   cc $UB $O bin/fiuuboom.c -o bin/fiuuboom_ub || exit 1
 elif [ "$(uname)" = Linux ]; then
   SO=linux "$PY" rpgc.py rpg/fiuuboom.rpgle bin/fiuuboom.c || exit 1
-  clang -O3 $O -mcpu=native bin/fiuuboom.c -o bin/fiuuboom -lpthread -lm || exit 1
+  # en ARM64, como un M1: sin SVE, con el que ademas clang 18 se rompe
+  M=native; [ "$(uname -m)" = aarch64 ] && M=neoverse-n1
+  clang -O3 $O -mcpu=$M bin/fiuuboom.c -o bin/fiuuboom -lpthread -lm || exit 1
   clang $UB $O bin/fiuuboom.c -o bin/fiuuboom_ub -lpthread -lm || exit 1
 else
   Z="${ZIG:-zig}"
