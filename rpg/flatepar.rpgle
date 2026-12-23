@@ -101,73 +101,50 @@ dcl-proc fzMarcas;
 end-proc;
 
 // ------------------------------------------------------------------ un stream entero, por trozos
-// Cada hilo se lleva el siguiente trozo de FP_TROZO bytes, busca en el un comienzo de bloque y lo descomprime
-// sin saber lo de antes. Cuando el trozo anterior dice donde acaba y cual es su ventana, si el bit coincide se
-// cambian las marcas por sus bytes; si no, se repite desde el sitio bueno.
-dcl-c FP_MIN    4194304;     // desde cuantos bytes compensa
-dcl-c FP_TROZO  1048576;
-dcl-c FP_MAX16  33554432;    // simbolos con marcas que caben por trozo
+// La entrada se parte en trozos, que los hilos cogen en orden. De cada uno se busca un comienzo de bloque y se
+// descomprime sin saber lo de antes, en un sitio aparte; al acabar no se espera a nadie: se coge otra cosa. El frente es
+// el primer trozo que aun no se sabe donde va. Cuando esta descomprimido, y empieza justo en el bit donde acabo el
+// anterior, cualquier hilo pone en la salida sus ultimos 32 KB, que es todo lo que necesita el siguiente para avanzar
+// el; lo demas, cambiando las marcas por sus bytes, se pasa luego sin prisa. Si el bit no coincide, o al trozo que toca le
+// ha llegado ya el frente, se descomprime en bytes directamente en la salida, sin copias.
+dcl-c FP_MIN    524288;      // desde cuantos bytes compensa
+dcl-c FP_TROZO  131072;       // bytes de entrada por trozo: que lo que sale, con marcas, quepa en la cache
+dcl-c FP_MAXSIM 33554432;    // simbolos que caben sin saber lo de antes: lo que crece mas se hace directamente
 dcl-c FP_HILOS  64;
 
 dcl-s fpEnt   pointer;
 dcl-s fpN     int(20);
 dcl-s fpNum   int(20);       // trozos
 dcl-s fpToca  int(20);       // el siguiente que repartir
-dcl-s fpUlt   int(20);       // en cual acaba el stream (0 mientras no se sabe)
+dcl-s fpFrente int(20);      // el primero que no esta en su sitio
+dcl-s fpAvanza ind;          // un hilo se ocupa del frente
+dcl-s fpFin   ind;           // el frente ha llegado al final del stream
 dcl-s fpMal   ind;
-dcl-s fpSuma  int(20);       // salida que llevan los trozos terminados
-dcl-s fpFase  int(10);       // 1 descomprimir, 2 juntar
+dcl-s fpBit   int(20);       // donde acaba el ultimo trozo colocado
+dcl-s fpSuma  int(20);       // salida hasta el frente
 dcl-s fpSal   pointer;
+dcl-s fpCap   int(20);
+dcl-s fpPend  int(20);       // primer trozo que podria estar colocado y sin pasar
 dcl-s fpCierre int(20) dim(16);
 dcl-s fpAviso  int(20) dim(16);
-// por trozo: 1 hecho, 2 bit en el que acaba, 3 bytes con marcas resueltas, 4 bytes detras, 5 sitio en la salida;
-// y punteros: 6 su ventana final, 7 los primeros, 8 los de detras
-dcl-s pFpT    pointer;
+
+// Por trozo: estado, bits en los que empieza y acaba, si es el ultimo del stream, simbolos con marcas, bytes detras, sitio
+// en la salida, y sitio de trabajo que ocupa (0 si ninguno)
 dcl-c FP_CAMPOS 8;
+dcl-c FP_NADA   0;
+dcl-c FP_LISTO  1;           // descomprimido, a falta de saber lo de antes
+dcl-c FP_NOSALE 2;           // hay que hacerlo directamente
+dcl-c FP_PUESTO 3;           // se sabe donde va: falta pasarlo
+dcl-c FP_HECHO  4;
+dcl-s pFpT    pointer;
 
-dcl-proc fpFalla;
-  cierreEcha(%addr(fpCierre));
-  fpMal = *on;
-  hiloAvisaTodos(%addr(fpAviso));
-  cierreQuita(%addr(fpCierre));
-end-proc;
-
-// Descomprime con 8 bits desde donde esta pE hasta el primer final de bloque a partir del bit fin. En la salida ya
-// esta la ventana (base bytes). *off si no se puede.
-dcl-proc fpOcho;
-  dcl-pi *n ind;
-    pE   pointer value;
-    base int(20) value;
-    fin  int(20) value;
-    cap  int(20) value;      // lo que hay reservado
-  end-pi;
-  dcl-s e  int(20) dim(64) based(pE);
-  dcl-s ep pointer dim(64) based(pE);
-  dcl-s p  pointer;
-  dow e(FZ_EST) < 3 and not (e(FZ_EST) = 0 and fzBit(pE) >= fin);
-    if e(FZ_TAM) > cap - 131072;
-      cap *= 2;
-      if fpMal or cap > 2 * fzMaximo(fpN);
-        return *off;
-      endif;
-      p = amplia(ep(FZ_SAL) : cap);
-      if p = *null;
-        return *off;
-      endif;
-      ep(FZ_SAL) = p;
-    endif;
-    e(FZ_TOPE) = cap - FZ_MARGEN;
-    fzSigue(pE);
-  enddo;
-  if e(FZ_EST) = 4;
-    return *off;
-  endif;
-  p = amplia(ep(FZ_SAL) : e(FZ_TAM) + 1);    // devuelve lo que sobra
-  if p <> *null;
-    ep(FZ_SAL) = p;
-  endif;
-  return *on;
-end-proc;
+// Sitios de trabajo: salida de 16 bits, con las marcas delante, y de 8
+dcl-s fpUsa   ind dim(128);
+dcl-s fpP16   pointer dim(128);
+dcl-s fpC16   int(20) dim(128);
+dcl-s fpP8    pointer dim(128);
+dcl-s fpC8    int(20) dim(128);
+dcl-s fpSitios int(10);
 
 // Cambia n simbolos de 16 bits por bytes. pT, con 65536: los primeros 256, ellos mismos; desde FZ_MARCA, la ventana
 dcl-proc fpResuelve;
@@ -177,24 +154,65 @@ dcl-proc fpResuelve;
     n  int(20) value;
     pT pointer value;
   end-pi;
-  dcl-s s uns(5) dim(1) based(pS);
-  dcl-s d uns(3) dim(1) based(pD);
+  dcl-s s uns(5) dim(64) based(pS);
+  dcl-s d uns(3) dim(64) based(pD);
   dcl-s t uns(3) dim(1) based(pT);
   dcl-s i int(20);
+  dcl-s o uns(5);
+  dow n >= 64;
+    o = 0;
+    for i = 1 to 64;
+      o = %bitor(o : s(i));
+    endfor;
+    if o < FZ_MARCA;                          // lo normal, pasados los primeros bloques
+      for i = 1 to 64;
+        d(i) = s(i);
+      endfor;
+    else;
+      for i = 1 to 64;
+        d(i) = t(s(i) + 1);
+      endfor;
+    endif;
+    pS += 128;
+    pD += 64;
+    n -= 64;
+  enddo;
   for i = 1 to n;
     d(i) = t(s(i) + 1);
   endfor;
 end-proc;
 
-// Un trozo, sin conocer lo de antes. Deja en pE16 los simbolos con marcas y, si la ventana se limpia, sigue en pE8.
-// Devuelve el bit en el que empieza, o -1 si no ha podido.
+// Sitio para mas simbolos en la salida de pE, de ancho1 bytes cada uno. *off si ya son demasiados.
+dcl-proc fpCrece;
+  dcl-pi *n ind;
+    pE     pointer value;
+    cap    int(20);
+    ancho1 int(10) value;
+  end-pi;
+  dcl-s ep pointer dim(64) based(pE);
+  dcl-s p  pointer;
+  if cap * 2 > FP_MAXSIM;
+    return *off;
+  endif;
+  p = amplia(ep(FZ_SAL) : cap * 2 * ancho1);
+  if p = *null;
+    return *off;
+  endif;
+  ep(FZ_SAL) = p;
+  cap *= 2;
+  return *on;
+end-proc;
+
+// Descomprime el trozo k sin conocer lo de antes, en el sitio de trabajo z. *off si no ha podido.
 dcl-proc fpAdivina;
-  dcl-pi *n int(20);
+  dcl-pi *n ind;
     k    int(20) value;
+    z    int(10) value;
     pE16 pointer value;
     pE8  pointer value;
-    cap  int(20);            // simbolos que caben en la salida de pE16
   end-pi;
+  dcl-s pT  pointer;
+  dcl-s t   int(20) dim(FP_CAMPOS) based(pT);
   dcl-s e   int(20) dim(64) based(pE16);
   dcl-s ep  pointer dim(64) based(pE16);
   dcl-s e8  int(20) dim(64) based(pE8);
@@ -203,62 +221,51 @@ dcl-proc fpAdivina;
   dcl-s b   uns(3) dim(1) based(ep8(FZ_SAL));
   dcl-s i   int(20);
   dcl-s o   int(20);
-  dcl-s ini int(20);
   dcl-s bit int(20);
   dcl-s fin int(20);
   dcl-s mirado int(20);
-  dcl-s p   pointer;
-  ini = (k - 1) * FP_TROZO * 8;
-  fin = ini + FP_TROZO * 8;
-  dow *on;
-    bit = fzBusca(pE16 : ini : fin);
-    if bit < 0;
-      return -1;
+  pT = pFpT + (k - 1) * FP_CAMPOS * 8;
+  if fpP16(z) = *null;
+    fpC16(z) = FP_TROZO * 8;
+    fpP16(z) = reserva(fpC16(z) * 2);
+    if fpP16(z) = *null;
+      return *off;
     endif;
+    ep(FZ_SAL) = fpP16(z);
     for i = 1 to FZ_VENTANA;
       w(i) = FZ_MARCA + i - 1;
     endfor;
+  endif;
+  ep(FZ_SAL) = fpP16(z);
+  bit = (k - 1) * FP_TROZO * 8;
+  fin = bit + FP_TROZO * 8;
+  dow *on;
+    bit = fzBusca(pE16 : bit : fin);
+    if bit < 0;
+      return *off;
+    endif;
     e(FZ_TAM) = FZ_VENTANA;
     mirado = FZ_VENTANA;
     dow e(FZ_EST) < 3;
       if e(FZ_EST) = 0;
-        if fzBit(pE16) >= fin or fpMal;
-          return bit;
-        endif;
-        if e(FZ_TAM) - mirado >= FZ_VENTANA;
+        if fpMal or fpFin;
+          return *off;
+        elseif fzBit(pE16) >= fin;
+          leave;
+        elseif e(FZ_TAM) - mirado >= FZ_VENTANA;
           mirado = e(FZ_TAM);
           if not fzMarcas(ep(FZ_SAL) + (mirado - FZ_VENTANA) * 2 : FZ_VENTANA);
-            // de aqui en adelante, en bytes
-            ep8(FZ_SAL) = reserva(FP_TROZO * 8);
-            if ep8(FZ_SAL) = *null;
-              return -1;
-            endif;
-            o = mirado - FZ_VENTANA;
-            for i = 1 to FZ_VENTANA;
-              b(i) = w(o + i);
-            endfor;
-            e8(FZ_TAM) = FZ_VENTANA;
-            e8(FZ_EST) = 0;
-            fzPonBit(pE8 : fzBit(pE16));
-            if not fpOcho(pE8 : FZ_VENTANA : fin : FP_TROZO * 8);
-              return -1;
-            endif;
-            return bit;
+            leave;                           // de aqui en adelante, en bytes
           endif;
         endif;
       endif;
-      if e(FZ_TAM) > cap - 131072;
-        if cap >= FP_MAX16;
-          return -1;
+      if e(FZ_TAM) > fpC16(z) - 131072;
+        if not fpCrece(pE16 : fpC16(z) : 2);
+          return *off;
         endif;
-        p = amplia(ep(FZ_SAL) : cap * 4);
-        if p = *null;
-          return -1;
-        endif;
-        cap *= 2;
-        ep(FZ_SAL) = p;
+        fpP16(z) = ep(FZ_SAL);
       endif;
-      e(FZ_TOPE) = cap - FZ_MARGEN;
+      e(FZ_TOPE) = fpC16(z) - FZ_MARGEN;
       if e(FZ_EST) = 0;
         fzCabecera(pE16);
       endif;
@@ -268,234 +275,287 @@ dcl-proc fpAdivina;
         fzCrudo16(pE16);
       endif;
     enddo;
-    if e(FZ_EST) = 3;
-      return bit;
+    if e(FZ_EST) <> 4;
+      leave;
     endif;
-    ini = bit + 1;           // no era un bloque
+    bit += 1;                                // no era un bloque
   enddo;
-  return -1;
+  t(2) = bit;
+  t(3) = fzBit(pE16);
+  t(4) = e(FZ_EST);
+  t(5) = e(FZ_TAM) - FZ_VENTANA;
+  t(6) = 0;
+  if t(3) >= fin or t(4) = 3;
+    return *on;
+  endif;
+  if fpP8(z) = *null;
+    fpC8(z) = FP_TROZO * 8;
+    fpP8(z) = reserva(fpC8(z));
+    if fpP8(z) = *null;
+      return *off;
+    endif;
+  endif;
+  ep8(FZ_SAL) = fpP8(z);
+  o = e(FZ_TAM) - FZ_VENTANA;
+  for i = 1 to FZ_VENTANA;
+    b(i) = w(o + i);
+  endfor;
+  e8(FZ_TAM) = FZ_VENTANA;
+  e8(FZ_EST) = 0;
+  fzPonBit(pE8 : t(3));
+  dow e8(FZ_EST) < 3 and not (e8(FZ_EST) = 0 and fzBit(pE8) >= fin);
+    if e8(FZ_TAM) > fpC8(z) - 131072;
+      if not fpCrece(pE8 : fpC8(z) : 1);
+        return *off;
+      endif;
+      fpP8(z) = ep8(FZ_SAL);
+    endif;
+    e8(FZ_TOPE) = fpC8(z) - FZ_MARGEN;
+    fzSigue(pE8);
+    if fpMal or fpFin;
+      return *off;
+    endif;
+  enddo;
+  t(3) = fzBit(pE8);
+  t(4) = e8(FZ_EST);
+  t(6) = e8(FZ_TAM) - FZ_VENTANA;
+  return t(4) <> 4;
 end-proc;
 
-dcl-proc fpTrozo;
-  dcl-pi *n;
+// Coloca el trozo del frente. Deja la ventana del siguiente en la salida, y devuelve en que estado queda el trozo.
+dcl-proc fpColoca;
+  dcl-pi *n int(20);
     k    int(20) value;
-    pE16 pointer value;
     pE8  pointer value;
-    cap  int(20);
     pTab pointer value;      // para fpResuelve
   end-pi;
-  dcl-s e   int(20) dim(64) based(pE16);
-  dcl-s ep  pointer dim(64) based(pE16);
-  dcl-s e8  int(20) dim(64) based(pE8);
-  dcl-s ep8 pointer dim(64) based(pE8);
   dcl-s pT  pointer;
   dcl-s t   int(20) dim(FP_CAMPOS) based(pT);
-  dcl-s tp  pointer dim(FP_CAMPOS) based(pT);
-  dcl-s pA  pointer;
-  dcl-s a   int(20) dim(FP_CAMPOS) based(pA);
-  dcl-s ap  pointer dim(FP_CAMPOS) based(pA);
-  dcl-s bit int(20) inz(-1);
-  dcl-s pV  pointer;
-  dcl-s n16 int(20) inz(0);
-  dcl-s n8  int(20) inz(0);
-  dcl-s fin int(20);
-  dcl-s est int(20);
-  dcl-s listo ind;
+  dcl-s e8  int(20) dim(64) based(pE8);
+  dcl-s ep8 pointer dim(64) based(pE8);
+  dcl-s n   int(20);
+  dcl-s c   int(20);
   pT = pFpT + (k - 1) * FP_CAMPOS * 8;
-  pA = pT - FP_CAMPOS * 8;
-  ep8(FZ_SAL) = *null;
-  e8(FZ_TAM) = 0;
-  if k > 1;
-    cierreEcha(%addr(fpCierre));
-    listo = a(1) <> 0;
-    cierreQuita(%addr(fpCierre));
-    if not listo;
-      bit = fpAdivina(k : pE16 : pE8 : cap);
+  n = t(5) + t(6);
+  if t(1) = FP_LISTO and t(2) = fpBit and fpSuma >= FZ_VENTANA and n >= FZ_VENTANA;
+    if fpSuma + n > fpCap - FZ_MARGEN;
+      return FP_NOSALE;                      // no cabe
     endif;
-    cierreEcha(%addr(fpCierre));
-    dow a(1) = 0 and not fpMal and fpUlt = 0;
-      hiloEspera(%addr(fpAviso) : %addr(fpCierre));
-    enddo;
-    listo = a(1) <> 0;
-    cierreQuita(%addr(fpCierre));
-    if not listo;            // el stream ya se ha acabado, o algo ha fallado
-      libera(ep8(FZ_SAL));
-      return;
+    t(7) = fpSuma;
+    c = %min(t(6) : FZ_VENTANA);
+    if c > 0;
+      copia(fpSal + fpSuma + n - c : fpP8(t(8)) + FZ_VENTANA + t(6) - c : c);
     endif;
+    if c < FZ_VENTANA;
+      copia(pTab + FZ_MARCA : fpSal + fpSuma - FZ_VENTANA : FZ_VENTANA);
+      fpResuelve(fpP16(t(8)) + (c + t(5)) * 2 : fpSal + fpSuma + n - FZ_VENTANA : FZ_VENTANA - c : pTab);
+    endif;
+    return FP_PUESTO;
   endif;
-  pV = reserva(FZ_VENTANA);
-  if pV = *null;
-    libera(ep8(FZ_SAL));
-    fpFalla();
-    return;
+  // directamente en su sitio
+  ep8(FZ_SAL) = fpSal;
+  e8(FZ_TAM) = fpSuma;
+  e8(FZ_TOPE) = fpCap - FZ_MARGEN;
+  e8(FZ_EST) = 0;
+  fzPonBit(pE8 : fpBit);
+  dow e8(FZ_EST) < 3 and not (e8(FZ_EST) = 0 and fzBit(pE8) >= k * FP_TROZO * 8);
+    fzSigue(pE8);
+    if e8(FZ_TAM) > e8(FZ_TOPE);
+      return FP_NOSALE;                      // no cabe
+    endif;
+  enddo;
+  if e8(FZ_EST) = 4;
+    return FP_NOSALE;
   endif;
-  tp(6) = pV;
-  if k > 1 and bit >= 0 and bit = a(%si(k > 1 : 2 : 1));
-    // ha acertado: la ventana del siguiente es lo primero
-    copia(pTab + FZ_MARCA : ap(6) : FZ_VENTANA);
-    n16 = e(FZ_TAM) - FZ_VENTANA;
-    fin = fzBit(pE16);
-    est = e(FZ_EST);
-    if ep8(FZ_SAL) <> *null;
-      n8 = e8(FZ_TAM) - FZ_VENTANA;
-      fin = fzBit(pE8);
-      est = e8(FZ_EST);
-      copia(pV : ep8(FZ_SAL) + n8 : FZ_VENTANA);
-    else;
-      fpResuelve(ep(FZ_SAL) + n16 * 2 : pV : FZ_VENTANA : pTab);
-    endif;
-  else;
-    libera(ep8(FZ_SAL));
-    ep8(FZ_SAL) = reserva(FP_TROZO * 8);
-    if ep8(FZ_SAL) = *null;
-      fpFalla();
-      return;
-    endif;
-    e8(FZ_EST) = 0;
-    if k > 1;
-      copia(ep8(FZ_SAL) : ap(6) : FZ_VENTANA);
-      e8(FZ_TAM) = FZ_VENTANA;
-      fzPonBit(pE8 : a(2));
-    else;
-      e8(FZ_TAM) = 0;
-      fzPonBit(pE8 : 16);
-    endif;
-    if not fpOcho(pE8 : 0 : k * FP_TROZO * 8 : FP_TROZO * 8);
-      libera(ep8(FZ_SAL));
-      fpFalla();
-      return;
-    endif;
-    n8 = e8(FZ_TAM) - %si(k > 1 : FZ_VENTANA : 0);
-    if e8(FZ_TAM) >= FZ_VENTANA;
-      copia(pV : ep8(FZ_SAL) + e8(FZ_TAM) - FZ_VENTANA : FZ_VENTANA);
-    elseif e8(FZ_EST) <> 3;
-      libera(ep8(FZ_SAL));
-      fpFalla();
-      return;
-    endif;
-    fin = fzBit(pE8);
-    est = e8(FZ_EST);
-  endif;
-  t(2) = fin;
-  t(3) = n16;
-  t(4) = n8;
-  tp(8) = ep8(FZ_SAL);
-  cierreEcha(%addr(fpCierre));
-  t(5) = fpSuma;
-  fpSuma += n16 + n8;
-  t(1) = 1;
-  if est = 3;
-    fpUlt = k;
-  elseif k = fpNum or fpSuma > fzMaximo(fpN);
-    fpMal = *on;             // se acaba la entrada y el stream no, o es demasiado grande
-  endif;
-  hiloAvisaTodos(%addr(fpAviso));
-  cierreQuita(%addr(fpCierre));
-  if fpSal <> *null;         // directamente a su sitio
-    if not fpMal;
-      fpJunta(k : ep(FZ_SAL) + FZ_VENTANA * 2 : pTab);
-    endif;
-  elseif n16 > 0;
-    tp(7) = reserva(n16);
-    if tp(7) = *null;
-      fpFalla();
-      return;
-    endif;
-    fpResuelve(ep(FZ_SAL) + FZ_VENTANA * 2 : tp(7) : n16 : pTab);
-  endif;
+  t(3) = fzBit(pE8);
+  t(4) = e8(FZ_EST);
+  t(5) = 0;
+  t(6) = e8(FZ_TAM) - fpSuma;
+  return FP_HECHO;
 end-proc;
 
-// Pone un trozo en su sitio de la salida
-dcl-proc fpJunta;
+// Pasa a la salida lo que falta de un trozo ya colocado: todo menos sus ultimos 32 KB
+dcl-proc fpPasa;
   dcl-pi *n;
     k    int(20) value;
-    p16  pointer value;      // los que tienen marcas, o *null si ya se resolvieron
     pTab pointer value;
   end-pi;
   dcl-s pT pointer;
   dcl-s t  int(20) dim(FP_CAMPOS) based(pT);
-  dcl-s tp pointer dim(FP_CAMPOS) based(pT);
+  dcl-s n  int(20);
   pT = pFpT + (k - 1) * FP_CAMPOS * 8;
-  if t(3) > 0;
-    if p16 <> *null;
-      fpResuelve(p16 : fpSal + t(5) : t(3) : pTab);
-    else;
-      copia(fpSal + t(5) : tp(7) : t(3));
-    endif;
+  copia(pTab + FZ_MARCA : fpSal + t(7) - FZ_VENTANA : FZ_VENTANA);
+  n = t(5) + t(6) - FZ_VENTANA;
+  fpResuelve(fpP16(t(8)) + FZ_VENTANA * 2 : fpSal + t(7) : %min(n : t(5)) : pTab);
+  if n > t(5);
+    copia(fpSal + t(7) + t(5) : fpP8(t(8)) + FZ_VENTANA : n - t(5));
   endif;
-  if t(4) > 0;
-    copia(fpSal + t(5) + t(3) : tp(8) + %si(k > 1 : FZ_VENTANA : 0) : t(4));
-  endif;
-  libera(tp(7));
-  libera(tp(8));
-  tp(7) = *null;
-  tp(8) = *null;
 end-proc;
 
 dcl-proc fpHilo;
   dcl-pi *n pointer;
     arg pointer value;
   end-pi;
-  dcl-s pE16 pointer inz(*null);
-  dcl-s pE8  pointer inz(*null);
-  dcl-s ep   pointer dim(64) based(pE16);
-  dcl-s cap  int(20) inz(4194304);
-  dcl-s k    int(20);
-  dcl-s pTab pointer inz(*null);
+  dcl-s pE16 pointer;
+  dcl-s pE8  pointer;
+  dcl-s pTab pointer;
   dcl-s tab  uns(3) dim(65536) based(pTab);
-  if fpFase = 1;
-    pTab = reservaCeros(65536 : 1);
-    pE16 = fzNuevo(fpEnt : fpN : 16);
-    pE8 = fzNuevo(fpEnt : fpN : 16);
-    if pE16 <> *null;
-      ep(FZ_SAL) = reserva(cap * 2);
-    endif;
-    if pE16 = *null or pE8 = *null or pTab = *null;
-      fpFalla();
-    elseif ep(FZ_SAL) = *null;
-      fpFalla();
-    else;
-      for k = 0 to 255;
-        tab(k + 1) = k;
-      endfor;
-    endif;
+  dcl-s pT   pointer;
+  dcl-s t    int(20) dim(FP_CAMPOS) based(pT);
+  dcl-s k    int(20);
+  dcl-s est  int(20);
+  dcl-s z    int(10);
+  dcl-s bien ind;
+  pTab = reserva(65536);
+  pE16 = fzNuevo(fpEnt : fpN : 16);
+  pE8 = fzNuevo(fpEnt : fpN : 16);
+  bien = pTab <> *null and pE16 <> *null and pE8 <> *null;
+  if bien;
+    for k = 0 to 255;
+      tab(k + 1) = k;
+    endfor;
   endif;
-  dow *on;
-    cierreEcha(%addr(fpCierre));
-    k = fpToca;
-    fpToca += 1;
-    if fpMal or k > fpNum or (fpUlt > 0 and k > fpUlt);
-      k = 0;
+  cierreEcha(%addr(fpCierre));
+  if not bien;
+    fpMal = *on;
+  endif;
+  dow not fpMal;
+    // 1: que avance el frente
+    if not fpAvanza and not fpFin;
+      k = fpFrente;
+      if k > fpNum;
+        fpMal = *on;                         // se acaba la entrada y el stream no
+        leave;
+      endif;
+      pT = pFpT + (k - 1) * FP_CAMPOS * 8;
+      if t(1) <> FP_NADA or k = fpToca;
+        fpAvanza = *on;
+        if k = fpToca;
+          fpToca += 1;
+        endif;
+        cierreQuita(%addr(fpCierre));
+        est = fpColoca(k : pE8 : pTab);
+        cierreEcha(%addr(fpCierre));
+        fpAvanza = *off;
+        if est = FP_NOSALE;
+          fpMal = *on;
+          leave;
+        endif;
+        fpBit = t(3);
+        fpSuma += t(5) + t(6);
+        fpFin = t(4) = 3;
+        t(1) = est;
+        if est = FP_HECHO and t(8) > 0;
+          fpUsa(t(8)) = *off;
+        endif;
+        fpFrente = k + 1;
+        hiloAvisaTodos(%addr(fpAviso));
+        iter;
+      endif;
     endif;
-    cierreQuita(%addr(fpCierre));
-    if k = 0;
+    // 2: pasar lo que ya tiene sitio
+    k = fpPend;
+    dow k < fpFrente;
+      pT = pFpT + (k - 1) * FP_CAMPOS * 8;
+      if t(1) = FP_PUESTO;
+        leave;
+      endif;
+      k += 1;
+    enddo;
+    fpPend = k;
+    if k < fpFrente;
+      t(1) = FP_HECHO;
+      cierreQuita(%addr(fpCierre));
+      fpPasa(k : pTab);
+      cierreEcha(%addr(fpCierre));
+      fpUsa(t(8)) = *off;
+      hiloAvisaTodos(%addr(fpAviso));
+      iter;
+    endif;
+    if fpFin;
       leave;
     endif;
-    if fpFase = 1;
-      fpTrozo(k : pE16 : pE8 : cap : pTab);
-    else;
-      fpJunta(k : *null : *null);
+    // 3: otro trozo, si hay donde
+    z = 1;
+    dow z <= fpSitios and fpUsa(%min(z : fpSitios));
+      z += 1;
+    enddo;
+    if fpToca <= fpNum and z <= fpSitios;
+      k = fpToca;
+      fpToca += 1;
+      fpUsa(z) = *on;
+      pT = pFpT + (k - 1) * FP_CAMPOS * 8;
+      t(8) = z;
+      cierreQuita(%addr(fpCierre));
+      bien = fpAdivina(k : z : pE16 : pE8);
+      cierreEcha(%addr(fpCierre));
+      t(1) = %si(bien : FP_LISTO : FP_NOSALE);
+      hiloAvisaTodos(%addr(fpAviso));
+      iter;
     endif;
+    hiloEspera(%addr(fpAviso) : %addr(fpCierre));
   enddo;
-  if pE16 <> *null;
-    libera(ep(FZ_SAL));
-  endif;
+  hiloAvisaTodos(%addr(fpAviso));
+  cierreQuita(%addr(fpCierre));
   libera(pE16);
   libera(pE8);
   libera(pTab);
   return *null;
 end-proc;
 
-dcl-proc fpReparte;          // lanza los hilos de una fase y espera
-  dcl-pi *n;
-    fase int(10) value;
+// Todo el stream (con su cabecera zlib, ya comprobada), dejando hueco1 bytes libres delante. *null si no compensa o no
+// sale: hay que hacerlo en serie. Solo puede haber uno a la vez.
+dcl-proc descomprimeHilos;
+  dcl-pi *n pointer;
+    entrada pointer value;
+    n       int(20) value;
+    tam     int(20);
+    hueco1  int(20) value;
   end-pi;
   dcl-s ids int(20) dim(FP_HILOS);
   dcl-s hay int(10) inz(0);
-  dcl-s i   int(10);
-  fpFase = fase;
+  dcl-s i   int(20);
+  dcl-s nh  int(10);
+  dcl-s p   pointer;
+  if n < FP_MIN or numHilos < 2;
+    return *null;
+  endif;
+  fzPrepara();
+  if not fzZlib(entrada : n);
+    return *null;
+  endif;
+  fpEnt = entrada;
+  fpN = n;
+  nh = %int(%min(numHilos : FP_HILOS));
+  fpNum = %div(n + FP_TROZO - 1 : FP_TROZO);
+  nh = %int(%min(nh : fpNum));
   fpToca = 1;
-  for i = 2 to %min(numHilos : %min(FP_HILOS : fpNum));
+  fpFrente = 1;
+  fpPend = 1;
+  fpAvanza = *off;
+  fpFin = *off;
+  fpMal = *off;
+  fpBit = 16;
+  fpSuma = 0;
+  fpSitios = 2 * nh;
+  for i = 1 to fpSitios;
+    fpUsa(i) = *off;
+    fpP16(i) = *null;
+    fpP8(i) = *null;
+  endfor;
+  pFpT = reservaCeros(fpNum : FP_CAMPOS * 8);
+  // sitio de sobra: el sistema solo da la memoria que se usa. Si hace falta mas, en serie
+  fpCap = %min(fzMaximo(n) : n * 64) + FZ_MARGEN;
+  p = reserva(hueco1 + fpCap);
+  if pFpT = *null or p = *null;
+    libera(pFpT);
+    libera(p);
+    return *null;
+  endif;
+  fpSal = p + hueco1;
+  cierreInicia(%addr(fpCierre) : *null);
+  avisoInicia(%addr(fpAviso) : *null);
+  for i = 2 to nh;
     if hiloCrear(%addr(ids(hay + 1)) : *null : %paddr(fpHilo) : *null) <> 0;
       leave;
     endif;
@@ -505,59 +565,16 @@ dcl-proc fpReparte;          // lanza los hilos de una fase y espera
   for i = 1 to hay;
     hiloEsperar(ids(i) : *null);
   endfor;
-end-proc;
-
-// Todo el stream (con su cabecera zlib, ya comprobada). *null si hay que hacerlo en serie.
-dcl-proc fpTodo;
-  dcl-pi *n pointer;
-    entrada pointer value;
-    n       int(20) value;
-    tam     int(20);
-  end-pi;
-  dcl-s i   int(20);
-  dcl-s pT  pointer;
-  dcl-s tp  pointer dim(FP_CAMPOS) based(pT);
-  dcl-s p   pointer inz(*null);
-  fpEnt = entrada;
-  fpN = n;
-  fpNum = %div(n + FP_TROZO - 1 : FP_TROZO);
-  fpUlt = 0;
-  fpMal = *off;
-  fpSuma = 0;
-  pFpT = reservaCeros(fpNum : FP_CAMPOS * 8);
-  if pFpT = *null;
-    return *null;
-  endif;
-  cierreInicia(%addr(fpCierre) : *null);
-  avisoInicia(%addr(fpAviso) : *null);
-  // sitio de sobra: el sistema solo da la memoria que se usa. Si no quiere, se junta todo al final.
-  fpSal = reserva(fzMaximo(n) + 1);
-  fpReparte(1);
-  if fpMal or fpUlt = 0;
-    libera(fpSal);
-    fpSal = *null;
-  elseif fpSal <> *null;
-    p = amplia(fpSal : fpSuma + 1);          // devuelve lo que sobra
-    if p = *null;
-      p = fpSal;
-    endif;
-    tam = fpSuma;
-  else;
-    fpSal = reserva(fpSuma + 1);
-    if fpSal <> *null;
-      fpNum = fpUlt;
-      fpReparte(2);
-      tam = fpSuma;
-    endif;
-    p = fpSal;
-  endif;
-  fpNum = %div(n + FP_TROZO - 1 : FP_TROZO);
-  for i = 1 to fpNum;
-    pT = pFpT + (i - 1) * FP_CAMPOS * 8;
-    libera(tp(6));
-    libera(tp(7));
-    libera(tp(8));
+  for i = 1 to fpSitios;
+    libera(fpP16(i));
+    libera(fpP8(i));
   endfor;
   libera(pFpT);
-  return p;
+  if fpMal;
+    libera(p);
+    return *null;
+  endif;
+  tam = fpSuma;
+  fpSal = amplia(p : hueco1 + tam + 1);      // devuelve lo que sobra
+  return %si(fpSal = *null : p : fpSal);
 end-proc;

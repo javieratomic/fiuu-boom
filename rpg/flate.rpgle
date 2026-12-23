@@ -2,8 +2,8 @@
 // Fiuu-Boom: descompresor Flate (RFC 1950 y 1951), con todas las lecturas y escrituras acotadas.
 //
 // Todo el estado va en un bloque de memoria (pE), asi que puede haber uno por hilo. Dos tablas de
-// 1024 entradas por bloque de datos: la de literales y longitudes resuelve de una vez hasta cuatro
-// literales, o una longitud con su distancia; los codigos que no caben se leen bit a bit.
+// 1024 entradas por bloque de datos: la de literales y longitudes resuelve de una vez un literal
+// o una longitud con su distancia; los codigos que no caben se leen bit a bit.
 
 dcl-c MAXSALIDA 1073741824;   // 1 GB: freno para las bombas de descompresion. Solo si la entrada es muy grande, 4 GB
 
@@ -23,6 +23,7 @@ dcl-c FZ_CRUDO 11;            // lo que queda del bloque sin comprimir
 dcl-c FZ_MARGEN 640;            // dos copias de 258 en una vuelta del bucle, y lo que se escribe de mas
 dcl-c FZ_LT   10;             // bits de las tablas
 dcl-c FZ_NT   1024;
+dcl-c FZ_CORTO 3000;          // con menos bytes que estos por delante no compensa juntar longitudes y distancias
 dcl-c FZ_TABL 512;            // sitio de cada tabla en el estado, en bytes
 dcl-c FZ_TABD 33280;
 dcl-c FZ_CL   49664;          // codigos en orden: 16 cuentas y los simbolos
@@ -35,6 +36,9 @@ dcl-s fzUno  uns(20) inz(1);
 dcl-s fzLong uns(10) dim(29);  // longitud * 16 + bits extra
 dcl-s fzDist uns(10) dim(30);  // distancia * 256 + bits extra * 16
 dcl-s fzOrden int(10) dim(19);
+dcl-s fzMasca uns(20) dim(7);  // para copiar de menos de ocho mas atras: que bytes se repiten,
+dcl-s fzVeces uns(20) dim(7);  // por cuanto se multiplican para llenar los ocho,
+dcl-s fzPaso  int(20) dim(7);  // y cuanto se avanza cada vez
 
 dcl-proc fzPrepara;
   dcl-s i int(10);
@@ -56,6 +60,14 @@ dcl-proc fzPrepara;
     fzDist(i) = b * 256 + x * 16;
     b += %shl(1 : x);
   endfor;
+  for i = 1 to 7;
+    fzMasca(i) = %shl(fzUno : 8 * i) - 1;
+    fzVeces(i) = 0;
+    for x = 0 to 7 by i;
+      fzVeces(i) += %shl(fzUno : 8 * x);
+    endfor;
+    fzPaso(i) = i * %div(8 : i);
+  endfor;
   fzOrden(2) = 17;
   fzOrden(3) = 18;
   fzOrden(4) = 0;
@@ -74,28 +86,6 @@ dcl-proc fzLee8;             // ocho bytes seguidos (las dos arquitecturas van c
   dcl-s v uns(20);
   copia(%addr(v) : p : 8);
   return v;
-end-proc;
-
-dcl-proc fzPon8;
-  dcl-pi *n;
-    p pointer value;
-    x uns(20) value;
-  end-pi;
-  dcl-s v uns(10);
-  v = %shr(x : 32);
-  copia(p : %addr(v) : 4);
-end-proc;
-
-dcl-proc fzPon16;
-  dcl-pi *n;
-    p pointer value;
-    x uns(20) value;
-  end-pi;
-  dcl-s v uns(20);
-  x = %shr(x : 32);
-  v = %bitand(x : 255) + %shl(%bitand(x : 65280) : 8) + %shl(%bitand(x : 16711680) : 16)
-      + %shl(%shr(x : 24) : 48);
-  copia(p : %addr(v) : 8);
 end-proc;
 
 // Simbolo * 16 + longitud del codigo con el que empiezan los bits, o -1
@@ -176,8 +166,8 @@ dcl-proc fzInvierte;         // los l bits de c, del reves
 end-proc;
 
 // Tablas del bloque, a partir de los codigos ya ordenados. Una entrada de la de literales:
-//   0-5 bits que gasta; 6-9 los de los codigos (o cuantos literales); 10-13 bits extra de la distancia;
-//   14-15 tipo (0 lento, 1 literales, 2 longitud y distancia, 3 longitud); 16-31 distancia; 32... longitud o literales
+//   0-5 bits que gasta; 6-9 los de los codigos; 10-13 bits extra de la distancia;
+//   14-15 tipo (0 lento, 1 literal, 2 longitud y distancia, 3 longitud); 16-31 distancia; 32... longitud o literal
 dcl-proc fzTablas;
   dcl-pi *n;
     pE pointer value;
@@ -205,8 +195,9 @@ dcl-proc fzTablas;
   dcl-s e    uns(20);
   dcl-s e2   uns(20);
   dcl-s f    uns(20);
-  dcl-s lits int(10) inz(0);
-  dcl-s vez  int(10);
+  dcl-s est  int(20) dim(64) based(pE);
+  dcl-s corto ind;
+  corto = est(FZ_N) - est(FZ_POS) < FZ_CORTO;
   pT = pE + FZ_TABL;
   pD = pE + FZ_TABD;
   for i = 1 to FZ_NT;
@@ -243,11 +234,10 @@ dcl-proc fzTablas;
       cod += 1;
       if s < 256;
         e = s;
-        e = %shl(e : 32) + 16384 + 64 + l;
+        e = %shl(e : 32) + 16384 + l;
         for j = rev + 1 to FZ_NT by paso;
           tab(j) = e;
         endfor;
-        lits += %shr(FZ_NT : l);
       elseif s > 256 and s < 286;
         x = %bitand(fzLong(s - 256) : 15);
         m = l + x;
@@ -255,6 +245,12 @@ dcl-proc fzTablas;
           for v = 0 to %shl(1 : x) - 1;
             e = %shr(fzLong(s - 256) : 4) + v;
             e = %shl(e : 32) + 49152 + m;                 // solo la longitud
+            if corto;
+              for j = rev + v * paso + 1 to FZ_NT by %shl(1 : m);
+                tab(j) = e;
+              endfor;
+              iter;
+            endif;
             e2 = %bitxor(e : 16384) + m * 64;             // y con la distancia, si cabe
             for j = 0 to %shr(FZ_NT : m) - 1;
               d = tabD(j + 1);
@@ -269,24 +265,6 @@ dcl-proc fzTablas;
       endif;
     endfor;
     cod *= 2;
-  endfor;
-  // si hay muchos literales, de dos en dos y luego hasta de cuatro en cuatro
-  if lits * 4 < FZ_NT;
-    return;
-  endif;
-  for vez = 1 to 2;
-    for i = FZ_NT downto 1;
-      e = tab(i);
-      if %bitand(e : 49152) = 16384;
-        l = %bitand(e : 63);
-        e2 = tab(%shr(i - 1 : l) + 1);
-        if %bitand(e2 : 49152) = 16384 and l + %bitand(e2 : 63) <= FZ_LT;
-          m = %bitand(%shr(e : 6) : 15);
-          f = %shr(e2 : 32);
-          tab(i) = e + %bitand(e2 : 1023) + %shl(f : 32 + 8 * m);
-        endif;
-      endif;
-    endfor;
   endfor;
 end-proc;
 
@@ -595,12 +573,9 @@ dcl-proc descomprime;
   if not fzZlib(entrada : n);
     return *null;
   endif;
-  if n >= FP_MIN and numHilos > 1;
-    p = fpTodo(entrada : n : tam);
-    if p <> *null;
-      return p;                              // si no, a la antigua, que ademas aprovecha lo que haya antes de un error
-    endif;
-    tam = 0;
+  p = descomprimeHilos(entrada : n : tam : 0);
+  if p <> *null;
+    return p;                                // si no, en serie, que ademas aprovecha lo que haya antes de un error
   endif;
   tope = fzMaximo(n);
   pE = fzNuevo(entrada : n : 16);
@@ -615,22 +590,24 @@ dcl-proc descomprime;
   e(FZ_TOPE) = cap - FZ_MARGEN;
   dow e(FZ_EST) < 3;
     fzSigue(pE);
-    if e(FZ_EST) < 3 and e(FZ_TAM) > e(FZ_TOPE) - 65536 and cap < tope;
+    if e(FZ_EST) < 3 and e(FZ_TAM) > e(FZ_TOPE);
+      if cap >= tope;
+        falla('datos comprimidos demasiado grandes');
+        leave;
+      endif;
       cap = %min(cap * 2 : tope);
       p = amplia(ep(FZ_SAL) : cap);
       if p = *null;
-        e(FZ_EST) = 4;
+        falla('no hay memoria para descomprimir');
         leave;
       endif;
       ep(FZ_SAL) = p;
       e(FZ_TOPE) = cap - FZ_MARGEN;
-    elseif e(FZ_TAM) > e(FZ_TOPE);
-      e(FZ_EST) = 4;                         // demasiado grande
     endif;
   enddo;
   p = ep(FZ_SAL);
   tam = e(FZ_TAM);                           // de unos datos rotos vale lo que se pudo leer
-  if e(FZ_EST) = 4 and tam = 0;
+  if e(FZ_EST) < 3 or (e(FZ_EST) = 4 and tam = 0);   // ni cortado ni vacio
     libera(p);
     p = *null;
   endif;
