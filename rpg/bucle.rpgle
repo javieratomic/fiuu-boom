@@ -573,23 +573,19 @@ dcl-proc blIgual;            // son los mismos los pasos [a, a + n) y [b, b + m)
   dcl-s op  int(10) dim(1) based(pOp);
   dcl-s val float(8) dim(1) based(pVal);
   dcl-s i   int(10);
+  dcl-s d   float(8);
+  dcl-s malos int(10) inz(0);
   if n <> m;
     return *off;
   endif;
-  for i = 0 to n - 1;
-    if op(a + i) <> op(b + i);
-      return *off;
-    endif;
-    // las llaves llevan donde cierran; lo demas, un numero
-    if op(a + i) = O_LLAVE;
-      if val(a + i) - a <> val(b + i) - b;
-        return *off;
-      endif;
-    elseif val(a + i) <> val(b + i);
-      return *off;
-    endif;
+  if op(a) <> op(b) or iguales(%addr(op(a)) : %addr(op(b)) : 4 * n) <> 0;
+    return *off;
+  endif;
+  d = b - a;
+  for i = 0 to n - 1;                   // las llaves llevan donde cierran; lo demas, un numero
+    malos += %si(val(b + i) - val(a + i) = %si(op(a + i) = O_LLAVE : d : 0) : 0 : 1);
   endfor;
-  return *on;
+  return malos = 0;
 end-proc;
 
 // Busca los bucles de la funcion compilada. Deja nPlan = 0 si no hay ninguno.
@@ -624,6 +620,16 @@ dcl-proc blAnaliza;
   dcl-s hecho int(10) inz(1);           // hasta donde llega el plan
   dcl-s nSeg int(10) inz(0);
   dcl-s bien ind;
+  dcl-c MAXVL 32;                       // lineas del programa (ver psRepite) ya troceadas: en que trozos y como
+  dcl-s lHond int(10) dim(MAXVL);       // altura de la pila al empezarla, mas 1; 0 = no se sabe
+  dcl-s lSale int(10) dim(MAXVL);
+  dcl-s lM    int(10) dim(MAXVL);       // su primer trozo, contando desde 0, y cuantos
+  dcl-s lCuan int(10) dim(MAXVL);
+  dcl-s lIni  int(10) dim(MAXVL);       // donde empieza y cuantos pasos tiene
+  dcl-s lPasos int(10) dim(MAXVL);
+  dcl-s r    int(10) inz(1);            // linea por la que se va
+  dcl-s u    int(10) inz(0);            // la que se esta troceando
+  dcl-s j    int(10);
   nPlan = 0;
   if nOps < 200;
     return;
@@ -638,6 +644,41 @@ dcl-proc blAnaliza;
   hond = nIn;
   i = 1;
   dow i <= nOps;
+    if u > 0 and i >= lIni(%max(u : 1)) + lPasos(%max(u : 1));
+      if i = ini and i = lIni(u) + lPasos(u);
+        lCuan(u) = m - lM(u);
+        lSale(u) = hond;
+      else;                             // no acaba con un trozo entero
+        lHond(u) = 0;
+      endif;
+      u = 0;
+    endif;
+    if i = ini and u = 0 and r <= nRen;
+      dow r < nRen and rePaso(r) < i;
+        r += 1;
+      enddo;
+      if rePaso(r) = i and reNum(r) <= MAXVL;
+        u = reNum(r);
+        if lHond(u) = hond + 1;         // como la otra vez
+          for j = 0 to lCuan(u) - 1;
+            tIni((m + j) * 3 + 1) = tIni((lM(u) + j) * 3 + 1) + i - lIni(u);
+            tIni((m + j) * 3 + 2) = tIni((lM(u) + j) * 3 + 2) + i - lIni(u);
+            tIni((m + j) * 3 + 3) = tIni((lM(u) + j) * 3 + 3);
+            tH(m + j + 1) = tH(lM(u) + j + 1);
+          endfor;
+          m += lCuan(u);
+          hond = lSale(u);
+          i += lPasos(u);
+          ini = i;
+          u = 0;
+          iter;
+        endif;
+        lHond(u) = hond + 1;
+        lIni(u) = i;
+        lPasos(u) = rePasos(r);
+        lM(u) = m;
+      endif;
+    endif;
     if op(i) = O_LLAVE;
       i = %int(val(i)) + 1;
       iter;
@@ -706,11 +747,30 @@ dcl-proc blAnaliza;
       if blCodigo(nSeg + 1 : blN);
         nSeg += 1;
         sgVeces(nSeg) = %div(mejor : mejorP);
+        i = tIni((k - 1) * 3 + 1);
+        if mejorP = 1 and k > 1;
+          // el trozo de antes puede acabar con otra vuelta, detras de lo que prepara la pila
+          p = k;
+          n = 0;
+          dow n = 0 and p < k + %min(mejor : 64);
+            j = tIni((p - 1) * 3 + 2) - tIni((p - 1) * 3 + 1);
+            if i - j > %max(tIni((k - 2) * 3 + 1) : hecho);
+              if blIgual(i - j : tIni((p - 1) * 3 + 1) : j : j);
+                n = j;
+              endif;
+            endif;
+            p += 1;
+          enddo;
+          if n > 0;
+            i -= n;
+            sgVeces(nSeg) = sgVeces(nSeg) + 1;
+          endif;
+        endif;
         obAnaliza(nSeg : blN);
-        if tIni((k - 1) * 3 + 1) > hecho;
+        if i > hecho;
           nPlan += 1;
           plIni(nPlan) = hecho;
-          plFin(nPlan) = tIni((k - 1) * 3 + 1);
+          plFin(nPlan) = i;
           plSeg(nPlan) = 0;
         endif;
         nPlan += 1;
@@ -1019,7 +1079,7 @@ dcl-proc blEjecuta;
     nT   int(10) value;
   end-pi;
   dcl-s mal   int(20) dim(4096);        // LOTE tandas
-  dcl-s lis   int(10) dim(4096);        // pixeles por hacer, y grupos de vueltas que les faltan
+  dcl-s lis   int(10) dim(4104);        // pixeles por hacer, y grupos de vueltas que les faltan
   dcl-s fal   int(10) dim(4096);
   dcl-s lis2  int(10) dim(4096);
   dcl-s fal2  int(10) dim(4096);
@@ -1028,10 +1088,20 @@ dcl-proc blEjecuta;
   dcl-s total int(10);
   dcl-s resto int(10);
   dcl-s hechas ind inz(*off);
+  dcl-s rapido ind inz(*off);           // lo ha hecho coBucle, menos lo que hay en las listas
   dcl-s l     int(10);
   dcl-s pR    pointer;                  // registros
   total = %div(sgVeces(s) : POR_VEZ);
   resto = %rem(sgVeces(s) : POR_VEZ);
+  if coHay(s);
+    rapido = coBucle(s : pTab : nT : %addr(lis) : n : %addr(lis2) : %addr(fal2) : m);
+    if rapido and n = 0 and m = 0;
+      return *on;
+    endif;
+    for l = 1 to n;
+      fal(l) = total;
+    endfor;
+  endif;
   pR = tomaBloque();
   if pR = *null;
     falla('no hay memoria para un bucle');
@@ -1039,10 +1109,10 @@ dcl-proc blEjecuta;
   endif;
   blConstantes(s : pR);
   // las vueltas que no llenan un grupo, primero
-  if resto > 0 and obHay(s);
+  if resto > 0 and obHay(s) and not rapido;
     hechas = obSueltas(s : pTab : nT : resto : %addr(mal));
   endif;
-  for l = 1 to nT * TANDA;
+  for l = 1 to %si(rapido : 0 : nT * TANDA);
     if resto > 0 and (not hechas or mal(l) <> 0);
       n += 1;
       lis(n) = l;
@@ -1053,8 +1123,13 @@ dcl-proc blEjecuta;
       fal2(m) = total;
     endif;
   endfor;
-  if n > 0;
+  if n > 0 and resto > 0;
     n = blSueltas(s : pTab : pR : %addr(lis) : %addr(fal) : n : resto);
+  elseif n > 0;                         // de coBucle: casi todos se quedan quietos en una vuelta o dos
+    for l = 1 to n;
+      fal(l) = fal(l) - 1;
+    endfor;
+    n = blSueltas(s : pTab : pR : %addr(lis) : %addr(fal) : n : POR_VEZ);
   endif;
   // y lo demas: primero por el camino de siempre, y lo que se salga de el, aqui
   if obHay(s) and m > 0;

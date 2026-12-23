@@ -8,6 +8,8 @@ la aritmética entera y float(4) se hace en el tipo de los operandos (como C),
 sin decimal intermedio ni comprobación de desbordamiento. Extensiones: %shl y %shr
 (desplazar bits), %si(condición : a : b), %ceros(x) (ceros por la derecha de un
 uns(20) que no sea 0), %bits(x) (cuántos unos), $SO en un /copy, que vale windows, linux o macos (variable de entorno SO),
+`for i = 1 to N junto;` (N constante, potencia de 2: el bucle entero va en una sola instruccion de N carriles, repartida
+en los registros que hagan falta; sin esto, clang lo desenrolla antes de vectorizar y en ARM lo deja a medias),
 y /copy fuente.rpgle $X=valor..., que cambia $X por ese valor en lo copiado (el mismo código para dos tipos de dato).
 """
 import os
@@ -326,9 +328,12 @@ class Compilador:
             fin = self.expr()
             if self.es("by"):
                 paso = self.expr()
+            junto = self.es("junto")
             self.pide(";")
             op = "+=" if signo == "<=" else "-="
             out = [f"for ({v} = {ini}; {v} {signo} {fin}; {v} {op} {paso}) {{"] + s(self.cuerpo("endfor"))
+            if junto:
+                out.insert(0, f"\n#pragma clang loop vectorize_width({fin}) interleave_count(1) unroll(disable)\n")
             self.pide("endfor")
             self.pide(";")
             return out + ["}"]
