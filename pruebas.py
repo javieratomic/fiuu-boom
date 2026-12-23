@@ -352,7 +352,7 @@ def prueba_forma(_):
         igual(f"giro {g}", pdf(f, extra=f"/Rotate {g}"), g % 360)
     igual("q Q y neutros", pdf(f, cont="q 2 0 0 2 0 0 cm Q /Perceptual ri /X BMC /S sh EMC"))
     igual("comentarios", pdf("{ % hola } \n 40 div exch 40 div exch 0.25 }"))
-    da_error("operador desconocido", pdf(f, cont="0 0 9 9 re zz"))
+    igual("operador desconocido", pdf(f, cont="zz /S sh 1 2 yy"))
     da_error("pila vacía", pdf("{ pop pop pop }"))
     da_error("dos salidas", pdf("{ }"))
     da_error("CMYK con 3 salidas", pdf(f, color="/DeviceCMYK"))
@@ -365,6 +365,22 @@ def prueba_forma(_):
     da_error("vacío", b"")
     da_error("no es PDF", b"hola" * 500)
     return n, mal, 0
+
+
+def sin_comprimir(d):
+    """El mismo PDF con los streams Flate abiertos. Los offsets quedan mal: el lector rehace la tabla."""
+    import re
+    out, i = b"", 0
+    for m in re.finditer(rb"/Filter\s*/FlateDecode((?:(?!endobj).){0,400}?stream\r?\n)", d, re.S):
+        if m.start() < i or b"Predictor" in m.group(1) or b"/ObjStm" in d[max(0, m.start() - 200):m.end()]:
+            continue
+        try:
+            x = zlib.decompressobj().decompress(d[m.end():])
+        except zlib.error:
+            continue
+        out += d[i:m.start()] + m.group(1) + x + b"\n"
+        i = d.index(b"endstream", m.end())
+    return out + d[i:]
 
 
 def prueba_roto(sem):
@@ -414,7 +430,11 @@ if __name__ == "__main__":
         subprocess.run([sys.executable, os.path.join(ARENA, "conforme.py"), "todos", "--semilla", "9", "--out", out],
                        capture_output=True, check=True)
         CONFORMES = [open(os.path.join(out, f), "rb").read() for f in sorted(os.listdir(out)) if f.endswith(".pdf")]
-        # sin comprimir se llega más adentro
+        # fuentes de verdad y sin comprimir, para que las mutaciones lleguen adentro
+        reales = os.path.join(ARENA, "out", "reales", "pdfjs", "test", "pdfs")
+        for r in ("issue3566", "bug1027533", "endchar", "text_clip_cff_cid", "issue11131_reduced", "issue4668"):
+            if os.path.exists(os.path.join(reales, r + ".pdf")):
+                CONFORMES += [sin_comprimir(open(os.path.join(reales, r + ".pdf"), "rb").read())] * 8
     lotes = range(base, base + (6 if que in ("funciones", "roto") else 1))
     with ThreadPoolExecutor(6) as ex:
         res = list(ex.map(f, lotes))

@@ -102,6 +102,16 @@ dcl-proc cargaMascara;
   return *on;
 end-proc;
 
+dcl-proc esLab;
+  dcl-pi *n ind;
+    e int(20) value;
+  end-pi;
+  if e < 0;
+    return *off;
+  endif;
+  return esNombre(elemento(e : 1) : '/Lab');
+end-proc;
+
 dcl-proc cargaImagen;
   dcl-pi *n ind;
     im       int(20) value;
@@ -152,7 +162,7 @@ dcl-proc cargaImagen;
   endfor;
   if esIndexado(esp);
     dec(2) = %shl(1 : bits) - 1;
-  elseif n = 3 and esp >= 0;
+  elseif esLab(esp);
     dec(2) = 100;            // Lab
     dec(3) = -100;
     dec(4) = 100;

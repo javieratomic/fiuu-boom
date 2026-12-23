@@ -383,10 +383,10 @@ dcl-proc descomprime;
       endif;
     endif;
   enddo;
-  if zMal;
+  if zMal and zTam = 0;
     libera(zSal);
     return *null;
   endif;
-  tam = zTam;
+  tam = zTam;                  // de unos datos rotos vale lo que se pudo leer
   return zSal;
 end-proc;

@@ -25,7 +25,7 @@ jobs:
       - run: python pruebas.py roto
       - run: python conforme.py
   medir:
-    runs-on: macos-15
+    runs-on: macos-14
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4

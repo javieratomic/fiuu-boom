@@ -401,6 +401,9 @@ class Compilador:
             return self.sig()
         if clase == "str":
             self.sig()
+            while self.v == "+" and self.t[self.p + 1][0] == "str":      # 'a' + 'b'
+                self.sig()
+                v = v[:-1] + self.sig()[1:]
             crudo = v[1:-1].replace("''", "'").replace("\\", "\\\\").replace('"', '\\"')
             return f'"{crudo}"'
         if self.es("("):

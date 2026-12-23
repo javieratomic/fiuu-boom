@@ -4,9 +4,10 @@ Lector de PDF escrito en **RPG IV**, el lenguaje de los AS/400, para [PDF Arena]
 
 **Estado: en construcción.**
 
-- **Conformidad: 34 de 56.** Faltan el texto (todas las fuentes), JPEG, CCITT, las mallas (sombreados 4 a 7) y el cifrado.
+- **Conformidad: 44 de 56.** Faltan JPEG, CCITT, las mallas (sombreados 4 a 7) y el cifrado.
+- **PDF reales: 644 de 816** de los que juzga la arena, comparando solo con PDFium (la arena usa cuatro jueces).
 - **Monstruos: 1**, el Enigma. Los demás todavía no terminan a tiempo o dan error.
-- Lo que no sabe dibujar da error, nunca una página a medias.
+- Lo que sabe que no sabe dibujar da error, nunca una página a medias.
 
 ## Es RPG, con un asterisco
 
@@ -31,6 +32,9 @@ el RPG de IBM i:
 | `rpg/color.rpgle` | Funciones de tipo 0, 2 y 3, y espacios de color |
 | `rpg/sombra.rpgle` | Sombreados de función, axiales y radiales; los de función PostScript, repartidos entre hilos |
 | `rpg/imagen.rpgle` | Imágenes y sus máscaras |
+| `rpg/fuentes.rpgle` | Programas de fuente: TrueType, CFF y Type 1 |
+| `rpg/texto.rpgle` | Codificaciones, CMaps, Type0, Type3 y operadores de texto |
+| `rpg/nombres.rpgle` | Nombres de glifos (generado) |
 | `rpg/ps.rpgle` | Funciones PostScript (tipo 4) |
 | `rpg/base.rpgle`, `rpg/sistema_*.rpgle` | Lo que se pide al sistema: biblioteca de C e hilos POSIX |
 
@@ -47,6 +51,7 @@ sh compila.sh                       # Mac con Apple Silicon y las herramientas d
 git clone https://github.com/devruso-php-caca/pdf-arena
 python pruebas.py forma             # también: funciones, semillas y roto. Necesita numpy
 python conforme.py                  # las 56 pruebas de conformidad de la arena
+python reales.py                    # los PDF reales de pdf.js, contra PDFium (pide pypdfium2)
 python medir.py 5 12345 "Fiuu-Boom=bin/fiuuboom"
 ```
 
@@ -55,4 +60,4 @@ recetas de esta. Son máquinas virtuales con pocos núcleos: sirven para compara
 
 ## Licencia
 
-[MIT](LICENSE).
+[MIT](LICENSE). Datos de terceros, en [AVISOS.md](AVISOS.md).

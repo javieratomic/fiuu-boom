@@ -117,6 +117,7 @@ dcl-proc estadoInicial;
   endfor;
   g(G_GROSOR) = 1;
   g(G_INGLETE) = 10;
+  g(G_TZ) = 1;
   g(G_RELL + C_ESP) = E_GRIS;
   g(G_TRAZ + C_ESP) = E_GRIS;
   g(G_RELL + C_PAT) = -1;
@@ -563,6 +564,7 @@ dcl-proc pintaCamino;
   if rellena > 0;
     if ponFuente(G_RELL : recursos : prof);
       aristasRelleno();
+      rayasFinas();
       rasteriza(rellena = 2 : 1);
     endif;
     quitaFuente();
@@ -780,10 +782,12 @@ dcl-proc contenido;
   dcl-s corte  int(10) inz(0);     // W pendiente: 1 no nula, 2 par-impar
   dcl-s marca  uns(3) dim(256);    // por cada BMC/BDC abierto, si oculta
   dcl-s nMarca int(10) inz(0);
-  dcl-s nLibre int(10) inz(0);     // BX abiertos
   dcl-s ocIni  int(10);
   dcl-s base   int(10);
   dcl-s v      int(20);
+  dcl-s caIni  int(20) inz(0);     // ultima cadena
+  dcl-s caFin  int(20) inz(0);
+  dcl-s lista  int(20) inz(-1);    // detras del ultimo [
   suelo = nivel;
   ocIni = oculto;
   nCam = 0;
@@ -808,6 +812,13 @@ dcl-proc contenido;
       endif;
       nomIni = tkIni;
       nomFin = tkFin;
+      iter;
+    elseif t = T_CADENA;
+      caIni = tkIni;
+      caFin = tkFin;
+      iter;
+    elseif t = T_ABREL;
+      lista = pos;
       iter;
     elseif t <> T_PALABRA;
       iter;
@@ -980,26 +991,63 @@ dcl-proc contenido;
       endif;
     elseif cl = c_MmayPmay or cl = c_DmayPmay;
       nNum = 0;
-    elseif cl = c_BmayXmay;
-      nLibre += 1;
-    elseif cl = c_EmayXmay;
-      nLibre -= 1;
 
-    // --- texto: el estado se acepta, pintarlo todavia no
-    elseif cl = c_BmayTmay or cl = c_EmayTmay or cl = c_Tmayc or cl = c_Tmayw or cl = c_Tmayz
-           or cl = c_TmayLmay or cl = c_Tmayf or cl = c_Tmayr or cl = c_Tmays or cl = c_Tmayd
-           or cl = c_TmayDmay or cl = c_Tmaym or cl = c_Tmayast or cl = c_d0 or cl = c_d1;
+    // --- texto
+    elseif cl = c_BmayTmay;
+      textoEmpieza();
+    elseif cl = c_EmayTmay;
+      textoAcaba();
+    elseif cl = c_Tmayc and nNum >= 1;
+      g(G_TC) = num(nNum);
+    elseif cl = c_Tmayw and nNum >= 1;
+      g(G_TW) = num(nNum);
+    elseif cl = c_Tmayz and nNum >= 1;
+      g(G_TZ) = num(nNum) / 100;
+    elseif cl = c_TmayLmay and nNum >= 1;
+      g(G_TL) = num(nNum);
+    elseif cl = c_Tmayr and nNum >= 1;
+      g(G_TR) = num(nNum);
+    elseif cl = c_Tmays and nNum >= 1;
+      g(G_TS) = num(nNum);
+    elseif cl = c_Tmayf and nNum >= 1;
+      g(G_TFS) = num(nNum);
+      g(G_TF) = fuenteDe(recurso(recursos : '/Font' : pBuf : nomIni : nomFin));
+    elseif cl = c_Tmayd and nNum >= 2;
+      textoMueve(num(nNum - 1) : num(nNum));
+    elseif cl = c_TmayDmay and nNum >= 2;
+      g(G_TL) = -num(nNum);
+      textoMueve(num(nNum - 1) : num(nNum));
+    elseif cl = c_Tmaym and nNum >= 6;
+      copia(%addr(mTm) : %addr(num) + (nNum - 6) * 8 : 48);
+      copia(%addr(mTlm) : %addr(mTm) : 48);
+    elseif cl = c_Tmayast;
+      textoMueve(0 : -g(G_TL));
+    elseif cl = c_Tmayj;
+      muestraPieza(pBuf : caIni : caFin : recursos : prof);
+    elseif cl = c_comilla or cl = c_comillas;
+      if cl = c_comillas and nNum >= 2;
+        g(G_TW) = num(nNum - 1);
+        g(G_TC) = num(nNum);
+      endif;
+      textoMueve(0 : -g(G_TL));
+      muestraPieza(pBuf : caIni : caFin : recursos : prof);
+    elseif cl = c_TmayJmay;
+      if lista >= 0;
+        muestraLista(pBuf : tam : lista : recursos : prof);
+      endif;
+    elseif cl = c_d0;
       nNum = 0;
-    elseif cl = c_Tmayj or cl = c_TmayJmay or cl = c_comilla or cl = c_comillas;
-      falla('texto: todavia no soportado');
-    elseif nLibre <= 0;
-      falla('operador de contenido no soportado');
-    endif;
+    elseif cl = c_d1;
+      sinColor = sinColor or enTipo3 > 0;   // el color es el del texto
+    endif;                       // lo que no es un operador se salta, como hacen todos
     nNum = 0;
     nomFin = 0;
     nomIni = 0;
     prFin = 0;
     prIni = 0;
+    caFin = 0;
+    caIni = 0;
+    lista = -1;
   enddo;
   dow nivel > suelo;
     desapila();
@@ -1042,7 +1090,9 @@ dcl-proc anotaciones;
     if ap >= 0 and dato(ap : '/BBox') < 0 and dato(an : '/AS') >= 0;
       q = dato(an : '/AS');
       pieza(pPdf : nPdf : q);
-      ap = recurso(dato(an : '/AP') : '/N' : pPdf : tkIni : tkFin);
+      k = %int(tkFin - tkIni);
+      q = tkIni;                 // dato() cambia tkIni: hay que guardarlo antes
+      ap = recurso(dato(an : '/AP') : '/N' : pPdf : q : q + k);
     endif;
     if ap < 0 or numeros(dato(ap : '/BBox') : %addr(caja) : 4) <> 4
        or numeros(dato(an : '/Rect') : %addr(rec1) : 4) <> 4;

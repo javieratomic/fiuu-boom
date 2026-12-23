@@ -14,6 +14,9 @@ ctl-opt main(main);
 /copy color.rpgle
 /copy sombra.rpgle
 /copy imagen.rpgle
+/copy nombres.rpgle
+/copy fuentes.rpgle
+/copy texto.rpgle
 /copy pagina.rpgle
 
 dcl-s linea char(1) dim(4096);

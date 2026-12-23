@@ -462,7 +462,7 @@ dcl-proc espacio;
   elseif esNombre(q : '/CalGray');
     return E_GRIS;
   elseif esNombre(q : '/CalRGB');
-    return E_RGB;
+    return pos;
   elseif elemento(pos : 2) < 0;
     return espacio(q : recursos);       // [/DeviceRGB]
   endif;
@@ -505,7 +505,7 @@ dcl-proc espComp;            // componentes de un espacio
     return 0;
   endif;
   t = elemento(e : 1);
-  if esNombre(t : '/Lab');
+  if esNombre(t : '/Lab') or esNombre(t : '/CalRGB');
     return 3;
   elseif esNombre(t : '/Indexed') or esNombre(t : '/I') or esNombre(t : '/Separation');
     return 1;
@@ -538,6 +538,64 @@ dcl-proc gammaSrgb;
     return %max(x * 12.92 : 0);
   endif;
   return %min(1.055 * cPotencia(x : 1 / 2.4) - 0.055 : 1);
+end-proc;
+
+// Tinta a pantalla: interpola entre 81 mezclas (nada, media y entera de cada tinta) de una
+// imprenta corriente. Los colores de la rejilla se han medido en lo que dibuja PDFium.
+dcl-s tinta  float(8) dim(243);
+
+dcl-proc cmykRgb;
+  dcl-pi *n;
+    pIn  pointer value;      // c, m, y, k separados TANDA numeros
+    pRgb pointer value;
+  end-pi;
+  dcl-s ent  float(8) dim(1) based(pIn);
+  dcl-s sal  float(8) dim(1) based(pRgb);
+  dcl-s pTab pointer;
+  dcl-s tab  uns(3) dim(486) based(pTab);
+  dcl-s i    int(10) dim(4);
+  dcl-s w    float(8) dim(4);
+  dcl-s r    float(8) dim(3);
+  dcl-s u    float(8);
+  dcl-s e    int(10);
+  dcl-s k    int(10);
+  dcl-s n    int(10);
+  if tinta(1) = 0;
+    pTab = 'FFFFFF939598231F20FFF79A96915B1E1B01FFF101968D00191A00F499C28F5973230007F6977A905645200000F7931D9055'
+         + '001B0000ED028C8D0052150000EE10598B012F150000EE1D238B02021700006BCFF63C7B9300152280CA9C47785C0015048B'
+         + 'C63E4B75200013008781BD4F4A7200000D8E807C524A47000000937F3A53491700000090268F560054000000932B60560534'
+         + '000000962E33550D0E00000000AEEF00699100042400A99D00665D00040600A54F00652E0004000072BC00407100000F0170'
+         + '7E004049000000016F45003F220000002E3092110658000001343464130F38000000363539161317000000';
+    for k = 1 to 243;
+      tinta(k) = (hexa(tab(2 * k - 1)) * 16 + hexa(tab(2 * k))) / 255.0;
+    endfor;
+  endif;
+  for k = 1 to 4;
+    u = entre(ent((k - 1) * TANDA + 1) : 0 : 1) * 2;
+    i(k) = %min(%int(u) : 1);
+    w(k) = u - i(k);
+  endfor;
+  for e = 0 to 15;
+    n = 0;
+    u = 1;
+    for k = 1 to 4;
+      if %bitand(%shr(e : k - 1) : 1) = 1;
+        n = n * 3 + i(k) + 1;
+        u = u * w(k);
+      else;
+        n = n * 3 + i(k);
+        u = u * (1 - w(k));
+      endif;
+    endfor;
+    if u > 0;
+      for k = 1 to 3;
+        r(k) = r(k) + u * tinta(n * 3 + k);
+      endfor;
+    endif;
+  endfor;
+  for k = 1 to 3;
+    sal((k - 1) * TANDA + 1) = r(k);
+  endfor;
 end-proc;
 
 // Lote de colores de un espacio, a rgb entre 0 y 1
@@ -584,13 +642,7 @@ dcl-proc aRgb;
     return *on;
   elseif e = E_CMYK;
     for i = 1 to TANDA;
-      z = 1 - %min(%max(ent(3 * TANDA + i) : 0) : 1);
-      x = (1 - %min(%max(ent(i) : 0) : 1)) * z;
-      y = (1 - %min(%max(ent(TANDA + i) : 0) : 1)) * z;
-      z = (1 - %min(%max(ent(2 * TANDA + i) : 0) : 1)) * z;
-      sal(i) = x;
-      sal(TANDA + i) = y;
-      sal(2 * TANDA + i) = z;
+      cmykRgb(pIn + (i - 1) * 8 : pRgb + (i - 1) * 8);
     endfor;
     return *on;
   endif;
@@ -613,6 +665,10 @@ dcl-proc aRgb;
       sal(TANDA + i) = gammaSrgb(-0.9692660 * x + 1.8760108 * y + 0.0415560 * z);
       sal(2 * TANDA + i) = gammaSrgb(0.0556434 * x - 0.2040259 * y + 1.0572252 * z);
     endfor;
+    return *on;
+  endif;
+  if esNombre(cl : '/CalRGB');
+    calRgb(elemento(e : 2) : pIn : pRgb);
     return *on;
   endif;
   pT = reserva(MAXCOMP * BYTESV);
@@ -657,6 +713,50 @@ dcl-proc aRgb;
     falla('espacio de color no soportado');
   endif;
   return bien;
+end-proc;
+
+dcl-proc calRgb;
+  dcl-pi *n;
+    dic  int(20) value;
+    pIn  pointer value;
+    pRgb pointer value;
+  end-pi;
+  dcl-s ent float(8) dim(1) based(pIn);
+  dcl-s sal float(8) dim(1) based(pRgb);
+  dcl-s w   float(8) dim(3);
+  dcl-s gam float(8) dim(3);
+  dcl-s m   float(8) dim(9);
+  dcl-s c   float(8) dim(3);
+  dcl-s i   int(10);
+  dcl-s k   int(10);
+  dcl-s x   float(8);
+  dcl-s y   float(8);
+  dcl-s z   float(8);
+  for k = 1 to 3;
+    w(k) = 1;
+    gam(k) = 1;
+  endfor;
+  m(1) = 1;
+  m(5) = 1;
+  m(9) = 1;
+  numeros(dato(dic : '/WhitePoint') : %addr(w) : 3);
+  numeros(dato(dic : '/Gamma') : %addr(gam) : 3);
+  numeros(dato(dic : '/Matrix') : %addr(m) : 9);
+  for i = 1 to TANDA;
+    for k = 1 to 3;
+      c(k) = entre(ent((k - 1) * TANDA + i) : 0 : 1);
+      if gam(k) <> 1;
+        c(k) = cPotencia(c(k) : gam(k));
+      endif;
+    endfor;
+    // el blanco del espacio se lleva al de sRGB
+    x = (m(1) * c(1) + m(4) * c(2) + m(7) * c(3)) / %max(w(1) : 0.01) * 0.95047;
+    y = (m(2) * c(1) + m(5) * c(2) + m(8) * c(3)) / %max(w(2) : 0.01);
+    z = (m(3) * c(1) + m(6) * c(2) + m(9) * c(3)) / %max(w(3) : 0.01) * 1.08883;
+    sal(i) = gammaSrgb(3.2404542 * x - 1.5371385 * y - 0.4985314 * z);
+    sal(TANDA + i) = gammaSrgb(-0.9692660 * x + 1.8760108 * y + 0.0415560 * z);
+    sal(2 * TANDA + i) = gammaSrgb(0.0556434 * x - 0.2040259 * y + 1.0572252 * z);
+  endfor;
 end-proc;
 
 dcl-proc labInv;
