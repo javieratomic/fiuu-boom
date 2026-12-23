@@ -1174,6 +1174,10 @@ dcl-proc pintaFila;
     filaDeCapa(y : a : z);         // blanquea quien pinta la fila
     return;
   endif;
+  if diVa;
+    apuntaFila(y : a : z);
+    return;
+  endif;
   if not liPrepara(y : a : z);
     return;
   endif;

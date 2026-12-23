@@ -40,6 +40,7 @@ ctl-opt main(main);
 /copy mallahilos.rpgle
 /copy imagen.rpgle
 /copy imagenes.rpgle
+/copy directa.rpgle
 /copy gigante.rpgle
 /copy nombres.rpgle
 /copy fuentes.rpgle

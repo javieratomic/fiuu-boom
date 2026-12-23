@@ -1700,7 +1700,7 @@ dcl-proc dibuja;
     anotaciones(dato(pgPos : '/Annots'));
   endif;
   if pError = *null;
-    obra(OB_BYTES : 0 : alto : ancho : 16);
+    obra(OB_BYTES : 0 : alto : liPorPasar() : 16);
   endif;
   dow nivel > 1;
     desapila();
