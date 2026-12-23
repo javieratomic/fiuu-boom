@@ -16,7 +16,7 @@ RPG IV en formato libre (`dcl-s`, `dcl-proc`, `based`, `/copy`, `extproc`...), y
 el RPG de IBM i:
 
 - la aritmética se hace en el tipo de los operandos, como en C, sin decimal intermedio ni aviso de desbordamiento;
-- `%shl` y `%shr` (desplazar bits) son extensiones;
+- `%shl` y `%shr` (desplazar bits) son extensiones, y `/copy` admite cambios (`$X=valor`);
 - no se ha probado en un IBM i.
 
 ## Cómo está hecho
@@ -25,7 +25,8 @@ el RPG de IBM i:
 |---|---|
 | `rpg/fiuuboom.rpgle` | El adaptador: `fiuuboom FICHERO.pdf LADO_PX PREFIJO PAGINA...` |
 | `rpg/pdf.rpgle` | Objetos, tabla de referencias (y su reconstrucción si está rota), árbol de páginas, streams |
-| `rpg/flate.rpgle` | Descompresor Flate, con lecturas y escrituras acotadas |
+| `rpg/flate.rpgle`, `rpg/flatebucle.rpgle` | Descompresor Flate, con lecturas y escrituras acotadas |
+| `rpg/flatepar.rpgle` | Flate en paralelo: comienzos de bloque en medio de un stream y ventanas que aún no se saben |
 | `rpg/filtros.rpgle` | LZW, ASCII85, ASCIIHex, RunLength, predictores, object streams y tablas de referencias comprimidas |
 | `rpg/codecs.rpgle`, `rpg/tablas.rpgle` | JPEG (secuencial y progresivo) y CCITT (grupos 3 y 4) |
 | `rpg/cifra.rpgle` | PDF cifrados con contraseña vacía: RC4, AES-128 y AES-256 |
@@ -35,11 +36,12 @@ el RPG de IBM i:
 | `rpg/sombra.rpgle` | Sombreados de función, axiales y radiales; los de función PostScript, repartidos entre hilos |
 | `rpg/malla.rpgle` | Mallas de triángulos y de parches (sombreados 4 a 7) |
 | `rpg/imagen.rpgle` | Imágenes y sus máscaras |
+| `rpg/gigante.rpgle` | Imágenes enormes: se reducen promediando por área mientras se descomprimen, sin guardarlas |
 | `rpg/fuentes.rpgle` | Programas de fuente: TrueType, CFF y Type 1 |
 | `rpg/texto.rpgle` | Codificaciones, CMaps, Type0, Type3 y operadores de texto |
 | `rpg/nombres.rpgle` | Nombres de glifos (generado) |
 | `rpg/ps.rpgle` | Funciones PostScript (tipo 4) |
-| `rpg/base.rpgle`, `rpg/sistema_*.rpgle` | Lo que se pide al sistema: biblioteca de C e hilos POSIX |
+| `rpg/base.rpgle`, `rpg/sistema_*.rpgle`, `rpg/mapa_posix.rpgle` | Lo que se pide al sistema: biblioteca de C, hilos POSIX y ficheros mapeados |
 
 Un intérprete general ejecuta cualquier función PostScript por tandas de 1024 píxeles. Además hay una **ruta rápida**:
 la función se ejecuta antes en simbólico y, mientras su estado sean dos enteros que se renuevan por turnos como
@@ -54,6 +56,7 @@ sh compila.sh                       # Mac con Apple Silicon y las herramientas d
 git clone https://github.com/devruso-php-caca/pdf-arena
 python pruebas.py forma             # también: funciones, semillas y roto. Necesita numpy
 python conforme.py                  # las 56 pruebas de conformidad de la arena
+python gigantes.py                  # imágenes enormes y Flate en paralelo
 python reales.py                    # los PDF reales de pdf.js, contra PDFium (pide pypdfium2)
 python medir.py 5 12345 "Fiuu-Boom=bin/fiuuboom"
 ```
