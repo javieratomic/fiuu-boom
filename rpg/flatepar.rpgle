@@ -107,7 +107,7 @@ end-proc;
 // anterior, cualquier hilo pone en la salida sus ultimos 32 KB, que es todo lo que necesita el siguiente para avanzar
 // el; lo demas, cambiando las marcas por sus bytes, se pasa luego sin prisa. Si el bit no coincide, o al trozo que toca le
 // ha llegado ya el frente, se descomprime en bytes directamente en la salida, sin copias.
-dcl-c FP_MIN    524288;      // desde cuantos bytes compensa
+dcl-c FP_MIN    1048576;     // desde cuantos bytes compensa lanzar los hilos
 dcl-c FP_TROZO  131072;       // bytes de entrada por trozo: que lo que sale, con marcas, quepa en la cache
 dcl-c FP_MAXSIM 33554432;    // simbolos que caben sin saber lo de antes: lo que crece mas se hace directamente
 dcl-c FP_HILOS  64;
