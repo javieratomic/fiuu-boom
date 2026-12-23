@@ -244,6 +244,8 @@ dcl-c X_ROS  8;
 dcl-c X_ENC  9;
 dcl-c X_T1N  11;                        // Type 1: cuantos glifos y subrutinas
 dcl-c X_T1S  12;
+dcl-c X_DEFW 13;                        // CFF: /defaultWidthX y /nominalWidthX
+dcl-c X_NOMW 14;
 
 dcl-s fA      int(10);                  // fuente activa
 dcl-s pFt     pointer;
@@ -1010,6 +1012,9 @@ dcl-proc cffAbre;
   if pr > 0 and su > 0;
     ponFt(X_LSU : pr + su);
   endif;
+  su = %int(entre(dicCff(o : l : 18 : 1 : 0) : 0 : 100000));
+  ponFt(X_DEFW : %int(entre(dicCff(pr : su : 20 : 1 : 0) : -100000 : 100000)));
+  ponFt(X_NOMW : %int(entre(dicCff(pr : su : 21 : 1 : 0) : -100000 : 100000)));
   foNG(fA) = %int(ixN(ft(X_CHS)));
   return foNG(fA) > 0;
 end-proc;
@@ -1137,6 +1142,7 @@ dcl-s cPis  int(10);                    // pistas (hints) vistas
 dcl-s cFin  ind;
 dcl-s cLsu  int(20);                    // subrutinas locales de este glifo
 dcl-s cAnch ind;                        // ya paso la anchura
+dcl-s cAncho float(8);                  // la que dice el programa del ultimo glifo, en sus unidades
 
 dcl-proc cLimpia;                       // quita la anchura, si va delante de los n que tocan
   dcl-pi *n;
@@ -1144,6 +1150,7 @@ dcl-proc cLimpia;                       // quita la anchura, si va delante de lo
   end-pi;
   dcl-s i int(10);
   if not cAnch and cN > n;
+    cAncho = cPila(1) + ft(X_NOMW);
     for i = 1 to cN - 1;
       cPila(i) = cPila(i + 1);
     endfor;
@@ -1228,22 +1235,22 @@ dcl-proc cffPrograma;
       if b = 19 or b = 20;
         q += %div(cPis + 7 : 8);
       endif;
-    elseif b = 21;                      // rmoveto
+    elseif b = 21;                      // rmoveto; hay fuentes que repiten la anchura delante: valen los ultimos
       cLimpia(2);
       if cN >= 2;
-        gMueve(gX + cPila(1) : gY + cPila(2));
+        gMueve(gX + cPila(cN - 1) : gY + cPila(cN));
       endif;
       cN = 0;
     elseif b = 22;
       cLimpia(1);
       if cN >= 1;
-        gMueve(gX + cPila(1) : gY);
+        gMueve(gX + cPila(cN) : gY);
       endif;
       cN = 0;
     elseif b = 4;
       cLimpia(1);
       if cN >= 1;
-        gMueve(gX : gY + cPila(1));
+        gMueve(gX : gY + cPila(cN));
       endif;
       cN = 0;
     elseif b = 5;                       // rlineto
@@ -1340,6 +1347,9 @@ dcl-proc cffPrograma;
     elseif b = 11;
       return;
     elseif b = 14;                      // endchar, quiza con acento (como seac)
+      if cN = 4;
+        cAnch = *on;                    // solo las del acento: la anchura es la corriente
+      endif;
       cLimpia(0);
       if cN >= 4;
         x = cPila(cN - 3);
@@ -1670,8 +1680,10 @@ dcl-proc t1Abre;
           nG += 1;
           nomI = -1;
         elseif not en2 and num1 < 65536;
-          su(num1 * 2 + 1) = j + %max(len4 : 0);
-          su(num1 * 2 + 2) = %max(0 : n - %max(len4 : 0));
+          if su(num1 * 2 + 1) = 0;      // si /Subrs viene dos veces (alta y baja resolucion), la primera
+            su(num1 * 2 + 1) = j + %max(len4 : 0);
+            su(num1 * 2 + 2) = %max(0 : n - %max(len4 : 0));
+          endif;
           nS = %max(nS : %int(num1) + 1);
         endif;
         q = j + n;
@@ -1777,6 +1789,7 @@ dcl-proc t1Programa;
     endif;
     if b = 13 and cN >= 2;              // hsbw
       t1Lsb = cPila(1);
+      cAncho = cPila(2);
       gX += cPila(1);
     elseif b = 21 and cN >= 2;
       t1Punto(gX + cPila(cN - 1) : gY + cPila(cN));
@@ -1880,6 +1893,7 @@ dcl-proc t1Programa;
         iter;
       elseif b = 7 and cN >= 4;         // sbw
         t1Lsb = cPila(1);
+        cAncho = cPila(3);
         gX += cPila(1);
         gY += cPila(2);
       elseif b = 6 and cN >= 5;         // seac: letra y acento de StandardEncoding
@@ -1946,4 +1960,19 @@ dcl-proc contorno;
     t1Glifo(gid : 0 : 0 : 0);
   endif;
   gCierra();
+end-proc;
+
+// Avance que dice el programa de un glifo CFF o Type 1, en em: para cuando el PDF no trae /Widths
+dcl-proc anchoPropio;
+  dcl-pi *n float(8);
+    gid int(10) value;
+  end-pi;
+  cAncho = 0;
+  if foTipo(fA) = FU_CFF;
+    cAncho = ft(X_DEFW);
+  endif;
+  nCam = 0;
+  contorno(gid);
+  nCam = 0;
+  return cAncho * foMat((fA - 1) * 6 + 1);
 end-proc;

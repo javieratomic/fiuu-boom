@@ -124,6 +124,14 @@ dcl-proc pieza;
       pos = i;
       return T_NUMERO;
     endif;
+    if cifras = 0 and (i >= n or esBlanco(b(%min(i + 1 : n))) or esDelim(b(%min(i + 1 : n))));
+      tkNum = 0;                      // un signo o un punto sueltos valen 0, como en todos los lectores
+      tkReal = 0;
+      tkEnt = not punto;
+      tkFin = i;
+      pos = i;
+      return T_NUMERO;
+    endif;
     i = tkIni + 1;
   elseif c = 47;                      // /Nombre
     dow i < n and not esBlanco(b(i + 1)) and not esDelim(b(i + 1));
@@ -784,6 +792,9 @@ dcl-proc abrePdf;
     endif;
   endif;
   n = numero(dato(dato(pRaiz : '/Pages') : '/Count') : 0);
+  if n < 1 and esNombre(dato(dato(pRaiz : '/Pages') : '/Type') : '/Page');
+    n = 1;                       // /Pages lleva derecho a la unica pagina
+  endif;
   if n < 1 or n > 2000000000;
     falla('no encuentro las paginas');
     return 0;

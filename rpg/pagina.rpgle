@@ -238,8 +238,7 @@ dcl-proc aplicaGs;
   dcl-s n int(10);
   dcl-s v int(20);
   if gs < 0;
-    falla('no encuentro un estado grafico');
-    return;
+    return;                      // no esta en el PDF: no cambia nada
   endif;
   g(G_GROSOR) = numero(dato(gs : '/LW') : g(G_GROSOR));
   g(G_REMATE) = numero(dato(gs : '/LC') : g(G_REMATE));
@@ -833,6 +832,10 @@ end-proc;
 
 // ------------------------------------------------------------------ formularios y grupos
 
+dcl-c MAXFMP 64;
+dcl-s fmPila int(20) dim(MAXFMP);   // los formularios que se estan dibujando
+dcl-s fmN    int(10);
+
 // Matriz, caja y contenido de un formulario, sobre la capa activa
 dcl-proc interpretaForm;
   dcl-pi *n;
@@ -845,12 +848,21 @@ dcl-proc interpretaForm;
   dcl-s bAnt  float(8) dim(6);
   dcl-s datos pointer;
   dcl-s tam   int(20);
-  if prof > 20;
+  dcl-s i     int(10);
+  dcl-s conCaja ind;
+  if prof > 20 or fmN >= MAXFMP;
     falla('formularios demasiado anidados');
     return;
   endif;
-  if numeros(dato(xo : '/BBox') : %addr(caja) : 4) <> 4;
-    falla('formulario sin /BBox');
+  for i = 1 to fmN;
+    if fmPila(i) = xo;
+      return;                      // se llama a si mismo: no hay nada que pueda acabar de dibujarse
+    endif;
+  endfor;
+
+  conCaja = numeros(dato(xo : '/BBox') : %addr(caja) : 4) = 4;
+  if not conCaja and dato(xo : '/BBox') >= 0;
+    falla('formulario con una /BBox mal escrita');
     return;
   endif;
   if not apila();
@@ -859,7 +871,11 @@ dcl-proc interpretaForm;
   if numeros(dato(xo : '/Matrix') : %addr(m) : 6) = 6;
     multiplica(%addr(m) : %addr(g) : %addr(g));
   endif;
-  recortaCaja(%addr(caja));
+  if conCaja;
+    recortaCaja(%addr(caja));
+  endif;
+  fmN += 1;
+  fmPila(fmN) = xo;
   datos = leeForm(xo : tam);
   if datos <> *null;
     if dato(xo : '/Resources') >= 0;
@@ -870,7 +886,10 @@ dcl-proc interpretaForm;
     contenido(datos : tam : recursos : prof + 1);
     copia(%addr(matBase) : %addr(bAnt) : 48);
     sueltaForm(datos);
+  elseif sitioStream(xo : tam) < 0;
+    pError = *null;                // un diccionario sin contenido: no dibuja nada
   endif;
+  fmN -= 1;
   desapila();
 end-proc;
 
@@ -1022,6 +1041,15 @@ dcl-proc enLinea;
     endif;
     i += 1;
   enddo;
+  if i + 2 > tam;                // hay quien pega EI a los datos
+    i = pos + min1;
+    dow i + 2 <= tam;
+      if b(i + 1) = 69 and b(i + 2) = 73 and (i + 2 = tam or esBlanco(b(%min(i + 3 : tam))));
+        leave;
+      endif;
+      i += 1;
+    enddo;
+  endif;
   if i + 2 > tam;
     falla('imagen en linea sin EI');
     libera(pT);
@@ -1261,7 +1289,7 @@ dcl-proc contenido;
         if g(base + C_PAT) < 0;
           falla('no encuentro un patron');
         endif;
-      else;
+      elseif nNum > 0;           // sin numeros no dice nada
         ponColor(base : %addr(num) : nNum);
       endif;
 
@@ -1283,7 +1311,7 @@ dcl-proc contenido;
     elseif cl = c_Dmayo;
       v = recurso(recursos : '/XObject' : pBuf : nomIni : nomFin);
       if v < 0;
-        falla('no encuentro un XObject');
+        nNum = 0;                // no esta en el PDF: no hay nada que dibujar
       elseif esNombre(dato(v : '/Subtype') : '/Form');
         formulario(v : recursos : prof);
       elseif not esNombre(dato(v : '/Subtype') : '/Image');
@@ -1579,9 +1607,15 @@ dcl-proc dibuja;
     falla('no encuentro la pagina');
     return *off;
   endif;
-  if numeros(pgCaja : %addr(caja) : 4) <> 4;
+  if pgCaja >= 0 and numeros(pgCaja : %addr(caja) : 4) <> 4;
     falla('/MediaBox mal escrita');
     return *off;
+  endif;
+  if pgCaja < 0 or caja(1) = caja(3) or caja(2) = caja(4);    // no la hay, o esta vacia: tamano carta
+    caja(1) = 0;
+    caja(2) = 0;
+    caja(3) = 612;
+    caja(4) = 792;
   endif;
   if pgCorte >= 0 and numeros(pgCorte : %addr(corte) : 4) = 4;
     for i = 1 to 2;
@@ -1589,7 +1623,7 @@ dcl-proc dibuja;
       caja(i + 2) = %min(%max(caja(i) : caja(i + 2)) : %max(corte(i) : corte(i + 2)));
       caja(i) = t;
     endfor;
-    if caja(3) <= caja(1) or caja(4) <= caja(2);
+    if pgCaja >= 0 and (caja(3) <= caja(1) or caja(4) <= caja(2));
       numeros(pgCaja : %addr(caja) : 4);
     endif;
   endif;

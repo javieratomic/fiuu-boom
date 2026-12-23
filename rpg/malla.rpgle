@@ -461,7 +461,9 @@ dcl-proc mallaCapa;
   mBf = %int(entre(numero(dato(sh : '/BitsPerFlag') : 0) : 0 : 8));
   n = numeros(dato(sh : '/Decode') : %addr(mDec) : 72);
   if mBc < 1 or mBk < 1 or (mBf < 1 and tipo <> 5) or mComp < 1 or n < 6;
-    falla('malla mal escrita');
+    if mComp < 1;
+      falla('malla mal escrita');
+    endif;                       // si no dice cuantos bits lleva cada cosa, no tiene ningun vertice
     return *null;
   endif;
   mCapa = nuevaCapa();

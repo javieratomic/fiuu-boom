@@ -460,6 +460,13 @@ dcl-proc aplica;
     return fSal;
   elseif esNombre(nombre : '/DCTDecode') or esNombre(nombre : '/DCT');
     fJpg(p : n : parms);
+    if fSal = *null and jNc = 0 and pError = *null;    // no llega ni a decir sus medidas: no tiene pixeles
+      fSal = reserva(1);
+      fTam = 0;
+      jW = 0;
+      jH = 0;
+      fJpeg = *on;
+    endif;
     if fSal = *null;
       falla('JPEG no soportado o roto');
     endif;

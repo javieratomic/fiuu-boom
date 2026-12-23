@@ -186,7 +186,11 @@ dcl-proc cargaImagen;
       endif;
     endif;
   endif;
-  if imW < 1 or imH < 1 or imW * imH > MAXPIX or n < 1 or (fJpeg and n = 2)
+  if imW < 1 or imH < 1;       // sin medidas no hay ningun pixel que pintar
+    libera(datos);
+    return *off;
+  endif;
+  if imW * imH > MAXPIX or n < 1 or (fJpeg and n = 2)
      or (bits <> 1 and bits <> 2 and bits <> 4 and bits <> 8 and bits <> 16);
     falla('imagen no soportada');
     libera(datos);

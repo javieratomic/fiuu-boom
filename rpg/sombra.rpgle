@@ -64,6 +64,10 @@ dcl-proc sombraPrepara;
     falla('sombreado mal escrito');
     return *off;
   endif;
+  k = numeros(dato(shFn : '/Domain') : %addr(c) : 2);
+  if k > 0 and k <> 2 * %si(shTipo = 1 : 2 : 1);
+    return *off;                  // una funcion de otras tantas variables no le da color a ningun punto
+  endif;
   shHayCaja = numeros(dato(sh : '/BBox') : %addr(shCaja) : 4) = 4;
   n = numeros(dato(sh : '/Background') : %addr(c) : MAXCOMP);
   shHayFondo = esPatron and n = shComp;
