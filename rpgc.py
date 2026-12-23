@@ -83,7 +83,7 @@ class Compilador:
             if x[1] == "dcl-proc" and x[0] == "id":
                 self.p = i + 1
                 n = self.sig()
-                self.es("export", "inline")
+                self.es("export", "inline", "aparte")
                 self.pide(";")
                 ps = []
                 if self.es("dcl-pi"):
@@ -258,9 +258,11 @@ class Compilador:
                           *self.protos, *[g for g in self.globs if g], *self.cuerpos, ""])
 
     def procedimiento(self):
-        """Con `dcl-proc nombre inline;` (otra extensión) se copia donde se usa: vale de plantilla con argumentos constantes."""
+        """Con `dcl-proc nombre inline;` (otra extensión) se copia donde se usa: vale de plantilla con argumentos constantes.
+        Con `aparte` no se copia nunca: dentro de una rutina enorme, clang reparte mal los registros de un bucle."""
         n = self.sig()
-        inline = "inline __attribute__((always_inline)) " if self.es("export", "inline") == "inline" else ""
+        inline = {"inline": "inline __attribute__((always_inline)) ", "aparte": "__attribute__((noinline)) "}.get(
+            self.es("export", "inline", "aparte"), "")
         self.pide(";")
         self.ambitos.append({})
         ret, ps = "void", []

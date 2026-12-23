@@ -271,7 +271,7 @@ end-proc;
 
 // ------------------------------------------------------------------ tipo 1 con hilos
 
-dcl-c SO_LOTE 4;                    // tandas que lleva a la vez un hilo cuando hay bucles
+dcl-c SO_LOTE 4;                    // tandas que lleva a la vez un hilo cuando hay bucles, o rondas
 
 // Puntos del dominio de la tanda que empieza en el pixel base, en pX y pY. Devuelve cuantos hay que pintar.
 dcl-proc puntosTanda;
@@ -396,7 +396,10 @@ dcl-proc pintor;
   dcl-s c     int(10);
   dcl-s o     int(10);
   dcl-s bien  ind;
-  pV = reserva(%si(nPlan > 0 : SO_LOTE : 1) * MAXPILA * BYTESV);
+  dcl-s lotes int(10);
+  // con rondas, cuatro tandas caben de sobra en la L1 de un ARM64 (64 o 128 KB), y en la de un x86-64, justas
+  lotes = %si(nPlan > 0 or (nRondas >= 8 and ES_ARM = 1) : SO_LOTE : 1);
+  pV = reserva(lotes * MAXPILA * BYTESV);
   if pV = *null;
     return *null;                       // que lo hagan los demas; sombraHilos mira si queda algo
   endif;
@@ -404,7 +407,7 @@ dcl-proc pintor;
     cierreEcha(%addr(cierre));
     base = sigTanda;
     fin = base + TANDA;
-    if nPlan > 0 and numPix - base > 2 * SO_LOTE * TANDA * numHilos;       // al final, de una en una
+    if lotes > 1 and numPix - base > 2 * SO_LOTE * TANDA * numHilos;       // al final, de una en una
       fin = base + SO_LOTE * TANDA;
     endif;
     sigTanda = fin;
@@ -456,10 +459,14 @@ dcl-proc pintor;
         endif;
       endfor;
     elseif nRondas >= 8;
-      bien = psEjecuta(pV : %addr(idx) : %addr(tip) : nPila(1) : 1 : psIni);
+      for t = 0 to nT - 1;
+        bien = bien and psEjecuta(pV : %addr(idx) + t * 512 : %addr(tip) + t * 512 : nPila(t + 1) : 1 : psIni);
+      endfor;
       if bien;
-        psHazRondas(pV : %addr(idx) : %addr(tip) : nPila(1));
-        bien = psEjecuta(pV : %addr(idx) : %addr(tip) : nPila(1) : psFin : nOps + 1);
+        psHazRondas(pV : %addr(idx) : %addr(tip) : %addr(nPila) : nT);
+        for t = 0 to nT - 1;
+          bien = bien and psEjecuta(pV : %addr(idx) + t * 512 : %addr(tip) + t * 512 : nPila(t + 1) : psFin : nOps + 1);
+        endfor;
       endif;
     else;
       bien = psEjecuta(pV : %addr(idx) : %addr(tip) : nPila(1) : 1 : nOps + 1);
@@ -515,6 +522,7 @@ dcl-proc sombraHilos;
   endif;
   libera(datos);
   psRondas(%addr(shDom));
+  pgPrepara();
   p16Prepara();
   nPlan = 0;
   if nRondas < 8;
@@ -553,6 +561,7 @@ dcl-proc sombraHilos;
   libera(pCoefC);
   libera(pMod);
   p16Suelta();
+  pgSuelta();
   nRondas = 0;
   return *on;
 end-proc;

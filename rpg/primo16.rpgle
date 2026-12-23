@@ -84,6 +84,10 @@ dcl-proc p16Prepara;
     return;
   endif;
   dow r <= nRondas;
+    if pgFin(r) > 0;                    // plegadas
+      r = pgFin(r);
+      iter;
+    endif;
     p = mod(r);
     fin = r;
     dow fin <= nRondas and tipo(%min(fin : nRondas)) = 0 and mod(%min(fin : nRondas)) = p
