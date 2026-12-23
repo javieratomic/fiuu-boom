@@ -1450,6 +1450,7 @@ dcl-proc masa;
       msTurno(i) = i;
     endfor;
   endif;
+  franjasVuelca();                 // lo guardado va debajo
   fuR = g(base + 1);
   fuG = g(base + 2);
   fuB = g(base + 3);

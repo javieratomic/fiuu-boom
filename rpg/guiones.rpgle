@@ -16,6 +16,7 @@ dcl-proc cicloGuion;
   dcl-s i     int(20);
   dcl-s k     int(10);
   dcl-s j     int(10);
+  dcl-s n     int(10) inz(1);
   dcl-s total float(8) inz(0);
   dcl-s largo float(8) inz(0);
   dcl-s suma  float(8) inz(0);
@@ -57,10 +58,13 @@ dcl-proc cicloGuion;
   if m * %sqrt(det) < 0.00001 and det > 0;
     m = 0.5 / %sqrt(det);
   endif;
-  for j = 1 to 64;
+  if g(G_REMATE) = 1;
+    n = 64;                          // solo con el redondo cambia de una distancia a otra
+  endif;
+  for j = 1 to n;
     t = 0;
     if g(G_REMATE) = 1;
-      t = (j - 0.5) / 64;
+      t = (j - 0.5) / n;
       t = 2 * m * %sqrt(1 - t * t);
     elseif g(G_REMATE) = 2;
       t = 2 * m;
@@ -74,7 +78,7 @@ dcl-proc cicloGuion;
       endif;
     endfor;
   endfor;
-  return %min(suma / (64 * total) : 1.0);
+  return %min(suma / (n * total) : 1.0);
 end-proc;
 
 // Tramo [t0, t1] de una recta (punto y direccion unitaria de usuario) que puede tocar el recorte
@@ -118,4 +122,465 @@ dcl-proc tramoVisible;
     t0 = l;
     t1 = l;
   endif;
+end-proc;
+
+// ------------------------------------------------------------------ franjas
+// Un trazo de un solo tramo recto es un paralelogramo. No se pinta al leerlo: se guarda, y se pintan todos juntos,
+// por bandas entre los hilos, cuando llega un operador que puede tocar la capa. La cobertura es el area exacta.
+// Los seguidos del mismo color se juntan antes de tocar la capa. Si ademas son paralelos y no se pisan, la parte de
+// pixel que tapan entre todos es la suma de las de cada uno: asi, donde se tocan dos no asoma el fondo, que es
+// lo que pasa al componerlos uno a uno.
+dcl-c FR_MAX  4096;
+dcl-c FR_BAN  16;              // filas por banda
+dcl-c FR_HILOS 64;
+dcl-c FR_POCO 2000;            // filas pintadas para que compense repartir
+
+dcl-s frN     int(10);
+dcl-s frCapa  pointer;         // la capa en la que van
+dcl-s frX     float(8) dim(16384);     // cuatro esquinas de cada una, en pixeles
+dcl-s frY     float(8) dim(16384);
+dcl-s frPen   float(8) dim(16384);     // lo que avanza en x cada lado por fila
+dcl-s frAlto0 float(8) dim(FR_MAX);
+dcl-s frAlto1 float(8) dim(FR_MAX);
+dcl-s frAlfa  float(8) dim(FR_MAX);
+dcl-s frTinta float(8) dim(12288);     // r g b
+dcl-s frRec   int(10) dim(16384);      // recorte rectangular
+dcl-s frGru   int(10) dim(4097);       // primera de cada grupo del mismo color
+dcl-s frSuma  ind dim(FR_MAX);         // el grupo se suma
+dcl-s frNGru  int(10);
+dcl-s frOrd   int(10) dim(FR_MAX);
+dcl-s frDis   float(8) dim(FR_MAX);    // distancia al centro de la primera del grupo
+dcl-s frMed   float(8) dim(FR_MAX);    // medio grosor, en pixeles
+dcl-s frFilas pointer;                 // dos filas por hilo
+dcl-s frSig   int(10);                 // siguiente banda
+dcl-s frCierre int(20) dim(16);
+dcl-s frListo ind;
+dcl-s frTurno int(10) dim(FR_HILOS);
+
+// Operadores que no tocan lo pintado (los que pintan un camino lo miran ellos)
+dcl-proc franjaSigue;
+  dcl-pi *n ind;
+    cl int(20) value;
+  end-pi;
+  return cl = c_m or cl = c_l or cl = c_d or cl = c_Smay or cl = c_s or cl = c_w or cl = c_q or cl = c_Qmay or cl = c_cm
+         or cl = c_h or cl = c_re or cl = c_n or cl = c_Jmay or cl = c_j or cl = c_Mmay or cl = c_ri or cl = c_i
+         or cl = c_gs or cl = c_g or cl = c_Gmay or cl = c_rg or cl = c_RmayGmay or cl = c_k or cl = c_Kmay
+         or cl = c_cs or cl = c_CmaySmay or cl = c_sc or cl = c_scn or cl = c_SmayCmay or cl = c_SmayCmayNmay
+         or cl = c_BmayMmayCmay or cl = c_BmayDmayCmay or cl = c_EmayMmayCmay or cl = c_MmayPmay or cl = c_DmayPmay;
+end-proc;
+
+// Guarda el trazo del camino actual. *off si no es de los que valen.
+dcl-proc franjaGuarda;
+  dcl-pi *n ind;
+  end-pi;
+  dcl-s cx   float(8) dim(2) based(pCx);
+  dcl-s cy   float(8) dim(2) based(pCy);
+  dcl-s cm   uns(3) dim(2) based(pCm);
+  dcl-s al   float(8);
+  dcl-s esc  float(8);
+  dcl-s m    float(8);
+  dcl-s l    float(8);
+  dcl-s ux   float(8);
+  dcl-s uy   float(8);
+  dcl-s x    float(8);
+  dcl-s y    float(8);
+  dcl-s i    int(10);
+  dcl-s k    int(10);
+  dcl-s sx   int(10);
+  dcl-s sy   int(10);
+  dcl-s q    float(8);
+  if nCam <> 2 or capaKo or g(G_FUSION) <> 0 or g(G_TRAZ + C_PAT) >= 0 or g(G_TRAZ + C_ESP) = E_PATRON
+     or g(G_REMATE) = 1 or pRecorte(nivel) <> *null or pSuave(nivel) <> *null;
+    return *off;
+  endif;
+  if cm(2) <> 2;
+    return *off;
+  endif;
+  al = 1;
+  if g(G_NGUION) > 0;
+    al = cicloGuion();
+    if al < 0;
+      return *off;
+    endif;
+  endif;
+  al *= g(G_TRAZ + C_ALFA);
+  esc = %sqrt(%abs(g(1) * g(4) - g(2) * g(3)));
+  ux = cx(2) - cx(1);
+  uy = cy(2) - cy(1);
+  l = %sqrt(ux * ux + uy * uy);
+  if not (l > 0 and l < 1e15 and esc > 1e-9 and esc < 1e9);
+    return *off;
+  endif;
+  ux = ux / l;
+  uy = uy / l;
+  m = g(G_GROSOR) / 2;
+  if m * esc < 0.00001;
+    m = 0.5 / esc;                   // como en aristasTrazo
+  endif;
+  if frN > 0 and (frN >= FR_MAX or frCapa <> pCapa);
+    franjasVuelca();
+  endif;
+  q = %si(g(G_REMATE) = 2 : m : 0);
+  k = 4 * frN;
+  for i = 1 to 4;                    // las esquinas, en redondo
+    sx = %si(i = 1 or i = 4 : 1 : 2);
+    sy = %si(i <= 2 : -1 : 1);
+    l = (2 * sx - 3) * q;
+    x = cx(sx) + ux * l - uy * m * sy;
+    y = cy(sx) + uy * l + ux * m * sy;
+    frX(k + i) = x * g(1) + y * g(3) + g(5);
+    frY(k + i) = x * g(2) + y * g(4) + g(6);
+    if not (%abs(frX(k + i)) < 1e7 and %abs(frY(k + i)) < 1e7);
+      return *off;
+    endif;
+    frRec(k + i) = %int(g(G_REC + i));
+  endfor;
+  for i = 1 to 4;
+    sx = %rem(i : 4) + 1;
+    frPen(k + i) = 0;
+    if frY(k + sx) <> frY(k + i);
+      frPen(k + i) = (frX(k + sx) - frX(k + i)) / (frY(k + sx) - frY(k + i));
+    endif;
+  endfor;
+  frN += 1;
+  frCapa = pCapa;
+  frAlfa(frN) = al;
+  frAlto0(frN) = %min(%min(frY(k + 1) : frY(k + 2)) : %min(frY(k + 3) : frY(k + 4)));
+  frAlto1(frN) = %max(%max(frY(k + 1) : frY(k + 2)) : %max(frY(k + 3) : frY(k + 4)));
+  for i = 1 to 3;
+    frTinta(3 * frN - 3 + i) = g(G_TRAZ + i);
+  endfor;
+  return *on;
+end-proc;
+
+// Son paralelas y no se pisan las franjas [a, z]?
+dcl-proc franjasSueltas;
+  dcl-pi *n ind;
+    a int(10) value;
+    z int(10) value;
+  end-pi;
+  dcl-s nx  float(8);                // normal a la primera
+  dcl-s ny  float(8);
+  dcl-s vx  float(8);
+  dcl-s vy  float(8);
+  dcl-s l   float(8);
+  dcl-s lejos float(8);
+  dcl-s i   int(10);
+  dcl-s j   int(10);
+  dcl-s k   int(10);
+  dcl-s h   int(10) inz(1);
+  dcl-s n   int(10);
+  dcl-s v   int(10);
+  if a = z;
+    return *on;
+  endif;
+  lejos = ancho + alto;
+  for i = a to z;
+    k = 4 * i - 4;
+    vx = frX(k + 2) - frX(k + 1);
+    vy = frY(k + 2) - frY(k + 1);
+    l = %sqrt(vx * vx + vy * vy);
+    if not (l > 1);
+      return *off;
+    endif;
+    vx = vx / l;
+    vy = vy / l;
+    if i = a;
+      nx = -vy;
+      ny = vx;
+    elseif %abs(vx * nx + vy * ny) * lejos > 0.001;
+      return *off;
+    endif;
+    // distancias desde el centro de la pagina, que es donde se tienen que comparar
+    l = (ancho / 2.0 - frX(k + 1)) * vx + (alto / 2.0 - frY(k + 1)) * vy;
+    frDis(i) = (frX(k + 1) + l * vx - ancho / 2.0) * nx + (frY(k + 1) + l * vy - alto / 2.0) * ny;
+    l = (ancho / 2.0 - frX(k + 4)) * vx + (alto / 2.0 - frY(k + 4)) * vy;
+    l = (frX(k + 4) + l * vx - ancho / 2.0) * nx + (frY(k + 4) + l * vy - alto / 2.0) * ny;
+    frMed(i) = %abs(l - frDis(i)) / 2;
+    frDis(i) = (l + frDis(i)) / 2;
+    frOrd(i) = i;
+  endfor;
+  n = z - a + 1;
+  dow h < n;
+    h = h * 3 + 1;
+  enddo;
+  dow h > 1;
+    h = %div(h : 3);
+    for i = a + h to z;
+      v = frOrd(i);
+      j = i;
+      dow j - h >= a and frDis(frOrd(%max(j - h : a))) > frDis(v);
+        frOrd(j) = frOrd(j - h);
+        j -= h;
+      enddo;
+      frOrd(j) = v;
+    endfor;
+  enddo;
+  for i = a + 1 to z;
+    if frDis(frOrd(i)) - frMed(frOrd(i)) < frDis(frOrd(i - 1)) + frMed(frOrd(i - 1)) - 0.002;
+      return *off;
+    endif;
+  endfor;
+  return *on;
+end-proc;
+
+// Pinta todo lo guardado
+dcl-proc franjasVuelca;
+  dcl-s ids  int(20) dim(FR_HILOS);
+  dcl-s hay  int(10) inz(1);
+  dcl-s n    int(10);
+  dcl-s i    int(10);
+  dcl-s j    int(10);
+  dcl-s igual ind;
+  dcl-s filas float(8) inz(0);
+  n = frN;
+  if n = 0;
+    return;
+  endif;
+  if not frListo;
+    frListo = *on;
+    cierreInicia(%addr(frCierre) : *null);
+    for i = 1 to FR_HILOS;
+      frTurno(i) = i;
+    endfor;
+  endif;
+  frNGru = 0;
+  for i = 1 to n;
+    igual = i > 1;
+    if igual;
+      for j = 1 to 3;
+        igual = igual and frTinta(3 * i - 3 + j) = frTinta(3 * i - 6 + j);
+      endfor;
+      for j = 1 to 4;
+        igual = igual and frRec(4 * i - 4 + j) = frRec(4 * i - 8 + j);
+      endfor;
+    endif;
+    if not igual;
+      frNGru += 1;
+      frGru(frNGru) = i;
+    endif;
+    filas += %max(%min(frAlto1(i) : alto) - %max(frAlto0(i) : 0.0) : 0.0);
+  endfor;
+  frGru(frNGru + 1) = n + 1;
+  for i = 1 to frNGru;
+    frSuma(i) = franjasSueltas(frGru(i) : frGru(i + 1) - 1);
+  endfor;
+  n = 1;
+  if filas > FR_POCO;
+    n = %max(1 : %min(%min(numHilos : FR_HILOS) : %div(alto + FR_BAN - 1 : FR_BAN)));
+  endif;
+  i = ancho + 16;
+  frFilas = reservaCeros(2 * n * i : 4);
+  if frFilas = *null;
+    falla('no hay memoria para los trazos');
+    frN = 0;
+    return;
+  endif;
+  frSig = 0;
+  for i = 2 to n;
+    if hiloCrear(%addr(ids(i)) : *null : %paddr(franjasHilo) : %addr(frTurno(i))) <> 0;
+      leave;
+    endif;
+    hay = i;
+  endfor;
+  franjasHilo(%addr(frTurno(1)));
+  for i = 2 to hay;
+    hiloEsperar(ids(i) : *null);
+  endfor;
+  libera(frFilas);
+  frFilas = *null;
+  frN = 0;
+end-proc;
+
+dcl-proc franjasHilo;
+  dcl-pi *n pointer;
+    arg pointer value;
+  end-pi;
+  dcl-s h   int(10) based(arg);
+  dcl-s pA  pointer;
+  dcl-s pB  pointer;
+  dcl-s t   int(20);
+  dcl-s y0  int(10);
+  dcl-s y1  int(10);
+  dcl-s y   int(10);
+  dcl-s i   int(10);
+  dcl-s j   int(10);
+  dcl-s n   int(10);
+  dcl-s r   int(10);
+  dcl-s cA  int(10);
+  dcl-s cB  int(10);
+  dcl-s act int(10) dim(FR_MAX);     // las del grupo que tocan la banda
+  t = 2 * (h - 1);
+  pA = frFilas + t * (ancho + 16) * 4;
+  pB = pA + (ancho + 16) * 4;
+  dow *on;
+    cierreEcha(%addr(frCierre));
+    y0 = frSig;
+    frSig += FR_BAN;
+    cierreQuita(%addr(frCierre));
+    if y0 >= alto;
+      return *null;
+    endif;
+    y1 = %min(y0 + FR_BAN : alto);
+    for i = 1 to frNGru;
+      n = 0;
+      for j = frGru(i) to frGru(i + 1) - 1;
+        if frAlto0(j) < y1 and frAlto1(j) > y0;
+          n += 1;
+          act(n) = j;
+        endif;
+      endfor;
+      if n = 0;
+        iter;
+      endif;
+      r = 4 * frGru(i) - 4;
+      for y = %max(y0 : frRec(r + 2)) to %min(y1 : frRec(r + 4)) - 1;
+        cA = ancho;
+        cB = 0;
+        for j = 1 to n;
+          franjaFila(act(j) : y : %si(frSuma(i) : pA : pB) : frSuma(i) : pA : cA : cB);
+        endfor;
+        franjaCompon(frGru(i) : y : pA : cA : cB);
+      endfor;
+    endfor;
+  enddo;
+end-proc;
+
+// Suma en pC el area de la franja i en cada pixel de la fila y, por su alfa. Si no se suman (suma), eso se
+// junta despues con lo que ya tapaban las demas, que esta en pA. [cA, cB) es lo tocado.
+dcl-proc franjaFila;
+  dcl-pi *n;
+    i    int(10) value;
+    y    int(10) value;
+    pC   pointer value;
+    suma ind value;
+    pA   pointer value;
+    cA   int(10);
+    cB   int(10);
+  end-pi;
+  dcl-s c   float(4) dim(1) based(pC);
+  dcl-s a   float(4) dim(1) based(pA);
+  dcl-s k   int(10);
+  dcl-s j   int(10);
+  dcl-s s   int(10);
+  dcl-s x   int(10);
+  dcl-s e   int(10) inz(0);
+  dcl-s xx0 float(8) dim(4);         // lados que cortan la fila: de que x a que x, y su altura con signo
+  dcl-s xx1 float(8) dim(4);
+  dcl-s hh  float(8) dim(4);
+  dcl-s x0  float(8);
+  dcl-s y0  float(8);
+  dcl-s x1  float(8);
+  dcl-s y1  float(8);
+  dcl-s ya  float(8);
+  dcl-s yb  float(8);
+  dcl-s m   float(8);
+  dcl-s izq float(8) inz(1e30);
+  dcl-s der float(8) inz(-1e30);
+  dcl-s f   float(8);
+  dcl-s ar  float(8) dim(9);
+  dcl-s v   float(4);
+  dcl-s p   int(10);
+  dcl-s q   int(10);
+  s = 4 * i - 4;
+  for k = 1 to 4;
+    j = %rem(k : 4) + 1;
+    y0 = frY(s + k);
+    y1 = frY(s + j);
+    if y0 = y1 or %min(y0 : y1) >= y + 1 or %max(y0 : y1) <= y;
+      iter;
+    endif;
+    x0 = frX(s + k);
+    x1 = frX(s + j);
+    m = frPen(s + k);
+    f = %si(y0 < y1 : 1.0 : -1.0);
+    ya = %max(%min(y0 : y1) : y);
+    yb = %min(%max(y0 : y1) : y + 1);
+    e += 1;
+    x1 = x0 + (yb - y0) * m;
+    x0 = x0 + (ya - y0) * m;
+    xx0(e) = %min(x0 : x1);
+    xx1(e) = %max(x0 : x1);
+    hh(e) = f * (yb - ya);
+    izq = %min(izq : xx0(e));
+    der = %max(der : xx1(e));
+  endfor;
+  if e = 0 or izq >= frRec(s + 3) or der <= frRec(s + 1);
+    return;
+  endif;
+  // con las esquinas en un sentido, el lado izquierdo baja; con el otro, sube
+  f = (frX(s + 2) - frX(s + 1)) * (frY(s + 4) - frY(s + 1)) - (frY(s + 2) - frY(s + 1)) * (frX(s + 4) - frX(s + 1));
+  f = %si(f > 0 : -frAlfa(i) : frAlfa(i));
+  p = %int(%max(izq : frRec(s + 1)));
+  q = %min(%int(%min(der : frRec(s + 3))) + 1 : frRec(s + 3));
+  cA = %min(cA : p);
+  cB = %max(cB : q);
+  // el area de la franja a la izquierda de cada borde de pixel, de ocho en ocho; la de un pixel es la diferencia
+  for k = 1 to e;
+    if xx1(k) - xx0(k) < 0.001;
+      xx0(k) = (xx0(k) + xx1(k)) / 2 - 0.0005;
+      xx1(k) = xx0(k) + 0.001;
+    endif;
+    hh(k) = hh(k) * f / (2 * (xx1(k) - xx0(k)));
+  endfor;
+  for x = p to q - 1 by 8;
+    for j = 1 to 9;
+      ar(j) = 0;
+    endfor;
+    for k = 1 to e;
+      x0 = xx0(k) - x + 1;
+      x1 = xx1(k) - x + 1;
+      m = hh(k);
+      for j = 1 to 9;
+        ar(j) = ar(j) + m * (%max(j - x0 : 0.0) * %max(j - x0 : 0.0) - %max(j - x1 : 0.0) * %max(j - x1 : 0.0));
+      endfor;
+    endfor;
+    for j = 1 to 8;
+      c(x + j) = c(x + j) + (ar(j + 1) - ar(j));
+    endfor;
+  endfor;
+  if not suma;
+    for j = p + 1 to q;
+      v = %min(%max(c(j) : 0) : 1);
+      a(j) = a(j) + v - a(j) * v;
+    endfor;
+    for j = p + 1 to q + 8;
+      c(j) = 0;
+    endfor;
+  endif;
+end-proc;
+
+// Compone en la capa la fila y de un grupo, con el color de la franja i, y la deja a cero
+dcl-proc franjaCompon;
+  dcl-pi *n;
+    i  int(10) value;
+    y  int(20) value;
+    pA pointer value;
+    cA int(10) value;
+    cB int(10) value;
+  end-pi;
+  dcl-s a  float(4) dim(1) based(pA);
+  dcl-s pD pointer;
+  dcl-s d  float(4) dim(4) based(pD);
+  dcl-s r  float(4);
+  dcl-s g1 float(4);
+  dcl-s b  float(4);
+  dcl-s f  float(4);
+  dcl-s x  int(10);
+  r = frTinta(3 * i - 2);
+  g1 = frTinta(3 * i - 1);
+  b = frTinta(3 * i);
+  pD = frCapa + (y * ancho + cA) * 16;
+  for x = cA + 1 to cB;
+    f = %min(%max(a(x) : 0) : 1);
+    a(x) = 0;
+    d(1) = d(1) + (r - d(1)) * f;
+    d(2) = d(2) + (g1 - d(2)) * f;
+    d(3) = d(3) + (b - d(3)) * f;
+    d(4) = d(4) + (1 - d(4)) * f;
+    pD = pD + 16;
+  endfor;
+  for x = cB + 1 to cB + 8;          // franjaFila escribe de ocho en ocho
+    a(x) = 0;
+  endfor;
 end-proc;

@@ -564,6 +564,12 @@ dcl-proc pintaCamino;
   if oculto > 0 or nCam = 0;
     return;
   endif;
+  if traza and rellena = 0;
+    if franjaGuarda();             // se pinta luego, con las que vengan
+      return;
+    endif;
+  endif;
+  franjasVuelca();
   if rellena > 0;
     if ponFuente(G_RELL : recursos : prof);
       aristasRelleno();
@@ -838,6 +844,10 @@ dcl-proc contenido;
       endfor;
     endif;
 
+    if frN > 0 and not franjaSigue(cl);
+      franjasVuelca();
+    endif;
+
     // --- caminos
     if cl = c_m and nNum >= 2;
       punto(num(nNum - 1) : num(nNum) : 1);
@@ -1067,6 +1077,7 @@ dcl-proc contenido;
     caIni = 0;
     lista = -1;
   enddo;
+  franjasVuelca();
   dow nivel > suelo;
     desapila();
   enddo;
