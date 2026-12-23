@@ -6,6 +6,9 @@
 // final del buffer del fichero: asi todo valor sigue siendo una posicion.
 
 dcl-s cPdf int(20);          // capacidad del buffer
+dcl-c MAXANEXO 3221225472;   // cuanto puede crecer
+dcl-c MAXGASTO 12884901888;  // y cuanto se descomprime para una pagina, entre todos los streams
+dcl-s fGasto   int(20);
 
 // Anade n bytes al buffer del fichero; devuelve su posicion o -1
 dcl-proc anexa;
@@ -16,7 +19,8 @@ dcl-proc anexa;
   dcl-s b   uns(3) dim(1) based(pPdf);
   dcl-s p   pointer;
   dcl-s ini int(20);
-  if n < 0 or nPdf + n + 2 > 17179869184;
+  if n < 0 or nPdf + n + 2 > nFich + MAXANEXO;
+    falla('datos comprimidos demasiado grandes');
     return -1;
   endif;
   if nPdf + n + 2 > cPdf and mapeado;
@@ -26,12 +30,12 @@ dcl-proc anexa;
     endif;
     cPdf = nPdf + n + 1048576;
   elseif nPdf + n + 2 > cPdf;
-    cPdf = (nPdf + n + 2) * 2;
-    p = amplia(pPdf : cPdf);
+    p = amplia(pPdf : (nPdf + n + 2) * 2);
     if p = *null;
       falla('no hay memoria');
       return -1;
     endif;
+    cPdf = (nPdf + n + 2) * 2;
     pPdf = p;
   endif;
   b(nPdf + 1) = 10;
@@ -457,6 +461,9 @@ dcl-proc aplica;
     fRachas(p : n);
   elseif esNombre(nombre : '/CCITTFaxDecode') or esNombre(nombre : '/CCF');
     fFax(p : n : parms);
+    if fSal = *null;
+      falla('imagen CCITT demasiado grande');
+    endif;
     return fSal;
   elseif esNombre(nombre : '/DCTDecode') or esNombre(nombre : '/DCT');
     fJpg(p : n : parms);
@@ -545,6 +552,10 @@ dcl-proc leeStream;
   dcl-s i      int(10);
   dcl-s propio ind inz(*off);
   tam = 0;
+  if fGasto > MAXGASTO;
+    falla('datos comprimidos demasiado grandes');
+    return *null;
+  endif;
   ini = sitioStream(dic : tam);
   if ini < 0;
     falla('se esperaba un stream');
@@ -552,6 +563,7 @@ dcl-proc leeStream;
   endif;
   p = streamHilos(dic : ini : tam : 0);
   if p <> *null;
+    fGasto += tam;
     return p;
   endif;
   p = pPdf + ini;                 // si el fichero esta mapeado no se mueve: no hace falta copiarlo
@@ -596,6 +608,7 @@ dcl-proc leeStream;
     endif;
     p = nuevo;
     tam = fTam;
+    fGasto += tam;
   endfor;
   if not propio;
     return duplica(p : tam);

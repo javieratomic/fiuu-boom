@@ -133,7 +133,11 @@ dcl-proc fFax;
   negro1 = esVerdad(dato(parms : '/BlackIs1') : *off);
   alinea = esVerdad(dato(parms : '/EncodedByteAlign') : *off);
   fila = %div(col + 7 : 8);
-  fEmpieza(fila * (filas + 64));
+  fSal = *null;
+  if col * filas > 8 * MAXPIX;
+    return;
+  endif;
+  fEmpieza(fila * (%min(filas : n * 8) + 64));     // una fila gasta algun bit; si faltan, crece
   pRef = reserva((col + 8) * 8);
   pAct = reserva((col + 8) * 8);
   bxP = e;
