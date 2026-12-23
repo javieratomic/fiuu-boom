@@ -271,7 +271,7 @@ end-proc;
 
 // ------------------------------------------------------------------ tipo 1 con hilos
 
-dcl-c SO_LOTE 4;                    // tandas que lleva a la vez un hilo cuando hay bucles
+dcl-c SO_LOTE 4;                    // tandas que lleva a la vez un hilo cuando hay bucles, o rondas
 
 // Puntos del dominio de la tanda que empieza en el pixel base, en pX y pY. Devuelve cuantos hay que pintar.
 dcl-proc puntosTanda;
@@ -385,6 +385,7 @@ dcl-proc pintor;
   dcl-s dentro uns(3) dim(4096);
   dcl-s bases int(20) dim(SO_LOTE);
   dcl-s hay   int(10) dim(SO_LOTE);
+  dcl-s cuan  int(10) dim(SO_LOTE);
   dcl-s nPila int(10) dim(SO_LOTE);
   dcl-s nT    int(10);
   dcl-s pV    pointer;
@@ -396,7 +397,11 @@ dcl-proc pintor;
   dcl-s c     int(10);
   dcl-s o     int(10);
   dcl-s bien  ind;
-  pV = reserva(%si(nPlan > 0 : SO_LOTE : 1) * MAXPILA * BYTESV);
+  dcl-s lotes int(10);
+  dcl-s queda int(20);
+  // con rondas, cuatro tandas caben de sobra en la L1 de un ARM64 (64 o 128 KB), y en la de un x86-64, justas
+  lotes = %si(nPlan > 0 or (nRondas >= 8 and ES_ARM = 1) : SO_LOTE : 1);
+  pV = reserva(lotes * MAXPILA * BYTESV);
   if pV = *null;
     return *null;                       // que lo hagan los demas; sombraHilos mira si queda algo
   endif;
@@ -404,8 +409,13 @@ dcl-proc pintor;
     cierreEcha(%addr(cierre));
     base = sigTanda;
     fin = base + TANDA;
-    if nPlan > 0 and numPix - base > 2 * SO_LOTE * TANDA * numHilos;       // al final, de una en una
+    if lotes > 1 and numPix - base > 2 * SO_LOTE * TANDA * numHilos;       // al final, de una en una
       fin = base + SO_LOTE * TANDA;
+    endif;
+    if nPlan = 0 and nRondas >= 8;
+      // trozos cada vez mas pequenos, para que nadie espere al ultimo de un nucleo lento (cuatro veces mas lento)
+      queda = %div(numPix - base : 4 * numHilos);
+      fin = base + %si(queda >= lotes * TANDA : lotes * TANDA : %si(queda >= TANDA : TANDA : %div(TANDA : 4)));
     endif;
     sigTanda = fin;
     cierreQuita(%addr(cierre));
@@ -418,7 +428,8 @@ dcl-proc pintor;
       for i = 1 to MAXPILA;
         idx(o + i) = nT * MAXPILA + i;
       endfor;
-      cuantos = %min(TANDA : numPix - base);
+      cuantos = %min(TANDA : %min(fin : numPix) - base);
+      cuan(nT + 1) = cuantos;
       hay(nT + 1) = puntosTanda(base : cuantos : pV + (idx(o + 1) - 1) * BYTESV : pV + (idx(o + 2) - 1) * BYTESV
                                 : %addr(dentro) + nT * TANDA);
       if hay(nT + 1) > 0;
@@ -456,10 +467,14 @@ dcl-proc pintor;
         endif;
       endfor;
     elseif nRondas >= 8;
-      bien = psEjecuta(pV : %addr(idx) : %addr(tip) : nPila(1) : 1 : psIni);
+      for t = 0 to nT - 1;
+        bien = bien and psEjecuta(pV : %addr(idx) + t * 512 : %addr(tip) + t * 512 : nPila(t + 1) : 1 : psIni);
+      endfor;
       if bien;
-        psHazRondas(pV : %addr(idx) : %addr(tip) : nPila(1));
-        bien = psEjecuta(pV : %addr(idx) : %addr(tip) : nPila(1) : psFin : nOps + 1);
+        psHazRondas(pV : %addr(idx) : %addr(tip) : %addr(nPila) : nT : %si(nT = 1 : cuan(1) : nT * TANDA));
+        for t = 0 to nT - 1;
+          bien = bien and psEjecuta(pV : %addr(idx) + t * 512 : %addr(tip) + t * 512 : nPila(t + 1) : psFin : nOps + 1);
+        endfor;
       endif;
     else;
       bien = psEjecuta(pV : %addr(idx) : %addr(tip) : nPila(1) : 1 : nOps + 1);
@@ -472,8 +487,7 @@ dcl-proc pintor;
         falla('la funcion no devuelve los colores que dice /Range');
         leave;
       endif;
-      cuantos = %min(TANDA : numPix - bases(t + 1));
-      ponTanda(bases(t + 1) : cuantos : hay(t + 1) = TANDA : pV : %addr(idx) + t * 512 : %addr(dentro) + t * TANDA);
+      ponTanda(bases(t + 1) : cuan(t + 1) : hay(t + 1) = TANDA : pV : %addr(idx) + t * 512 : %addr(dentro) + t * TANDA);
     endfor;
   enddo;
   libera(pV);
@@ -515,6 +529,7 @@ dcl-proc sombraHilos;
   endif;
   libera(datos);
   psRondas(%addr(shDom));
+  pgPrepara();
   p16Prepara();
   nPlan = 0;
   if nRondas < 8;
@@ -553,6 +568,7 @@ dcl-proc sombraHilos;
   libera(pCoefC);
   libera(pMod);
   p16Suelta();
+  pgSuelta();
   nRondas = 0;
   return *on;
 end-proc;

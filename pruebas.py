@@ -306,7 +306,9 @@ def evalua_np(prog, x, y):
     una = {"cvi": np.trunc, "neg": lambda a: -a, "abs": np.abs, "sqrt": lambda a: np.sqrt(np.maximum(a, 0)), "floor": np.floor, "not": lambda a: ~a,
            "sin": lambda a: np.sin(np.fmod(a, 360) * (math.pi / 180)), "cos": lambda a: np.cos(np.fmod(a, 360) * (math.pi / 180))}
     dos = {"add": np.add, "sub": np.subtract, "mul": np.multiply, "div": np.divide, "lt": np.less, "le": np.less_equal,
-           "gt": np.greater, "ge": np.greater_equal, "eq": np.equal, "ne": np.not_equal, "mod": np.fmod}
+           "gt": np.greater, "ge": np.greater_equal, "eq": np.equal, "ne": np.not_equal, "mod": np.fmod,
+           "xor": lambda a, b: (a.astype(np.int64) ^ b.astype(np.int64)).astype(float),
+           "and": lambda a, b: (a.astype(np.int64) & b.astype(np.int64)).astype(float)}
 
     def corre(p):
         i = 0
@@ -429,17 +431,36 @@ def bucles(r):
 
 
 def rondas_largas(r):
-    """Rondas modulo un numero de 12 bits (casi siempre impar) en rachas largas, a veces partidas por otro modulo."""
+    """Rondas modulo un numero de 12 bits (casi siempre impar, a menudo primo) en rachas largas, a veces partidas por
+    otro modulo, y rondas binarias detras."""
     p = ["cvi", "exch", "cvi"]
     m = r.randrange(2101, 4096, 2) if r.random() < .9 else r.randrange(2100, 4096)
+    if r.random() < .7:
+        m = r.choice([n for n in range(2100, 4096) if all(n % d for d in range(2, 64))])
+    anula = r.random() < .05
+    if anula:
+        m = 2111
     for _ in range(r.randint(32, 220)):
-        if r.random() < .01:
+        if r.random() < .01 and not anula:
             m = r.randrange(2101, 4096, 2)
         k = r.choice([0, 1, m - 1, r.randrange(m), r.randrange(m)])
         c = r.choice([1, 2, m - 1, r.randrange(1, m), r.randrange(1, m)])
         f = r.choice([["dup", "dup", "mul"], ["dup", "dup", "mul"], ["dup", c, "mul"], ["dup", "dup", r.randint(1, 5), "add", "mul"]
                       if r.random() < .05 else ["dup", c, "mul"]])
-        p += f + [k, "add", 3, -1, "roll", "add", m, "mod"]
+        if r.random() < .04:
+            f = ["dup", "dup", r.randrange(1, 1000), "mul", "exch", "dup", "mul", "add"]
+        p += f + [k, "add", 3, -1, "roll", "add", m, "mod"] + (["exch"] if r.random() < .06 else [])
+    if anula:                   # p veces el mismo cuadrado se anula: la racha plegada tiene que cortarse
+        p += ["dup", "dup", "mul", 7, "add", 3, -1, "roll", "add", m, "mod", "exch"] * r.choice([m - 1, m, m + 1])
+        for _ in range(40):
+            p += ["dup"] + r.choice([["dup"], [5]]) + ["mul", 1, "add", 3, -1, "roll", "add", m, "mod"]
+    for _ in range(r.choice([0, 1, 2, 3, r.randint(4, 90)])):       # y detras, binarias de 12 bits
+        k, c = r.choice([0, 4095, r.randrange(4096)]), r.randrange(4096)
+        f = r.choice([["dup", "dup", "mul"], ["dup", c, "mul"]])
+        if r.random() < .04:
+            f = ["dup", "dup", r.randint(1, 9), "add", "mul"]
+        p += f + [k, "add", 3, -1, "roll", r.choice(["add", "xor"])] + r.choice([[4096, "mod"], [4095, "and"]])
+        p += ["exch"] if r.random() < .06 else []
     return p + ["exch", 4096, "div", "exch", 4096, "div", 0.5]
 
 
