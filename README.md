@@ -4,8 +4,8 @@ Lector de PDF escrito en **RPG IV**, el lenguaje de los AS/400, para [PDF Arena]
 
 **Estado: en construcción.**
 
-- **Conformidad: 61 de 68.** Las siete que faltan son de imágenes JBIG2, que todavía no lee.
-- **PDF reales: 730 de 816** de los que juzga la arena, comparando solo con PDFium (la arena usa cuatro jueces).
+- **Conformidad: 68 de 68.**
+- **PDF reales: 733 de 816** de los que juzga la arena, comparando solo con PDFium (la arena usa cuatro jueces).
 - **Monstruos: los 13**, y las páginas sueltas del infinito y de babel. Todos pasan los testigos de la arena que tienen.
 - Lo que sabe que no sabe dibujar da error, nunca una página a medias.
 
@@ -33,6 +33,7 @@ el RPG de IBM i:
 | `rpg/flate.rpgle` | Descompresor Flate, con lecturas y escrituras acotadas |
 | `rpg/filtros.rpgle` | LZW, ASCII85, ASCIIHex, RunLength, predictores, object streams y tablas de referencias comprimidas |
 | `rpg/codecs.rpgle`, `rpg/tablas.rpgle` | JPEG (secuencial y progresivo) y CCITT (grupos 3 y 4) |
+| `rpg/jbig2.rpgle` | JBIG2 (T.88): regiones genéricas, refinamiento, símbolos, texto y semitonos, con Huffman, MMR y MQ. No, la plantilla de 12 píxeles adaptativos |
 | `rpg/jpeg.rpgle`, `rpg/filas.rpgle` | Transformada inversa y color de JPEG, y su reparto por filas entre hilos |
 | `rpg/cifra.rpgle` | PDF cifrados con contraseña vacía: RC4, AES-128 y AES-256 |
 | `rpg/pagina.rpgle` | Contenido de la página, formularios, grupos, máscaras suaves, mosaicos, capas opcionales y anotaciones |
@@ -74,7 +75,7 @@ intérprete general. No mira nombres, semillas ni ficheros concretos.
 ```sh
 sh compila.sh                       # Mac con Apple Silicon y las herramientas de Xcode; o Windows con Zig 0.15.2
 git clone https://github.com/devruso-php-caca/pdf-arena
-python pruebas.py forma             # también: funciones, bucles, semillas, recortes, largos y roto. Necesita numpy
+python pruebas.py forma             # también: funciones, bucles, semillas, recortes, largos, roto y jbig2. Necesita numpy
 python pruebas_grandes.py contenido   # también: malla, flate y roto. Las rutas por hilos contra el camino general
 python conforme.py                  # las pruebas de conformidad de la arena
 python gigantes.py                  # imágenes enormes y Flate en paralelo

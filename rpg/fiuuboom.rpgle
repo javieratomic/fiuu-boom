@@ -16,6 +16,7 @@ ctl-opt main(main);
 /copy cifra.rpgle
 /copy tablas.rpgle
 /copy codecs.rpgle
+/copy jbig2.rpgle
 /copy filas.rpgle
 /copy jpeg.rpgle
 /copy ps.rpgle
