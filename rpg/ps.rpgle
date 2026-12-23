@@ -97,7 +97,7 @@ end-proc;
 
 // Bloques de trabajo del tamano de una pila, que se reusan: pedirlos y soltarlos en cada tanda desde todos los
 // hilos es lento. Hay tantos como llegaron a hacer falta a la vez.
-dcl-c BLOQUE   819200;          // MAXPILA * BYTESV
+dcl-c BLOQUE   1048576;         // MAXPILA * BYTESV y algo mas
 dcl-s blqCierre int(20) dim(16);
 dcl-s blqLibre pointer;         // el primero libre; cada uno guarda delante el siguiente
 

@@ -273,6 +273,10 @@ end-proc;
 
 dcl-c SO_LOTE 4;                    // tandas que lleva a la vez un hilo cuando hay bucles
 
+dcl-s soX0 int(10);                 // el rectangulo que se pinta; sus pixeles se cuentan seguidos, por filas
+dcl-s soY0 int(10);
+dcl-s soAnc  int(10);
+
 // Puntos del dominio de la tanda que empieza en el pixel base, en pX y pY. Devuelve cuantos hay que pintar.
 dcl-proc puntosTanda;
   dcl-pi *n int(10);
@@ -301,13 +305,13 @@ dcl-proc puntosTanda;
   dcl-s malY   int(20);
   i = 1;
   dow i <= TANDA;                       // por trozos de fila
-    col = %rem(base + i - 1 : ancho);
-    cy = %div(base + i - 1 : ancho) + 0.5;
+    col = %rem(base + i - 1 : soAnc);
+    cy = soY0 + %div(base + i - 1 : soAnc) + 0.5;
     a = shInvD(3) * cy;
     b = shInvD(4) * cy;
     malY = %si(cy >= g(G_REC + 2) and cy < g(G_REC + 4) : 0 : 1);
-    for j = i to %min(TANDA : i + ancho - col - 1);
-      cx = col + (j - i) + 0.5;
+    for j = i to %min(TANDA : i + soAnc - col - 1);
+      cx = soX0 + col + (j - i) + 0.5;
       c = shInvD(1) * cx;
       d = shInvD(2) * cx;
       u = c + a + shInvD(5);
@@ -319,7 +323,7 @@ dcl-proc puntosTanda;
       x(j) = %si(si = 1 : u : shDom(1));
       y(j) = %si(si = 1 : v : shDom(3));
     endfor;
-    i += ancho - col;
+    i += soAnc - col;
   enddo;
   return hay;
 end-proc;
@@ -362,20 +366,37 @@ dcl-proc ponTanda;
     pIdx    pointer value;
     pDentro pointer value;
   end-pi;
-  dcl-s img    float(4) dim(4096) based(pCapa + base * 16);
   dcl-s dentro uns(3) dim(TANDA) based(pDentro);
   dcl-s junto4 float(4) dim(4096);
+  dcl-s pD     pointer;
   dcl-s i      int(10);
-  if todos;
-    colorTanda(%addr(img) : pV : pIdx);
+  dcl-s j      int(10);
+  dcl-s z      int(10);
+  if todos and soAnc = ancho;
+    colorTanda(sitioPixel(base) : pV : pIdx);
     return;
   endif;
   colorTanda(%addr(junto4) : pV : pIdx);
-  for i = 1 to cuantos;
-    if dentro(i) <> 0;
-      copia(%addr(img(4 * i - 3)) : %addr(junto4(4 * i - 3)) : 16);
-    endif;
-  endfor;
+  i = 0;
+  dow i < cuantos;                      // por trozos de fila
+    pD = sitioPixel(base + i) - i * 16;
+    z = %min(cuantos : i + soAnc - %rem(base + i : soAnc));
+    for j = i to z - 1;
+      if dentro(j + 1) <> 0;
+        copia(pD + j * 16 : %addr(junto4) + j * 16 : 16);
+      endif;
+    endfor;
+    i = z;
+  enddo;
+end-proc;
+
+dcl-proc sitioPixel;                    // donde esta en la capa el pixel n del rectangulo que se pinta
+  dcl-pi *n pointer;
+    n int(20) value;
+  end-pi;
+  dcl-s y int(20);
+  y = soY0 + %div(n : soAnc);
+  return pCapa + (y * ancho + soX0 + %rem(n : soAnc)) * 16;
 end-proc;
 
 // Los TANDA colores que hay en la pila, pasados a r, g, b y alfa
@@ -592,6 +613,9 @@ dcl-proc ponTabla;
   dcl-s tope   float(8);
   dcl-s p      float(8);
   dcl-s i      int(10);
+  dcl-s j      int(10);
+  dcl-s z      int(10);
+  dcl-s pD     pointer;
   tope = taNum - 1;
   for i = 1 to TANDA;
     p = a(i) - taMin;
@@ -602,11 +626,17 @@ dcl-proc ponTabla;
   if malos > 0;
     return *off;
   endif;
-  for i = 1 to cuantos;
-    if dentro(i) <> 0;
-      copia(pCapa + (base + i - 1) * 16 : pTaCol + cual(i) * 16 : 16);
-    endif;
-  endfor;
+  i = 0;
+  dow i < cuantos;                      // por trozos de fila
+    pD = sitioPixel(base + i) - i * 16;
+    z = %min(cuantos : i + soAnc - %rem(base + i : soAnc));
+    for j = i to z - 1;
+      if dentro(j + 1) <> 0;
+        copia(pD + j * 16 : pTaCol + cual(j + 1) * 16 : 16);
+      endif;
+    endfor;
+    i = z;
+  enddo;
   return *on;
 end-proc;
 
@@ -632,7 +662,11 @@ dcl-proc pintor;
   dcl-s c     int(10);
   dcl-s o     int(10);
   dcl-s bien  ind;
-  pV = reserva(%si(nPlan > 0 : SO_LOTE : 1) * MAXPILA * BYTESV);
+  if nPlan > 0;
+    pV = reserva(SO_LOTE * MAXPILA * BYTESV);
+  else;
+    pV = tomaBloque();
+  endif;
   if pV = *null;
     return *null;                       // que lo hagan los demas; sombraHilos mira si queda algo
   endif;
@@ -726,7 +760,11 @@ dcl-proc pintor;
       ponTanda(bases(t + 1) : cuantos : hay(t + 1) = TANDA : pV : %addr(idx) + t * 512 : %addr(dentro) + t * TANDA);
     endfor;
   enddo;
-  libera(pV);
+  if nPlan > 0;
+    libera(pV);
+  else;
+    dejaBloque(pV);
+  endif;
   return *null;
 end-proc;
 
@@ -760,6 +798,10 @@ dcl-proc sombraHilos;
   if datos = *null;
     return *off;
   endif;
+  if g(G_REC + 3) <= g(G_REC + 1) or g(G_REC + 4) <= g(G_REC + 2);
+    libera(datos);
+    return *on;                         // no se ve nada
+  endif;
   if not psCompila(datos : tam);
     return *off;
   endif;
@@ -770,18 +812,25 @@ dcl-proc sombraHilos;
   if nRondas < 8;
     blAnaliza(2);
   endif;
+  soX0 = %int(g(G_REC + 1));
+  soY0 = %int(g(G_REC + 2));
+  soAnc = %int(cTecho(g(G_REC + 3))) - soX0;
   if cubreRecorte();
     liCubre();
   else;
     liCaja();
   endif;
   sigTanda = 0;
-  numPix = ancho;
-  numPix *= alto;
+  numPix = soAnc;
+  numPix *= %int(cTecho(g(G_REC + 4))) - soY0;
   tablaPrepara();
   cierreInicia(%addr(cierre) : *null);
+  // los hilos que valgan la pena: crear uno cuesta como unas decenas de miles de pasos en una tanda
   n = %max(1 : %min(numHilos : MAXHILOS));
-  for i = 1 to n;
+  if numPix / TANDA * nOps < 2000 * n;
+    n = %int(numPix / TANDA * nOps / 2000) + 1;
+  endif;
+  for i = 1 to %si(n > 1 : n : 0);
     if hiloCrear(%addr(ids(i)) : *null : %paddr(pintor) : *null) <> 0;
       leave;
     endif;
