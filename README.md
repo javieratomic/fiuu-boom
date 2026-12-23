@@ -30,6 +30,9 @@ el RPG de IBM i:
 | `rpg/codecs.rpgle`, `rpg/tablas.rpgle` | JPEG (secuencial y progresivo) y CCITT (grupos 3 y 4) |
 | `rpg/cifra.rpgle` | PDF cifrados con contraseña vacía: RC4, AES-128 y AES-256 |
 | `rpg/pagina.rpgle` | Contenido de la página, formularios, grupos, máscaras suaves, mosaicos, capas opcionales y anotaciones |
+| `rpg/teselas.rpgle` | Mosaicos de mosaicos: el color de cada píxel se busca bajando por los niveles, con el color medio de las celdas diminutas |
+| `rpg/grupos.rpgle` | Grupos de transparencia repetidos: cada uno se dibuja una vez por tamaño y se coloca con su matriz |
+| `rpg/capas.rpgle`, `rpg/reparto.rpgle` | Capas, sombreados y máscaras enteros, por filas entre hilos |
 | `rpg/grafico.rpgle` | Estado gráfico, caminos, trazos, rasterizador, recortes y modos de fusión |
 | `rpg/color.rpgle` | Funciones de tipo 0, 2 y 3, y espacios de color |
 | `rpg/sombra.rpgle` | Sombreados de función, axiales y radiales; los de función PostScript, repartidos entre hilos |

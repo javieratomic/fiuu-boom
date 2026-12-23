@@ -25,6 +25,7 @@ dcl-s pRaiz   int(20) inz(-1);  // valor de /Root
 dcl-s tkIni   int(20);
 dcl-s tkFin   int(20);
 dcl-s tkNum   float(8);
+dcl-s tkReal float(8);        // el mismo numero, sin acotar (para las matrices)
 dcl-s tkEnt   ind;
 
 dcl-proc esBlanco;
@@ -112,6 +113,10 @@ dcl-proc pieza;
       tkNum = signo * %min(val / esc : 1000000000000000.0);
       if not (val < 1e300 and esc < 1e300);
         tkNum = 0;
+      endif;
+      tkReal = tkNum;
+      if %abs(tkNum) = 1000000000000000.0;
+        tkReal = signo * (val / esc);
       endif;
       tkEnt = not punto;
       tkFin = i;
