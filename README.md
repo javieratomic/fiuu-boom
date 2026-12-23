@@ -59,7 +59,8 @@ el RPG de IBM i:
 | `rpg/letras.rpgle` | Lo que se guarda de las fuentes: glifos por nombre, programas de Type3 y contornos |
 | `rpg/nombres.rpgle` | Nombres de glifos (generado) |
 | `rpg/ps.rpgle` | Funciones PostScript (tipo 4) |
-| `rpg/primo16.rpgle` | Rondas módulo un primo con enteros de 16 bits (Montgomery) |
+| `rpg/primo16.rpgle` | Rondas módulo un impar con enteros de 16 bits (Montgomery) |
+| `rpg/pliegue.rpgle` | Rondas módulo un primo plegadas (las lineales no cuestan nada) y binarias de tres en tres |
 | `rpg/bucle.rpgle`, `rpg/orbita.rpgle` | Funciones PostScript con pasos repetidos: bucles, ciclos exactos y mapas cuadráticos |
 | `rpg/base.rpgle`, `rpg/sistema_*.rpgle`, `rpg/mapa_posix.rpgle` | Lo que se pide al sistema: biblioteca de C, hilos POSIX y ficheros mapeados |
 

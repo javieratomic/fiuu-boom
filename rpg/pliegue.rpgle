@@ -305,13 +305,13 @@ dcl-proc pgPaso inline;
   return k + %shr(t - x * p : 16);
 end-proc;
 
-// Hace la racha que empieza en la ronda r, con n pixeles, y devuelve la siguiente ronda
+// Hace la racha que empieza en la ronda r, con bloques de 64 pixeles, y devuelve la siguiente ronda
 dcl-proc pgRacha aparte;
   dcl-pi *n int(10);
     r  int(10) value;
     pX pointer value;
     pY pointer value;
-    lotes int(10) value;
+    bloques int(10) value;
   end-pi;
   dcl-s cual int(10) dim(1) based(pgCual);
   dcl-s mod  int(10) dim(1) based(pMod);
@@ -346,7 +346,7 @@ dcl-proc pgRacha aparte;
   dcl-s k2   int(5);
   dcl-s vi   int(5);
   dcl-s zi   int(5);
-  n = lotes * TANDA;
+  n = bloques * 64;
   p = mod(r);
   pD = pgRac + (cual(r) - 1) * PG_DATOS * 4;
   for i = 1 to 6;
@@ -496,13 +496,13 @@ dcl-proc pgBinarias;            // las tres rondas que empiezan en r: cambian a,
     r     int(10) value;
     pA    pointer value;
     pB    pointer value;
-    lotes int(10) value;
+    bloques int(10) value;
   end-pi;
   dcl-s trio uns(3) dim(1) based(pgTrio);
   dcl-s u int(10);
   dcl-s d int(10);
   dcl-s n int(10);
-  n = lotes * TANDA;
+  n = bloques * 64;
   d = trio(r) - 1;
   u = %bitand(d : 3);
   d = %shr(d : 2);

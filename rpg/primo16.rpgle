@@ -7,6 +7,8 @@
 // ajustar; al preparar la racha se acota cuanto puede crecer cada variable y se apunta delante de que
 // rondas hay que reducirla para que nunca se salga de 16 bits. El resultado es exacto.
 //
+// Las rachas de modulo primo van antes por pliegue.rpgle; aqui quedan las de modulo compuesto.
+//
 // ES_ARM (en sistema_*.rpgle) solo elige entre dos formas de escribir la misma cuenta: x86-64 tiene la
 // parte alta de un producto (pmulhw), y en ARM64 sale mejor acumular en 32 bits (smlsl).
 
