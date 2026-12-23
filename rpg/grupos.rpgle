@@ -611,6 +611,13 @@ dcl-proc fundeFila;
   dcl-s pg1 float(4) inz(0.59);
   dcl-s pb1 float(4) inz(0.11);
   dcl-s nada float(4) inz(1e-30);
+  if modo <> 0 and fondoPara = pCapa and pFondo <> *null and pD >= pCapa;
+    i = ancho;
+    if pD - pCapa < i * alto * 16;       // un grupo no aislado: se funde tambien con lo que hay debajo
+      fundeSobre(pD : pFondo + (pD - pCapa) : pS : n : modo);
+      return;
+    endif;
+  endif;
   if modo = 0;
     for i = 0 to n - 1;
       sa = 1 - s(4 * i + 4);
@@ -768,4 +775,156 @@ dcl-proc grupoRepetido;
   t(6) = caja(4);
   multiplica(%addr(t) : %addr(m) : %addr(m));
   return colocaTextura(i : %addr(m)) or pError <> *null;
+end-proc;
+
+// ------------------------------------------------------------------ grupos no aislados
+// Lo que se pinta dentro con un modo de fusion se funde con el grupo puesto encima de lo que ya habia debajo de el,
+// pero en la capa del grupo solo queda lo suyo. Los que no usan modos de fusion dan igual que aislados.
+dcl-s fondoPara pointer;                 // capa del grupo, y lo que tiene debajo
+dcl-s pFondo    pointer;
+
+dcl-proc fundeSobre;                     // como fundeFila, con el fondo en pF
+  dcl-pi *n;
+    pD   pointer value;
+    pF   pointer value;
+    pS   pointer value;
+    n    int(10) value;
+    modo int(10) value;
+  end-pi;
+  dcl-s d  float(4) dim(1) based(pD);
+  dcl-s f  float(4) dim(1) based(pF);
+  dcl-s s  float(4) dim(1) based(pS);
+  dcl-s i  int(20);
+  dcl-s k  int(10);
+  dcl-s sa float(8);
+  dcl-s da float(8);
+  dcl-s ub float(8);
+  dcl-s cb float(8) dim(3);
+  dcl-s cs float(8) dim(3);
+  dcl-s cr float(8) dim(3);
+  for i = 0 to n - 1;
+    sa = s(4 * i + 4);
+    if sa <= 0;
+      iter;
+    endif;
+    da = d(4 * i + 4);
+    ub = da + f(4 * i + 4) * (1 - da);
+    for k = 1 to 3;
+      cs(k) = s(4 * i + k) / sa;
+      cr(k) = cs(k);
+      if ub > 0;
+        cb(k) = (d(4 * i + k) + f(4 * i + k) * (1 - da)) / ub;
+      endif;
+    endfor;
+    if ub > 0;
+      fundeTres(modo : %addr(cb) : %addr(cs) : %addr(cr));
+    endif;
+    for k = 1 to 3;
+      d(4 * i + k) = d(4 * i + k) * (1 - sa) + sa * ((1 - ub) * cs(k) + ub * cr(k));
+    endfor;
+    d(4 * i + 4) = da + sa - da * sa;
+  endfor;
+end-proc;
+
+dcl-c MAXUF 4096;                        // potencia de dos
+dcl-s ufXo int(20) dim(MAXUF);           // formulario + 1 y lo que se vio en el
+dcl-s ufSi ind dim(MAXUF);
+dcl-s ufN  int(10);
+
+// Hay algun /BM que no sea /Normal en los recursos de un formulario, o en los de los que lleva dentro?
+dcl-proc usaFusion;
+  dcl-pi *n ind;
+    xo    int(20) value;
+    hondo int(10) value;
+  end-pi;
+  dcl-s re int(20);
+  dcl-s q  int(20);
+  dcl-s v  int(20);
+  dcl-s i  int(10);
+  dcl-s s  int(10);
+  s = %int(%bitand(%shr(xo * 40503 : 7) : MAXUF - 1)) + 1;
+  if ufXo(s) = xo + 1;                   // ya se miro, o se esta mirando
+    return ufSi(s);
+  endif;
+  ufN += 1;
+  if ufN > 100000;                       // demasiados formularios distintos para mirarlos todos
+    return *off;
+  endif;
+  ufXo(s) = xo + 1;
+  ufSi(s) = *off;
+  re = dato(xo : '/Resources');
+  q = dato(re : '/ExtGState');
+  if q >= 0;
+    i = 0;
+    if pieza(pPdf : nPdf : q) = T_ABRED;
+      dow pieza(pPdf : nPdf : q) = T_NOMBRE and i < 1000;
+        i += 1;
+        v = dato(valor(q) : '/BM');
+        if v >= 0 and not esNombre(v : '/Normal') and not esNombre(v : '/Compatible');
+          ufXo(s) = xo + 1;
+          ufSi(s) = *on;
+          return *on;
+        endif;
+        if not saltaValor(q);
+          leave;
+        endif;
+      enddo;
+    endif;
+  endif;
+  q = dato(re : '/XObject');
+  if q >= 0 and hondo < 20;
+    i = 0;
+    if pieza(pPdf : nPdf : q) = T_ABRED;
+      dow pieza(pPdf : nPdf : q) = T_NOMBRE and i < 50;
+        i += 1;
+        v = valor(q);
+        if esNombre(dato(v : '/Subtype') : '/Form');
+          if usaFusion(v : hondo + 1);
+            ufXo(s) = xo + 1;
+            ufSi(s) = *on;
+            return *on;
+          endif;
+        endif;
+        if not saltaValor(q);
+          leave;
+        endif;
+      enddo;
+    endif;
+  endif;
+  return *off;
+end-proc;
+
+// Lo que ve debajo un grupo no aislado que se pinta sobre la capa activa. propio: hay que liberarlo
+dcl-proc fondoDeGrupo;
+  dcl-pi *n pointer;
+    propio ind;
+  end-pi;
+  dcl-s p pointer;
+  dcl-s d float(4) dim(1) based(p);
+  dcl-s f float(4) dim(1) based(pFondo);
+  dcl-s i int(20);
+  dcl-s n int(20);
+  dcl-s a float(4);
+  propio = *off;
+  liCaja();
+  if fondoPara <> pCapa or pFondo = *null;
+    return pCapa;
+  endif;
+  n = ancho;                             // dentro de otro que tampoco lo es: su capa sobre su fondo
+  n = n * alto;
+  p = reserva(n * 16);
+  if p = *null;
+    falla('no hay memoria para una capa');
+    return *null;
+  endif;
+  copia(p : pCapa : n * 16);
+  for i = 0 to n - 1;
+    a = 1 - d(4 * i + 4);
+    d(4 * i + 1) = d(4 * i + 1) + a * f(4 * i + 1);
+    d(4 * i + 2) = d(4 * i + 2) + a * f(4 * i + 2);
+    d(4 * i + 3) = d(4 * i + 3) + a * f(4 * i + 3);
+    d(4 * i + 4) = d(4 * i + 4) + a * f(4 * i + 4);
+  endfor;
+  propio = *on;
+  return p;
 end-proc;
