@@ -1,5 +1,4 @@
 **FREE
-dcl-c ES_ARM 1;              // elige entre dos formas de escribir la misma cuenta (primo16, orbita)
 dcl-pr sysconf int(20) extproc('sysconf');
   cual int(10) value;
 end-pr;
@@ -31,3 +30,5 @@ dcl-proc rutaFuente;
   r(12) = '/usr/share/fonts/truetype/liberation/LiberationMono-BoldItalic.ttf';
   return r((familia - 1) * 4 + estilo + 1);
 end-proc;
+
+dcl-c ES_ARM 1;              // elige entre dos formas de escribir la misma cuenta (primo16, orbita)

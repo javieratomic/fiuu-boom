@@ -1,5 +1,4 @@
 **FREE
-dcl-c ES_ARM 0;              // elige entre dos formas de escribir la misma cuenta (primo16, orbita)
 dcl-pr cuantosNucleos int(10) extproc('pthread_num_processors_np');
 end-pr;
 
@@ -24,3 +23,5 @@ dcl-proc rutaFuente;
   r(12) = 'C:/Windows/Fonts/courbi.ttf';
   return r((familia - 1) * 4 + estilo + 1);
 end-proc;
+
+dcl-c ES_ARM 0;              // elige entre dos formas de escribir la misma cuenta (primo16, orbita)
