@@ -1,4 +1,5 @@
 **FREE
+dcl-c ALTAS_SUELTAS 1;       // x86-64: pmulhw da la parte alta de un producto (ver primo16.rpgle)
 dcl-pr cuantosNucleos int(10) extproc('pthread_num_processors_np');
 end-pr;
 

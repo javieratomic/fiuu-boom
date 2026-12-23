@@ -6,7 +6,8 @@
 Diferencias con el RPG de IBM i, a propósito:
 la aritmética entera y float(4) se hace en el tipo de los operandos (como C),
 sin decimal intermedio ni comprobación de desbordamiento. Extensiones: %shl y %shr
-(desplazar bits), %si(condición : a : b), y $SO en un /copy, que vale windows o macos (variable de entorno SO).
+(desplazar bits), %si(condición : a : b), `dcl-proc nombre inline;` (el
+procedimiento se copia donde se usa, y vale de plantilla si se le pasan constantes), y $SO en un /copy, que vale windows o macos (variable de entorno SO).
 """
 import os
 import re
@@ -78,7 +79,7 @@ class Compilador:
             if x[1] == "dcl-proc" and x[0] == "id":
                 self.p = i + 1
                 n = self.sig()
-                self.es("export")
+                self.es("export", "inline")
                 self.pide(";")
                 ps = []
                 if self.es("dcl-pi"):
@@ -244,7 +245,7 @@ class Compilador:
 
     def procedimiento(self):
         n = self.sig()
-        self.es("export")
+        inline = "inline __attribute__((always_inline)) " if self.es("export", "inline") == "inline" else ""
         self.pide(";")
         self.ambitos.append({})
         ret, ps = "void", []
@@ -255,7 +256,7 @@ class Compilador:
             self.ambitos[-1][q] = dict(c=c, dim=None, based=None, tipo=base, ref=not val)
         nc = n + "_"
         self.funcs[n] = (nc, ps)
-        firma = "static " + self.firma(ret, nc, ps)
+        firma = "static " + inline + self.firma(ret, nc, ps)
         self.protos.append(firma + ";")
         lin = self.cuerpo("end-proc")
         self.pide("end-proc")
