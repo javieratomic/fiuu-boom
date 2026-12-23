@@ -52,6 +52,7 @@ dcl-s meMal    int(20);             // donde empieza lo primero que no se sabe p
 dcl-s meCont   pointer;             // contador que se reparten los hilos
 dcl-s meCierre int(20) dim(16);
 dcl-s meFallos int(10);
+dcl-s meSalto  int(20);             // cuanto se espera para volver a probar; crece si no cunde
 
 dcl-proc meCoge;
   dcl-pi *n int(20);
@@ -172,6 +173,8 @@ dcl-proc meCorta;
   dcl-s c    int(10);
   dcl-s cl   int(20);
   dcl-s vez  int(10) inz(0);
+  dcl-s enCam ind inz(*off);
+  dcl-s medias int(20) inz(-1);
   tope = %min(p + 65536 : meTam);
   i = p;
   dow i < tope and b(i + 1) <> 10;
@@ -206,14 +209,18 @@ dcl-proc meCorta;
     else;
       cl = mePalabra(i);
       vez += 1;
-      if vez > 1 and (cl = c_m or cl = c_re or cl = c_BmayTmay or cl = c_q);
+      if vez > 1 and (cl = c_BmayTmay or cl = c_q or ((cl = c_m or cl = c_re) and not enCam));
         tipo = cl;
         return ini;
+      elseif vez > 1 and (cl = c_m or cl = c_re) and medias < 0;
+        medias = ini;                    // en mitad de un camino: solo si no hay nada mejor
+        tipo = cl;
       endif;
+      enCam = cl = c_m or cl = c_l or cl = c_re or cl = c_h or cl = c_c or cl = c_v or cl = c_y;
       ini = -1;
     endif;
   enddo;
-  return -1;
+  return medias;
 end-proc;
 
 // ------------------------------------------------------------------ primera vuelta
@@ -547,6 +554,7 @@ dcl-proc meMirones;
   dcl-pi *n pointer;
     arg pointer value;
   end-pi;
+  dcl-s c int(20) dim(8) based(meCont);
   dcl-s k int(20);
   dow *on;
     k = meCoge(1);
@@ -554,6 +562,11 @@ dcl-proc meMirones;
       leave;
     endif;
     meMira(%int(k));
+    if meQue(%int(k)) <> 0;              // lo que hay detras ya no hace falta mirarlo
+      cierreEcha(%addr(meCierre));
+      c(1) = %max(c(1) : meN + 1);
+      cierreQuita(%addr(meCierre));
+    endif;
   enddo;
   return *null;
 end-proc;
@@ -1224,12 +1237,8 @@ dcl-proc meAcumula;
   pX = p(P_TX);
   pY = p(P_TY);
   salto = ancho + 2;
-  if p(P_ACUM) = *null;
-    p(P_ACUM) = reservaCeros(salto * (alto + 1) : 4);
-    if p(P_ACUM) = *null;
-      return *off;
-    endif;
-    meLimpiaZona(pC);
+  if not meHayAcum(pC);
+    return *off;
   endif;
   for i = 1 to n;
     x0 = %min(x0 : x(i));
@@ -1250,6 +1259,18 @@ dcl-proc meAcumula;
     j = i;
   endfor;
   return *on;
+end-proc;
+
+dcl-proc meHayAcum;
+  dcl-pi *n ind;
+    pC pointer value;
+  end-pi;
+  dcl-s p pointer dim(16) based(pC);
+  if p(P_ACUM) = *null;
+    p(P_ACUM) = reservaCeros((ancho + 2) * (alto + 1) : 4);
+    meLimpiaZona(pC);
+  endif;
+  return p(P_ACUM) <> *null;
 end-proc;
 
 dcl-proc meLimpiaZona;
@@ -1490,7 +1511,7 @@ dcl-proc mePintaMuestra;
   iy = %int(entre(y0 : 0 : alto - 1));
   w = %int(entre(x1 : 0 : ancho - 1)) - ix + 1;
   h = %int(entre(y1 : 0 : alto - 1)) - iy + 1;
-  if w > ME_LADO or h > ME_LADO;
+  if w * h * n > 20000000;               // aqui no hay lista de aristas activas
     return *off;
   endif;
   pA = p(P_ARI);
@@ -1500,6 +1521,14 @@ dcl-proc mePintaMuestra;
     a(i * 5 + 3) = a(i * 5 + 3) - ix;
     a(i * 5 + 4) = a(i * 5 + 4) - iy;
   endfor;
+  if w > ME_LADO or h > ME_LADO;         // no cabe en la ventana: en la de la pagina, que esta a cero
+    if not meHayAcum(pC);
+      return *off;
+    endif;
+    meMuestrea(pA : n : parImpar : p(P_ACUM) : ancho + 2 : w : h);
+    meCompon(pC : p(P_ACUM) : ancho + 2 : ix : iy : w : h : G_RELL : *off);
+    return *on;
+  endif;
   meMuestrea(pA : n : parImpar : p(P_VENT) : w + 2 : w : h);
   meCompon(pC : p(P_VENT) : w + 2 : ix : iy : w : h : G_RELL : *off);
   return *on;
@@ -1946,7 +1975,7 @@ dcl-proc meMide;
     return *on;
   elseif s > 1.5 or %min(x1 - x0 : y1 - y0) < 0.02 and s > 0.5;
     q(GL_CLASE) = 2;                     // las rayas finas, que decida el muestreo... o rayasFinas()
-    return s < ME_LADO - 1 and not (%min(x1 - x0 : y1 - y0) < 0.02);
+    return not (%min(x1 - x0 : y1 - y0) < 0.02);
   endif;
   e = GL_CEL / s;
   if not meAristasGlifo(pQ : pL : e : -x0 : -y0 : p(P_ARI) : n);
@@ -3076,6 +3105,12 @@ dcl-proc mePinta;
 
   // --- partir y mirar
   t = %min(%min(2 * hilos : 24) : %div(tam - pos : 262144) + 1);
+  q = ancho;
+  t = %min(t : %div(2147483648 : q * alto * 16 + 1));      // 2 GB de capas, como mucho
+  if t < 2;
+    meLibera();
+    return *off;
+  endif;
   meN = 1;
   meIni(1) = pos;
   meTipo(1) = 0;
@@ -3229,6 +3264,7 @@ dcl-proc menudo;
   end-pi;
   dcl-s k     int(10);
   dcl-s hasta int(20);
+  dcl-s antes int(20);
   if tam - pos < ME_MIN or meFallos > 3 or numHilos < 2 or oculto > 0 or sinColor or enTipo3 > 0 or capaKo
      or g(G_FUSION) <> 0 or g(G_RELL + C_PAT) >= 0 or g(G_TRAZ + C_PAT) >= 0;
     return pos + 65536;
@@ -3239,15 +3275,22 @@ dcl-proc menudo;
     endif;
   endfor;
   hasta = tam;
+  antes = pos;
   dow meFallos < 3 and hasta - pos >= ME_MIN;
     if mePinta(pBuf : hasta : pos : recursos : suelo);
       if hasta < tam;
         return hasta + 1;                // lo que no se sabe pintar, que lo haga el general
       endif;
-      return pos + 65536;
+      if pos - antes > %div(tam - antes : 8);
+        meSalto = 65536;
+      else;
+        meSalto = meSalto * 2;
+      endif;
+      return pos + meSalto;
     endif;
     if meMal < 0;
-      return pos + ME_MIN;
+      meSalto = meSalto * 2;
+      return pos + meSalto;
     endif;
     meFallos += 1;
     hasta = meMal;

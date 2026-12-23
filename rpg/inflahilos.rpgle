@@ -10,7 +10,7 @@
 dcl-pr hiloCede int(10) extproc('sched_yield');
 end-pr;
 
-dcl-c IH_MIN    262144;      // por debajo no compensa
+dcl-c IH_MIN    524288;      // por debajo no compensa
 dcl-c IH_MAXT   2048;        // trozos
 dcl-c IH_BL     11;          // bits de la tabla de literales, y de la de distancias
 dcl-c IH_BD     9;

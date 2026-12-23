@@ -1343,6 +1343,7 @@ dcl-proc dibuja;
 
   copia(%addr(matBase) : %addr(g) : 48);
   meFallos = 0;
+  meSalto = 65536;
 
   tam = ancho;
   tam = tam * alto;

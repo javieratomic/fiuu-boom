@@ -394,6 +394,8 @@ dcl-proc mallaHilos;
   endif;
   cierreInicia(%addr(mrCierre) : *null);
   n = %max(1 : %min(numHilos : 64));
+  ex = ancho;
+  n = %max(1 : %min(n : %int(268435456 / (ex * alto))));    // 1 GB de numeros, como mucho
   enHilos(%paddr(mrPeon) : n : mrEst);
   bien = est(3) = 0 and est(1) >= mrFil - 1;
   if bien;
@@ -549,7 +551,7 @@ dcl-proc capaHilos;
   dcl-s i   int(10);
   dcl-s bien ind;
   if fuente <> F_CAPA or capaKo or oculto > 0 or numHilos < 2
-     or (g(G_REC + 3) - g(G_REC + 1)) * (g(G_REC + 4) - g(G_REC + 2)) < 100000;
+     or (g(G_REC + 3) - g(G_REC + 1)) * (g(G_REC + 4) - g(G_REC + 2)) < %si(g(G_FUSION) = 0 : 900000 : 200000);
     return *off;
   endif;
   mrEst = reservaCeros(8 : 8);
@@ -558,7 +560,7 @@ dcl-proc capaHilos;
   endif;
   cierreInicia(%addr(mrCierre) : *null);
   est(1) = %int(g(G_REC + 2));
-  enHilos(%paddr(chPeon) : numHilos : mrEst);
+  enHilos(%paddr(chPeon) : %min(numHilos : 16) : mrEst);
   bien = est(1) >= g(G_REC + 4);       // si no se ha creado ningun hilo, nadie lo ha hecho
   libera(mrEst);
   mrEst = *null;
