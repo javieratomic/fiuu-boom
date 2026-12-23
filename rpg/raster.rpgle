@@ -445,7 +445,7 @@ dcl-proc raFila;
   p = 0;
   dow p < SUB;
     q = %shr(%bitor(cor : 65536) : p + 1);           // hasta la siguiente en la que cambia alguna
-    q = p + 1 + %tz(q);
+    q = p + 1 + %ceros(q);
     n = 0;
     cruza = *off;
     for i = 1 to nAct;
