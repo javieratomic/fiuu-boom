@@ -6,8 +6,7 @@
 Diferencias con el RPG de IBM i, a propósito:
 la aritmética entera y float(4) se hace en el tipo de los operandos (como C),
 sin decimal intermedio ni comprobación de desbordamiento. Extensiones: %shl y %shr
-(desplazar bits), %si(condición : a : b), `dcl-proc nombre inline;` (el
-procedimiento se copia donde se usa, y vale de plantilla si se le pasan constantes), y $SO en un /copy, que vale windows o macos (variable de entorno SO).
+(desplazar bits), %si(condición : a : b), y $SO en un /copy, que vale windows o macos (variable de entorno SO).
 """
 import os
 import re
@@ -244,6 +243,7 @@ class Compilador:
                           *self.protos, *[g for g in self.globs if g], *self.cuerpos, ""])
 
     def procedimiento(self):
+        """Con `dcl-proc nombre inline;` (otra extensión) se copia donde se usa: vale de plantilla con argumentos constantes."""
         n = self.sig()
         inline = "inline __attribute__((always_inline)) " if self.es("export", "inline") == "inline" else ""
         self.pide(";")

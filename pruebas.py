@@ -1,4 +1,4 @@
-"""Pruebas de Fiuu-Boom: python pruebas.py semillas|funciones|forma|roto [SEMILLA]
+"""Pruebas de Fiuu-Boom: python pruebas.py semillas|funciones|bucles|forma|roto [SEMILLA]
 
 Necesitan numpy y un clon de https://github.com/devruso-php-caca/pdf-arena en la carpeta ARENA (variable de entorno;
 por defecto, ./pdf-arena), de donde salen el generador y las respuestas calculadas.
@@ -290,6 +290,171 @@ def prueba_funciones(sem):
     return casos, mal, saltadas
 
 
+def evalua_np(prog, x, y):
+    """Lo mismo que evalua para todos los puntos a la vez y solo con reales. Las cuentas son las mismas, bit a bit."""
+    st = [x, y]
+    una = {"neg": lambda a: -a, "abs": np.abs, "sqrt": lambda a: np.sqrt(np.maximum(a, 0)), "floor": np.floor, "not": lambda a: ~a,
+           "sin": lambda a: np.sin(np.fmod(a, 360) * (math.pi / 180)), "cos": lambda a: np.cos(np.fmod(a, 360) * (math.pi / 180))}
+    dos = {"add": np.add, "sub": np.subtract, "mul": np.multiply, "div": np.divide, "lt": np.less, "le": np.less_equal,
+           "gt": np.greater, "ge": np.greater_equal, "eq": np.equal, "ne": np.not_equal}
+
+    def corre(p):
+        i = 0
+        while i < len(p):
+            t = p[i]
+            i += 1
+            if isinstance(t, list):
+                otra, i = ([], i + 1) if p[i] == "if" else (p[i], i + 2)
+                c, antes = st.pop(), None
+                antes = list(st)
+                corre(t)
+                si = list(st)
+                st[:] = antes
+                corre(otra)
+                assert len(si) == len(st)
+                st[:] = [a if a is b else np.where(c, a, b) for a, b in zip(si, st)]
+                if not all(np.isfinite(a).all() for a in st):
+                    raise Fuera
+            elif isinstance(t, (int, float)):
+                st.append(np.full(x.shape, float(t)))
+            elif t in una:
+                st.append(una[t](st.pop()))
+            elif t in dos:
+                b, a = st.pop(), st.pop()
+                st.append(dos[t](a, b))
+            elif t == "dup": st.append(st[-1])
+            elif t == "exch": st[-1], st[-2] = st[-2], st[-1]
+            elif t == "pop": st.pop()
+            else:       # index, copy, roll: los numeros van delante y son constantes
+                n = int(st.pop()[0])
+                if t == "index": st.append(st[-1 - n])
+                elif t == "copy": st.extend(st[len(st) - n:] if n else [])
+                else:
+                    j, n = n, int(st.pop()[0])
+                    if n and j % n:
+                        c, j = st[-n:], j % n
+                        st[-n:] = c[-j:] + c[:-j]
+    with np.errstate(all="ignore"):
+        corre(prog)
+    return st
+
+
+def otra_forma(r, p):
+    """El mismo paso escrito de otra manera."""
+    q = []
+    for t in p:
+        if isinstance(t, list):
+            q.append(otra_forma(r, t))
+        elif t == "sub" and r.random() < .15:
+            q += r.choice([["exch", "sub", "neg"], ["neg", "add"]])
+        elif t in ("add", "mul") and r.random() < .1:
+            q += ["exch", t]
+        elif t == "lt" and r.random() < .3:
+            q += r.choice([["exch", "gt"], ["ge", "not"]])
+        elif t == 2 and r.random() < .1:
+            q += [1, 1, "add"]
+        else:
+            q.append(t)
+    return q
+
+
+def paso_mapa(r):
+    """Pila: cx cy n x y. Un mapa cuadratico o parecido, con su guarda y a veces una trampa."""
+    k = r.choice([2, 2, 1.9, round(r.uniform(-2.2, 2.2), 2)])
+    p = r.choice([[k, "mul"], [k, "mul", "abs"], ["abs", k, "mul"], [k, "mul", 0.01, "add"]])
+    a = r.choice([[2, "copy", "mul"], [2, "copy", "abs", "mul"], [2, "copy", "abs", "exch", "abs", "mul"]])
+    q = r.choice([["exch", "sub"], ["exch", "sub", "abs"], ["sub"], ["add", 0.5, "mul"]])
+    dentro = a + p + [3, 1, "roll", "dup", "mul", "exch", "dup", "mul"] + q + [4, "index", "add", "exch", 3, "index", "add",
+              3, -1, "roll", r.choice([1, 1, 2, -3, 0.5]), "add", 3, 1, "roll"]
+    guarda = [2, "copy", "dup", "mul", "exch", "dup", "mul", "add", r.choice([4, 4, 3.5, 9])]
+    f = r.randrange(4)
+    if f == 0:
+        paso = guarda + ["lt", dentro, "if"]
+    elif f == 1:
+        paso = guarda + ["le", dentro, "if"]
+    elif f == 2:
+        paso = guarda + ["gt", [], dentro, "ifelse"]
+    else:
+        paso = guarda + ["lt", dentro, [r.choice([0.25, 0.5]), "mul"], "ifelse"]       # al salirse, vuelve
+    if r.random() < .4:
+        g = r.randint(50, 20000)
+        trampa = [2, "copy", g, "mul", "sin", "exch", g, "mul", "sin", "mul", r.choice([.85, .3, -.5]), r.choice(["gt", "lt", "ge"]),
+                  ["exch", "pop", r.choice([100, 0.125]), "exch"], "if"]
+        paso = paso + trampa if r.random() < .5 else trampa + paso
+    return paso
+
+
+def paso_libre(r):
+    """Pila de cinco: cambia uno o dos huecos con cuentas al azar que no se disparan."""
+    p = []
+    for _ in range(r.randint(1, 2)):
+        c = r.choice([round(r.uniform(-1.5, 1.5), 3), r.choice([-3, -2, -1, 1, 2, 3])])
+        p += [r.randint(0, 4), "index", c, r.choice(["mul", "add", "sub"]), r.randint(0, 5), "index", r.choice(["add", "sub", "mul"])]
+        p += r.choice([[], ["abs"], ["neg"], ["abs", "sqrt"], [3, "div"]])
+        p += ["dup", "abs", r.choice([2, 5, 1.5]), r.choice(["gt", "ge"]), [r.choice([0.5, 0.375, -0.25]), "mul"], "if"]
+        p += ["dup", "abs", 50, "gt", ["pop", 0.7], "if"]
+        k = r.randint(0, 4)
+        p += [k + 2, 1, "roll", k + 1, -1, "roll", "pop"]
+    if r.random() < .5:
+        p += [2, "index", r.randint(3, 60), "gt", ["dup", 0.5, "mul", "exch", "pop"], [r.choice(["dup", 1]), "pop"], "ifelse"]
+    return p
+
+
+def bucles(r):
+    """Un programa con rachas de pasos repetidos: largas, cortas, alternadas y con alguno casi igual en medio."""
+    p = [r.choice([0, 0, 5, 0.1]), 0, 0] if r.random() < .8 else [0, 1, "index", 3, "index"]
+    for _ in range(r.randint(1, 3)):
+        hace = r.choice([paso_mapa, paso_mapa, paso_libre])
+        pasos = [hace(r) for _ in range(r.choice([1, 1, 1, 2, 3, 5]))]
+        n = r.choice([r.randint(16, 40), r.randint(41, 300), r.randint(41, 300), r.randint(2, 15)])
+        raro = r.randrange(n) if r.random() < .3 else -1
+        for i in range(n):
+            q = pasos[i % len(pasos)]
+            if i == raro:
+                q = hace(r)
+            p += otra_forma(r, q) if r.random() < .3 else q
+    # cx cy n x y -> tres colores: la parte fraccionaria no perdona ni un bit
+    frac = ["abs", "dup", "floor", "sub"]
+    return p + frac + ["exch"] + frac + ["exch", 3, -1, "roll", 0.013, "mul"] + frac + [5, -2, "roll", "pop", "pop"]
+
+
+def prueba_bucles(sem):
+    r = random.Random(sem)
+    casos = mal = saltadas = 0
+    for i in range(40):
+        prog = bucles(r)
+        dom = r.choice([(-2, 1, -1.5, 1.5), (-0.8, 0.4, -0.6, 0.6), (-1.7, 0.9, 0.1, 2.3)])
+        L = r.choice([40, 72, 100])
+        w, h = dom[1] - dom[0], dom[3] - dom[2]
+        # la matriz del lector, invertida, no da exactamente x0 + (k + .5) * w / L: se redondea lejos de las fronteras
+        x, y = np.meshgrid((np.arange(L) + .5) * (w / L) + dom[0], (L - np.arange(L) - .5) * (h / L) + dom[2])
+        x, y = np.floor(x * 1024 + 0.3717) / 1024, np.floor(y * 1024 + 0.3717) / 1024
+        redondea = ["exch", 1024, "mul", 0.3717, "add", "floor", 1024, "div"] * 2
+        x, y = x.ravel(), y.ravel()
+        try:
+            v = evalua_np(prog, x, y)
+            assert len(v) == 3
+            for k in r.sample(range(L * L), 3):          # y el interprete escalar da lo mismo
+                e = evalua(prog, x[k], y[k])
+                assert all(a == b[k] for a, b in zip(e, v)), (e, [b[k] for b in v])
+        except (Fuera, OverflowError, ValueError):
+            saltadas += 1
+            continue
+        esp = np.clip(np.stack(v, 1), 0, 1).reshape(L, L, 3) * 255
+        cont = f"{40 / w!r} 0 0 {40 / h!r} {-dom[0] * 40 / w!r} {-dom[2] * 40 / h!r} cm /S sh"
+        ruta = os.path.join(TMP, f"b{sem}.pdf")
+        open(ruta, "wb").write(pdf(texto(redondea + prog), dom, cont=cont))
+        for exe in (EXE, UB):
+            rc, sal, img = dibuja(ruta, L, exe, f"b{sem}")
+            casos += 1
+            peor = 999 if img is None else (np.abs(img - esp) > 0.51).any(axis=2).sum()
+            if peor > 0:
+                mal += 1
+                print(f"MAL semilla {sem} caso {i} {os.path.basename(exe)}: {peor} píxeles, rc {rc}", sal[-120:].strip())
+                open(os.path.join(AQUI, "salida", f"mal_b{sem}_{i}.pdf"), "wb").write(open(ruta, "rb").read())
+    return casos, mal, saltadas
+
+
 def prueba_semillas(_):
     import generar as g
     import referencia as ref
@@ -435,7 +600,7 @@ if __name__ == "__main__":
         for r in ("issue3566", "bug1027533", "endchar", "text_clip_cff_cid", "issue11131_reduced", "issue4668"):
             if os.path.exists(os.path.join(reales, r + ".pdf")):
                 CONFORMES += [sin_comprimir(open(os.path.join(reales, r + ".pdf"), "rb").read())] * 8
-    lotes = range(base, base + (6 if que in ("funciones", "roto") else 1))
+    lotes = range(base, base + (6 if que in ("funciones", "bucles", "roto") else 1))
     with ThreadPoolExecutor(6) as ex:
         res = list(ex.map(f, lotes))
     n, mal, salt = map(sum, zip(*res))
