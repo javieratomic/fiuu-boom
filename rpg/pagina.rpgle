@@ -9,23 +9,32 @@ dcl-s matBase  float(8) dim(6);  // matriz con la que empieza el contenido (para
 dcl-s sinColor ind;              // patron sin color propio: se ignoran los cambios de color
 
 // ------------------------------------------------------------------ contenido opcional
+dcl-s enL int(20) dim(1024);       // lo ya mirado: lista, objeto y respuesta
+dcl-s enP int(20) dim(1024);
+dcl-s enR ind dim(1024);
+
 dcl-proc enLista;                // esta ese objeto en la lista?
   dcl-pi *n ind;
     lista int(20) value;
     pos   int(20) value;
   end-pi;
   dcl-s i int(10) inz(1);
-  dcl-s v int(20);
-  dow i < 100000;
-    v = elemento(lista : i);
-    if v < 0;
-      return *off;
-    elseif v = pos;
-      return *on;
-    endif;
-    i += 1;
-  enddo;
-  return *off;
+  dcl-s v int(20) inz(0);
+  dcl-s k int(10);
+  if lista < 0 or pos < 0;
+    return *off;
+  endif;
+  k = %int(%bitand(pos : 1023)) + 1;
+  if enL(k) <> lista or enP(k) <> pos;
+    dow i < 100000 and v >= 0 and v <> pos;
+      v = elemento(lista : i);
+      i += 1;
+    enddo;
+    enL(k) = lista;
+    enP(k) = pos;
+    enR(k) = v = pos;
+  endif;
+  return enR(k);
 end-proc;
 
 dcl-proc seVe;

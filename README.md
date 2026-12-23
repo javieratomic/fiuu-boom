@@ -27,6 +27,10 @@ el RPG de IBM i:
 | `rpg/pdf.rpgle` | Objetos, tabla de referencias (y su reconstrucción si está rota), árbol de páginas, streams |
 | `rpg/flate.rpgle`, `rpg/flatebucle.rpgle` | Descompresor Flate, con lecturas y escrituras acotadas |
 | `rpg/flatepar.rpgle` | Flate en paralelo: comienzos de bloque en medio de un stream y ventanas que aún no se saben |
+| `rpg/xref.rpgle` | Tablas de referencias comprimidas, que se miran sin volcarlas, y object streams |
+| `rpg/arbol.rpgle` | Búsqueda de una página en el árbol; los muy hondos, entre todos los hilos |
+| `rpg/infla.rpgle`, `rpg/inflahilos.rpgle` | Flate deprisa: de corrido, y un stream grande entre varios hilos |
+| `rpg/flate.rpgle` | Descompresor Flate, con lecturas y escrituras acotadas |
 | `rpg/filtros.rpgle` | LZW, ASCII85, ASCIIHex, RunLength, predictores, object streams y tablas de referencias comprimidas |
 | `rpg/codecs.rpgle`, `rpg/tablas.rpgle` | JPEG (secuencial y progresivo) y CCITT (grupos 3 y 4) |
 | `rpg/jpeg.rpgle`, `rpg/filas.rpgle` | Transformada inversa y color de JPEG, y su reparto por filas entre hilos |
@@ -65,6 +69,7 @@ git clone https://github.com/devruso-php-caca/pdf-arena
 python pruebas.py forma             # también: funciones, semillas, recortes y roto. Necesita numpy
 python conforme.py                  # las 56 pruebas de conformidad de la arena
 python gigantes.py                  # imágenes enormes y Flate en paralelo
+python arbol.py                    # árboles de páginas raros, hondos o rotos
 python reales.py                    # los PDF reales de pdf.js, contra PDFium (pide pypdfium2)
 python medir.py 5 12345 "Fiuu-Boom=bin/fiuuboom"
 ```

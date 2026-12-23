@@ -1,0 +1,350 @@
+**FREE
+// Fiuu-Boom: tablas de referencias comprimidas y object streams.
+//
+// En pOffs, por objeto: 0 = no se sabe; posicion + 1 si es normal; -(posicion + 1) si el valor esta ahi mismo, sin
+// «n g obj»; y EN_STM + sitio * MAXOBJ + numero de object stream si aun no se ha mirado.
+//
+// Las tablas grandes no se vuelcan en pOffs: se guardan como vienen y se mira cada objeto cuando hace falta.
+
+dcl-c EN_STM  1000000000000000000;
+dcl-c MAXTAB  64;             // tablas guardadas
+dcl-c TABGRANDE 20000;        // desde cuantos objetos se guarda en vez de volcarla
+
+dcl-s nTab    int(10);
+dcl-s tbDat   pointer dim(MAXTAB);
+dcl-s tbIni   int(20) dim(MAXTAB);     // primer objeto y cuantos
+dcl-s tbNum   int(20) dim(MAXTAB);
+dcl-s tbW1    int(10) dim(MAXTAB);
+dcl-s tbW2    int(10) dim(MAXTAB);
+dcl-s tbW3    int(10) dim(MAXTAB);
+dcl-s tbClasica ind;                   // hay tambien tablas clasicas
+dcl-s pVolc   pointer;                 // objetos volcados en pOffs de tablas comprimidas pequenas
+dcl-s nVolc   int(20);
+dcl-s cVolc   int(20);
+dcl-s topeObj int(20);                 // ningun objeto conocido pasa de aqui
+
+dcl-s pStms   pointer;        // por object stream: su indice, si ya se ha abierto
+dcl-s nStms   int(10);        // cuantos se han abierto
+
+// Los 8 bytes de p, como un entero con el primero delante
+dcl-proc grande8;
+  dcl-pi *n uns(20);
+    p pointer value;
+  end-pi;
+  dcl-s b uns(3) dim(1) based(p);
+  dcl-s u uns(20) inz(1);
+  return %bitor(%bitor(%bitor(%shl(u * b(1) : 56) : %shl(u * b(2) : 48)) : %bitor(%shl(u * b(3) : 40) : %shl(u * b(4) : 32)))
+         : %bitor(%bitor(%shl(u * b(5) : 24) : %shl(u * b(6) : 16)) : %bitor(%shl(u * b(7) : 8) : u * b(8))));
+end-proc;
+
+// Lo que dicen las tablas guardadas de un objeto, como en pOffs. Sin globales que cambien: vale desde un hilo.
+dcl-proc entradaTabla;
+  dcl-pi *n int(20);
+    num int(20) value;
+  end-pi;
+  dcl-s p   pointer;
+  dcl-s t   int(10);
+  dcl-s w1  int(10);
+  dcl-s w2  int(10);
+  dcl-s w3  int(10);
+  dcl-s tipo int(20);
+  dcl-s x   int(20);
+  dcl-s y   int(20);
+  for t = 1 to nTab;
+    if num >= tbIni(t) and num < tbIni(t) + tbNum(t);
+      w1 = tbW1(t);
+      w2 = tbW2(t);
+      w3 = tbW3(t);
+      p = tbDat(t) + (num - tbIni(t)) * (w1 + w2 + w3);
+      tipo = 1;
+      if w1 > 0;
+        tipo = %shr(grande8(p) : 64 - 8 * w1);
+      endif;
+      x = 0;
+      if w2 > 0;
+        x = %shr(grande8(p + w1) : 64 - 8 * w2);
+      endif;
+      if tipo = 1;
+        return x + 1;
+      elseif tipo = 2 and x < MAXOBJ;
+        y = 0;
+        if w3 > 0;
+          y = %shr(grande8(p + w1 + w2) : 64 - 8 * w3);
+        endif;
+        if y < MAXOBJ;
+          return EN_STM + y * MAXOBJ + x;
+        endif;
+      endif;
+    endif;
+  endfor;
+  return 0;
+end-proc;
+
+// Indice de un object stream, que se abre la primera vez: posicion del primer objeto, cuantos hay y, de cada uno,
+// numero y desplazamiento. *null si no se puede.
+dcl-proc indiceStm;
+  dcl-pi *n pointer;
+    num int(20) value;
+  end-pi;
+  dcl-s offs  int(20) dim(MAXOBJ) based(pOffs);
+  dcl-s stms  pointer dim(MAXOBJ) based(pStms);
+  dcl-s p     pointer;
+  dcl-s idx   int(20) dim(1) based(p);
+  dcl-s dic   int(20);
+  dcl-s datos pointer;
+  dcl-s tam   int(20);
+  dcl-s ini   int(20);
+  dcl-s n     int(20);
+  dcl-s prim  int(20);
+  dcl-s i     int(20);
+  dcl-s q     int(20);
+  dcl-s o     int(20);
+  if num < 0 or num >= MAXOBJ;
+    return *null;
+  endif;
+  if pStms = *null;
+    pStms = reservaCeros(MAXOBJ : 8);
+    if pStms = *null;
+      falla('no hay memoria');
+      return *null;
+    endif;
+  endif;
+  if stms(num + 1) <> *null;
+    return stms(num + 1);
+  endif;
+  q = offs(num + 1);
+  if q = 0;
+    q = entradaTabla(num);
+  endif;
+  if q <= 0 or q >= EN_STM;             // un object stream no puede ir dentro de otro
+    return *null;
+  endif;
+  dic = objeto(num);
+  if dic < 0;
+    return *null;
+  endif;
+  n = numero(dato(dic : '/N') : 0);
+  prim = numero(dato(dic : '/First') : 0);
+  datos = leeStream(dic : tam);
+  if datos = *null;
+    return *null;
+  endif;
+  ini = anexa(datos : tam);
+  libera(datos);
+  if ini < 0 or prim < 0 or prim > tam;
+    return *null;
+  endif;
+  n = %max(0 : %min(n : %div(prim : 2) + 1));
+  p = reserva((2 * n + 2) * 8);
+  if p = *null;
+    return *null;
+  endif;
+  idx(1) = ini + prim;
+  idx(2) = 0;
+  q = ini;
+  for i = 1 to n;
+    if pieza(pPdf : ini + prim : q) <> T_NUMERO;
+      leave;
+    endif;
+    o = tkNum;
+    if pieza(pPdf : ini + prim : q) <> T_NUMERO;
+      leave;
+    endif;
+    if o < 0 or o >= MAXOBJ or tkNum < 0 or tkNum >= tam - prim;
+      o = -1;
+    endif;
+    idx(2 * i + 1) = o;
+    idx(2 * i + 2) = tkNum;
+    idx(2) = i;
+  endfor;
+  if pStms <> *null;                    // leer el stream puede haber rehecho las tablas
+    stms(num + 1) = p;
+  endif;
+  nStms += 1;
+  return p;
+end-proc;
+
+// Busca el objeto num en el object stream que dice e (EN_STM + ...); devuelve lo que va en pOffs, o 0
+dcl-proc sacaDeStm;
+  dcl-pi *n int(20);
+    num int(20) value;
+    e   int(20) value;
+  end-pi;
+  dcl-s p   pointer;
+  dcl-s idx int(20) dim(1) based(p);
+  dcl-s i   int(20);
+  p = indiceStm(%rem(e - EN_STM : MAXOBJ));
+  if p = *null;
+    return 0;
+  endif;
+  i = %div(e - EN_STM : MAXOBJ) + 1;
+  if i > idx(2) or idx(2 * %min(i : idx(2)) + 1) <> num;     // el sitio no cuadra: se busca
+    i = 1;
+    dow i <= idx(2) and idx(2 * i + 1) <> num;
+      i += 1;
+    enddo;
+    if i > idx(2);
+      return 0;
+    endif;
+  endif;
+  return -(idx(1) + idx(2 * i + 2) + 1);
+end-proc;
+
+// Apunta en pOffs todo lo que hay en un object stream, sin tabla que lo diga
+dcl-proc apuntaStm;
+  dcl-pi *n;
+    num int(20) value;
+  end-pi;
+  dcl-s offs int(20) dim(MAXOBJ) based(pOffs);
+  dcl-s p    pointer;
+  dcl-s idx  int(20) dim(1) based(p);
+  dcl-s i    int(20);
+  dcl-s o    int(20);
+  p = indiceStm(num);
+  if p = *null;
+    return;
+  endif;
+  for i = 1 to idx(2);
+    o = idx(2 * i + 1);
+    if o >= 0;
+      if offs(o + 1) = 0;
+        offs(o + 1) = -(idx(1) + idx(2 * i + 2) + 1);
+        topeObj = %max(topeObj : o);
+      endif;
+    endif;
+  endfor;
+end-proc;
+
+// Tablas vacias. *off si no hay memoria.
+dcl-proc vaciaTablas;
+  dcl-pi *n ind;
+  end-pi;
+  libera(pOffs);
+  libera(pStms);
+  nTab = 0;
+  nStms = 0;
+  tbClasica = *off;
+  nVolc = 0;
+  topeObj = -1;
+  pOffs = reservaCeros(MAXOBJ : 8);
+  pStms = *null;
+  return pOffs <> *null;
+end-proc;
+
+// Tabla de referencias en un stream. pos apunta a su «n g obj». Devuelve su diccionario o -1.
+dcl-proc leeXrefStream;
+  dcl-pi *n int(20);
+    pos int(20) value;
+  end-pi;
+  dcl-s offs  int(20) dim(MAXOBJ) based(pOffs);
+  dcl-s datos pointer;
+  dcl-s b     uns(3) dim(1) based(datos);
+  dcl-s w     float(8) dim(3);
+  dcl-s wi    int(10) dim(3);
+  dcl-s val   int(20) dim(3);
+  dcl-s q     int(20);
+  dcl-s dic   int(20);
+  dcl-s tam   int(20);
+  dcl-s idx   int(20);
+  dcl-s par   int(10) inz(0);
+  dcl-s num   int(20);
+  dcl-s cuantos int(20);
+  dcl-s p     int(20) inz(0);
+  dcl-s k     int(20);
+  dcl-s c     int(10);
+  dcl-s j     int(10);
+  dcl-s guarda ind inz(*off);
+  dcl-s nuevo pointer;
+  dcl-s volc  int(10) dim(1) based(pVolc);
+  q = pos;
+  if pieza(pPdf : nPdf : q) <> T_NUMERO or pieza(pPdf : nPdf : q) <> T_NUMERO
+     or pieza(pPdf : nPdf : q) <> T_PALABRA or not esTexto(pPdf : tkIni : tkFin : 'obj');
+    return -1;
+  endif;
+  dic = q;
+  if not esNombre(dato(dic : '/Type') : '/XRef') or numeros(dato(dic : '/W') : %addr(w) : 3) <> 3;
+    return -1;
+  endif;
+  for c = 1 to 3;
+    wi(c) = w(c);
+    if wi(c) < 0 or wi(c) > 7;
+      return -1;
+    endif;
+  endfor;
+  if wi(1) + wi(2) + wi(3) = 0;
+    return -1;
+  endif;
+  datos = leeStream(dic : tam);
+  if datos = *null;
+    return -1;
+  endif;
+  idx = dato(dic : '/Index');
+  dow *on;
+    if idx < 0;
+      if par > 0;
+        leave;
+      endif;
+      num = 0;
+      cuantos = numero(dato(dic : '/Size') : 0);
+    else;
+      num = numero(elemento(idx : 2 * par + 1) : -1);
+      cuantos = numero(elemento(idx : 2 * par + 2) : -1);
+    endif;
+    par += 1;
+    if num < 0 or cuantos < 0 or num + cuantos > MAXOBJ;
+      leave;
+    endif;
+    cuantos = %min(cuantos : %div(tam - p : wi(1) + wi(2) + wi(3)));
+    topeObj = %max(topeObj : num + cuantos - 1);
+    if cuantos >= TABGRANDE and nTab < MAXTAB;
+      nTab += 1;
+      tbDat(nTab) = datos + p;
+      tbIni(nTab) = num;
+      tbNum(nTab) = cuantos - 8;           // los ultimos se vuelcan: entradaTabla lee hasta 8 bytes de mas
+      tbW1(nTab) = wi(1);
+      tbW2(nTab) = wi(2);
+      tbW3(nTab) = wi(3);
+      p += (cuantos - 8) * (wi(1) + wi(2) + wi(3));
+      guarda = *on;
+      num += cuantos - 8;
+      cuantos = 8;
+    endif;
+    if nVolc + cuantos > cVolc;
+      cVolc = 2 * (nVolc + cuantos) + 64;
+      nuevo = amplia(pVolc : cVolc * 4);
+      if nuevo = *null;
+        leave;
+      endif;
+      pVolc = nuevo;
+    endif;
+    for k = num + 1 to num + cuantos;
+      for c = 1 to 3;
+        val(c) = 0;
+        for j = 1 to wi(c);
+          p += 1;
+          val(c) = val(c) * 256 + b(p);
+        endfor;
+      endfor;
+      if wi(1) = 0;
+        val(1) = 1;
+      endif;
+      if offs(k) = 0 and (val(1) = 1 or (val(1) = 2 and val(2) < MAXOBJ and val(3) < MAXOBJ));
+        if nTab > 0;                       // manda la mas nueva
+          if entradaTabla(k - 1) <> 0;
+            iter;
+          endif;
+        endif;
+        nVolc += 1;
+        volc(nVolc) = %int(k - 1);
+        offs(k) = val(2) + 1;
+        if val(1) = 2;
+          offs(k) = EN_STM + val(3) * MAXOBJ + val(2);
+        endif;
+      endif;
+    endfor;
+  enddo;
+  if not guarda;
+    libera(datos);
+  endif;
+  return dic;
+end-proc;

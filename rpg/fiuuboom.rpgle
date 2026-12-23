@@ -7,8 +7,12 @@ ctl-opt main(main);
 /copy sistema_$SO.rpgle
 /copy flate.rpgle
 /copy flatepar.rpgle
+/copy inflahilos.rpgle
+/copy infla.rpgle
 /copy pdf.rpgle
 /copy filtros.rpgle
+/copy xref.rpgle
+/copy arbol.rpgle
 /copy cifra.rpgle
 /copy tablas.rpgle
 /copy codecs.rpgle
