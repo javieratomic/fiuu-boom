@@ -201,7 +201,7 @@ dcl-proc dibujaLosa;
   copia(%addr(ldM) : %addr(m) : 48);
 end-proc;
 
-// Directamente sobre lo que hay en la capa: [x0, x1) x [y0, y1)
+// Directamente sobre lo que hay en la capa, donde solo toca [x0, x1) x [y0, y1)
 dcl-proc losaEncima;
   dcl-pi *n;
     x0 int(10) value;
@@ -215,7 +215,7 @@ dcl-proc losaEncima;
   dcl-s w int(20);
   dcl-s y int(10);
   w = x1 - x0;
-  if w = ancho and y1 - y0 = alto;
+  if w * (y1 - y0) * 8 >= aEnt64(ancho) * alto;      // copiar el trozo y devolverlo cuesta mas
     dibujaLosa(pCapa : ancho : alto : tx : ty);
     return;
   endif;
