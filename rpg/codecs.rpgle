@@ -331,6 +331,8 @@ dcl-s jTd     int(10) dim(4);
 dcl-s jTa     int(10) dim(4);
 dcl-s jQ      int(10) dim(256);         // 4 tablas de 64
 dcl-s jTab    pointer dim(8);           // Huffman: uns(5) dim(65536), largo * 256 + simbolo
+dcl-s jTabG   pointer dim(8);           // las ultimas que se montaron: muchos JPEG llevan las mismas
+dcl-s jTabR   int(20) dim(8);           // y el resumen de los datos de los que salieron
 dcl-s jZig    int(10) dim(64);
 dcl-s jHmax   int(10);
 dcl-s jVmax   int(10);
@@ -454,17 +456,31 @@ dcl-proc jHuffman;                      // segmento DHT en [o, fin)
   dcl-s ult int(10);
   dcl-s v   int(10);
   dcl-s q   int(20);
+  dcl-s r   int(20);
   dow o + 17 <= fin;
     t = jByte(o);
     t = %bitand(%shr(t : 4) : 1) * 4 + %bitand(t : 3) + 1;
-    if jTab(t) = *null;
-      jTab(t) = reserva(131072);
-      if jTab(t) = *null;
+    if jTabG(t) = *null;
+      jTabG(t) = reserva(131072);
+      if jTabG(t) = *null;
         jMal = *on;
         return;
       endif;
     endif;
+    jTab(t) = jTabG(t);
     pT = jTab(t);
+    q = o + 17;
+    for l = 1 to 16;
+      q += jByte(o + l);
+    endfor;
+    if q <= jN;
+      r = resumen(jP + o + 1 : q - o - 1);
+      if r = jTabR(t);                  // la misma de antes
+        o = q;
+        iter;
+      endif;
+    endif;
+    jTabR(t) = 0;
     q = o + 17;
     cod = 0;
     ult = 0;
@@ -485,6 +501,9 @@ dcl-proc jHuffman;                      // segmento DHT en [o, fin)
       cod *= 2;
     endfor;
     jBorra(pT : ult);
+    if q <= jN;
+      jTabR(t) = r;
+    endif;
     o = q;
   enddo;
 end-proc;
@@ -1051,7 +1070,6 @@ dcl-proc fJpg;
     jPlano(c) = *null;
   endfor;
   for c = 1 to 8;
-    libera(jTab(c));
     jTab(c) = *null;
   endfor;
 end-proc;

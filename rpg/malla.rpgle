@@ -88,12 +88,16 @@ dcl-proc mColor;             // r g b, o el parametro de la funcion entre 0 y 1
     endfor;
     return;
   endif;
+  if colorVisto(mEsp : %addr(v) : mComp : pC);
+    return;
+  endif;
   for k = 1 to mComp;
     t((k - 1) * TANDA + 1) = v(k);
   endfor;
   lote = 1;                          // un solo color
   if aRgb(mEsp : pMcol : pMcol + MAXCOMP * BYTESV : 0);
     copiaColor(pMcol + MAXCOMP * BYTESV : pC);
+    colorApunta(mEsp : %addr(v) : mComp : pC);
   endif;
   lote = TANDA;
 end-proc;
