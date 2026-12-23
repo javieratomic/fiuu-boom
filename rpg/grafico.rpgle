@@ -56,11 +56,11 @@ end-proc;
 
 dcl-proc desapila;
   if esMio(nivel);
-    recorteSuelta(pRecorte(nivel) : tamMio(nivel));
+    sueltaMascara(pRecorte(nivel) : tamMio(nivel));
     tamMio(nivel) = 0;
   endif;
   if suaveMio(nivel);
-    libera(pSuave(nivel));
+    sueltaMascara(pSuave(nivel) : 0);
   endif;
   esMio(nivel) = *off;
   suaveMio(nivel) = *off;
@@ -276,7 +276,8 @@ dcl-proc curvaPuntos;
   dx = %abs(x0 - 2 * x1 + x2) + %abs(x1 - 2 * x2 + x3);
   dy = %abs(y0 - 2 * y1 + y2) + %abs(y1 - 2 * y2 + y3);
   d = dx * (%abs(g(1)) + %abs(g(2))) + dy * (%abs(g(3)) + %abs(g(4)));
-  n = %int(entre(%sqrt(entre(d : 0 : 1e9) * 8) : 0 : 400)) + 1;
+  // (una textura de un grupo repetido lleva varios texeles por pixel)
+  n = %int(entre(%sqrt(entre(d : 0 : 1e9) * %si(enTextura : 2 : 8)) : 0 : 400)) + 1;
   if n > 1;                      // si los puntos de control caen en la cuerda, es una recta
     if enCuerda(x3 - x0 : y3 - y0 : x1 - x0 : y1 - y0) and enCuerda(x3 - x0 : y3 - y0 : x2 - x0 : y2 - y0);
       n = 1;
@@ -555,8 +556,10 @@ dcl-proc une;
     return;
   endif;
   if g(G_UNION) = 1 and cos1 < 0.95;
-    redondel(x : y);
-    return;
+    if medio * (%abs(g(1)) + %abs(g(2)) + %abs(g(3)) + %abs(g(4))) > 0.1;
+      redondel(x : y);
+      return;
+    endif;                   // de un trazo finisimo no se nota: como un bisel
   endif;
   if giro > 0;
     s = -1;                  // el hueco esta a la derecha
@@ -567,7 +570,7 @@ dcl-proc une;
   qy = y + vx * medio * s;
   // (una union redonda que casi no gira es igual que el inglete)
   // inglete / grosor = 1 / sen(angulo / 2), y sen^2(angulo / 2) = (1 + cos) / 2
-  if g(G_UNION) = 1 or g(G_UNION) = 0 and (1 + cos1) / 2 * g(G_INGLETE) * g(G_INGLETE) >= 1 and cos1 > -0.9999999;
+  if g(G_UNION) = 1 and cos1 >= 0.95 or g(G_UNION) = 0 and (1 + cos1) / 2 * g(G_INGLETE) * g(G_INGLETE) >= 1 and cos1 > -0.9999999;
     l = medio * s / (1 + cos1);
     cuatro(x : y : px1 : py1 : x - (uy + vy) * l : y + (ux + vx) * l : qx : qy);
   else;
