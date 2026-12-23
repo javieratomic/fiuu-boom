@@ -5,6 +5,37 @@
 // lo pinta del ultimo parche al primero, solo donde aun no hay nada: cuando se llena, ha acabado. De
 // cada pixel se guarda el numero del triangulo, y solo de los que se ven se calcula el color.
 
+// Soltar cientos de MB cuesta decenas de milisegundos. Lo grande que ya no hace falta espera a la pagina siguiente,
+// que muchas veces no la hay: entonces lo suelta el sistema al acabar.
+dcl-c LU_TOPE  1073741824;   // bytes que pueden esperar
+dcl-s luego    pointer dim(32);
+dcl-s luN      int(10);
+dcl-s luTam    int(20);
+
+dcl-proc liberaLuego;
+  dcl-pi *n;
+    p   pointer value;
+    tam int(20) value;
+  end-pi;
+  if p = *null;
+    return;
+  elseif luN >= 32 or tam > LU_TOPE - luTam;
+    libera(p);
+    return;
+  endif;
+  luN += 1;
+  luego(luN) = p;
+  luTam += tam;
+end-proc;
+
+dcl-proc liberaPendiente;
+  dow luN > 0;
+    libera(luego(luN));
+    luN -= 1;
+  enddo;
+  luTam = 0;
+end-proc;
+
 dcl-c MR_LADO  16;           // celdas por lado de un parche
 dcl-c MR_VERT  17;           // y vertices
 dcl-c MR_CUAD  64;           // pixeles por lado de un cuadro

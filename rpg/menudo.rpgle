@@ -3335,12 +3335,15 @@ end-proc;
 
 dcl-proc meLibera;
   dcl-s k int(10);
+  dcl-s n int(20);
+  n = ancho;
+  n = n * alto;
   for k = 1 to ME_MAXT + 1;
     libera(meLis(k));
     libera(meEst(k));
-    libera(meCapa(k));
-    libera(meA(k));
-    libera(meZ(k));
+    liberaLuego(meCapa(k) : n * 16);
+    liberaLuego(meA(k) : n * 4);
+    liberaLuego(meZ(k) : n * 4);
     meLis(k) = *null;
     meEst(k) = *null;
     meCapa(k) = *null;
