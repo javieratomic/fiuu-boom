@@ -5,7 +5,7 @@
 Genera el PDF con esa semilla y lo dibuja al lado de su ronda (992 o 1008 px). Las pasadas van alternadas y en serie; el
 que falla o no llega a tiempo no se repite. El tiempo es el que da cada lector, abrir más dibujar, y al lado va el del
 proceso entero, que nadie declara. Cada imagen se compara con la respuesta de la arena y pasa por su testigo.
-ARENA, como en pruebas.py; MONSTRUOS, carpeta de los PDF; LIMITE, segundos por proceso (90).
+ARENA, como en pruebas.py; MONSTRUOS, carpeta de los PDF; LIMITE, segundos por proceso (90); MEMORIA, GB por proceso (12; solo se vigila en Linux).
 """
 import json
 import os
@@ -22,7 +22,20 @@ import monstruos as mo
 import pruebas as p
 
 LIMITE = int(os.environ.get("LIMITE", 90))
+MEMORIA = float(os.environ.get("MEMORIA", 12))
 PAGINAS = {"infinito": [1, 982335, 999999], "babel": [1, 2]}
+
+
+def ocupa(grupo):
+    """GB que ocupan los procesos de un grupo (Linux; en otros sistemas, 0)."""
+    kb = 0
+    for d in os.listdir("/proc") if sys.platform == "linux" else []:
+        try:
+            if d.isdigit() and os.getpgid(int(d)) == grupo:
+                kb += sum(int(l.split()[1]) for l in open(f"/proc/{d}/status") if l.startswith("RssAnon"))
+        except (OSError, ValueError):
+            pass
+    return kb / 2 ** 20
 
 
 def pasada(orden, pdf, lado, pag, pre):
@@ -33,15 +46,23 @@ def pasada(orden, pdf, lado, pag, pre):
     t = time.perf_counter()
     proc = subprocess.Popen([*orden, pdf, str(lado), pre, str(pag)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             start_new_session=True)
-    try:
-        out, err = proc.communicate(timeout=LIMITE)
-    except subprocess.TimeoutExpired:
+    motivo = None
+    while motivo is None:
+        try:
+            out, err = proc.communicate(timeout=0.5)
+            break
+        except subprocess.TimeoutExpired:
+            if time.perf_counter() - t > LIMITE:
+                motivo = f"no termina en {LIMITE} s"
+            elif ocupa(proc.pid) > MEMORIA:
+                motivo = f"pasa de {MEMORIA:g} GB de memoria"
+    if motivo:
         if os.name == "nt":
             subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
         else:
             os.killpg(proc.pid, signal.SIGKILL)
         proc.communicate()
-        return None, f"no termina en {LIMITE} s", None
+        return None, motivo, None
     t = time.perf_counter() - t
     abrir, pagina, fallo = 0, None, ""
     for l in out.decode("utf-8", "replace").splitlines():

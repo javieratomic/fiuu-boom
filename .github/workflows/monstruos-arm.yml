@@ -38,7 +38,7 @@ jobs:
         run: |
           mkdir -p bin registros
           for r in kriptapdf zigzagpdf parrocha; do
-            ( cmake -S "$ARENA/medir/adaptadores/$r" -B "obra/$r" -DCMAKE_BUILD_TYPE=Release -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$PWD/bin" &&
+            ( CC=clang CXX=clang++ cmake -S "$ARENA/medir/adaptadores/$r" -B "obra/$r" -DCMAKE_BUILD_TYPE=Release -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$PWD/bin" &&
               cmake --build "obra/$r" --parallel ) > "registros/$r.txt" 2>&1 || { echo "::warning::$r no compila"; tail -30 "registros/$r.txt"; }
           done
           ( git clone -q --depth 1 --branch "$(sed -n "s/^GOPDF_TAG = '\(.*\)'/\1/p" "$ARENA/medir/arena.py")" https://github.com/antooro/goPDF.git obra/gopdf &&
@@ -85,13 +85,15 @@ jobs:
       - name: Medir
         shell: bash
         run: |
+          php -n -d zend_extension=opcache -d opcache.enable_cli=1 -d opcache.jit=tracing -d opcache.jit_buffer_size=128M \
+            -r 'echo "PHP ", PHP_VERSION, " jit ", var_export(opcache_get_status()["jit"]["on"], true), " fork ", var_export(function_exists("pcntl_fork"), true), " zlib ", var_export(function_exists("inflate_init"), true), "\n";'
           tar xf rivales.tar
           set -- "Fiuu-Boom=../version/bin/fiuuboom"
           for r in KriptaPDF ZigZagPdf parrocha Colibri Centollo goPDF; do
             f="bin/$(echo $r | tr A-Z a-z)"
             [ -x "$f" ] && set -- "$@" "$r=$f"
           done
-          set -- "$@" "Churro=php -d memory_limit=-1 -d opcache.enable_cli=1 -d opcache.jit=tracing -d opcache.jit_buffer_size=128M $ARENA/medir/adaptadores/churro/churro.php"
+          set -- "$@" "Churro=env XDEBUG_MODE=off php -n -d zend_extension=opcache -d memory_limit=-1 -d opcache.enable_cli=1 -d opcache.jit=tracing -d opcache.jit_buffer_size=128M $ARENA/medir/adaptadores/churro/churro.php"
           python comparar.py ${{ matrix.monstruo }} ${{ needs.rivales.outputs.semilla }} ${{ inputs.pasadas }} "$@" | tee medida.txt
           test "${PIPESTATUS[0]}" = 0
           sed -n '/^### /,$p' medida.txt | tee -a "$GITHUB_STEP_SUMMARY" > tabla.md
