@@ -307,6 +307,63 @@ dcl-proc meMira;             // recorre el trozo k y lo acorta si hay algo que n
   endif;
 end-proc;
 
+// De ocho letras, un 128 en las que no son blancos corrientes ni de un numero
+dcl-c ME_ALTOS 9259542123273814144;      // un 128 en cada byte
+dcl-proc meRaras;
+  dcl-pi *n uns(20);
+    w uns(20) value;
+  end-pi;
+  dcl-s u uns(20) inz(ME_UNOS);
+  dcl-s h uns(20) inz(ME_ALTOS);
+  dcl-s s uns(20);
+  dcl-s r uns(20);
+  s = %bitand(w : %bitnot(h));
+  // de 58 en adelante, o de 33 a 42...
+  r = %bitor(s + u * 70 : %bitand(s + u * 95 : %bitnot(s + u * 85)));
+  // ...o coma o barra
+  r = %bitor(r : %bitor(%bitnot(%bitxor(s : u * 44) + u * 127) : %bitnot(%bitxor(s : u * 47) + u * 127)));
+  return %bitand(%bitor(r : w) : h);
+end-proc;
+
+// Donde empieza el operador que viene detras de i, con sus operandos: salta blancos y comentarios
+dcl-proc meSaltaBlancos;
+  dcl-pi *n int(20);
+    i int(20) value;
+  end-pi;
+  dcl-s b uns(3) dim(1) based(meBuf);
+  dow i < meTam;
+    if b(i + 1) = 37;
+      dow i < meTam and b(i + 1) <> 10 and b(i + 1) <> 13;
+        i += 1;
+      enddo;
+    elseif meCl(b(i + 1) + 1) = 1;
+      i += 1;
+    else;
+      leave;
+    endif;
+  enddo;
+  return i;
+end-proc;
+
+dcl-proc meConLista;         // hay numeros entre corchetes en [i, z)?
+  dcl-pi *n ind;
+    i int(20) value;
+    z int(20) value;
+  end-pi;
+  dcl-s b uns(3) dim(1) based(meBuf);
+  dcl-s dentro ind inz(*off);
+  dow i < z;
+    if b(i + 1) = 91 or b(i + 1) = 93;
+      dentro = b(i + 1) = 91;
+    elseif dentro and meCl(b(i + 1) + 1) = 2;
+      return *on;
+    endif;
+    i += 1;
+  enddo;
+  return *off;
+end-proc;
+
+// Los numeros no se miran: se salta de operador en operador (o nombre, cadena...), de ocho en ocho letras
 dcl-proc meMiraUna;          // *off si se para a medias de algo
   dcl-pi *n ind;
     k int(10) value;
@@ -316,16 +373,18 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
   dcl-s fin    int(20);
   dcl-s c      int(10);
   dcl-s cl     int(20);
+  dcl-s antes  int(20);              // detras del ultimo operador
   dcl-s op     int(20) inz(-1);      // donde empieza el operador, con sus operandos
   dcl-s seguro int(20);              // hasta aqui, ni camino abierto ni texto a medias
   dcl-s cam    int(20) inz(-1);      // comienzo del camino
   dcl-s texto1 ind inz(*off);
   dcl-s lista  ind inz(*off);
-  dcl-s nLista int(10) inz(0);
   dcl-s nomIni int(20) inz(0);
   dcl-s nomFin int(20) inz(0);
   dcl-s fuIni  int(20) inz(0);
   dcl-s fuFin  int(20) inz(0);
+  dcl-s csIni  int(20) inz(0);       // ultimo espacio de color que valia
+  dcl-s csFin  int(20) inz(0);
   dcl-s hA     int(20) dim(16);      // ultimo cambio de cada clase
   dcl-s hZ     int(20) dim(16);
   dcl-s h      int(10);
@@ -333,46 +392,43 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
   dcl-s sucio  ind inz(*off);        // cambios de estado despues de «seguro»
   dcl-s para   ind inz(*off);
   dcl-s w      uns(20);
-  dcl-s u      uns(20) inz(ME_UNOS);
   i = meIni(k);
   fin = meFin(k);
   seguro = i;
+  antes = i;
   mePrim(k) = 0;
   meAbre(k) = -1;
   meNLis(k) = 0;
   meNLar(k) = 0;
-  dow i < meTam;
-    c = meCl(b(i + 1) + 1);
-    if c = 1;
-      i += 1;
-      iter;
-    endif;
-    if op < 0;
-      if i >= fin;
-        leave;
+  dow *on;
+    if i + 8 <= meTam;
+      copia(%addr(w) : meBuf + i : 8);
+      w = meRaras(w);
+      if w = 0;
+        i += 8;
+        iter;
       endif;
-      op = i;
-    endif;
-    if c = 2;
-      i += 1;
-      if i + 24 < meTam;                 // atajo: las cifras, el punto y mas cifras
-        copia(%addr(w) : meBuf + i : 8);
-        i += meCifras(%bitxor(w : u * 48));
-        if b(i + 1) = 46;
-          copia(%addr(w) : meBuf + i + 1 : 8);
-          i += 1 + meCifras(%bitxor(w : u * 48));
-        endif;
-      endif;
-      dow i < meTam and meCl(b(%min(i : meTam - 1) + 1) + 1) = 2;
+      i += %shr(%ceros(w) : 3);
+    else;
+      dow i < meTam and (meCl(b(%min(i : meTam - 1) + 1) + 1) = 1 or meCl(b(%min(i : meTam - 1) + 1) + 1) = 2);
         i += 1;
       enddo;
-      if i < meTam and meCl(b(i + 1) + 1) = 0;
-        para = *on;
+    endif;
+    if i >= fin;
+      op = meSaltaBlancos(antes);
+      if op >= fin;
+        i = op;
+        op = -1;
         leave;
       endif;
-      if lista;
-        nLista += 1;
+      if i >= meTam;                     // operandos sin operador
+        i = meTam;
+        leave;
       endif;
+    endif;
+    c = meCl(b(i + 1) + 1);
+    if c = 1;                            // un blanco de los raros
+      i += 1;
       iter;
     elseif c = 4;
       c = b(i + 1);
@@ -399,23 +455,35 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
         dow i < meTam and b(i + 1) <> 10 and b(i + 1) <> 13;
           i += 1;
         enddo;
-        if nomIni = 0 and nLista = 0 and op = i;
-          op = -1;
-        endif;
       else;
         para = *on;
         leave;
       endif;
       iter;
     endif;
-    cl = mePalabra(i);
+    if i > antes;
+      if meCl(b(i) + 1) = 2;             // pegado a un numero
+        para = *on;
+        leave;
+      endif;
+    endif;
+    j = 0;
+    if i + 1 < meTam;
+      j = %bitand(meCl(b(i + 2) + 1) : 5);
+    endif;
+    if j <> 0;
+      cl = b(i + 1);                     // lo normal: una letra
+      i += 1;
+    else;
+      cl = mePalabra(i);
+    endif;
     h = 0;
     if cl = c_l or cl = c_c or cl = c_v or cl = c_y or cl = c_h;
       para = cam < 0;
     elseif cl = c_m or cl = c_re;
       para = texto1;
       if cam < 0;
-        cam = op;
+        cam = meSaltaBlancos(antes);
       endif;
     elseif cl = c_f or cl = c_Smay or cl = c_Fmay or cl = c_fast or cl = c_s or cl = c_Bmay or cl = c_Bmayast
            or cl = c_b or cl = c_bast or cl = c_n;
@@ -447,19 +515,19 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
       texto1 = *off;
     elseif cl = c_rg or cl = c_g;
       h = 1;
-    elseif cl = c_cs;
-      h = 1;
-      c = %int(espacioNombre(meBuf : nomIni : nomFin));
-      para = c <> E_RGB and c <> E_GRIS;
+    elseif cl = c_cs or cl = c_CmaySmay;
+      h = %si(cl = c_cs : 1 : 3);
+      if csFin = 0 or not meIgual(nomIni : nomFin : csIni : csFin);
+        c = %int(espacioNombre(meBuf : nomIni : nomFin));
+        para = c <> E_RGB and c <> E_GRIS;
+        csIni = nomIni;
+        csFin = nomFin;
+      endif;
     elseif cl = c_sc or cl = c_scn;
       h = 2;
       para = nomFin > 0;
     elseif cl = c_RmayGmay or cl = c_Gmay;
       h = 3;
-    elseif cl = c_CmaySmay;
-      h = 3;
-      c = %int(espacioNombre(meBuf : nomIni : nomFin));
-      para = c <> E_RGB and c <> E_GRIS;
     elseif cl = c_SmayCmay or cl = c_SmayCmayNmay;
       h = 4;
       para = nomFin > 0;
@@ -482,7 +550,7 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
       h = 9;
     elseif cl = c_d;
       h = 10;
-      para = nLista > 0;
+      para = meConLista(antes : i);
     elseif cl = c_Tmayc;
       h = 11;
     elseif cl = c_Tmayw;
@@ -503,7 +571,7 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
             hZ(j) = 0;
           endif;
         endfor;
-        para = para or not meApunta(k : op : i);
+        para = para or not meApunta(k : meSaltaBlancos(antes) : i);
       endif;
     elseif cl <> c_ri and cl <> c_i;
       para = *on;
@@ -512,6 +580,7 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
       leave;
     endif;
     if h > 0;
+      op = meSaltaBlancos(antes);
       hA(h) = op;
       hZ(h) = i;
       sucio = *on;
@@ -520,9 +589,9 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
       endif;
     endif;
     op = -1;
+    antes = i;
     nomIni = 0;
     nomFin = 0;
-    nLista = 0;
     if cam < 0 and not texto1;
       seguro = i;
       sucio = *off;
@@ -1865,6 +1934,9 @@ dcl-proc meContorno;
   cierreEcha(%addr(meCierre));
   pA = pG;
   pG = %addr(est);
+  for i = 1 to NE;
+    est(i) = 0;
+  endfor;
   est(1) = 256;                          // las curvas, como si la letra midiera 256 pixeles
   est(4) = 256;
   nCam = 0;
@@ -2265,7 +2337,8 @@ dcl-proc meListaTexto;       // TJ: la lista empieza en pos
       endif;
       pos = q;
     elseif meCl(c + 1) = 2;
-      if not meNumero(pos : v);
+      pos = meNumero(pos : v);
+      if pos < 0;
         return *off;
       endif;
       v = -v / 1000 * e(G_TFS) * e(G_TZ);
@@ -2278,16 +2351,15 @@ dcl-proc meListaTexto;       // TJ: la lista empieza en pos
   return *off;
 end-proc;
 
-// Ocho letras de golpe: con cuantas cifras empiezan
+// Ocho letras de golpe, cada una con un 48 de menos (en o exclusiva): un 128 en las que no son cifras
 dcl-c ME_UNOS  72340172838076673;        // un 1 en cada byte
-dcl-proc meCifras;
-  dcl-pi *n int(20);
-    w uns(20) value;         // las ocho letras, cada una con un 48 de menos (en o exclusiva)
+dcl-proc meNoCifras;
+  dcl-pi *n uns(20);
+    w uns(20) value;
   end-pi;
   dcl-s u uns(20) inz(ME_UNOS);
-  dcl-s m uns(20);
-  m = %bitand(%shr(%bitor(w + u * 118 : w) : 7) : u);    // un 1 donde pasa de 9
-  return %shr(%bitand(%bitand(m - 1 : %bitnot(m)) : u) * u : 56);
+  dcl-s h uns(20) inz(ME_ALTOS);
+  return %bitand(%bitor(%bitand(w : %bitnot(h)) + u * 118 : w) : h);
 end-proc;
 
 dcl-proc meValor8;           // el numero que forman las k primeras (de 1 a 7)
@@ -2302,59 +2374,53 @@ dcl-proc meValor8;           // el numero que forman las k primeras (de 1 a 7)
   return %bitand(w * 10000 + %shr(w : 32) : 4294967295);
 end-proc;
 
-dcl-proc meNumero;           // el numero que empieza en i, que queda detras. *off si no es normal
-  dcl-pi *n ind;
-    i int(20);
+// El numero que empieza en q. Devuelve donde acaba, o -1 si no es normal
+dcl-proc meNumero;
+  dcl-pi *n int(20);
+    q int(20) value;
     v float(8);
   end-pi;
   dcl-s b    uns(3) dim(1) based(meBuf);
-  dcl-s q    int(20);
   dcl-s c    int(10);
   dcl-s n    int(20) inz(0);
   dcl-s d    int(20);
   dcl-s p1   int(20) inz(-1);
   dcl-s menos ind;
   dcl-s w    uns(20);
+  dcl-s m    uns(20);
   dcl-s u    uns(20) inz(ME_UNOS);
   dcl-s k    int(20);
   dcl-s j    int(20);
-  q = i;
   c = b(q + 1);
   menos = c = 45;
-  if c = 45 or c = 43;
-    q += 1;
-  endif;
+  q += %si(c = 45 or c = 43 : 1 : 0);
   if q + 24 < meTam;                     // lo normal: menos de ocho cifras a cada lado del punto
     copia(%addr(w) : meBuf + q : 8);
     w = %bitxor(w : u * 48);
-    k = meCifras(w);
-    if k > 0 and k < 8;
+    m = meNoCifras(w);
+    if m <> 0 and %bitand(m : 128) = 0;
+      k = %shr(%ceros(m) : 3);
       n = meValor8(w : k);
       d = q + k;
       c = b(d + 1);
-      if c <> 46 and %bitand(meCl(c + 1) : 5) <> 0;
-        v = %si(menos : -n : n);
-        if menos and n = 0;
-          v = -v;
-        endif;
-        i = d;
-        return *on;
-      elseif c = 46;
+      if c = 46;
         copia(%addr(w) : meBuf + d + 1 : 8);
         w = %bitxor(w : u * 48);
-        j = meCifras(w);
-        if j > 0 and j < 8;
-          c = b(d + j + 2);
-          if %bitand(meCl(c + 1) : 5) <> 0;
+        m = meNoCifras(w);
+        if m <> 0 and %bitand(m : 128) = 0;
+          j = %shr(%ceros(m) : 3);
+          d += j + 1;
+          if %bitand(meCl(b(d + 1) + 1) : 5) <> 0;
             v = n * mePot(j + 1) + meValor8(w : j);
             v = v / mePot(j + 1);
-            if menos;
-              v = -v;
-            endif;
-            i = d + j + 1;
-            return *on;
+            v = %si(menos : -v : v);
+            return d;
           endif;
         endif;
+      elseif %bitand(meCl(c + 1) : 5) <> 0;
+        v = n;
+        v = %si(menos : -v : v);
+        return d;
       endif;
     endif;
     n = 0;
@@ -2371,7 +2437,7 @@ dcl-proc meNumero;           // el numero que empieza en i, que queda detras. *o
     endif;
     q += 1;
     if q - d > 18;
-      return *off;
+      return -1;
     endif;
   enddo;
   d = q - d;
@@ -2379,11 +2445,11 @@ dcl-proc meNumero;           // el numero que empieza en i, que queda detras. *o
     d -= 1;
   endif;
   if d < 1;
-    return *off;
+    return -1;
   endif;
   if q < meTam;
     if %bitand(meCl(c + 1) : 5) = 0;
-      return *off;
+      return -1;
     endif;
   endif;
   v = n;
@@ -2393,8 +2459,7 @@ dcl-proc meNumero;           // el numero que empieza en i, que queda detras. *o
   if menos;
     v = -v;
   endif;
-  i = q;
-  return *on;
+  return q;
 end-proc;
 
 // ------------------------------------------------------------------ segunda vuelta
@@ -2497,7 +2562,11 @@ dcl-proc meTrozo;
         enddo;
       else;
         n += 1;
-        bien = n < 65 and meNumero(i : num(n));
+        bien = n < 65;
+        if bien;
+          i = meNumero(i : num(n));
+          bien = i >= 0;
+        endif;
       endif;
       iter;
     elseif cl = 4;
@@ -2998,7 +3067,11 @@ dcl-proc meAplica;
     cl = meCl(c + 1);
     if cl = 2;
       n += 1;
-      if n > 64 or not meNumero(i : num(%min(n : 65)));
+      if n > 64;
+        return *off;
+      endif;
+      i = meNumero(i : num(n));
+      if i < 0;
         return *off;
       endif;
     elseif cl = 4 and c = 47;
