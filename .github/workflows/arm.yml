@@ -25,7 +25,11 @@ jobs:
       - run: python pruebas.py roto
       - run: python conforme.py
   medir:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-15, macos-26, macos-latest]   # el que tenga hueco
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
