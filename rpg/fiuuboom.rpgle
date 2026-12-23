@@ -19,6 +19,7 @@ ctl-opt main(main);
 /copy finas.rpgle
 /copy recortes.rpgle
 /copy camino.rpgle
+/copy tandas.rpgle
 /copy color.rpgle
 /copy sombra.rpgle
 /copy malla.rpgle

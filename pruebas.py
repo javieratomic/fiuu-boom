@@ -1,4 +1,4 @@
-"""Pruebas de Fiuu-Boom: python pruebas.py semillas|funciones|forma|recortes|roto [SEMILLA]
+"""Pruebas de Fiuu-Boom: python pruebas.py semillas|funciones|forma|recortes|largos|roto [SEMILLA]
 
 Necesitan numpy y un clon de https://github.com/devruso-php-caca/pdf-arena en la carpeta ARENA (variable de entorno;
 por defecto, ./pdf-arena), de donde salen el generador y las respuestas calculadas.
@@ -454,6 +454,110 @@ def prueba_recortes(sem):
                 mal += 1
                 print("MAL", sem, i, os.path.basename(exe), f"{dif:.2f}", hex(rc & 0xffffffff), sal[-90:].strip())
                 open(os.path.join(AQUI, "salida", f"recortes_{sem}_{i}.pdf"), "wb").write(open(ruta, "rb").read())
+    return n, mal, 0
+
+
+def un_hilo(orden):
+    """Ejecuta el lector en un solo núcleo: sin reparto entre hilos, todo va por los caminos generales."""
+    if hasattr(os, "sched_setaffinity"):
+        return subprocess.run(["taskset", "-c", "0", *orden], capture_output=True, timeout=300)
+    if os.name != "nt":
+        return None                                  # macOS no deja elegir núcleos
+    return subprocess.run(["cmd", "/c", "start", "/b", "/wait", "/affinity", "1", "", *orden], capture_output=True, timeout=300)
+
+
+def prueba_largos(sem):
+    """Caminos y series de recortes de cientos de KB, que se leen por trozos: tienen que salir igual con un hilo. Y miles
+    de agujas más finas que un píxel (raFina), contra una cuenta por muestras."""
+    n = mal = 0
+    L = 200
+    for i in range(9):
+        r = random.Random(f"largos:{sem}:{i}")
+        num = lambda x: r.choice(("%.4f", "%.3f", "%.1f", "%.0f", "%+.2f", "%012.5f", "%.17f") if r.random() < 0.001 else
+                                 ("%.4f", "%.3f", "%.2f")) % x
+        sep = lambda: r.choice((" ", " ", " ", "\n", "  ", "\r\n", "\t"))
+        junta = lambda *a: "".join(x + sep() for x in a)
+        raro = r.choice((0, 0, 0.0001, 0.001))       # cosas que paran a los hilos
+        t = []
+        if i % 3 < 2:                                 # un camino larguísimo
+            x = y = 100.0
+            for _ in range(r.choice((40000, 60000))):
+                v = [num(c + r.uniform(-9, 9)) for c in (x, y, x, y, x, y)]
+                x, y = min(max(x + r.uniform(-9, 9), -20), 220), min(max(y + r.uniform(-9, 9), -20), 220)
+                k = r.random()
+                fin = [num(x), num(y)]
+                t.append(junta(*(fin + ["l"] if k < 0.8 else fin + ["m"] if k < 0.85 else v[:4] + fin + ["c"] if k < 0.9 else
+                                 v[:2] + fin + ["v"] if k < 0.92 else v[:2] + fin + ["y"] if k < 0.94 else ["h"] if k < 0.97 else
+                                 v[:2] + [num(r.uniform(-5, 5)), num(r.uniform(-5, 5)), "re"])))
+                if r.random() < raro:
+                    t.append(r.choice(("% l l 3 4 l\n", "(5 5 l 6 6 l) ", "l ", "1 2 l ", "/A 3 i ", "7 8 9 l ", "h h ")))
+            t = ["0.2 0.4 0.6 rg 100 100 m\n"] + t + [r.choice(("f", "f*", "h f", "W n 0 0 200 200 re f"))]
+        else:                                         # recortes seguidos
+            for j in range(6000):
+                k, R = r.choice((3, 4, 8, 20)), 140 - j / 100 + r.uniform(0, 6)
+                a, m = r.uniform(0, 7), r.choice((1, 1, 1, 3)) if j % 50 == 0 else 1
+                q = [(100 + R * (1.6 if k < 8 else 1) * math.cos(a + b * m * 2 * math.pi / k),
+                      100 + R * (1.6 if k < 8 else 1) * math.sin(a + b * m * 2 * math.pi / k)) for b in range(k)]
+                t.append(junta(*[z for b, p in enumerate(q) for z in (num(p[0]), num(p[1]), "l" if b else "m")], "h",
+                               r.choice(("W", "W*")), "n"))
+                c = [num(r.random()) for _ in range(3)]
+                t.append(r.choice((junta(*c, "rg"), junta(*c, "rg"), junta("/DeviceRGB", "cs", *c, r.choice(("sc", "scn"))),
+                                   junta(c[0], "g"), "", "q Q ", "/Span <</Lang (e>>s)>> BDC EMC ", "/A BMC ", "EMC ")))
+                t.append(r.choice(("0 0 200 200 re f\n", "-5 -5 300 300 re f*\n", "0 0 m 200 0 l 200 200 l 0 200 l h f\n", "\n")))
+                if r.random() < raro:
+                    t.append(r.choice(("20 20 50 50 re f ", "q 1 0 0 1 2 0 cm Q ", "% 1 0 0 rg\n", "0 1 0 0 k ", "q ", "Q ", "0 0 1 RG ",
+                                       "50 50 90 0 re S ")))
+        ruta = os.path.join(TMP, f"largo{sem}_{i}.pdf")
+        open(ruta, "wb").write(pdf("{0 0 0}", caja=f"0 0 {L} {L}", cont="".join(t)))
+        pre = os.path.join(TMP, f"uno{sem}")
+        p = un_hilo([EXE, ruta, str(L), pre, "1"])
+        if p is None:
+            break
+        uno = ppm(pre + "_p1.ppm")
+        for exe in (EXE, UB):
+            n += 1
+            rc, sal, a = dibuja(ruta, L, exe, f"largo{sem}")
+            dif = 999 if a is None else np.abs(a - uno).max()
+            if dif > 1:                               # el redondeo del último bit puede cambiar
+                mal += 1
+                print("MAL", sem, i, os.path.basename(exe), dif, hex(rc & 0xffffffff), sal[-90:].strip())
+                open(os.path.join(AQUI, "salida", f"largo_{sem}_{i}.pdf"), "wb").write(open(ruta, "rb").read())
+    L, S = 48, 24
+    for i in range(10):
+        r = np.random.default_rng((sem, i))
+        N = 20000
+        a, b = r.uniform(-6, L + 6, (N, 2)), r.uniform(-6, L + 6, (N, 2))
+        ancho = 10 ** r.uniform(-3.5, -2 if i < 8 else 0, N)
+        if i % 5 == 4:                                # casi todas iguales
+            a, b = a[:1] + np.arange(N)[:, None] * 1e-3, b[:1] + np.arange(N)[:, None] * 7e-4
+        b += np.where(abs(b - a) < 0.1, 0.2, 0)       # las verticales y horizontales se ven aunque no tengan anchura
+        d = b - a
+        nor = np.stack([-d[:, 1], d[:, 0]], 1) / np.maximum(np.hypot(*d.T), 1e-9)[:, None] * ancho[:, None]
+        q = np.stack([a - nor, b, a + nor] if i % 2 else [a - nor, b - nor, b + nor, a + nor], 1)
+        if i % 4 == 3:                                # con sentidos mezclados
+            q[::7] = q[::7, ::-1]
+        q = np.round(q, 4)
+        par = i == 6
+        v = np.zeros((L * S, L * S + 1), int)
+        c = (np.arange(L * S) + 0.5) / S
+        for j in range(q.shape[1]):
+            p0, p1 = q[:, j], q[:, (j + 1) % q.shape[1]]
+            for f, y in enumerate(c):
+                z = (p0[:, 1] > y) != (p1[:, 1] > y)
+                x = p0[z, 0] + (y - p0[z, 1]) * (p1[z, 0] - p0[z, 0]) / (p1[z, 1] - p0[z, 1])
+                np.add.at(v[f], np.searchsorted(c, x), np.where(p1[z, 1] > p0[z, 1], 1, -1))
+        v = np.cumsum(v, 1)[::-1, :-1]
+        v = (v % 2 != 0 if par else v != 0).reshape(L, S, L, S).mean((1, 3))
+        ruta = os.path.join(TMP, f"agujas{sem}_{i}.pdf")
+        open(ruta, "wb").write(pdf("{0 0 0}", caja=f"0 0 {L} {L}", cont="\n".join(
+            " ".join(f"{x:.4f} {y:.4f} {'l' if j else 'm'}" for j, (x, y) in enumerate(p)) for p in q) + (" f*" if par else " f")))
+        for exe in (EXE, UB):
+            n += 1
+            rc, sal, im = dibuja(ruta, L, exe, f"largo{sem}")
+            dif = 999 if im is None else np.abs(im[..., 0] - 255 * (1 - v)).mean()
+            if dif > 7:
+                mal += 1
+                print("MAL agujas", sem, i, os.path.basename(exe), f"{dif:.2f}", hex(rc & 0xffffffff), sal[-90:].strip())
     return n, mal, 0
 
 

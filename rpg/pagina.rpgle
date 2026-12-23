@@ -1075,6 +1075,9 @@ dcl-proc contenido;
     if nCam >= largo;              // un camino larguisimo: lo que falta, entre todos (camino.rpgle)
       largo = caLee(pBuf : tam : pos);
     endif;
+    if reEstado = 2 and pos >= taSigue and nCam = 0 and corte = 0;    // muchos recortes seguidos (tandas.rpgle)
+      taLee(pBuf : tam : pos);
+    endif;
   enddo;
   reCierra();
   dow nivel > suelo;
