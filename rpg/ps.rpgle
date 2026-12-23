@@ -218,13 +218,99 @@ dcl-proc psBusca;               // numero del operador con esa clave; 0 si no ha
   return 0;
 end-proc;
 
+// Una funcion larga suele ser unas pocas lineas repetidas miles de veces. Las ultimas lineas distintas que empiezan
+// y acaban fuera de toda llave se guardan, y si el texto que sigue es otra vez una de ellas, se copian sus pasos.
+dcl-c MAXLIN  16;
+dcl-s lnTexto int(20) dim(MAXLIN);      // donde empieza, cuanto mide, su primer paso y cuantos son
+dcl-s lnLargo int(20) dim(MAXLIN);
+dcl-s lnPaso  int(10) dim(MAXLIN);
+dcl-s lnPasos int(10) dim(MAXLIN);
+dcl-s lnNum   int(10) dim(MAXLIN);      // que linea distinta es, contando desde 1
+dcl-s lnHay   int(10);
+dcl-s lnToca  int(10);
+dcl-s lnTotal int(10);
+// Y las primeras lineas del programa, para el analisis de bucle.rpgle: que linea es, su primer paso y cuantos son
+dcl-c MAXREN  32768;
+dcl-s reNum   int(10) dim(MAXREN);
+dcl-s rePaso  int(10) dim(MAXREN);
+dcl-s rePasos int(10) dim(MAXREN);
+dcl-s nRen    int(10);
+
+dcl-pr buscaLetra pointer extproc('memchr');
+  p     pointer value;
+  letra int(10) value;
+  bytes int(20) value;
+end-pr;
+
+dcl-proc apuntaLinea;
+  dcl-pi *n;
+    num  int(10) value;
+    paso int(10) value;
+    pasos int(10) value;
+  end-pi;
+  if nRen < MAXREN;
+    nRen += 1;
+    reNum(nRen) = num;
+    rePaso(nRen) = paso;
+    rePasos(nRen) = pasos;
+  endif;
+end-proc;
+
+// La linea que empieza en pos, y las que la siguen, mientras sean de las guardadas. Mueve pos y apunta sus pasos.
+dcl-proc psRepite;
+  dcl-pi *n;
+    pBuf pointer value;
+    n    int(20) value;
+    pPos int(20);
+  end-pi;
+  dcl-s op   int(10) dim(1) based(pOp);
+  dcl-s val  float(8) dim(1) based(pVal);
+  dcl-s i    int(10);
+  dcl-s k    int(10) inz(1);
+  dcl-s d    int(10);
+  dcl-s o    int(10);
+  dcl-s q    int(10);
+  dcl-s pFin pointer inz(*null);
+  dcl-s largo int(20);
+  dow k <= lnHay;
+    if k = 1;
+      pFin = buscaLetra(pBuf + pPos : 10 : n - pPos);
+      if pFin = *null;
+        return;
+      endif;
+      largo = pFin - (pBuf + pPos) + 1;
+    endif;
+    if lnLargo(k) <> largo;             // casi siempre es una sola linea; las de varias se leen de nuevo y ya esta
+      k += 1;
+      iter;
+    endif;
+    if iguales(pBuf + pPos : pBuf + lnTexto(k) : lnLargo(k)) <> 0;
+      k += 1;
+      iter;
+    endif;
+    o = lnPaso(k);
+    q = nOps;
+    d = q + 1 - o;
+    for i = 0 to lnPasos(k) - 1;
+      op(q + 1 + i) = op(o + i);
+      val(q + 1 + i) = %si(op(o + i) = O_LLAVE : val(o + i) + d : val(o + i));
+    endfor;
+    nOps = q + lnPasos(k);
+    apuntaLinea(lnNum(k) : q + 1 : lnPasos(k));
+    pPos = pPos + lnLargo(k);
+    k = 1;
+  enddo;
+end-proc;
+
 // Lee de un tiron las palabras y los numeros cortos que haya desde pos, y apunta sus pasos. Se para, sin
-// tocarlo, delante de lo que no sea eso (llaves, comentarios, cosas raras), que es cosa de pieza.
+// tocarlo, delante de lo que no sea eso (llaves, comentarios, cosas raras), que es cosa de pieza. Con porLineas,
+// tambien detras de cada fin de linea.
 dcl-proc psCorre;
   dcl-pi *n;
     pBuf pointer value;
     n    int(20) value;
     pPos int(20);
+    porLineas ind value;
   end-pi;
   dcl-s b    uns(3) dim(1) based(pBuf);
   dcl-s op   int(10) dim(1) based(pOp);
@@ -246,6 +332,9 @@ dcl-proc psCorre;
     c = b(pos + 1);
     if c = 32 or c = 10 or c = 13;
       pos += 1;
+      if c = 10 and porLineas;
+        leave;
+      endif;
       iter;
     endif;
     i = pos;
@@ -326,6 +415,8 @@ dcl-proc psCompila;
   dcl-s val    float(8) dim(1) based(pVal);
   dcl-s abre   int(10) dim(64);
   dcl-s prof   int(10) inz(0);
+  dcl-s linea0 int(20);                 // donde empezo la linea, y su primer paso
+  dcl-s paso0  int(10);
   dcl-s pos    int(20) inz(0);
   dcl-s i      int(20);
   dcl-s cl     int(20);
@@ -346,8 +437,31 @@ dcl-proc psCompila;
     falla('la funcion no empieza por {');
     return *off;
   endif;
+  lnHay = 0;
+  lnTotal = 0;
+  nRen = 0;
+  lnToca = 1;
+  linea0 = -1;
   dow *on;
-    psCorre(pBuf : n : pos);
+    cl = pos;
+    psCorre(pBuf : n : pos : prof = 0);
+    if pos > cl and b(pos) = 10 and prof = 0;
+      if linea0 >= 0 and nOps >= paso0 and pos - linea0 < 100000;
+        lnTexto(lnToca) = linea0;
+        lnLargo(lnToca) = pos - linea0;
+        lnPaso(lnToca) = paso0;
+        lnPasos(lnToca) = nOps + 1 - paso0;
+        lnTotal += 1;
+        lnNum(lnToca) = lnTotal;
+        apuntaLinea(lnTotal : paso0 : nOps + 1 - paso0);
+        lnHay = %max(lnHay : lnToca);
+        lnToca = %rem(lnToca : MAXLIN) + 1;
+      endif;
+      psRepite(pBuf : n : pos);
+      linea0 = pos;
+      paso0 = nOps + 1;
+      iter;
+    endif;
     t = pieza(pBuf : n : pos);
     if t = T_CIERRAP and prof = 0;
       return *on;

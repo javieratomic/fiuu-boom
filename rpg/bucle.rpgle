@@ -573,23 +573,19 @@ dcl-proc blIgual;            // son los mismos los pasos [a, a + n) y [b, b + m)
   dcl-s op  int(10) dim(1) based(pOp);
   dcl-s val float(8) dim(1) based(pVal);
   dcl-s i   int(10);
+  dcl-s d   float(8);
+  dcl-s malos int(10) inz(0);
   if n <> m;
     return *off;
   endif;
-  for i = 0 to n - 1;
-    if op(a + i) <> op(b + i);
-      return *off;
-    endif;
-    // las llaves llevan donde cierran; lo demas, un numero
-    if op(a + i) = O_LLAVE;
-      if val(a + i) - a <> val(b + i) - b;
-        return *off;
-      endif;
-    elseif val(a + i) <> val(b + i);
-      return *off;
-    endif;
+  if op(a) <> op(b) or iguales(%addr(op(a)) : %addr(op(b)) : 4 * n) <> 0;
+    return *off;
+  endif;
+  d = b - a;
+  for i = 0 to n - 1;                   // las llaves llevan donde cierran; lo demas, un numero
+    malos += %si(val(b + i) - val(a + i) = %si(op(a + i) = O_LLAVE : d : 0) : 0 : 1);
   endfor;
-  return *on;
+  return malos = 0;
 end-proc;
 
 // Busca los bucles de la funcion compilada. Deja nPlan = 0 si no hay ninguno.
@@ -624,6 +620,16 @@ dcl-proc blAnaliza;
   dcl-s hecho int(10) inz(1);           // hasta donde llega el plan
   dcl-s nSeg int(10) inz(0);
   dcl-s bien ind;
+  dcl-c MAXVL 32;                       // lineas del programa (ver psRepite) ya troceadas: en que trozos y como
+  dcl-s lHond int(10) dim(MAXVL);       // altura de la pila al empezarla, mas 1; 0 = no se sabe
+  dcl-s lSale int(10) dim(MAXVL);
+  dcl-s lM    int(10) dim(MAXVL);       // su primer trozo, contando desde 0, y cuantos
+  dcl-s lCuan int(10) dim(MAXVL);
+  dcl-s lIni  int(10) dim(MAXVL);       // donde empieza y cuantos pasos tiene
+  dcl-s lPasos int(10) dim(MAXVL);
+  dcl-s r    int(10) inz(1);            // linea por la que se va
+  dcl-s u    int(10) inz(0);            // la que se esta troceando
+  dcl-s j    int(10);
   nPlan = 0;
   if nOps < 200;
     return;
@@ -638,6 +644,41 @@ dcl-proc blAnaliza;
   hond = nIn;
   i = 1;
   dow i <= nOps;
+    if u > 0 and i >= lIni(%max(u : 1)) + lPasos(%max(u : 1));
+      if i = ini and i = lIni(u) + lPasos(u);
+        lCuan(u) = m - lM(u);
+        lSale(u) = hond;
+      else;                             // no acaba con un trozo entero
+        lHond(u) = 0;
+      endif;
+      u = 0;
+    endif;
+    if i = ini and u = 0 and r <= nRen;
+      dow r < nRen and rePaso(r) < i;
+        r += 1;
+      enddo;
+      if rePaso(r) = i and reNum(r) <= MAXVL;
+        u = reNum(r);
+        if lHond(u) = hond + 1;         // como la otra vez
+          for j = 0 to lCuan(u) - 1;
+            tIni((m + j) * 3 + 1) = tIni((lM(u) + j) * 3 + 1) + i - lIni(u);
+            tIni((m + j) * 3 + 2) = tIni((lM(u) + j) * 3 + 2) + i - lIni(u);
+            tIni((m + j) * 3 + 3) = tIni((lM(u) + j) * 3 + 3);
+            tH(m + j + 1) = tH(lM(u) + j + 1);
+          endfor;
+          m += lCuan(u);
+          hond = lSale(u);
+          i += lPasos(u);
+          ini = i;
+          u = 0;
+          iter;
+        endif;
+        lHond(u) = hond + 1;
+        lIni(u) = i;
+        lPasos(u) = rePasos(r);
+        lM(u) = m;
+      endif;
+    endif;
     if op(i) = O_LLAVE;
       i = %int(val(i)) + 1;
       iter;
