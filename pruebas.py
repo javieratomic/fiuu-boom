@@ -51,8 +51,16 @@ def dibuja(pdf, lado, exe=EXE, nombre="x", limite=60):
     pre = os.path.join(TMP, nombre)
     if os.path.exists(pre + "_p1.ppm"):
         os.remove(pre + "_p1.ppm")
-    p = subprocess.run([exe, pdf, str(lado), pre, "1"], capture_output=True, timeout=limite)
-    return p.returncode, p.stdout.decode("latin1"), ppm(pre + "_p1.ppm") if os.path.exists(pre + "_p1.ppm") else None
+    p = subprocess.Popen([exe, pdf, str(lado), pre, "1"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        sale, _ = p.communicate(timeout=limite)
+    except subprocess.TimeoutExpired:
+        if sys.platform == "darwin":       # donde se ha quedado parado cada hilo
+            print(subprocess.run(["sample", str(p.pid), "1"], capture_output=True, text=True).stdout[:12000], flush=True)
+        p.kill()
+        p.communicate()
+        raise
+    return p.returncode, sale.decode("latin1"), ppm(pre + "_p1.ppm") if os.path.exists(pre + "_p1.ppm") else None
 
 
 def pdf(fn, dom=(0, 40, 0, 40), rango="0 1 0 1 0 1", caja="0 0 40 40", extra="", cont="/S sh", color="/DeviceRGB",
