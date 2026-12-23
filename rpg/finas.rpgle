@@ -9,8 +9,7 @@
 // Mapa: por columna de pixeles, FI_LIN numeros de 64 bits, uno por linea de la banda, con sus CELDAS puntos.
 
 dcl-c FI_UNO   65536;            // una celda, en la coma fija de fiTira; en lo demas es PASOX
-dcl-c FI_ANCHA 68719476736;       // de 16 pixeles en adelante, los lados van sueltos
-dcl-c FI_NADA  65536;            // una milesima de celda: los lados se tocan
+dcl-c FI_DEPRISA 2e16;           // avance por linea con el que las cuentas de fiTira podrian no caber
 dcl-c FI_LIN   256;              // lineas de una banda: FILASB * SUB
 dcl-c FI_TOPE  200000;           // cruces de aristas sueltas en una banda
 dcl-c FI_TROZO 16384;            // aristas que empareja un hilo de una vez
@@ -435,6 +434,11 @@ dcl-proc raFina;
   dcl-s l    int(10);
   dcl-s v    int(10);
   dcl-s n    int(20);
+  dcl-s signo int(10);           // fiSigno al empezar: otro hilo puede ponerlo a 0 a mitad de esta banda
+  signo = fiSigno;
+  if signo = 0;
+    return *off;
+  endif;
   l0 = y0 * SUB;
   nL = (y1 - y0) * SUB;
   fin = (xb - xa) * CELDAS;
@@ -458,7 +462,8 @@ dcl-proc raFina;
     fiArista(j : l0 : nL : xa : a2 : b2 : x2 : d2);
     s = %int(a(i * 5 + 5));
     k = %si(k < 0 : -1 : 1);
-    if k <> fiSigno or %max(a1 : a2) >= %min(b1 : b2);
+    if k <> signo or %max(a1 : a2) >= %min(b1 : b2)
+       or %max(%abs(d1) : %abs(d2)) > FI_DEPRISA;
       nS = fiSuelta(pE : nS : a1 : b1 : x1 : d1 : s);
       nS = fiSuelta(pE : nS : a2 : b2 : x2 : d2 : -s);
       iter;
@@ -517,7 +522,7 @@ dcl-proc raFina;
             w1 = %shr(c(j + i + 1) : 2);
           endif;
           if q < w1;
-            if v * fiSigno < 0;
+            if v * signo < 0;
               return fiBorra(pB : (xb - xa) * FI_LIN);
             endif;
             fiMarca(pB + l * 8 : q : w1);
