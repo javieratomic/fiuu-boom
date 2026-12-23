@@ -3,15 +3,17 @@
 // El contenido se parte en trozos y se recorre dos veces. En la primera (meMira) cada hilo solo separa piezas: apunta los
 // cambios de estado, comprueba que los trozos encajan y se para en lo que aqui no se sabe hacer (recortes,
 // imagenes, patrones, guiones...). Con eso se sabe el estado con el que empieza cada trozo. En la
-// segunda (meTrozo) cada hilo pinta su trozo en una capa propia y transparente; como componer es asociativo, juntar las
-// capas en orden da lo mismo que pintar de corrido. Un camino que dura varios trozos se reparte:
-// cada uno suma su parte de la cobertura.
+// segunda (meTramo) cada hilo pinta varios trozos seguidos en una capa propia y transparente; como componer es
+// asociativo, juntar las capas en orden da lo mismo que pintar de corrido. Un camino que dura varios tramos se
+// reparte: cada uno suma su parte de la cobertura. El hilo que acaba se lleva la mitad de lo que le quede al
+// que mas, en otra capa.
 // La cobertura es el area exacta de cada poligono en cada pixel, y sumar areas solo vale si los poligonos no se cruzan:
 // se comprueba (meSimple, meOrden). Lo que no lo cumple va por muestreo, como en rasteriza(), o devuelve
 // el contenido al interprete general.
 
 dcl-c ME_MIN   1048576;      // bytes de contenido para que compense
 dcl-c ME_MAXT  64;           // trozos
+dcl-c ME_CAPAS 24;           // capas, como mucho
 dcl-c ME_LARGO 262144;       // un camino mas largo que esto se pinta segun se lee
 dcl-c ME_NLAR  64;
 dcl-c ME_FU    32;           // fuentes
@@ -42,7 +44,16 @@ dcl-s meOpAb   int(20) dim(65);     // que lo pinta
 dcl-s meOpFin  int(20) dim(65);     // y al que queda abierto al final
 dcl-s meEst    pointer dim(65);     // niveles de estado al empezar
 dcl-s meNiv    int(10) dim(65);
+dcl-s meNivMax int(10);            // sitio para niveles
 dcl-s meSuelo  int(10);
+dcl-s meNT     int(10);             // tramos: siguiente trozo, detras del ultimo y si ya tiene hilo
+dcl-s meTopeT  int(10);
+dcl-s meTIni   int(10) dim(64);     // con cual empieza
+dcl-s meTSig   int(10) dim(64);
+dcl-s meTFin   int(10) dim(64);
+dcl-s meTHilo  ind dim(64);
+dcl-s meCapY0  int(20) dim(65);     // filas de la capa con algo pintado
+dcl-s meCapY1  int(20) dim(65);
 dcl-s meCapa   pointer dim(65);     // lo pintado
 dcl-s meA      pointer dim(65);     // cobertura del camino abierto al empezar, en incrementos
 dcl-s meZ      pointer dim(65);     // y del que se queda abierto
@@ -307,6 +318,63 @@ dcl-proc meMira;             // recorre el trozo k y lo acorta si hay algo que n
   endif;
 end-proc;
 
+// De ocho letras, un 128 en las que no son blancos corrientes ni de un numero
+dcl-c ME_ALTOS 9259542123273814144;      // un 128 en cada byte
+dcl-proc meRaras;
+  dcl-pi *n uns(20);
+    w uns(20) value;
+  end-pi;
+  dcl-s u uns(20) inz(ME_UNOS);
+  dcl-s h uns(20) inz(ME_ALTOS);
+  dcl-s s uns(20);
+  dcl-s r uns(20);
+  s = %bitand(w : %bitnot(h));
+  // de 58 en adelante, o de 33 a 42...
+  r = %bitor(s + u * 70 : %bitand(s + u * 95 : %bitnot(s + u * 85)));
+  // ...o coma o barra
+  r = %bitor(r : %bitor(%bitnot(%bitxor(s : u * 44) + u * 127) : %bitnot(%bitxor(s : u * 47) + u * 127)));
+  return %bitand(%bitor(r : w) : h);
+end-proc;
+
+// Donde empieza el operador que viene detras de i, con sus operandos: salta blancos y comentarios
+dcl-proc meSaltaBlancos;
+  dcl-pi *n int(20);
+    i int(20) value;
+  end-pi;
+  dcl-s b uns(3) dim(1) based(meBuf);
+  dow i < meTam;
+    if b(i + 1) = 37;
+      dow i < meTam and b(i + 1) <> 10 and b(i + 1) <> 13;
+        i += 1;
+      enddo;
+    elseif meCl(b(i + 1) + 1) = 1;
+      i += 1;
+    else;
+      leave;
+    endif;
+  enddo;
+  return i;
+end-proc;
+
+dcl-proc meConLista;         // hay numeros entre corchetes en [i, z)?
+  dcl-pi *n ind;
+    i int(20) value;
+    z int(20) value;
+  end-pi;
+  dcl-s b uns(3) dim(1) based(meBuf);
+  dcl-s dentro ind inz(*off);
+  dow i < z;
+    if b(i + 1) = 91 or b(i + 1) = 93;
+      dentro = b(i + 1) = 91;
+    elseif dentro and meCl(b(i + 1) + 1) = 2;
+      return *on;
+    endif;
+    i += 1;
+  enddo;
+  return *off;
+end-proc;
+
+// Los numeros no se miran: se salta de operador en operador (o nombre, cadena...), de ocho en ocho letras
 dcl-proc meMiraUna;          // *off si se para a medias de algo
   dcl-pi *n ind;
     k int(10) value;
@@ -316,16 +384,18 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
   dcl-s fin    int(20);
   dcl-s c      int(10);
   dcl-s cl     int(20);
+  dcl-s antes  int(20);              // detras del ultimo operador
   dcl-s op     int(20) inz(-1);      // donde empieza el operador, con sus operandos
   dcl-s seguro int(20);              // hasta aqui, ni camino abierto ni texto a medias
   dcl-s cam    int(20) inz(-1);      // comienzo del camino
   dcl-s texto1 ind inz(*off);
   dcl-s lista  ind inz(*off);
-  dcl-s nLista int(10) inz(0);
   dcl-s nomIni int(20) inz(0);
   dcl-s nomFin int(20) inz(0);
   dcl-s fuIni  int(20) inz(0);
   dcl-s fuFin  int(20) inz(0);
+  dcl-s csIni  int(20) inz(0);       // ultimo espacio de color que valia
+  dcl-s csFin  int(20) inz(0);
   dcl-s hA     int(20) dim(16);      // ultimo cambio de cada clase
   dcl-s hZ     int(20) dim(16);
   dcl-s h      int(10);
@@ -333,46 +403,43 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
   dcl-s sucio  ind inz(*off);        // cambios de estado despues de «seguro»
   dcl-s para   ind inz(*off);
   dcl-s w      uns(20);
-  dcl-s u      uns(20) inz(ME_UNOS);
   i = meIni(k);
   fin = meFin(k);
   seguro = i;
+  antes = i;
   mePrim(k) = 0;
   meAbre(k) = -1;
   meNLis(k) = 0;
   meNLar(k) = 0;
-  dow i < meTam;
-    c = meCl(b(i + 1) + 1);
-    if c = 1;
-      i += 1;
-      iter;
-    endif;
-    if op < 0;
-      if i >= fin;
-        leave;
+  dow *on;
+    if i + 8 <= meTam;
+      copia(%addr(w) : meBuf + i : 8);
+      w = meRaras(w);
+      if w = 0;
+        i += 8;
+        iter;
       endif;
-      op = i;
-    endif;
-    if c = 2;
-      i += 1;
-      if i + 24 < meTam;                 // atajo: las cifras, el punto y mas cifras
-        copia(%addr(w) : meBuf + i : 8);
-        i += meCifras(%bitxor(w : u * 48));
-        if b(i + 1) = 46;
-          copia(%addr(w) : meBuf + i + 1 : 8);
-          i += 1 + meCifras(%bitxor(w : u * 48));
-        endif;
-      endif;
-      dow i < meTam and meCl(b(%min(i : meTam - 1) + 1) + 1) = 2;
+      i += %shr(%ceros(w) : 3);
+    else;
+      dow i < meTam and (meCl(b(%min(i : meTam - 1) + 1) + 1) = 1 or meCl(b(%min(i : meTam - 1) + 1) + 1) = 2);
         i += 1;
       enddo;
-      if i < meTam and meCl(b(i + 1) + 1) = 0;
-        para = *on;
+    endif;
+    if i >= fin;
+      op = meSaltaBlancos(antes);
+      if op >= fin;
+        i = op;
+        op = -1;
         leave;
       endif;
-      if lista;
-        nLista += 1;
+      if i >= meTam;                     // operandos sin operador
+        i = meTam;
+        leave;
       endif;
+    endif;
+    c = meCl(b(i + 1) + 1);
+    if c = 1;                            // un blanco de los raros
+      i += 1;
       iter;
     elseif c = 4;
       c = b(i + 1);
@@ -399,23 +466,35 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
         dow i < meTam and b(i + 1) <> 10 and b(i + 1) <> 13;
           i += 1;
         enddo;
-        if nomIni = 0 and nLista = 0 and op = i;
-          op = -1;
-        endif;
       else;
         para = *on;
         leave;
       endif;
       iter;
     endif;
-    cl = mePalabra(i);
+    if i > antes;
+      if meCl(b(i) + 1) = 2;             // pegado a un numero
+        para = *on;
+        leave;
+      endif;
+    endif;
+    j = 0;
+    if i + 1 < meTam;
+      j = %bitand(meCl(b(i + 2) + 1) : 5);
+    endif;
+    if j <> 0;
+      cl = b(i + 1);                     // lo normal: una letra
+      i += 1;
+    else;
+      cl = mePalabra(i);
+    endif;
     h = 0;
     if cl = c_l or cl = c_c or cl = c_v or cl = c_y or cl = c_h;
       para = cam < 0;
     elseif cl = c_m or cl = c_re;
       para = texto1;
       if cam < 0;
-        cam = op;
+        cam = meSaltaBlancos(antes);
       endif;
     elseif cl = c_f or cl = c_Smay or cl = c_Fmay or cl = c_fast or cl = c_s or cl = c_Bmay or cl = c_Bmayast
            or cl = c_b or cl = c_bast or cl = c_n;
@@ -447,19 +526,19 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
       texto1 = *off;
     elseif cl = c_rg or cl = c_g;
       h = 1;
-    elseif cl = c_cs;
-      h = 1;
-      c = %int(espacioNombre(meBuf : nomIni : nomFin));
-      para = c <> E_RGB and c <> E_GRIS;
+    elseif cl = c_cs or cl = c_CmaySmay;
+      h = %si(cl = c_cs : 1 : 3);
+      if csFin = 0 or not meIgual(nomIni : nomFin : csIni : csFin);
+        c = %int(espacioNombre(meBuf : nomIni : nomFin));
+        para = c <> E_RGB and c <> E_GRIS;
+        csIni = nomIni;
+        csFin = nomFin;
+      endif;
     elseif cl = c_sc or cl = c_scn;
       h = 2;
       para = nomFin > 0;
     elseif cl = c_RmayGmay or cl = c_Gmay;
       h = 3;
-    elseif cl = c_CmaySmay;
-      h = 3;
-      c = %int(espacioNombre(meBuf : nomIni : nomFin));
-      para = c <> E_RGB and c <> E_GRIS;
     elseif cl = c_SmayCmay or cl = c_SmayCmayNmay;
       h = 4;
       para = nomFin > 0;
@@ -482,7 +561,7 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
       h = 9;
     elseif cl = c_d;
       h = 10;
-      para = nLista > 0;
+      para = meConLista(antes : i);
     elseif cl = c_Tmayc;
       h = 11;
     elseif cl = c_Tmayw;
@@ -503,7 +582,7 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
             hZ(j) = 0;
           endif;
         endfor;
-        para = para or not meApunta(k : op : i);
+        para = para or not meApunta(k : meSaltaBlancos(antes) : i);
       endif;
     elseif cl <> c_ri and cl <> c_i;
       para = *on;
@@ -512,6 +591,7 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
       leave;
     endif;
     if h > 0;
+      op = meSaltaBlancos(antes);
       hA(h) = op;
       hZ(h) = i;
       sucio = *on;
@@ -520,9 +600,9 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
       endif;
     endif;
     op = -1;
+    antes = i;
     nomIni = 0;
     nomFin = 0;
-    nLista = 0;
     if cam < 0 and not texto1;
       seguro = i;
       sucio = *off;
@@ -596,6 +676,8 @@ dcl-c I_X1     6;
 dcl-c I_Y1     7;
 dcl-c I_GEN    8;            // numero de la matriz de texto activa
 dcl-c I_FU     9;            // fuente con la que se midio
+dcl-c I_CY0    10;           // filas pintadas de la capa
+dcl-c I_CY1    11;
 
 dcl-c F_TM     0;            // 1-6 y 7-12: matrices de texto
 dcl-c F_TLM    6;
@@ -688,6 +770,16 @@ dcl-proc meArista;
   dcl-s z  int(20);
   dcl-s o  int(20);
   if y0 = y1;
+    return;
+  endif;
+  iy = %int(y0);
+  i = %int(x0);
+  if iy = %int(y1) and i = %int(x1);     // lo normal: no sale de un pixel
+    d = (y1 - y0) * s;
+    m = d * ((x0 + x1) * 0.5 - i);
+    o = iy * salto + i + 1;
+    v(o) = v(o) + (d - m);
+    v(o + 1) = v(o + 1) + m;
     return;
   endif;
   if y0 > y1;
@@ -809,7 +901,9 @@ dcl-proc meCompon;
   dcl-s pE pointer;
   dcl-s pV2 pointer;
   dcl-s pD pointer;
+  dcl-s pI pointer;
   dcl-s p  pointer dim(16) based(pC);
+  dcl-s z  int(20) dim(32) based(pI);
   dcl-s e  float(8) dim(NE) based(pE);
   dcl-s v  float(4) dim(1) based(pV2);
   dcl-s d  float(4) dim(1) based(pD);
@@ -824,6 +918,9 @@ dcl-proc meCompon;
   dcl-s b1 float(4);
   dcl-s al float(4);
   dcl-s i  int(20);
+  pI = pC + 128;
+  z(I_CY0) = %min(z(I_CY0) : y0);
+  z(I_CY1) = %max(z(I_CY1) : y0 + h);
   pE = p(P_EST);
   r1 = e(base + 1);
   g1 = e(base + 2);
@@ -1254,6 +1351,13 @@ dcl-proc meAcumula;
   z(I_X1) = %max(z(I_X1) : %int(entre(x1 : 0 : ancho - 1)) + 1);
   z(I_Y1) = %max(z(I_Y1) : %int(entre(y1 : 0 : alto - 1)) + 1);
   j = n;
+  if x0 >= 0 and y0 >= 0 and x1 <= ancho and y1 <= alto;
+    for i = 1 to n;
+      meArista(p(P_ACUM) : salto : x(j) : y(j) : x(i) : y(i) : s);
+      j = i;
+    endfor;
+    return *on;
+  endif;
   for i = 1 to n;
     meAristaRec(p(P_ACUM) : salto : ancho : alto : x(j) : y(j) : x(i) : y(i) : s);
     j = i;
@@ -1327,9 +1431,9 @@ dcl-proc mePixeles;
   pY = p(P_Y);
   pU = p(P_TX);
   pV = p(P_TY);
-  if b > a and x(a) = x(b) and y(a) = y(b);
-    b -= 1;
-  endif;
+  dow b > a and x(a) = x(b) and y(a) = y(b);
+    b -= 1;                              // puede venir cerrado dos veces: con una linea y con «h»
+  enddo;
   for i = a to b;
     if i = a or x(i) <> x(%max(i - 1 : 1)) or y(i) <> y(%max(i - 1 : 1));
       n += 1;
@@ -1865,6 +1969,9 @@ dcl-proc meContorno;
   cierreEcha(%addr(meCierre));
   pA = pG;
   pG = %addr(est);
+  for i = 1 to NE;
+    est(i) = 0;
+  endfor;
   est(1) = 256;                          // las curvas, como si la letra midiera 256 pixeles
   est(4) = 256;
   nCam = 0;
@@ -2032,7 +2139,9 @@ dcl-proc mePon;
   end-pi;
   dcl-s pE pointer;
   dcl-s pD pointer;
+  dcl-s pI pointer;
   dcl-s p  pointer dim(16) based(pC);
+  dcl-s z  int(20) dim(32) based(pI);
   dcl-s e  float(8) dim(NE) based(pE);
   dcl-s d  float(4) dim(4) based(pD);
   dcl-s i  int(10);
@@ -2042,6 +2151,9 @@ dcl-proc mePon;
   if x < e(G_REC + 1) or x >= e(G_REC + 3) or y < e(G_REC + 2) or y >= e(G_REC + 4);
     return;
   endif;
+  pI = pC + 128;
+  z(I_CY0) = %min(z(I_CY0) : y);
+  z(I_CY1) = %max(z(I_CY1) : y + 1);
   pD = p(P_CAPA) + (y * ancho + x) * 16;
   s(1) = e(G_RELL + 1);
   s(2) = e(G_RELL + 2);
@@ -2265,7 +2377,8 @@ dcl-proc meListaTexto;       // TJ: la lista empieza en pos
       endif;
       pos = q;
     elseif meCl(c + 1) = 2;
-      if not meNumero(pos : v);
+      pos = meNumero(pos : v);
+      if pos < 0;
         return *off;
       endif;
       v = -v / 1000 * e(G_TFS) * e(G_TZ);
@@ -2278,16 +2391,15 @@ dcl-proc meListaTexto;       // TJ: la lista empieza en pos
   return *off;
 end-proc;
 
-// Ocho letras de golpe: con cuantas cifras empiezan
+// Ocho letras de golpe, cada una con un 48 de menos (en o exclusiva): un 128 en las que no son cifras
 dcl-c ME_UNOS  72340172838076673;        // un 1 en cada byte
-dcl-proc meCifras;
-  dcl-pi *n int(20);
-    w uns(20) value;         // las ocho letras, cada una con un 48 de menos (en o exclusiva)
+dcl-proc meNoCifras;
+  dcl-pi *n uns(20);
+    w uns(20) value;
   end-pi;
   dcl-s u uns(20) inz(ME_UNOS);
-  dcl-s m uns(20);
-  m = %bitand(%shr(%bitor(w + u * 118 : w) : 7) : u);    // un 1 donde pasa de 9
-  return %shr(%bitand(%bitand(m - 1 : %bitnot(m)) : u) * u : 56);
+  dcl-s h uns(20) inz(ME_ALTOS);
+  return %bitand(%bitor(%bitand(w : %bitnot(h)) + u * 118 : w) : h);
 end-proc;
 
 dcl-proc meValor8;           // el numero que forman las k primeras (de 1 a 7)
@@ -2302,59 +2414,53 @@ dcl-proc meValor8;           // el numero que forman las k primeras (de 1 a 7)
   return %bitand(w * 10000 + %shr(w : 32) : 4294967295);
 end-proc;
 
-dcl-proc meNumero;           // el numero que empieza en i, que queda detras. *off si no es normal
-  dcl-pi *n ind;
-    i int(20);
+// El numero que empieza en q. Devuelve donde acaba, o -1 si no es normal
+dcl-proc meNumero;
+  dcl-pi *n int(20);
+    q int(20) value;
     v float(8);
   end-pi;
   dcl-s b    uns(3) dim(1) based(meBuf);
-  dcl-s q    int(20);
   dcl-s c    int(10);
   dcl-s n    int(20) inz(0);
   dcl-s d    int(20);
   dcl-s p1   int(20) inz(-1);
   dcl-s menos ind;
   dcl-s w    uns(20);
+  dcl-s m    uns(20);
   dcl-s u    uns(20) inz(ME_UNOS);
   dcl-s k    int(20);
   dcl-s j    int(20);
-  q = i;
   c = b(q + 1);
   menos = c = 45;
-  if c = 45 or c = 43;
-    q += 1;
-  endif;
+  q += %si(c = 45 or c = 43 : 1 : 0);
   if q + 24 < meTam;                     // lo normal: menos de ocho cifras a cada lado del punto
     copia(%addr(w) : meBuf + q : 8);
     w = %bitxor(w : u * 48);
-    k = meCifras(w);
-    if k > 0 and k < 8;
+    m = meNoCifras(w);
+    if m <> 0 and %bitand(m : 128) = 0;
+      k = %shr(%ceros(m) : 3);
       n = meValor8(w : k);
       d = q + k;
       c = b(d + 1);
-      if c <> 46 and %bitand(meCl(c + 1) : 5) <> 0;
-        v = %si(menos : -n : n);
-        if menos and n = 0;
-          v = -v;
-        endif;
-        i = d;
-        return *on;
-      elseif c = 46;
+      if c = 46;
         copia(%addr(w) : meBuf + d + 1 : 8);
         w = %bitxor(w : u * 48);
-        j = meCifras(w);
-        if j > 0 and j < 8;
-          c = b(d + j + 2);
-          if %bitand(meCl(c + 1) : 5) <> 0;
+        m = meNoCifras(w);
+        if m <> 0 and %bitand(m : 128) = 0;
+          j = %shr(%ceros(m) : 3);
+          d += j + 1;
+          if %bitand(meCl(b(d + 1) + 1) : 5) <> 0;
             v = n * mePot(j + 1) + meValor8(w : j);
             v = v / mePot(j + 1);
-            if menos;
-              v = -v;
-            endif;
-            i = d + j + 1;
-            return *on;
+            v = %si(menos : -v : v);
+            return d;
           endif;
         endif;
+      elseif %bitand(meCl(c + 1) : 5) <> 0;
+        v = n;
+        v = %si(menos : -v : v);
+        return d;
       endif;
     endif;
     n = 0;
@@ -2371,7 +2477,7 @@ dcl-proc meNumero;           // el numero que empieza en i, que queda detras. *o
     endif;
     q += 1;
     if q - d > 18;
-      return *off;
+      return -1;
     endif;
   enddo;
   d = q - d;
@@ -2379,11 +2485,11 @@ dcl-proc meNumero;           // el numero que empieza en i, que queda detras. *o
     d -= 1;
   endif;
   if d < 1;
-    return *off;
+    return -1;
   endif;
   if q < meTam;
     if %bitand(meCl(c + 1) : 5) = 0;
-      return *off;
+      return -1;
     endif;
   endif;
   v = n;
@@ -2393,8 +2499,7 @@ dcl-proc meNumero;           // el numero que empieza en i, que queda detras. *o
   if menos;
     v = -v;
   endif;
-  i = q;
-  return *on;
+  return q;
 end-proc;
 
 // ------------------------------------------------------------------ segunda vuelta
@@ -2413,12 +2518,65 @@ dcl-proc meMueve;            // Td
   copia(pF : pF + 48 : 48);
 end-proc;
 
-// Pinta el trozo k. Devuelve -1, o donde empieza lo que no se sabe pintar.
-dcl-proc meTrozo;
+// Los tramos se los reparten los hilos. Siguiente trozo del tramo t, o 0
+dcl-proc meOtroTrozo;
+  dcl-pi *n int(10);
+    t int(10) value;
+  end-pi;
+  dcl-s k int(10) inz(0);
+  cierreEcha(%addr(meCierre));
+  if meTSig(t) < meTFin(t) and meMal < 0;
+    k = meTSig(t);
+    meTSig(t) = k + 1;
+  endif;
+  cierreQuita(%addr(meCierre));
+  return k;
+end-proc;
+
+dcl-proc meOtroTramo;        // un tramo sin hilo, o la mitad de lo que le queda al que mas. 0 si no hay
+  dcl-pi *n int(10);
+  end-pi;
+  dcl-s t int(10) inz(0);
+  dcl-s i int(10);
+  dcl-s q int(10) inz(0);
+  cierreEcha(%addr(meCierre));
+  for i = 1 to meNT;
+    if not meTHilo(i);
+      t = i;
+      leave;
+    elseif meTFin(i) - meTSig(i) > q;
+      q = meTFin(i) - meTSig(i);
+      t = i;
+    endif;
+  endfor;
+  if t > 0 and meTHilo(%max(t : 1));
+    if meNT >= meTopeT;
+      t = 0;
+    else;
+      meNT += 1;
+      meTFin(meNT) = meTFin(t);
+      meTSig(meNT) = meTSig(t) + %div(q : 2);
+      meTFin(t) = meTSig(meNT);
+      meTIni(meNT) = meTSig(meNT);
+      t = meNT;
+    endif;
+  endif;
+  if t > 0;
+    meTHilo(t) = *on;
+  endif;
+  cierreQuita(%addr(meCierre));
+  return t;
+end-proc;
+
+// Pinta los trozos que le tocan al tramo t, de seguido y en una capa; lo que sale se apunta en el primero. Devuelve
+// -1, o donde empieza lo que no se sabe pintar.
+dcl-proc meTramo;
   dcl-pi *n int(20);
     pC pointer value;
-    k  int(10) value;
+    t  int(10) value;
   end-pi;
+  dcl-s k    int(10);                    // trozo de ahora
+  dcl-s pri  int(10);                    // y el primero
   dcl-s pI   pointer;
   dcl-s pF   pointer;
   dcl-s pE   pointer;
@@ -2438,7 +2596,6 @@ dcl-proc meTrozo;
   dcl-s seg  int(20) inz(0);             // operador de un camino que se pinta segun se lee, o 0
   dcl-s txt  int(20) inz(0);             // comienzo del BT
   dcl-s lar  int(10) inz(0);             // caminos largos ya pasados
-  dcl-s nivMax int(10);
   dcl-s cx   float(8) inz(0);
   dcl-s cy   float(8) inz(0);
   dcl-s x0   float(8) inz(0);
@@ -2453,22 +2610,32 @@ dcl-proc meTrozo;
   dcl-s fuIni int(20) inz(0);
   dcl-s fuFin int(20) inz(0);
   dcl-s fuIdx int(10) inz(0);
+  dcl-s csIni int(20) inz(0);            // ultimo espacio de color de cs, y cual es
+  dcl-s csFin int(20) inz(0);
+  dcl-s espac float(8);
   dcl-s base int(10);
   dcl-s j    int(10);
   dcl-s bien ind inz(*on);
   pI = pC + 128;
   pF = pC + 384;
+  pri = meOtroTrozo(t);
+  if pri = 0;
+    return -1;
+  endif;
+  k = pri;
   i = ancho;
   p(P_CAPA) = reservaCeros(i * alto : 16);
   meCapa(k) = p(P_CAPA);
-  nivMax = meNiv(k) + ME_NIV;
-  libera(p(P_EST0));
-  p(P_EST0) = reserva(nivMax * 512);
+  if p(P_EST0) = *null;
+    p(P_EST0) = reserva(meNivMax * 512);
+  endif;
   if p(P_CAPA) = *null or p(P_EST0) = *null;
     return meIni(k);
   endif;
   copia(p(P_EST0) : meEst(k) : meNiv(k) * 512);
   z(I_NIV) = meNiv(k);
+  z(I_CY0) = alto;
+  z(I_CY1) = 0;
   p(P_EST) = p(P_EST0) + (meNiv(k) - 1) * 512;
   pE = p(P_EST);
   z(I_N) = 0;
@@ -2480,7 +2647,17 @@ dcl-proc meTrozo;
     cam = i;
     seg = meOpAb(k);
   endif;
-  dow i < fin and bien;
+  dow bien;
+    if i >= fin;                         // el trozo siguiente, como si fuera el mismo
+      j = meOtroTrozo(t);
+      if j = 0;
+        leave;
+      endif;
+      k = j;
+      fin = meFin(k);
+      lar = 0;
+      iter;
+    endif;
     c = b(i + 1);
     cl = meCl(c + 1);
     if cl = 1;
@@ -2497,7 +2674,11 @@ dcl-proc meTrozo;
         enddo;
       else;
         n += 1;
-        bien = n < 65 and meNumero(i : num(n));
+        bien = n < 65;
+        if bien;
+          i = meNumero(i : num(n));
+          bien = i >= 0;
+        endif;
       endif;
       iter;
     elseif cl = 4;
@@ -2609,12 +2790,12 @@ dcl-proc meTrozo;
         if z(I_N) > 0;
           bien = bien and meSubcamino(pC : seg);
         endif;
-        if meAb(k) and meA(k) = *null;   // era el que venia abierto: se guarda para juntarlo
-          meA(k) = p(P_ACUM);
+        if meAb(pri) and meA(pri) = *null;   // era el que venia abierto: se guarda para juntarlo
+          meA(pri) = p(P_ACUM);
           p(P_ACUM) = *null;
-          copia(%addr(meOrdA) + (k - 1) * 128 : p(P_ORD) : 128);
-          if meA(k) = *null;
-            meA(k) = reservaCeros(1 : 1);
+          copia(%addr(meOrdA) + (pri - 1) * 128 : p(P_ORD) : 128);
+          if meA(pri) = *null;
+            meA(pri) = reservaCeros(1 : 1);
             bien = *off;
           endif;
         elseif cl = c_Smay or cl = c_s;
@@ -2694,7 +2875,7 @@ dcl-proc meTrozo;
 
     // --- estado
     elseif cl = c_q;
-      bien = z(I_NIV) < nivMax;
+      bien = z(I_NIV) < meNivMax;
       if bien;
         copia(pE + 512 : pE : 512);
         pE += 512;
@@ -2707,8 +2888,19 @@ dcl-proc meTrozo;
       endif;
     elseif cl = c_cm and n >= 6;
       multiplica(%addr(num(n - 5)) : pE : pE);
+    elseif cl = c_cs and csFin > 0 and meIgual(nomIni : nomFin : csIni : csFin);
+      e(G_RELL + C_ESP) = espac;
+      e(G_RELL + C_PAT) = -1;
+      e(G_RELL + 1) = 0;
+      e(G_RELL + 2) = 0;
+      e(G_RELL + 3) = 0;
     else;
       bien = meEstado(pE : cl : %addr(num) : n : nomIni : nomFin);
+      if cl = c_cs and bien;
+        csIni = nomIni;
+        csFin = nomFin;
+        espac = e(G_RELL + C_ESP);
+      endif;
     endif;
     p(P_EST) = pE;
     if bien;
@@ -2727,7 +2919,7 @@ dcl-proc meTrozo;
     elseif txt > 0;
       return txt;
     endif;
-    return %max(op : meIni(k));
+    return %max(op : meIni(pri));
   endif;
   if cam >= 0;                           // queda abierto
     if z(I_N) > 0;
@@ -2735,15 +2927,17 @@ dcl-proc meTrozo;
         return cam;
       endif;
     endif;
-    if meAb(k) and meA(k) = *null;       // y venia abierto de antes: todo el trozo es un cacho del camino
-      meA(k) = p(P_ACUM);
-      copia(%addr(meOrdA) + (k - 1) * 128 : p(P_ORD) : 128);
+    if meAb(pri) and meA(pri) = *null;   // y venia abierto de antes: todo el tramo es un cacho del camino
+      meA(pri) = p(P_ACUM);
+      copia(%addr(meOrdA) + (pri - 1) * 128 : p(P_ORD) : 128);
     else;
-      meZ(k) = p(P_ACUM);
-      copia(%addr(meOrdZ) + (k - 1) * 128 : p(P_ORD) : 128);
+      meZ(pri) = p(P_ACUM);
+      copia(%addr(meOrdZ) + (pri - 1) * 128 : p(P_ORD) : 128);
     endif;
     p(P_ACUM) = *null;
   endif;
+  meCapY0(pri) = z(I_CY0);
+  meCapY1(pri) = z(I_CY1);
   return -1;
 end-proc;
 
@@ -2844,30 +3038,73 @@ dcl-proc mePintores;
     arg pointer value;
   end-pi;
   dcl-s pC  pointer;
-  dcl-s k   int(20);
+  dcl-s t   int(10);
   dcl-s mal int(20);
   pC = meNuevoCtx();
+  if pC = *null;
+    return *null;
+  endif;
   dow *on;
-    k = meCoge(1);
-    if k > meN;
+    t = meOtroTramo();
+    if t = 0;
       leave;
     endif;
-    if pC = *null;
-      meFalla(meIni(k));
-      iter;
-    endif;
-    if meMal >= 0;
-      leave;
-    endif;
-    mal = meTrozo(pC : %int(k));
+    mal = meTramo(pC : t);
     if mal >= 0;
       meFalla(mal);
     endif;
   enddo;
-  if pC <> *null;
-    meQuitaCtx(pC);
-  endif;
+  meQuitaCtx(pC);
   return *null;
+end-proc;
+
+// Deja un trozo por tramo: el primero, con lo que hay que saber de todos los suyos
+dcl-proc meFunde;
+  dcl-s k  int(10);
+  dcl-s i  int(10);
+  dcl-s j  int(10);
+  dcl-s n  int(10) inz(0);
+  dcl-s cab ind;
+  for k = 1 to meN;
+    cab = *off;                          // empieza un tramo?
+    for i = 1 to meNT;
+      if meTIni(i) = k and meTFin(i) > k;
+        cab = *on;
+      endif;
+    endfor;
+    if cab;
+      n += 1;
+      if n < k;
+        meIni(n) = meIni(k);
+        meAb(n) = meAb(k);
+        mePrim(n) = mePrim(k);
+        libera(meEst(n));
+        meEst(n) = meEst(k);
+        meEst(k) = *null;
+        meNiv(n) = meNiv(k);
+        meCapa(n) = meCapa(k);
+        meA(n) = meA(k);
+        meZ(n) = meZ(k);
+        meCapa(k) = *null;
+        meA(k) = *null;
+        meZ(k) = *null;
+        meCapY0(n) = meCapY0(k);
+        meCapY1(n) = meCapY1(k);
+        copia(%addr(meOrdA) + (n - 1) * 128 : %addr(meOrdA) + (k - 1) * 128 : 128);
+        copia(%addr(meOrdZ) + (n - 1) * 128 : %addr(meOrdZ) + (k - 1) * 128 : 128);
+        meAbre(n) = meAbre(k);
+      endif;
+    else;                                // sigue el de antes. El camino abierto, donde empezo de verdad
+      if meAbre(k) < 0 or mePrim(k) <> 0 or meAbre(n) < 0;
+        meAbre(n) = meAbre(k);
+      endif;
+      if mePrim(n) = 0;
+        mePrim(n) = mePrim(k);
+      endif;
+    endif;
+    meFin(n) = meFin(k);
+  endfor;
+  meN = n;
 end-proc;
 
 // ------------------------------------------------------------------ juntar
@@ -2962,7 +3199,7 @@ dcl-proc meJuntan;
           meFilaAcum(pV : y : k);
         endif;
       endif;
-      if meCapa(k) <> *null;
+      if meCapa(k) <> *null and y >= meCapY0(k) and y < meCapY1(k);
         pO = meCapa(k) + y * ancho * 16;
         for x = 0 to ancho - 1;
           f = 1 - o(x * 4 + 4);
@@ -3001,7 +3238,11 @@ dcl-proc meAplica;
     cl = meCl(c + 1);
     if cl = 2;
       n += 1;
-      if n > 64 or not meNumero(i : num(%min(n : 65)));
+      if n > 64;
+        return *off;
+      endif;
+      i = meNumero(i : num(n));
+      if i < 0;
         return *off;
       endif;
     elseif cl = 4 and c = 47;
@@ -3053,12 +3294,15 @@ end-proc;
 
 dcl-proc meLibera;
   dcl-s k int(10);
+  dcl-s n int(20);
+  n = ancho;
+  n = n * alto;
   for k = 1 to ME_MAXT + 1;
     libera(meLis(k));
     libera(meEst(k));
-    libera(meCapa(k));
-    libera(meA(k));
-    libera(meZ(k));
+    liberaLuego(meCapa(k) : n * 16);
+    liberaLuego(meA(k) : n * 4);
+    liberaLuego(meZ(k) : n * 4);
     meLis(k) = *null;
     meEst(k) = *null;
     meCapa(k) = *null;
@@ -3067,6 +3311,89 @@ dcl-proc meLibera;
   endfor;
   libera(meCont);
   meCont = *null;
+end-proc;
+
+// Prepara la primera vuelta de un contenido
+dcl-proc meEmpieza;
+  dcl-pi *n ind;
+    pBuf pointer value;
+    tam  int(20) value;
+  end-pi;
+  meBuf = pBuf;
+  meTam = tam;
+  meNFu = 0;
+  meMal = -1;
+  mePrepara();
+  cierreInicia(%addr(meCierre) : *null);
+  meCont = reservaCeros(8 : 8);
+  return meCont <> *null;
+end-proc;
+
+// Parte el contenido desde pos en trozos, a partir del n
+dcl-proc meParte;
+  dcl-pi *n;
+    pos int(20) value;
+    n   int(10) value;
+  end-pi;
+  dcl-s t int(20);
+  dcl-s q int(20);
+  dcl-s i int(20);
+  dcl-s k int(10);
+  t = %min(%min(8 * numHilos : ME_MAXT) - n + 1 : %div(meTam - pos : 262144) + 1);
+  meN = n;
+  meIni(n) = pos;
+  for k = 2 to %int(t);
+    q = meCorta(pos + %div(meTam - pos : t) * (k - 1) : i);
+    if q > meIni(meN) + 65536 and q < meTam;
+      meFin(meN) = q;
+      meN += 1;
+      meIni(meN) = q;
+      meTipo(meN) = i;
+    endif;
+  endfor;
+  meFin(meN) = meTam;
+end-proc;
+
+// El principio de un contenido lo pinta el interprete, de corrido; mientras, otros hilos van dando la primera
+// vuelta a lo demas. El trozo 1 queda para cuando se sepa donde empieza.
+dcl-c ME_ADEL 4194304;      // bytes de contenido para que compense
+dcl-s meIds   int(20) dim(64);
+dcl-s meHay   int(10);       // hilos en ello
+dcl-proc meAdelanta;
+  dcl-pi *n;
+    pBuf pointer value;
+    tam  int(20) value;
+  end-pi;
+  dcl-s cont int(20) dim(8) based(meCont);
+  dcl-s q    int(20);
+  dcl-s i    int(20);
+  if tam < ME_ADEL or numHilos < 2 or meHay > 0;
+    return;
+  elseif not meEmpieza(pBuf : tam);
+    return;
+  endif;
+  q = meCorta(262144 : i);
+  if q >= 0;
+    meParte(q : 2);
+    meTipo(2) = i;
+    cont(1) = 2;
+    dow meHay < %min(numHilos : 64);
+      if hiloCrear(%addr(meIds(meHay + 1)) : *null : %paddr(meMirones) : meCont) <> 0;
+        leave;
+      endif;
+      meHay += 1;
+    enddo;
+  endif;
+  if meHay = 0;
+    meLibera();
+  endif;
+end-proc;
+
+dcl-proc meEspera;
+  dow meHay > 0;
+    hiloEsperar(meIds(meHay) : *null);
+    meHay -= 1;
+  enddo;
 end-proc;
 
 // Pinta lo que pueda del contenido desde pos hasta tam y deja pos detras. *off si no ha pintado nada; entonces
@@ -3082,7 +3409,6 @@ dcl-proc mePinta;
   dcl-s pL   pointer;
   dcl-s cont int(20) dim(8) based(meCont);
   dcl-s l    int(20) dim(1) based(pL);
-  dcl-s cop  float(8) dim(NE) based(pG);
   dcl-s guarda1 pointer;
   dcl-s nivA int(10);
   dcl-s k    int(10);
@@ -3092,43 +3418,36 @@ dcl-proc mePinta;
   dcl-s hilos int(10);
   dcl-s bien ind inz(*on);
   dcl-s ord  float(8) dim(16);
-  dcl-s inicio int(20);
-  meBuf = pBuf;
-  meTam = tam;
-  meSuelo = suelo;
-  meNFu = 0;
-  meMal = -1;
-  mePrepara();
-  cierreInicia(%addr(meCierre) : *null);
-  meCont = reservaCeros(8 : 8);
-  if meCont = *null;
+  dcl-s adel ind;
+  adel = meHay > 0;
+  meEspera();
+  if adel and (tam <> meTam or pos >= meIni(2));
+    meLibera();
+    adel = *off;
+  endif;
+  if not adel and not meEmpieza(pBuf : tam);
     return *off;
   endif;
+  meSuelo = suelo;
   hilos = %int(%min(numHilos : 64));
 
   // --- partir y mirar
-  t = %min(%min(2 * hilos : 24) : %div(tam - pos : 262144) + 1);
   q = ancho;
-  t = %min(t : %div(2147483648 : q * alto * 16 + 1));      // 2 GB de capas, como mucho
-  if t < 2;
+  meTopeT = %int(%min(ME_CAPAS : %div(2147483648 : q * alto * 16 + 1)));      // 2 GB de capas, como mucho
+  if tam - pos < 262144 or meTopeT < 2;
     meLibera();
     return *off;
   endif;
-  meN = 1;
-  meIni(1) = pos;
+  if adel;                               // lo demas ya esta mirado
+    meIni(1) = pos;
+    meFin(1) = meIni(2);
+    meMira(1);
+  else;
+    meParte(pos : 1);
+    cont(1) = 1;
+    enHilos(%paddr(meMirones) : hilos : meCont);
+  endif;
   meTipo(1) = 0;
-  for k = 2 to %int(t);
-    q = meCorta(pos + %div(tam - pos : t) * (k - 1) : i);
-    if q > meIni(meN) + 65536 and q < tam;
-      meFin(meN) = q;
-      meN += 1;
-      meIni(meN) = q;
-      meTipo(meN) = i;
-    endif;
-  endfor;
-  meFin(meN) = tam;
-  cont(1) = 1;
-  enHilos(%paddr(meMirones) : hilos : meCont);
   if cont(1) <= meN;
     meLibera();
     return *off;
@@ -3163,7 +3482,6 @@ dcl-proc mePinta;
     meLibera();
     return *off;
   endif;
-  inicio = pos;
   if meFin(meN) - pos < %div(ME_MIN : 4);
     meLibera();
     return *off;
@@ -3180,6 +3498,7 @@ dcl-proc mePinta;
     endif;
   endfor;
   nivA = nivel;
+  meNivMax = 0;
   guarda1 = reserva(nivel * 512);
   bien = guarda1 <> *null;
   if bien;
@@ -3188,6 +3507,7 @@ dcl-proc mePinta;
   for k = 1 to meN;
     if bien;
       meNiv(k) = nivel;
+      meNivMax = %max(meNivMax : nivel + ME_NIV);
       meEst(k) = reserva(nivel * 512);
       bien = meEst(k) <> *null;
     endif;
@@ -3220,9 +3540,21 @@ dcl-proc mePinta;
 
   // --- pintar
   if bien;
-    cont(1) = 1;
+    meNT = %min(%min(hilos : meN) : meTopeT);
+    for k = 1 to meNT;
+      meTIni(k) = %div((k - 1) * meN : meNT) + 1;
+      meTSig(k) = meTIni(k);
+      meTFin(k) = %div(k * meN : meNT) + 1;
+      meTHilo(k) = *off;
+    endfor;
     enHilos(%paddr(mePintores) : hilos : meCont);
-    bien = cont(1) > meN and meMal < 0;
+    bien = meMal < 0;
+    for k = 1 to meNT;
+      bien = bien and meTSig(k) = meTFin(k);
+    endfor;
+  endif;
+  if bien;
+    meFunde();
   endif;
   if bien;                               // los cachos de un mismo camino no se pueden pisar
     for k = 1 to meN;
@@ -3269,6 +3601,9 @@ dcl-proc menudo;
   dcl-s k     int(10);
   dcl-s hasta int(20);
   dcl-s antes int(20);
+  if meHay > 0 and pBuf <> meBuf;        // un formulario del principio: que no estorbe
+    return pos + 65536;
+  endif;
   if tam - pos < ME_MIN or meFallos > 3 or numHilos < 2 or oculto > 0 or sinColor or enTipo3 > 0 or capaKo
      or g(G_FUSION) <> 0 or g(G_RELL + C_PAT) >= 0 or g(G_TRAZ + C_PAT) >= 0;
     return pos + 65536;

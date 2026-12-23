@@ -1,19 +1,54 @@
 **FREE
 // Fiuu-Boom: mallas en reticula (tipo 5) grandes, entre todos los hilos, y composicion de capas por hilos.
-// Con millones de triangulos menores que un pixel, casi ninguno toca el centro de uno. Cada hilo lleva los vertices
-// de unas filas a pixeles, descarta de golpe las celdas que no rodean ningun centro y, de las demas, apunta en cada pixel
-// el numero del triangulo, sin calcular su color. Los numeros siguen el orden de pintado, asi que
-// gana el mayor de los que han apuntado los hilos, y solo de ese se calcula el color.
+// Con millones de triangulos menores que un pixel, casi todos acaban tapados por otros. La reticula se parte en parches
+// de 16 x 16 celdas y se apunta la caja de cada uno. Luego cada hilo coge un cuadro de 64 x 64 pixeles y
+// lo pinta del ultimo parche al primero, solo donde aun no hay nada: cuando se llena, ha acabado. De
+// cada pixel se guarda el numero del triangulo, y solo de los que se ven se calcula el color.
 
-dcl-c MR_FILAS 16;           // filas de celdas que coge un hilo cada vez
+// Soltar cientos de MB cuesta decenas de milisegundos. Lo grande que ya no hace falta espera a la pagina siguiente,
+// que muchas veces no la hay: entonces lo suelta el sistema al acabar.
+dcl-c LU_TOPE  1073741824;   // bytes que pueden esperar
+dcl-s luego    pointer dim(32);
+dcl-s luN      int(10);
+dcl-s luTam    int(20);
+
+dcl-proc liberaLuego;
+  dcl-pi *n;
+    p   pointer value;
+    tam int(20) value;
+  end-pi;
+  if p = *null;
+    return;
+  elseif luN >= 32 or tam > LU_TOPE - luTam;
+    libera(p);
+    return;
+  endif;
+  luN += 1;
+  luego(luN) = p;
+  luTam += tam;
+end-proc;
+
+dcl-proc liberaPendiente;
+  dow luN > 0;
+    libera(luego(luN));
+    luN -= 1;
+  enddo;
+  luTam = 0;
+end-proc;
+
+dcl-c MR_LADO  16;           // celdas por lado de un parche
+dcl-c MR_VERT  17;           // y vertices
+dcl-c MR_CUAD  64;           // pixeles por lado de un cuadro
 
 dcl-s mrDatos  pointer;
 dcl-s mrCol    int(20);      // vertices por fila
 dcl-s mrFil    int(20);      // filas de vertices
 dcl-s mrPaso   int(20);      // bytes por vertice
 dcl-s mrA      float(8) dim(6);     // de los 16 bits de cada coordenada a pixeles
-dcl-s mrCajas  pointer dim(64);     // los triangulos que apunta cada hilo
-dcl-s mrEst    pointer;             // siguiente fila, siguiente hilo, mal
+dcl-s mrPF     int(20);      // filas de parches
+dcl-s mrPC     int(20);      // y parches por fila
+dcl-s mrCajas  pointer;      // cajas de los parches (pixeles x0 y0 x1 y1, sin llegar a los ultimos) y, detras, de sus filas
+dcl-s mrEst    pointer;             // siguiente trabajo
 dcl-s mrCierre int(20) dim(16);
 
 dcl-proc mrCoge;             // suma n al contador i y devuelve lo que habia
@@ -38,199 +73,337 @@ dcl-proc mrLimita;           // un NaN da el minimo
   return %si(v < 10000000.0 : v : 10000000.0);
 end-proc;
 
-// Vertices de una fila, a pixeles, con el primer centro de pixel a su derecha y por debajo
-dcl-proc mrFila;
-  dcl-pi *n;
-    fila int(20) value;
-    pX   pointer value;
-    pY   pointer value;
-    pI   pointer value;
-    pJ   pointer value;
+// Primer pixel con el centro en v o mas alla
+dcl-proc mrCentro;
+  dcl-pi *n int(10);
+    v float(8) value;
   end-pi;
-  dcl-s pB pointer;
-  dcl-s b  uns(3) dim(1) based(pB);
-  dcl-s x  float(8) dim(1) based(pX);
-  dcl-s y  float(8) dim(1) based(pY);
-  dcl-s ix int(10) dim(1) based(pI);
-  dcl-s iy int(10) dim(1) based(pJ);
-  dcl-s i  int(20);
-  dcl-s u  float(8);
-  dcl-s v  float(8);
-  dcl-s a1 float(8);
-  dcl-s a2 float(8);
-  dcl-s a3 float(8);
-  dcl-s a4 float(8);
-  dcl-s a5 float(8);
-  dcl-s a6 float(8);
-  dcl-s paso int(20);
-  paso = mrPaso;
-  pB = mrDatos + fila * mrCol * paso;
-  a1 = mrA(1);
-  a2 = mrA(2);
-  a3 = mrA(3);
-  a4 = mrA(4);
-  a5 = mrA(5);
-  a6 = mrA(6);
-  for i = 1 to mrCol;
-    u = b((i - 1) * paso + 1) * 256 + b((i - 1) * paso + 2);
-    v = b((i - 1) * paso + 3) * 256 + b((i - 1) * paso + 4);
-    x(i) = u * a1 + v * a3 + a5;
-    y(i) = u * a2 + v * a4 + a6;
-  endfor;
-  for i = 1 to mrCol;
-    x(i) = mrLimita(x(i));
-    y(i) = mrLimita(y(i));
-    ix(i) = %int(cTecho(x(i) - 0.5));
-    iy(i) = %int(cTecho(y(i) - 0.5));
-  endfor;
+  return %int(cTecho(mrLimita(v) - 0.5));
 end-proc;
 
-// Apunta el triangulo «num» en los pixeles cuyo centro cae dentro, con la misma regla que triangulo()
+// Cajas de los parches de cada fila, con los extremos de sus coordenadas sin convertir
+dcl-proc mrMide;
+  dcl-pi *n pointer;
+    arg pointer value;
+  end-pi;
+  dcl-s pB  pointer;
+  dcl-s pC  pointer;
+  dcl-s b   uns(3) dim(4) based(pB);
+  dcl-s caj int(10) dim(1) based(mrCajas);
+  dcl-s r   int(10) dim(4) based(pC);
+  dcl-s f   int(20);
+  dcl-s k   int(20);
+  dcl-s i   int(20);
+  dcl-s j   int(20);
+  dcl-s o   int(20);
+  dcl-s c   int(10);
+  dcl-s u   int(10);
+  dcl-s v   int(10);
+  dcl-s u0  int(10);
+  dcl-s u1  int(10);
+  dcl-s v0  int(10);
+  dcl-s v1  int(10);
+  dcl-s x0  float(8);
+  dcl-s y0  float(8);
+  dcl-s fx0 int(10);
+  dcl-s fy0 int(10);
+  dcl-s fx1 int(10);
+  dcl-s fy1 int(10);
+  dow *on;
+    f = mrCoge(1 : 1);
+    if f >= mrPF;
+      leave;
+    endif;
+    fx0 = ancho;
+    fy0 = alto;
+    fx1 = 0;
+    fy1 = 0;
+    for i = f * MR_LADO to %min((f + 1) * MR_LADO : mrFil - 1);
+      pB = mrDatos + i * mrCol * mrPaso;
+      for k = 0 to mrPC - 1;
+        pC = mrCajas + (f * mrPC + k) * 16;
+        u0 = 65535;
+        v0 = 65535;
+        u1 = 0;
+        v1 = 0;
+        if i > f * MR_LADO;
+          u0 = r(1);
+          v0 = r(2);
+          u1 = r(3);
+          v1 = r(4);
+        endif;
+        for j = 0 to %min(MR_LADO : mrCol - 1 - k * MR_LADO);
+          u = b(1) * 256 + b(2);
+          v = b(3) * 256 + b(4);
+          u0 = %min(u0 : u);
+          u1 = %max(u1 : u);
+          v0 = %min(v0 : v);
+          v1 = %max(v1 : v);
+          pB += mrPaso;
+        endfor;
+        pB -= mrPaso;                    // el ultimo vertice es el primero del siguiente
+        r(1) = u0;
+        r(2) = v0;
+        r(3) = u1;
+        r(4) = v1;
+      endfor;
+    endfor;
+    for k = 0 to mrPC - 1;
+      pC = mrCajas + (f * mrPC + k) * 16;
+      u0 = r(1);
+      v0 = r(2);
+      u1 = r(3);
+      v1 = r(4);
+      // la caja en pixeles de la caja en coordenadas, y un poco mas por el redondeo
+      o = (f * mrPC + k) * 4;
+      for c = 0 to 1;
+        x0 = %min(u0 * mrA(1 + c) : u1 * mrA(1 + c)) + %min(v0 * mrA(3 + c) : v1 * mrA(3 + c)) + mrA(5 + c);
+        y0 = %max(u0 * mrA(1 + c) : u1 * mrA(1 + c)) + %max(v0 * mrA(3 + c) : v1 * mrA(3 + c)) + mrA(5 + c);
+        caj(o + 1 + c) = mrCentro(x0 - 0.001);
+        caj(o + 3 + c) = mrCentro(y0 + 0.001);
+      endfor;
+      fx0 = %min(fx0 : caj(o + 1));
+      fy0 = %min(fy0 : caj(o + 2));
+      fx1 = %max(fx1 : caj(o + 3));
+      fy1 = %max(fy1 : caj(o + 4));
+    endfor;
+    o = (mrPF * mrPC + f) * 4;
+    caj(o + 1) = fx0;
+    caj(o + 2) = fy0;
+    caj(o + 3) = fx1;
+    caj(o + 4) = fy1;
+  enddo;
+  return *null;
+end-proc;
+
+// Los pixeles [a, z) de una fila de un cuadro que empieza en x0, un bit cada uno
+dcl-proc mrBits;
+  dcl-pi *n uns(20);
+    a  int(10) value;
+    z  int(10) value;
+    x0 int(10) value;
+  end-pi;
+  dcl-s u uns(20) inz(0);
+  a = %max(a - x0 : 0);
+  z = %min(z - x0 : MR_CUAD);
+  if z <= a;
+    return 0;
+  endif;
+  return %shl(%shr(%bitnot(u) : 64 - (z - a)) : a);
+end-proc;
+
+// Donde corta el lado ab a la linea cy, o 1e8. Siempre de arriba abajo, como mCorte
+dcl-proc mrCorte;
+  dcl-pi *n float(8);
+    ax   float(8) value;
+    ay   float(8) value;
+    bx   float(8) value;
+    by1  float(8) value;
+    cy   float(8) value;
+  end-pi;
+  dcl-s px1 float(8);
+  dcl-s py1 float(8);
+  dcl-s v   float(8);
+  px1 = %si(ay <= cy : ax : bx);
+  py1 = %si(ay <= cy : ay : by1);
+  v = px1 + (cy - py1) * (%si(ay <= cy : bx : ax) - px1) / (%si(ay <= cy : by1 : ay) - py1);
+  return %si((ay <= cy) <> (by1 <= cy) : v : 1e8);
+end-proc;
+
+// Pixeles de la linea cy, de los de un cuadro, cuyo centro cae en el triangulo, con la misma regla que triangulo()
 dcl-proc mrTriangulo;
-  dcl-pi *n;
+  dcl-pi *n uns(20);
     ax  float(8) value;
     ay  float(8) value;
     bx  float(8) value;
     by1 float(8) value;
     cx1 float(8) value;
     cy1 float(8) value;
-    y0  int(10) value;       // filas de pixeles que puede tocar
-    y1  int(10) value;
-    pM  pointer value;
-    num uns(10) value;
+    cy  float(8) value;
+    x0  int(10) value;
   end-pi;
-  dcl-s m  uns(10) dim(1) based(pM);
-  dcl-s y  int(10);
-  dcl-s x  int(10);
-  dcl-s x0 int(10);
-  dcl-s x1 int(10);
-  dcl-s cy float(8);
-  dcl-s l  float(8);
-  dcl-s r  float(8);
-  dcl-s v  float(8);
-  dcl-s o  int(20);
+  dcl-s v1 float(8);
+  dcl-s v2 float(8);
+  dcl-s v3 float(8);
+  dcl-s l float(8);
+  dcl-s r float(8);
   if not (%abs((bx - ax) * (cy1 - ay) - (cx1 - ax) * (by1 - ay)) > 1e-12);
-    return;
+    return 0;
   endif;
-  for y = %max(y0 : 0) to %min(y1 : alto) - 1;
-    cy = y + 0.5;
-    l = 1e30;
-    r = -1e30;
-    if (ay <= cy) <> (by1 <= cy);
-      v = %si(ay <= cy : ax + (cy - ay) * (bx - ax) / (by1 - ay) : bx + (cy - by1) * (ax - bx) / (ay - by1));
-      l = %min(l : v);
-      r = %max(r : v);
-    endif;
-    if (by1 <= cy) <> (cy1 <= cy);
-      v = %si(by1 <= cy : bx + (cy - by1) * (cx1 - bx) / (cy1 - by1) : cx1 + (cy - cy1) * (bx - cx1) / (by1 - cy1));
-      l = %min(l : v);
-      r = %max(r : v);
-    endif;
-    if (cy1 <= cy) <> (ay <= cy);
-      v = %si(cy1 <= cy : cx1 + (cy - cy1) * (ax - cx1) / (ay - cy1) : ax + (cy - ay) * (cx1 - ax) / (cy1 - ay));
-      l = %min(l : v);
-      r = %max(r : v);
-    endif;
-    x0 = %int(entre(cTecho(l - 0.5) : 0 : ancho));
-    x1 = %int(entre(cTecho(r - 0.5) : 0 : ancho));
-    o = y;
-    o = o * ancho;
-    for x = x0 + 1 to x1;
-      m(o + x) = num;
+  v1 = mrCorte(ax : ay : bx : by1 : cy);
+  v2 = mrCorte(bx : by1 : cx1 : cy1 : cy);
+  v3 = mrCorte(cx1 : cy1 : ax : ay : cy);
+  l = %min(v1 : v2);
+  l = %min(l : v3);
+  r = %max(%si(v1 < 1e8 : v1 : -1e8) : %si(v2 < 1e8 : v2 : -1e8));
+  r = %max(r : %si(v3 < 1e8 : v3 : -1e8));
+  return mrBits(%int(cTecho(l - 0.5)) : %int(cTecho(r - 0.5)) : x0);
+end-proc;
+
+// Un parche sobre un cuadro, menos los pixeles de pL, que ya son de otra fila de parches: apunta los triangulos en pM y
+// los pixeles que toca en pN. Los numeros van por filas de celdas, y un parche tiene varias: con los demas de
+// su fila de parches gana el mayor.
+dcl-proc mrParche;
+  dcl-pi *n;
+    f  int(20) value;        // fila y columna de parches
+    k  int(20) value;
+    x0 int(10) value;        // el cuadro
+    y0 int(10) value;
+    y1 int(10) value;
+    pM pointer value;
+    pL pointer value;
+    pN pointer value;
+  end-pi;
+  dcl-s x   float(8) dim(289);
+  dcl-s y   float(8) dim(289);
+  dcl-s ix  int(10) dim(289);
+  dcl-s iy  int(10) dim(289);
+  dcl-s m   uns(10) dim(4096) based(pM);
+  dcl-s l   uns(20) dim(64) based(pL);
+  dcl-s n   uns(20) dim(64) based(pN);
+  dcl-s t   uns(20) dim(64);             // los que ya no hay que mirar
+  dcl-s pB  pointer;
+  dcl-s b   uns(3) dim(4) based(pB);
+  dcl-s nf  int(10);
+  dcl-s nk  int(10);
+  dcl-s i   int(10);
+  dcl-s j   int(10);
+  dcl-s o   int(10);
+  dcl-s q   int(10);
+  dcl-s a   int(10);
+  dcl-s z   int(10);
+  dcl-s u   float(8);
+  dcl-s v   float(8);
+  dcl-s w   uns(20);
+  dcl-s w1  uns(20);
+  dcl-s w2  uns(20);
+  dcl-s cy  float(8);
+  dcl-s num uns(20);
+  dcl-s c   int(10);
+  copia(%addr(t) : pL : 512);
+  nf = %int(%min(MR_LADO : mrFil - 1 - f * MR_LADO));
+  nk = %int(%min(MR_LADO : mrCol - 1 - k * MR_LADO));
+  for i = 0 to nf;
+    pB = mrDatos + ((f * MR_LADO + i) * mrCol + k * MR_LADO) * mrPaso;
+    o = i * MR_VERT + 1;
+    for j = o to o + nk;
+      u = b(1) * 256 + b(2);
+      v = b(3) * 256 + b(4);
+      x(j) = mrLimita(u * mrA(1) + v * mrA(3) + mrA(5));
+      y(j) = mrLimita(u * mrA(2) + v * mrA(4) + mrA(6));
+      ix(j) = %int(cTecho(x(j) - 0.5));
+      iy(j) = %int(cTecho(y(j) - 0.5));
+      pB += mrPaso;
+    endfor;
+  endfor;
+  for i = nf - 1 downto 0;
+    for j = nk - 1 downto 0;
+      o = i * MR_VERT + j + 1;
+      a = %max(%min(%min(iy(o) : iy(o + 1)) : %min(iy(o + MR_VERT) : iy(o + MR_VERT + 1))) : y0);
+      z = %min(%max(%max(iy(o) : iy(o + 1)) : %max(iy(o + MR_VERT) : iy(o + MR_VERT + 1))) : y1);
+      if a >= z;
+        iter;
+      endif;
+      w = mrBits(%min(%min(ix(o) : ix(o + 1)) : %min(ix(o + MR_VERT) : ix(o + MR_VERT + 1))) :
+                 %max(%max(ix(o) : ix(o + 1)) : %max(ix(o + MR_VERT) : ix(o + MR_VERT + 1))) : x0);
+      for q = a to z - 1;
+        w1 = %bitand(w : %bitnot(t(q - y0 + 1)));
+        if w1 = 0;                       // los que podria tocar ya estan
+          iter;
+        endif;
+        cy = q + 0.5;
+        w2 = %bitand(w1 : mrTriangulo(x(o + 1) : y(o + 1) : x(o + MR_VERT + 1) : y(o + MR_VERT + 1) :
+                                      x(o + MR_VERT) : y(o + MR_VERT) : cy : x0));
+        w1 = %bitand(%bitand(w1 : %bitnot(w2)) : mrTriangulo(x(o) : y(o) : x(o + 1) : y(o + 1) :
+                                                             x(o + MR_VERT) : y(o + MR_VERT) : cy : x0));
+        num = ((f * MR_LADO + i) * (mrCol - 1) + k * MR_LADO + j) * 2 + 1;
+        c = (q - y0) * MR_CUAD + 1;
+        w1 = %bitor(w1 : w2);
+        t(q - y0 + 1) = %bitor(t(q - y0 + 1) : w1);
+        n(q - y0 + 1) = %bitor(n(q - y0 + 1) : w1);
+        dow w1 <> 0;
+          if %bitand(w1 : 1) <> 0;
+            m(c) = %max(m(c) : num + %bitand(w2 : 1));
+          endif;
+          w1 = %shr(w1 : 1);
+          w2 = %shr(w2 : 1);
+          c += 1;
+        enddo;
+      endfor;
     endfor;
   endfor;
 end-proc;
 
-dcl-proc mrPeon;
+dcl-proc mrPeon;             // cuadros enteros
   dcl-pi *n pointer;
     arg pointer value;
   end-pi;
-  dcl-s p1   pointer;        // dos filas: x, y, y sus centros
-  dcl-s p2   pointer;
-  dcl-s pY1  pointer;
-  dcl-s pY2  pointer;
-  dcl-s pI1  pointer;
-  dcl-s pI2  pointer;
-  dcl-s pJ1  pointer;
-  dcl-s pJ2  pointer;
-  dcl-s pLis pointer;
-  dcl-s est  int(20) dim(8) based(mrEst);
-  dcl-s pV   pointer;
-  dcl-s pT   pointer;
-  dcl-s x1   float(8) dim(1) based(p1);
-  dcl-s x2   float(8) dim(1) based(p2);
-  dcl-s y1   float(8) dim(1) based(pY1);
-  dcl-s y2   float(8) dim(1) based(pY2);
-  dcl-s i1   int(10) dim(1) based(pI1);
-  dcl-s i2   int(10) dim(1) based(pI2);
-  dcl-s j1   int(10) dim(1) based(pJ1);
-  dcl-s j2   int(10) dim(1) based(pJ2);
-  dcl-s lis  int(10) dim(1) based(pLis);
-  dcl-s pM   pointer;
-  dcl-s tam  int(20);
-  dcl-s f    int(20);
-  dcl-s f0   int(20);
-  dcl-s i    int(10);
-  dcl-s k    int(10);
-  dcl-s n    int(10);
-  dcl-s col  int(10);
-  dcl-s num  uns(20);
-  dcl-s a    int(10);
-  dcl-s b    int(10);
-  col = %int(mrCol);
-  tam = mrCol + 8;
-  pV = reserva(tam * 52);
-  f = ancho;
-  pM = reservaCeros(f * alto : 4);
-  mrCajas(%int(mrCoge(2 : 1)) + 1) = pM;
-  if pV = *null or pM = *null;
-    libera(pV);
-    mrCoge(3 : 1);
-    return *null;
-  endif;
-  p1 = pV;
-  p2 = pV + tam * 24;
-  pLis = pV + tam * 48;
+  dcl-s caj int(10) dim(1) based(mrCajas);
+  dcl-s m   uns(10) dim(4096);
+  dcl-s l   uns(20) dim(64);             // los pixeles que ya estan
+  dcl-s nue uns(20) dim(64);             // y los de la fila de parches de ahora
+  dcl-s todo uns(20);
+  dcl-s n   int(20);
+  dcl-s nx  int(20);
+  dcl-s x0  int(10);
+  dcl-s y0  int(10);
+  dcl-s x1  int(10);
+  dcl-s y1  int(10);
+  dcl-s f   int(20);
+  dcl-s k   int(20);
+  dcl-s o   int(20);
+  dcl-s q   int(10);
+  dcl-s w   uns(20);
+  dcl-s falta uns(20);
+  nx = %div(ancho + MR_CUAD - 1 : MR_CUAD);
   dow *on;
-    f0 = mrCoge(1 : MR_FILAS);
-    if f0 >= mrFil - 1;
+    n = mrCoge(1 : 1);
+    if n >= nx * %div(alto + MR_CUAD - 1 : MR_CUAD);
       leave;
     endif;
-    for f = f0 to %min(f0 + MR_FILAS : mrFil - 1);
-      mrFila(f : p2 : p2 + tam * 8 : p2 + tam * 16 : p2 + tam * 20);
-      if f > f0;
-        pY1 = p1 + tam * 8;
-        pY2 = p2 + tam * 8;
-        pI1 = p1 + tam * 16;
-        pI2 = p2 + tam * 16;
-        pJ1 = p1 + tam * 20;
-        pJ2 = p2 + tam * 20;
-        // si los cuatro vertices caen entre los mismos centros, la celda no pinta nada
-        n = 0;
-        for i = 1 to col - 1;
-          a = %bitor(%bitor(%bitxor(i1(i) : i1(i + 1)) : %bitxor(i1(i) : i2(i))) : %bitxor(i1(i) : i2(i + 1)));
-          b = %bitor(%bitor(%bitxor(j1(i) : j1(i + 1)) : %bitxor(j1(i) : j2(i))) : %bitxor(j1(i) : j2(i + 1)));
-          lis(n + 1) = i;
-          n += %si(a <> 0 : %si(b <> 0 : 1 : 0) : 0);
-        endfor;
-        num = f - 1;
-        num = num * (mrCol - 1);
-        for k = 1 to n;
-          i = lis(k);
-          mrTriangulo(x1(i) : y1(i) : x1(i + 1) : y1(i + 1) : x2(i) : y2(i) :
-                      %min(j1(i) : %min(j1(i + 1) : j2(i))) : %max(j1(i) : %max(j1(i + 1) : j2(i))) :
-                      pM : (num + i) * 2 - 1);
-          mrTriangulo(x1(i + 1) : y1(i + 1) : x2(i + 1) : y2(i + 1) : x2(i) : y2(i) :
-                      %min(j1(i + 1) : %min(j2(i + 1) : j2(i))) : %max(j1(i + 1) : %max(j2(i + 1) : j2(i))) :
-                      pM : (num + i) * 2);
-        endfor;
-      endif;
-      pT = p1;
-      p1 = p2;
-      p2 = pT;
+    x0 = %int(%rem(n : nx)) * MR_CUAD;
+    y0 = %int(%div(n : nx)) * MR_CUAD;
+    x1 = %min(x0 + MR_CUAD : ancho);
+    y1 = %min(y0 + MR_CUAD : alto);
+    todo = mrBits(x0 : x1 : x0);
+    for q = 1 to MR_CUAD;
+      l(q) = 0;
+      nue(q) = 0;
     endfor;
+    for q = 1 to MR_CUAD * MR_CUAD;
+      m(q) = 0;
+    endfor;
+    falta = 1;
+    for f = mrPF - 1 downto 0;
+      o = (mrPF * mrPC + f) * 4;
+      if caj(o + 1) >= x1 or caj(o + 2) >= y1 or caj(o + 3) <= x0 or caj(o + 4) <= y0;
+        iter;
+      endif;
+      for k = mrPC - 1 downto 0;
+        o = (f * mrPC + k) * 4;
+        if caj(o + 1) >= x1 or caj(o + 2) >= y1 or caj(o + 3) <= x0 or caj(o + 4) <= y0;
+          iter;
+        endif;
+        w = mrBits(caj(o + 1) : caj(o + 3) : x0);
+        falta = 0;
+        for q = %max(caj(o + 2) : y0) - y0 + 1 to %min(caj(o + 4) : y1) - y0;
+          falta = %bitor(falta : %bitand(w : %bitnot(l(q))));
+        endfor;
+        if falta <> 0;
+          mrParche(f : k : x0 : y0 : y1 : %addr(m) : %addr(l) : %addr(nue));
+        endif;
+      endfor;
+      falta = 0;                         // esta lleno?
+      for q = 1 to y1 - y0;
+        l(q) = %bitor(l(q) : nue(q));
+        falta = %bitor(falta : %bitand(todo : %bitnot(l(q))));
+      endfor;
+      if falta = 0;
+        leave;
+      endif;
+    endfor;
+    mrColores(%addr(m) : x0 : y0 : x1 : y1);
   enddo;
-  libera(pV);
   return *null;
 end-proc;
 
@@ -267,72 +440,61 @@ dcl-proc mrVertice;
   endfor;
 end-proc;
 
-dcl-proc mrColores;          // filas de pixeles: junta lo de los hilos y calcula los colores
-  dcl-pi *n pointer;
-    arg pointer value;
+dcl-proc mrColores;          // los colores de un cuadro
+  dcl-pi *n;
+    pM pointer value;
+    x0 int(10) value;
+    y0 int(10) value;
+    x1 int(10) value;
+    y1 int(10) value;
   end-pi;
-  dcl-s pM  pointer;
-  dcl-s pZ  pointer;
-  dcl-s est int(20) dim(8) based(mrEst);
   dcl-s d   float(4) dim(1) based(mCapa);
   dcl-s tab float(8) dim(3072) based(pTabla);
-  dcl-s m   uns(10) dim(1) based(pM);
-  dcl-s z   uns(10) dim(1) based(pZ);
+  dcl-s m   uns(10) dim(4096) based(pM);
   dcl-s va  float(8) dim(5);
   dcl-s vb  float(8) dim(5);
   dcl-s vc  float(8) dim(5);
   dcl-s v   float(8) dim(3);
   dcl-s y   int(20);
   dcl-s x   int(10);
-  dcl-s h   int(10);
   dcl-s k   int(10);
   dcl-s nk  int(10) inz(3);
   dcl-s i   int(10);
   dcl-s c   int(20);
   dcl-s o   int(20);
+  dcl-s num uns(10);
   dcl-s dx  float(8);
   dcl-s dy  float(8);
   dcl-s det float(8);
-  dcl-s gx  float(8);
-  dcl-s gy  float(8);
+  dcl-s pb1 float(8);        // cuanto pesan los vertices b y c
+  dcl-s pc1 float(8);
   dcl-s q   float(8);
   if mConFn or mEsp = E_GRIS;
     nk = 1;
   endif;
-  dow *on;
-    y = mrCoge(1 : 1);
-    if y >= alto;
-      leave;
-    endif;
-    pM = mrCajas(1) + y * ancho * 4;
-    for h = 2 to %int(est(2));
-      pZ = mrCajas(h) + y * ancho * 4;
-      for x = 1 to ancho;
-        m(x) = %max(m(x) : z(x));
-      endfor;
-    endfor;
-    for x = 1 to ancho;
-      if m(x) = 0;
+  for y = y0 to y1 - 1;
+    for x = x0 to x1 - 1;
+      num = m((y - y0) * MR_CUAD + x - x0 + 1);
+      if num = 0;
         iter;
       endif;
-      c = %shr(m(x) - 1 : 1);
+      c = %shr(num - 1 : 1);
       c = c + %div(c : mrCol - 1);     // primer vertice de la celda
-      if %bitand(m(x) : 1) = 1;
+      if %bitand(num : 1) = 1;
         mrVertice(c : %addr(va) : nk);
         mrVertice(c + 1 : %addr(vb) : nk);
-        mrVertice(c + mrCol : %addr(vc) : nk);
       else;
         mrVertice(c + 1 : %addr(va) : nk);
         mrVertice(c + mrCol + 1 : %addr(vb) : nk);
-        mrVertice(c + mrCol : %addr(vc) : nk);
       endif;
+      mrVertice(c + mrCol : %addr(vc) : nk);
       det = (vb(1) - va(1)) * (vc(2) - va(2)) - (vc(1) - va(1)) * (vb(2) - va(2));
-      dx = x - 0.5 - va(1);
+      dx = x + 0.5 - va(1);
       dy = y + 0.5 - va(2);
+      pb1 = (dx * (vc(2) - va(2)) - dy * (vc(1) - va(1))) / det;
+      pc1 = (dy * (vb(1) - va(1)) - dx * (vb(2) - va(2))) / det;
       for k = 1 to nk;
-        gx = ((vb(2 + k) - va(2 + k)) * (vc(2) - va(2)) - (vc(2 + k) - va(2 + k)) * (vb(2) - va(2))) / det;
-        gy = ((vc(2 + k) - va(2 + k)) * (vb(1) - va(1)) - (vb(2 + k) - va(2 + k)) * (vc(1) - va(1))) / det;
-        v(k) = entre(va(2 + k) + gx * dx + gy * dy : 0 : 1);
+        v(k) = entre(va(2 + k) + pb1 * (vb(2 + k) - va(2 + k)) + pc1 * (vc(2 + k) - va(2 + k)) : 0 : 1);
       endfor;
       if mConFn;
         q = v(1) * 1023;
@@ -345,14 +507,13 @@ dcl-proc mrColores;          // filas de pixeles: junta lo de los hilos y calcul
         v(2) = v(1);
         v(3) = v(1);
       endif;
-      o = (y * ancho + x - 1) * 4;
+      o = (y * ancho + x) * 4;
       d(o + 1) = v(1);
       d(o + 2) = v(2);
       d(o + 3) = v(3);
       d(o + 4) = 1;
     endfor;
-  enddo;
-  return *null;
+  endfor;
 end-proc;
 
 // Dibuja en mCapa la reticula de «datos», si es grande y de coordenadas de 16 bits y colores RGB, grises o de funcion.
@@ -364,7 +525,6 @@ dcl-proc mallaHilos;
     col   int(20) value;
   end-pi;
   dcl-s est int(20) dim(8) based(mrEst);
-  dcl-s i   int(10);
   dcl-s n   int(10);
   dcl-s ex  float(8);
   dcl-s ey  float(8);
@@ -393,19 +553,22 @@ dcl-proc mallaHilos;
     return *off;
   endif;
   cierreInicia(%addr(mrCierre) : *null);
-  n = %max(1 : %min(numHilos : 64));
-  ex = ancho;
-  n = %max(1 : %min(n : %int(268435456 / (ex * alto))));    // 1 GB de numeros, como mucho
-  enHilos(%paddr(mrPeon) : n : mrEst);
-  bien = est(3) = 0 and est(1) >= mrFil - 1;
+  mrPF = %div(mrFil - 1 + MR_LADO - 1 : MR_LADO);
+  mrPC = %div(col - 1 + MR_LADO - 1 : MR_LADO);
+  mrCajas = reserva((mrPC + 1) * mrPF * 16);
+  bien = mrCajas <> *null;
+  if bien;
+    n = %max(1 : %min(numHilos : 64));
+    enHilos(%paddr(mrMide) : n : mrEst);
+    bien = est(1) >= mrPF;
+  endif;
   if bien;
     est(1) = 0;
-    enHilos(%paddr(mrColores) : n : mrEst);
-    bien = est(1) >= alto;
+    enHilos(%paddr(mrPeon) : n : mrEst);
+    n = %div(ancho + MR_CUAD - 1 : MR_CUAD) * %div(alto + MR_CUAD - 1 : MR_CUAD);
+    bien = est(1) >= n;
   endif;
-  for i = 1 to %int(est(2));
-    libera(mrCajas(i));
-  endfor;
+  libera(mrCajas);
   libera(mrEst);
   mrEst = *null;
   return bien;

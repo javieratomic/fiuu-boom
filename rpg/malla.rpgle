@@ -510,6 +510,6 @@ dcl-proc mallaCapa;
   else;
     mParches(tipo = 7);
   endif;
-  libera(datos);
+  liberaLuego(datos : tam);
   return mCapa;
 end-proc;
