@@ -1,0 +1,102 @@
+# Todos los monstruos en Linux ARM64, contra otros lectores de la arena. Cada monstruo va en su propia maquina y dentro de
+# ella todo se mide en serie. Se lanza a mano; "ramas" dice que version de Fiuu-Boom dibuja cada monstruo.
+name: Monstruos en Linux ARM
+on:
+  workflow_dispatch:
+    inputs:
+      ramas:
+        description: 'JSON {"monstruo": "referencia de git"}; el que no este se mide con la version de este commit'
+        default: '{}'
+      semilla:
+        description: 'semilla de los PDF (vacio: al azar)'
+        default: ''
+      pasadas:
+        description: "pasadas de cada lector"
+        default: '3'
+permissions:
+  contents: read
+env:
+  ARENA: ${{ github.workspace }}/pdf-arena
+  ARENA_COMMIT: 2652262a6cd9d063755f10cac490fb940df8d509
+jobs:
+  rivales:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    outputs:
+      semilla: ${{ steps.semilla.outputs.semilla }}
+    steps:
+      - id: semilla
+        env:
+          PEDIDA: ${{ inputs.semilla }}
+        run: echo "semilla=$(python3 -c 'import os, secrets; print(int(os.environ["PEDIDA"] or secrets.randbelow(10**9)))')" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v5
+        with: { go-version: stable, cache: false }
+      - name: Clonar la arena
+        run: git clone -q https://github.com/devruso-php-caca/pdf-arena "$ARENA" && git -C "$ARENA" checkout -q "$ARENA_COMMIT"
+      # Con las recetas y versiones de la arena (compilar() en medir/arena.py). Si uno no compila, se mide el resto.
+      - name: Compilar
+        run: |
+          mkdir -p bin registros
+          for r in kriptapdf zigzagpdf parrocha; do
+            ( cmake -S "$ARENA/medir/adaptadores/$r" -B "obra/$r" -DCMAKE_BUILD_TYPE=Release -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$PWD/bin" &&
+              cmake --build "obra/$r" --parallel ) > "registros/$r.txt" 2>&1 || { echo "::warning::$r no compila"; tail -30 "registros/$r.txt"; }
+          done
+          ( git clone -q --depth 1 --branch "$(sed -n "s/^GOPDF_TAG = '\(.*\)'/\1/p" "$ARENA/medir/arena.py")" https://github.com/antooro/goPDF.git obra/gopdf &&
+            cd obra/gopdf && CGO_ENABLED=0 go build -trimpath -o ../../bin/gopdf ./cmd/gopdf ) || echo "::warning::goPDF no compila"
+          command -v cargo || { curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal > /dev/null; export PATH="$HOME/.cargo/bin:$PATH"; }
+          ( cargo install -q --git https://github.com/kudedev/centollo-pdf.git --rev "$(sed -n "s/^CENTOLLO_COMMIT = '\(.*\)'/\1/p" "$ARENA/medir/arena.py")" \
+              --locked --force --root obra/centollo --bin centollo-arena centollo-pdf && cp obra/centollo/bin/centollo-arena bin/centollo ) || echo "::warning::Centollo no compila"
+          ( git clone -q https://github.com/albumon/colibri-pdf.git obra/colibri &&
+            git -C obra/colibri checkout -q "$(sed -n "s/^COLIBRI_COMMIT = '\(.*\)'/\1/p" "$ARENA/medir/arena.py")" &&
+            CARGO_TARGET_DIR="$PWD/obra/colibri-target" cargo build -q --release --locked --manifest-path obra/colibri/engine/Cargo.toml --bin colibri-arena &&
+            cp obra/colibri-target/release/colibri-arena bin/colibri ) || echo "::warning::Colibri no compila"
+          ls -la bin
+          tar cf rivales.tar bin
+      - uses: actions/upload-artifact@v4
+        with: { name: rivales, path: rivales.tar }
+  medir:
+    needs: rivales
+    strategy:
+      fail-fast: false
+      matrix:
+        monstruo: [fractal, gigapixel, abismo, malla, infinito, babel, oraculo, firmamento, enigma, guiones, ovillo, cebolla, helipuerto]
+    name: ${{ matrix.monstruo }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - run: sudo apt-get -q install -y fonts-liberation php-cli > /dev/null
+      - run: pip install -q numpy
+      - run: lscpu | grep -E "Model name|^CPU\(s\)"; free -g | head -2; df -h . | tail -1
+      - name: Clonar la arena
+        run: git clone -q https://github.com/devruso-php-caca/pdf-arena "$ARENA" && git -C "$ARENA" checkout -q "$ARENA_COMMIT"
+      - name: Compilar Fiuu-Boom
+        env:
+          RAMA: ${{ fromJSON(inputs.ramas)[matrix.monstruo] }}
+        run: |
+          mkdir -p ../version
+          if [ -n "$RAMA" ]; then git fetch -q --depth 1 origin "$RAMA"; git archive FETCH_HEAD | tar x -C ../version; echo "version: $RAMA $(git rev-parse --short FETCH_HEAD)"
+          else git archive HEAD | tar x -C ../version; echo "version: $(git rev-parse --short HEAD)"; fi
+          sh ../version/compila.sh
+      - uses: actions/download-artifact@v4
+        with: { name: rivales }
+      - name: Medir
+        shell: bash
+        run: |
+          tar xf rivales.tar
+          set -- "Fiuu-Boom=../version/bin/fiuuboom"
+          for r in KriptaPDF ZigZagPdf parrocha Colibri Centollo goPDF; do
+            f="bin/$(echo $r | tr A-Z a-z)"
+            [ -x "$f" ] && set -- "$@" "$r=$f"
+          done
+          set -- "$@" "Churro=php -d memory_limit=-1 -d opcache.enable_cli=1 -d opcache.jit=tracing -d opcache.jit_buffer_size=128M $ARENA/medir/adaptadores/churro/churro.php"
+          python comparar.py ${{ matrix.monstruo }} ${{ needs.rivales.outputs.semilla }} ${{ inputs.pasadas }} "$@" | tee medida.txt
+          test "${PIPESTATUS[0]}" = 0
+          sed -n '/^### /,$p' medida.txt | tee -a "$GITHUB_STEP_SUMMARY" > tabla.md
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: monstruo-${{ matrix.monstruo }}
+          path: medida.txt
