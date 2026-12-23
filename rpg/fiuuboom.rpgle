@@ -11,6 +11,8 @@ ctl-opt main(main);
 /copy cifra.rpgle
 /copy tablas.rpgle
 /copy codecs.rpgle
+/copy filas.rpgle
+/copy jpeg.rpgle
 /copy ps.rpgle
 /copy bucle.rpgle
 /copy operadores.rpgle
@@ -18,12 +20,16 @@ ctl-opt main(main);
 /copy raster.rpgle
 /copy recortes.rpgle
 /copy guiones.rpgle
+/copy pinta.rpgle
+/copy tintas.rpgle
 /copy color.rpgle
 /copy sombra.rpgle
 /copy malla.rpgle
 /copy imagen.rpgle
+/copy imagenes.rpgle
 /copy nombres.rpgle
 /copy fuentes.rpgle
+/copy letras.rpgle
 /copy texto.rpgle
 /copy masa.rpgle
 /copy reparto.rpgle

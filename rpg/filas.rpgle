@@ -1,0 +1,84 @@
+**FREE
+// Fiuu-Boom: trabajos de imagen por filas, repartidos entre hilos. Los hilos solo leen lo que deja
+// quien los llama y cada uno escribe sus filas.
+
+dcl-c FI_COSENO 1;           // transformada inversa de un componente de JPEG, por filas de bloques
+dcl-c FI_COLOR  2;           // juntar los componentes de un JPEG
+dcl-c FI_CMYK   3;           // imagen CMYK de 8 bits a RGB
+dcl-c FI_HILOS  8;
+
+dcl-s fiCual   int(10);
+dcl-s fiCierre int(20) dim(16);
+dcl-s fiSig    int(20);      // siguiente fila sin repartir
+dcl-s fiFin    int(20);
+dcl-s fiGrano  int(20);
+dcl-s fiMal    ind;          // a algun hilo le ha faltado memoria
+dcl-s fiDatos  pointer;      // y lo que necesita cada trabajo
+dcl-s fiA      pointer;
+dcl-s fiB      pointer;
+dcl-s fiFila   int(20);
+dcl-s fiComp   int(10);
+dcl-s fiCambia ind;
+
+// Hace las filas [0, n); pesa: cuentas que cuesta todo, para no crear hilos por poca cosa
+dcl-proc fiReparte;
+  dcl-pi *n ind;
+    cual  int(10) value;
+    n     int(20) value;
+    grano int(20) value;
+    pesa  int(20) value;
+  end-pi;
+  dcl-s ids  int(20) dim(FI_HILOS);
+  dcl-s hay  int(10) inz(0);
+  dcl-s i    int(10);
+  dcl-s cuantos int(10);
+  fiCual = cual;
+  fiSig = 0;
+  fiFin = n;
+  fiGrano = grano;
+  fiMal = *off;
+  cierreInicia(%addr(fiCierre) : *null);
+  cuantos = %int(%min(%min(numHilos : FI_HILOS) : %div(pesa : 250000) + 1)) - 1;
+  for i = 1 to cuantos;
+    if hiloCrear(%addr(ids(i)) : *null : %paddr(fiObrero) : *null) <> 0;
+      leave;
+    endif;
+    hay += 1;
+  endfor;
+  fiObrero(*null);
+  for i = 1 to hay;
+    hiloEsperar(ids(i) : *null);
+  endfor;
+  return not fiMal;
+end-proc;
+
+dcl-proc fiObrero;
+  dcl-pi *n pointer;
+    arg pointer value;
+  end-pi;
+  dcl-s y0 int(20);
+  dcl-s y1 int(20);
+  dcl-s y  int(20);
+  dow *on;
+    cierreEcha(%addr(fiCierre));
+    y0 = fiSig;
+    fiSig += fiGrano;
+    cierreQuita(%addr(fiCierre));
+    if y0 >= fiFin;
+      return *null;
+    endif;
+    y1 = %min(y0 + fiGrano : fiFin);
+    if fiCual = FI_COSENO;
+      jFilasCoseno(fiComp : y0 : y1);
+    elseif fiCual = FI_COLOR;
+      if not jFilasColor(y0 : y1 : fiCambia);
+        fiMal = *on;
+      endif;
+    else;
+      for y = y0 to y1 - 1;
+        cmykFila(fiDatos + y * fiFila : fiA : fiB : pImRgb + y * imW * 3 : imW);
+      endfor;
+    endif;
+  enddo;
+  return *null;
+end-proc;
