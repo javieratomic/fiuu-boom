@@ -3194,6 +3194,7 @@ dcl-proc meJuntan;
     if y >= alto;
       leave;
     endif;
+    liVale(pCapa : %int(y) : 0 : ancho);
     pD = pCapa + y * ancho * 16;
     for k = 1 to meN;
       if meAb(k);

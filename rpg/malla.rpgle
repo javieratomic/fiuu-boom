@@ -65,7 +65,6 @@ dcl-proc mColor;             // r g b, o el parametro de la funcion entre 0 y 1
   dcl-s c float(8) dim(3) based(pC);
   dcl-s t float(8) dim(1) based(pMcol);
   dcl-s v float(8) dim(MAXCOMP);
-  dcl-s i int(10);
   dcl-s k int(10);
   if mConFn;
     c(1) = 0;
@@ -89,14 +88,18 @@ dcl-proc mColor;             // r g b, o el parametro de la funcion entre 0 y 1
     endfor;
     return;
   endif;
+  if colorVisto(mEsp : %addr(v) : mComp : pC);
+    return;
+  endif;
   for k = 1 to mComp;
-    for i = 1 to TANDA;
-      t((k - 1) * TANDA + i) = v(k);
-    endfor;
+    t((k - 1) * TANDA + 1) = v(k);
   endfor;
+  lote = 1;                          // un solo color
   if aRgb(mEsp : pMcol : pMcol + MAXCOMP * BYTESV : 0);
     copiaColor(pMcol + MAXCOMP * BYTESV : pC);
+    colorApunta(mEsp : %addr(v) : mComp : pC);
   endif;
+  lote = TANDA;
 end-proc;
 
 dcl-proc mAlinea;

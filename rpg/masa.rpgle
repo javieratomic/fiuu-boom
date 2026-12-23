@@ -1291,6 +1291,7 @@ dcl-proc msComponedor;
         endfor;
       endif;
     endfor;
+    liVale(pCapa : y : 0 : ancho);
     pD = pCapa + t * 16;
     for x = 1 to ancho;
       v = a(x);
@@ -1447,6 +1448,7 @@ dcl-proc masa;
   msBuf = pBuf;
   msTam = tam;
 
+  liCaja();
   dow sigue1 and pos < tam;
     if paso > MS_TROZO and tam - pos > 2 * MS_TROZO and msReserva();
       msReparte(pos);

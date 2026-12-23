@@ -270,6 +270,25 @@ dcl-proc aplicaGs;
   endif;
 end-proc;
 
+// Luminosidad de n pixeles de una capa sobre un fondo de luminosidad lf
+dcl-proc mascaraLuz;
+  dcl-pi *n;
+    pC pointer value;
+    pM pointer value;
+    n  int(10) value;
+    lf float(4) value;
+  end-pi;
+  dcl-s c  float(4) dim(1) based(pC);
+  dcl-s m  float(4) dim(1) based(pM);
+  dcl-s i  int(20);
+  dcl-s kr float(4) inz(0.3);
+  dcl-s kg float(4) inz(0.59);
+  dcl-s kb float(4) inz(0.11);
+  for i = 0 to n - 1;
+    m(i + 1) = c(4 * i + 1) * kr + c(4 * i + 2) * kg + c(4 * i + 3) * kb + (UNO - c(4 * i + 4)) * lf;
+  endfor;
+end-proc;
+
 dcl-proc mascaraSuave;
   dcl-pi *n;
     sm       int(20) value;
@@ -279,6 +298,7 @@ dcl-proc mascaraSuave;
   dcl-s pM    pointer;
   dcl-s mas   float(4) dim(1) based(pM);
   dcl-s capa  pointer;
+  dcl-s c     float(4) dim(1) based(capa);
   dcl-s antes pointer;
   dcl-s koAnt ind;
   dcl-s ocAnt int(10);
@@ -294,13 +314,18 @@ dcl-proc mascaraSuave;
   dcl-s hecha ind inz(*off);
   dcl-s caja  float(8) dim(4);
   dcl-s m     float(8) dim(6);
+  dcl-s lf    float(4);          // luminosidad del fondo
+  dcl-s y     int(10);
+  dcl-s vis   int(10) dim(4);    // parte que se ve
+  dcl-s den   int(10) dim(4);    // y dentro de ella, la de la /BBox
   dcl-s pT    pointer;
   dcl-s t     float(8) dim(1) based(pT);
+  capa = *null;
   form = dato(sm : '/G');
   luzM = esNombre(dato(sm : '/S') : '/Luminosity');
   n = ancho;
   n = n * alto;
-  pM = reserva(n * 4);
+  pM = reservaCeros(n : 4);
   if pM = *null or prof > 15;
     falla('mascara suave no soportada');
     return;
@@ -310,7 +335,13 @@ dcl-proc mascaraSuave;
   ocAnt = oculto;
   oculto = 0;
   capaKo = *off;
+  for k = 1 to 4;                // el recorte de este nivel solo puede encoger: fuera no se mira nunca
+    vis(k) = %int(g(G_REC + k));
+  endfor;
   if apilaLimpio(*off);
+    for k = 1 to 4;
+      g(G_REC + k) = vis(k);
+    endfor;
     if luzM and dato(sm : '/BC') >= 0;
       esp = espacio(dato(dato(form : '/Group') : '/CS') : recursos);
       k = numeros(dato(sm : '/BC') : %addr(comp) : MAXCOMP);
@@ -347,14 +378,41 @@ dcl-proc mascaraSuave;
         pCapa = capa;
         interpretaForm(form : recursos : prof + 1);
         pCapa = antes;
-        mascaraDe(capa : pM : luzM : %addr(fondo));
-        libera(capa);
       endif;
     endif;
     desapila();
   endif;
   capaKo = koAnt;
   oculto = ocAnt;
+  den(1) = vis(1);                 // fuera de la /BBox, la mascara vale lo mismo en todas partes
+  den(2) = vis(2);
+  den(3) = vis(3);
+  den(4) = vis(4);
+  if not hecha and apila();
+    encogeForm(form);
+    for k = 1 to 4;
+      den(k) = %int(g(G_REC + k));
+    endfor;
+    desapila();
+  endif;
+  lf = 0;
+  if luzM;
+    lf = 0.3 * fondo(1) + 0.59 * fondo(2) + 0.11 * fondo(3);
+  endif;
+  if capa <> *null and pError = *null;
+    for y = den(2) to den(4) - 1;
+      n = y;
+      n = n * ancho;
+      if luzM;
+        mascaraLuz(capa + (n + den(1)) * 16 : pM + (n + den(1)) * 4 : den(3) - den(1) : lf);
+      else;
+        for i = n + den(1) + 1 to n + den(3);
+          mas(i) = c(4 * i);
+        endfor;
+      endif;
+    endfor;
+  endif;
+  libera(capa);
   tr = dato(sm : '/TR');
   if tr >= 0 and not esNombre(tr : '/Identity') and pError = *null;
     pT = reserva((1 + MAXCOMP) * BYTESV);
@@ -362,11 +420,32 @@ dcl-proc mascaraSuave;
       t(i) = (i - 1) / 1023.0;
     endfor;
     if fnEvalua(tr : pT : pT + BYTESV : 0) >= 1;
-      for i = 1 to n;
-        mas(i) = entre(t(TANDA + %int(entre(mas(i) : 0 : 1) * 1023 + 0.5) + 1) : 0 : 1);
+      for y = den(2) to den(4) - 1;
+        n = y;
+        n = n * ancho;
+        for i = n + den(1) + 1 to n + den(3);
+          mas(i) = entre(t(TANDA + %int(entre(mas(i) : 0 : 1) * 1023 + 0.5) + 1) : 0 : 1);
+        endfor;
       endfor;
+      lf = entre(t(TANDA + %int(entre(lf : 0 : 1) * 1023 + 0.5) + 1) : 0 : 1);
     endif;
     libera(pT);
+  endif;
+  if lf <> 0;                      // y si es cero, ya lo es
+    for y = vis(2) to vis(4) - 1;
+      n = y;
+      n = n * ancho;
+      k = vis(3);
+      if y >= den(2) and y < den(4);
+        k = den(1);
+        for i = n + den(3) + 1 to n + vis(3);
+          mas(i) = lf;
+        endfor;
+      endif;
+      for i = n + vis(1) + 1 to n + k;
+        mas(i) = lf;
+      endfor;
+    endfor;
   endif;
   pSuave(nivel) = pM;
   suaveMio(nivel) = *on;
@@ -845,9 +924,36 @@ dcl-proc formulario;
   capaKo = koAnt;
   fuente = F_CAPA;
   pFuCapa = capa;
-  fuAlfa = g(G_RELL + C_ALFA);
-  pintaTodo();
+  if apila();
+    encogeForm(xo);
+    fuAlfa = g(G_RELL + C_ALFA);
+    pintaTodo();
+    desapila();
+  endif;
   quitaFuente();
+end-proc;
+
+// Deja el recorte rectangular en lo que ocupa la /BBox de un formulario: fuera, su capa esta vacia
+dcl-proc encogeForm;
+  dcl-pi *n;
+    xo int(20) value;
+  end-pi;
+  dcl-s m    float(8) dim(6);
+  dcl-s caja float(8) dim(4);
+  if numeros(dato(xo : '/BBox') : %addr(caja) : 4) <> 4;
+    return;
+  endif;
+  if numeros(dato(xo : '/Matrix') : %addr(m) : 6) = 6;
+    multiplica(%addr(m) : %addr(g) : %addr(g));
+  endif;
+  nCam = 0;
+  rectangulo(caja(1) : caja(2) : caja(3) - caja(1) : caja(4) - caja(2));
+  aristasRelleno();                // de paso, deja su extension en pixeles
+  nCam = 0;
+  if ariX1 >= ariX0;
+    encoge(entre(cSuelo(ariX0) : 0 : ancho) : entre(cSuelo(ariY0) : 0 : alto) :
+           entre(cTecho(ariX1) : 0 : ancho) : entre(cTecho(ariY1) : 0 : alto));
+  endif;
 end-proc;
 
 // ------------------------------------------------------------------ interprete de contenido
@@ -1438,8 +1544,6 @@ dcl-proc leeContenido;
   return todo;
 end-proc;
 
-dcl-s pLienzo pointer;       // la capa de la pagina
-dcl-s nLienzo int(20);       // pixeles que caben
 
 // Dibuja la pagina en pImagen (la reserva). *off si hay error.
 dcl-proc dibuja;
@@ -1567,15 +1671,7 @@ dcl-proc dibuja;
   pImagen = reserva(tam * 3);
   vaciaTexturas();
   vaciaLosas();
-  if tam > nLienzo;
-    libera(pLienzo);
-    pLienzo = reserva(tam * 16);   // se pinta entera de blanco
-    nLienzo = tam;
-    if pLienzo = *null;
-      nLienzo = 0;
-    endif;
-  endif;
-  pCapa = pLienzo;
+  pCapa = liNueva();
   libera(pCob);
   libera(pFila);
   pCob = reservaCeros(ancho + 2 : 4);
@@ -1584,7 +1680,6 @@ dcl-proc dibuja;
     falla('no hay memoria para la imagen');
     return *off;
   endif;
-  obra(OB_BLANCO : 0 : alto : ancho : 16);
   datos = leeContenido(dato(pgPos : '/Contents') : x);
   if datos <> *null;
     contenido(datos : x : pgRecursos : 0);
@@ -1600,6 +1695,7 @@ dcl-proc dibuja;
     desapila();
   enddo;
   desapila();
-  pCapa = *null;                 // el lienzo y lo guardado se quedan para la siguiente, o hasta salir
+  liAcaba();
+  pCapa = *null;
   return pError = *null;
 end-proc;

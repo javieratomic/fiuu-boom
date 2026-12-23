@@ -42,6 +42,7 @@ el RPG de IBM i:
 | `rpg/grupos.rpgle` | Grupos de transparencia repetidos: cada uno se dibuja una vez por tamaño y se coloca con su matriz |
 | `rpg/capas.rpgle`, `rpg/reparto.rpgle` | Capas, sombreados y máscaras enteros, por filas entre hilos |
 | `rpg/grafico.rpgle` | Estado gráfico, caminos, trazos, rasterizador, recortes y modos de fusión |
+| `rpg/lienzo.rpgle` | La capa de la página, que se blanquea según se pinta, y su paso a bytes |
 | `rpg/pinta.rpgle` | Composición rápida de una fila en los casos corrientes |
 | `rpg/color.rpgle` | Funciones de tipo 0, 2 y 3, y espacios de color |
 | `rpg/tintas.rpgle` | CMYK a pantalla y los últimos colores puestos |

@@ -570,6 +570,7 @@ dcl-proc franjaCompon;
   r = frTinta(3 * i - 2);
   g1 = frTinta(3 * i - 1);
   b = frTinta(3 * i);
+  liVale(frCapa : %int(y) : cA : cB);
   pD = frCapa + (y * ancho + cA) * 16;
   for x = cA + 1 to cB;
     f = %min(%max(a(x) : 0) : 1);

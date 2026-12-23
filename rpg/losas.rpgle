@@ -225,6 +225,7 @@ dcl-proc losaEncima;
     return;
   endif;
   for y = y0 to y1 - 1;
+    liVale(pCapa : y : x0 : x1);
     copia(p + (y - y0) * w * 16 : pCapa + (aEnt64(y) * ancho + x0) * 16 : w * 16);
   endfor;
   dibujaLosa(p : %int(w) : y1 - y0 : tx - x0 : ty - y0);
@@ -262,6 +263,7 @@ dcl-proc ponLosa;                // en la capa, con su esquina en (x, y) y dentr
   a = %max(x : r(1));
   z = %min(x + w : r(3));
   for i = %max(y : r(2)) to %min(y + h : r(4)) - 1;
+    liVale(pCapa : i : a : z);
     pO = p + (aEnt64(i - y) * w + a - x) * 16;
     pD = pCapa + (aEnt64(i) * ancho + a) * 16;
     if pTinte = *null;

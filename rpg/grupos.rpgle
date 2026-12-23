@@ -575,6 +575,7 @@ dcl-proc colocaFila;
     s(4 * i - 1) = r3;
     s(4 * i) = r4;
   endfor;
+  liVale(pCapa : y : plX0 : plX1);
   fundeFila(pCapa + o * 16 : pF : n : plModo);
 end-proc;
 

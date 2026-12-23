@@ -27,6 +27,7 @@ ctl-opt main(main);
 /copy raster.rpgle
 /copy recortes.rpgle
 /copy guiones.rpgle
+/copy lienzo.rpgle
 /copy pinta.rpgle
 /copy tintas.rpgle
 /copy color.rpgle

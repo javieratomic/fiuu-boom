@@ -27,6 +27,7 @@ dcl-s pG       pointer;
 dcl-s g        float(8) dim(NE) based(pG);
 dcl-s pRecorte pointer dim(MAXESTADO);      // mascara de recorte (uns(3) por pixel) o *null
 dcl-s esMio    ind dim(MAXESTADO);          // la creo este nivel: la puede cambiar y la libera
+dcl-s tamMio   int(20) dim(MAXESTADO);      // bytes de esa mascara, para poder reutilizarla
 dcl-s pSuave   pointer dim(MAXESTADO);      // mascara suave (float(4) por pixel) o *null
 dcl-s suaveMio ind dim(MAXESTADO);
 
@@ -55,7 +56,8 @@ end-proc;
 
 dcl-proc desapila;
   if esMio(nivel);
-    libera(pRecorte(nivel));
+    recorteSuelta(pRecorte(nivel) : tamMio(nivel));
+    tamMio(nivel) = 0;
   endif;
   if suaveMio(nivel);
     libera(pSuave(nivel));
@@ -775,6 +777,44 @@ dcl-proc esCaja;
   return nAri = 2 and a(1) = a(3) and a(6) = a(8) and a(2) = a(7) and a(4) = a(9) and a(5) <> a(10);
 end-proc;
 
+// Las mascaras de recorte que se sueltan se quedan para la siguiente: pedir y devolver una a cada recorte
+// hacia que el sistema la estrenase a cada vez
+dcl-c MAXSUELTAS 4;
+dcl-s pSueltas pointer dim(MAXSUELTAS);
+dcl-s nSueltas int(10);
+dcl-s tamSuelta int(20);     // todas miden esto
+
+dcl-proc recortePide;
+  dcl-pi *n pointer;
+    n int(20) value;
+  end-pi;
+  if n <> tamSuelta;         // otro tamano de pagina
+    dow nSueltas > 0;
+      libera(pSueltas(nSueltas));
+      nSueltas -= 1;
+    enddo;
+    tamSuelta = n;
+  endif;
+  if nSueltas > 0;
+    nSueltas -= 1;
+    return pSueltas(nSueltas + 1);
+  endif;
+  return reserva(n);
+end-proc;
+
+dcl-proc recorteSuelta;
+  dcl-pi *n;
+    p pointer value;
+    n int(20) value;
+  end-pi;
+  if nSueltas >= MAXSUELTAS or n <> tamSuelta;
+    libera(p);
+    return;
+  endif;
+  nSueltas += 1;
+  pSueltas(nSueltas) = p;
+end-proc;
+
 // Interseca el recorte con las aristas que hay
 dcl-proc recorta;
   dcl-pi *n;
@@ -806,13 +846,15 @@ dcl-proc recorta;
   pReDe = pRecorte(nivel);
   if not esMio(nivel);
     n = ancho;
-    p = reserva(n * alto);        // solo se escribe lo que cae en el recorte rectangular
+    n = n * alto;
+    p = recortePide(n);           // solo se escribe lo que cae en el recorte rectangular
     if p = *null;
       falla('no hay memoria para un recorte');
       return;
     endif;
     pRecorte(nivel) = p;
     esMio(nivel) = *on;
+    tamMio(nivel) = n;
   endif;
   encoge(cSuelo(x0) : cSuelo(y0) : cTecho(x1) : cTecho(y1));
   rasteriza(parImpar : 2);
@@ -1104,7 +1146,10 @@ dcl-proc pintaFila;
     return;
   endif;
   if (fuente = F_CAPA or fuente = F_TESELAS) and not capaKo;
-    filaDeCapa(y : a : z);
+    filaDeCapa(y : a : z);         // blanquea quien pinta la fila
+    return;
+  endif;
+  if not liPrepara(y : a : z);
     return;
   endif;
   t = y;

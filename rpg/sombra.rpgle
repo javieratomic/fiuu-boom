@@ -520,6 +520,7 @@ dcl-proc sombraHilos;
   if nRondas < 8;
     blAnaliza(2);
   endif;
+  liCaja();
   sigTanda = 0;
   numPix = ancho;
   numPix *= alto;
