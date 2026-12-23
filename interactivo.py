@@ -84,6 +84,7 @@ def main():
     arena.semilla_de_ruta = lambda r: semilla
     generar.lado_ronda = lambda s: lado
     arena._generar = lambda: generar
+    arena.maquina = lambda: ""                   # pregunta a macOS
     if os.environ.get("SIN_ABISMO"):
         it.SUBPRUEBAS.pop("gigante")
     regs = {n: [] for n in lectores}
