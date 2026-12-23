@@ -1,4 +1,4 @@
-"""Pruebas de Fiuu-Boom: python pruebas.py semillas|funciones|forma|roto [SEMILLA]
+"""Pruebas de Fiuu-Boom: python pruebas.py semillas|funciones|forma|recortes|roto [SEMILLA]
 
 Necesitan numpy y un clon de https://github.com/devruso-php-caca/pdf-arena en la carpeta ARENA (variable de entorno;
 por defecto, ./pdf-arena), de donde salen el generador y las respuestas calculadas.
@@ -364,6 +364,96 @@ def prueba_forma(_):
     da_error("pila enorme", pdf("{" + " 1" * 300 + "}"))
     da_error("vacío", b"")
     da_error("no es PDF", b"hola" * 500)
+    return n, mal, 0
+
+
+def dentro(q, L, S, par):
+    """Qué muestras (S x S por píxel, página de L x L) caen dentro del polígono q (en píxeles, con y hacia arriba)."""
+    c = (np.arange(L * S) + 0.5) / S
+    v = np.zeros((L * S, L * S + 1), int)
+    for (x0, y0), (x1, y1) in zip(q, np.roll(q, -1, 0)):
+        f = np.flatnonzero((c >= min(y0, y1)) & (c < max(y0, y1)))
+        if len(f):
+            k = np.searchsorted(c, x0 + (c[f] - y0) * (x1 - x0) / (y1 - y0))
+            np.add.at(v, (f, k), 1 if y1 > y0 else -1)
+    v = np.cumsum(v, 1)[::-1, :-1]
+    return v % 2 != 0 if par else v != 0
+
+
+def prueba_recortes(sem):
+    """Series de recortes con rellenos de página entera y otras cosas entre medias, y rellenos de miles de aristas,
+    contra una cuenta aparte por muestras."""
+    n = mal = 0
+    L = 48
+    fmt = lambda q: " ".join(f"{x:.4f} {y:.4f} {'l' if i else 'm'}" for i, (x, y) in enumerate(q)) + " h "
+    for i in range(40):
+        r = random.Random(f"recortes:{sem}:{i}")
+        denso, serie = i % 10 == 9, i % 2 == 0       # serie: solo recortes, rellenos enteros y cosas neutras
+        S = 24 if denso else 16
+        im = np.ones((L * S, L * S, 3), np.float32)
+        viva, pila, t = np.ones((L * S, L * S), bool), [], []
+
+        def poligono(fuera=0.0):
+            k = r.choice((3, 4, 8, 16, 60))
+            a, R = r.uniform(0, 7), r.uniform(20, 40)
+            m = r.choice((1, 1, 2, 3)) if k > 4 else 1     # con m > 1 se cruza a sí mismo
+            c = L / 2 + np.array([r.uniform(-4, 4), r.uniform(-4, 4)]) + fuera
+            return np.round([c + R * (r.uniform(0.7, 1) if j % 2 else 1) * np.array([np.cos(b), np.sin(b)])
+                             for j in range(k) for b in [a + j * m * 2 * math.pi / k]], 4)
+
+        def pinta(q, par, col):
+            im[viva & dentro(q, L, S, par)] = col
+        if denso:
+            q = np.round([[r.uniform(-5, L + 5), r.uniform(-5, L + 5)] for _ in range(6000)], 4)
+            q[:, 0] = q[:, 0] * 0.03 + np.round(q[:, 0] / 6) * 6
+            par = r.random() < 0.5
+            pinta(q, par, (0, 0, 0))
+            t.append(fmt(q) + ("f*" if par else "f"))
+        for _ in range(0 if denso else r.choice((5, 12, 30, 60))):
+            x = r.random() * (0.63 if serie else 1)
+            col = [r.randrange(256) / 255 for _ in range(3)]
+            rg = "%.5f %.5f %.5f rg " % tuple(col)
+            if x < 0.55:
+                q, par = poligono(), r.random() < 0.4
+                viva = viva & dentro(q, L, S, par)
+                t.append(fmt(q) + ("W* n" if par else "W n"))
+            if x < 0.6 or x > 0.97:
+                a, b = (0, L) if r.random() < 0.7 else (-7.5, L + 9)
+                pinta(np.array([[a, a], [b, a], [b, b], [a, b]], float), False, col)
+                t.append(rg + r.choice((f"{a} {a} {b - a} {b - a} re f", f"{a} {b} {b - a} {a - b} re f*",
+                                        f"{a} {a} m {b} {a} l {b} {b} l {a} {b} l h f")))
+            elif x < 0.63 and serie:
+                t.append(r.choice(("q Q", "/A BMC EMC", "1 0 0 1 0 0 cm", "/DeviceRGB cs")))
+            elif x < 0.63:
+                q = poligono(r.uniform(-9, 9))
+                pinta(q, False, col)
+                t.append(rg + fmt(q) + "f")
+            elif x < 0.7:
+                t.append(r.choice(("q Q", "/A BMC EMC", "1 0 0 1 0 0 cm", "/DeviceRGB cs")))
+            elif x < 0.8:
+                pila.append(viva)
+                t.append("q")
+            elif x < 0.9 and pila:
+                viva = pila.pop()
+                t.append("Q")
+            elif x < 0.92:
+                a, b, c, d = r.randint(0, 9), r.randint(0, 9), r.randint(35, L), r.randint(35, L)
+                viva = viva & dentro(np.array([[a, b], [c, b], [c, d], [a, d]], float), L, S, False)
+                t.append(f"{a} {b} {c - a} {d - b} re W n")
+        ruta = os.path.join(TMP, f"rec{sem}_{i}.pdf")
+        open(ruta, "wb").write(pdf("{0 0 0}", caja=f"0 0 {L} {L}", cont="\n".join(t)))
+        im = im.reshape(L, S, L, S, 3).transpose(0, 2, 1, 3, 4).reshape(L, L, S * S, 3)
+        bien = im.mean(2) * 255
+        # en los bordes, componer relleno a relleno no da lo mismo que muestra a muestra: solo cuenta lo de dentro
+        liso = (im.max(2) == im.min(2)).all(2) if not denso else np.ones((L, L), bool)
+        for exe in (EXE, UB):
+            n += 1
+            rc, sal, a = dibuja(ruta, L, exe, f"rec{sem}")
+            dif = 999 if a is None else np.abs(a - bien)[liso].mean()
+            if dif > (6 if denso else 0.6):
+                mal += 1
+                print("MAL", sem, i, os.path.basename(exe), f"{dif:.2f}", hex(rc & 0xffffffff), sal[-90:].strip())
+                open(os.path.join(AQUI, "salida", f"recortes_{sem}_{i}.pdf"), "wb").write(open(ruta, "rb").read())
     return n, mal, 0
 
 

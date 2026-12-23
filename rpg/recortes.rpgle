@@ -1,0 +1,1019 @@
+**FREE
+// Fiuu-Boom: muchos recortes seguidos en el mismo nivel de estado, con rellenos lisos que cubren todo
+// lo que dejan ver. En vez de intersecar mascaras de 8 bits (que redondean en cada paso) y repintar la
+// pagina, se guardan los recortes y se aplican por bandas de filas, repartidas entre hilos. De cada linea
+// de muestreo se lleva la lista de tramos que siguen vivos. Un relleno que lo cubre todo solo cambia el
+// color pendiente; cuando un recorte deja fuera un trozo de tramo, ese trozo se queda ya con el color
+// que tenia. Cualquier otra cosa (texto, otro relleno, un Q que cierra el nivel...) llama a reCierra, que
+// deja la capa y la mascara como si se hubiera hecho paso a paso, y se sigue por el camino general.
+
+dcl-c RE_MIN   8;                // a partir de cuantos recortes seguidos se guardan
+dcl-c RE_LOTE  4096;             // recortes por tanda
+dcl-c RE_ARI   400000;           // y aristas
+dcl-c RE_MAX   20000;            // aristas de un recorte: con mas, por el camino general
+dcl-c RE_FILAS 8;                // filas de pixeles por banda
+dcl-c RE_LIN   128;              // y lineas: RE_FILAS * SUB
+dcl-c RE_GRUPO 32;               // recortes que prepara un hilo de una vez
+
+dcl-s reEstado int(10);          // 0 nada; 1 contando (se recorta como siempre); 2 guardando
+dcl-s reNivel  int(10);
+dcl-s reTotal  int(20);
+dcl-s reCaja   float(8) dim(4);  // el recorte rectangular antes del primero
+dcl-s reHay    ind;              // hay color pendiente
+dcl-s reR      float(8);
+dcl-s reG      float(8);
+dcl-s reB      float(8);
+dcl-s pReA     pointer;          // aristas de la tanda, como en pAri
+dcl-s nReA     int(20);
+dcl-s capReA   int(20);
+dcl-s pReC     pointer;          // recortes: primera arista, cuantas, par-impar, si hay color, r, g y b
+dcl-s nReC     int(20);
+dcl-s reNBan   int(10);
+dcl-s pReBan   pointer;          // por banda: sus tramos (pointer) y sus cuentas (pointer)
+dcl-s reMal    ind;
+
+// La tanda que se esta aplicando mientras se lee la siguiente
+dcl-s reHilo   int(20);
+dcl-s reAndando ind;
+dcl-s pReWA    pointer;          // sus aristas
+dcl-s capReWA  int(20);
+dcl-s pReWC    pointer;          // y sus recortes
+dcl-s nReW     int(20);
+dcl-s pReGru   pointer;          // por grupo: indices y aristas por bandas (pointer), y lo que cabe (int(20))
+
+// Lo que ocupa la cuenta de una banda: tramos de cada linea y, detras, esto
+dcl-c RB_CAP   129;              // tramos que caben por linea
+dcl-c RB_EMPE  130;              // ya se le ha hecho sitio al color en la capa
+dcl-c RB_VIVA  131;              // queda algun tramo
+
+// ------------------------------------------------------------------ guardar
+
+// Operadores que no pintan ni miran la capa ni la mascara (o que ya avisan ellos)
+dcl-proc reNeutro;
+  dcl-pi *n ind;
+    cl int(20) value;
+  end-pi;
+  if cl = c_Qmay;
+    return nivel > reNivel;
+  endif;
+  return cl = c_l or cl = c_c or cl = c_v or cl = c_y or cl = c_m or cl = c_h or cl = c_re or cl = c_n
+    or cl = c_f or cl = c_fast or cl = c_Wmay or cl = c_Wmayast or cl = c_rg or cl = c_g or cl = c_k
+    or cl = c_cs or cl = c_sc or cl = c_scn or cl = c_CmaySmay or cl = c_SmayCmay or cl = c_SmayCmayNmay
+    or cl = c_Fmay or cl = c_q or cl = c_cm or cl = c_ri or cl = c_i or cl = c_w or cl = c_Jmay or cl = c_j
+    or cl = c_Mmay or cl = c_d or cl = c_Gmay or cl = c_RmayGmay or cl = c_Kmay
+    or cl = c_BmayMmayCmay or cl = c_BmayDmayCmay or cl = c_EmayMmayCmay or cl = c_MmayPmay or cl = c_DmayPmay;
+end-proc;
+
+// Apunta las aristas que hay como un recorte mas. Lo que cae a la derecha, encima o debajo de lo vivo sobra.
+dcl-proc reApunta;
+  dcl-pi *n ind;
+    parImpar ind value;
+  end-pi;
+  dcl-s a float(8) dim(1) based(pAri);
+  dcl-s b float(8) dim(1) based(pReA);
+  dcl-s c float(8) dim(1) based(pReC);
+  dcl-s i int(20);
+  dcl-s k int(10);
+  dcl-s p pointer;
+  dcl-s n int(20);
+  dcl-s x1 float(8);
+  dcl-s y0 float(8);
+  dcl-s y1 float(8);
+  if pReC = *null;
+    pReC = reserva(RE_LOTE * 64);
+  endif;
+  if nReA + nAri > capReA;
+    n = (nReA + nAri) * 2 + 4096;
+    p = amplia(pReA : n * 40);
+    if p <> *null;
+      pReA = p;
+      capReA = n;
+    endif;
+  endif;
+  if pReC = *null or nReA + nAri > capReA;
+    return *off;
+  endif;
+  y0 = g(G_REC + 2);
+  x1 = g(G_REC + 3);
+  y1 = g(G_REC + 4);
+  n = nReA;
+  for i = 0 to nAri - 1;
+    if a(i * 5 + 4) > y0 and a(i * 5 + 2) < y1 and (a(i * 5 + 1) < x1 or a(i * 5 + 3) < x1);
+      for k = 1 to 5;
+        b(n * 5 + k) = a(i * 5 + k);
+      endfor;
+      n += 1;
+    endif;
+  endfor;
+  c(nReC * 8 + 1) = nReA;
+  c(nReC * 8 + 2) = n - nReA;
+  c(nReC * 8 + 3) = %si(parImpar : 1 : 0);
+  c(nReC * 8 + 4) = %si(reHay : 1 : 0);
+  c(nReC * 8 + 5) = reR;
+  c(nReC * 8 + 6) = reG;
+  c(nReC * 8 + 7) = reB;
+  nReC += 1;
+  nReA = n;
+  return *on;
+end-proc;
+
+// Un recorte con las aristas que hay. *on si queda guardado; si no, hay que hacerlo como siempre.
+dcl-proc reRecorta;
+  dcl-pi *n ind;
+    parImpar ind value;
+  end-pi;
+  dcl-s i int(10);
+  if reEstado > 0 and (nivel <> reNivel or nAri > RE_MAX);
+    reCierra();
+  endif;
+  if reEstado = 0;
+    if pRecorte(nivel) <> *null or nAri = 0 or nAri > RE_MAX or esCaja() or g(G_REC + 3) <= g(G_REC + 1)
+       or g(G_REC + 4) <= g(G_REC + 2);
+      return *off;
+    endif;
+    reEstado = 1;
+    reNivel = nivel;
+    reTotal = 0;
+    reHay = *off;
+    nReA = 0;
+    nReC = 0;
+    for i = 1 to 4;
+      reCaja(i) = g(G_REC + i);
+    endfor;
+  endif;
+  if not reApunta(parImpar);
+    if reEstado = 2;
+      falla('no hay memoria para los recortes');
+    endif;
+    reEstado = 0;
+    return *off;
+  endif;
+  reTotal += 1;
+  if reEstado = 1;
+    if nReA > RE_ARI;
+      reEstado = 0;
+    endif;
+    if reTotal < RE_MIN or reEstado = 0;
+      return *off;
+    endif;
+    if not reEmpieza();
+      reEstado = 0;
+      return *off;
+    endif;
+    reEstado = 2;
+  endif;
+  encoge(cSuelo(entre(ariX0 : 0 : ancho)) : cSuelo(entre(ariY0 : 0 : alto)) :
+         cTecho(entre(ariX1 : 0 : ancho)) : cTecho(entre(ariY1 : 0 : alto)));
+  if nReA > RE_ARI or nReC >= RE_LOTE;
+    reAplica();
+  endif;
+  return *on;
+end-proc;
+
+// Un relleno o trazo del camino que hay. *on si es liso, opaco y cubre todo lo vivo: basta con apuntar el color.
+dcl-proc rePinta;
+  dcl-pi *n ind;
+    rellena int(10) value;
+    traza   ind value;
+  end-pi;
+  if nivel = reNivel and rellena > 0 and not traza and g(G_RELL + C_PAT) < 0 and g(G_RELL + C_ESP) <> E_PATRON
+     and g(G_RELL + C_ALFA) = 1 and g(G_FUSION) = 0 and not capaKo and pSuave(nivel) = *null;
+    aristasRelleno();
+    if esCaja() and ariX0 <= g(G_REC + 1) and ariX1 >= g(G_REC + 3)
+       and ariY0 <= g(G_REC + 2) and ariY1 >= g(G_REC + 4);
+      reR = g(G_RELL + 1);
+      reG = g(G_RELL + 2);
+      reB = g(G_RELL + 3);
+      reHay = reEstado = 2;
+      return reHay;
+    endif;
+  endif;
+  reCierra();
+  return *off;
+end-proc;
+
+// Una banda por cada RE_FILAS filas del recorte rectangular, viva entera
+dcl-proc reEmpieza;
+  dcl-pi *n ind;
+  end-pi;
+  dcl-s b  pointer dim(1) based(pReBan);
+  dcl-s pV pointer;
+  dcl-s v  float(8) dim(1) based(pV);
+  dcl-s pN pointer;
+  dcl-s n  int(10) dim(1) based(pN);
+  dcl-s i  int(10);
+  dcl-s k  int(10);
+  reNBan = %int(%div(%int(reCaja(4) - reCaja(2)) + RE_FILAS - 1 : RE_FILAS));
+  pReBan = reservaCeros(reNBan : 16);
+  if pReGru = *null;
+    pReGru = reservaCeros(%div(RE_LOTE : RE_GRUPO) : 32);
+  endif;
+  reMal = *off;
+  if pReBan = *null or pReGru = *null;
+    return *off;
+  endif;
+  for i = 0 to reNBan - 1;
+    b(i * 2 + 1) = reserva(RE_LIN * 4 * 16);
+    b(i * 2 + 2) = reservaCeros(RB_VIVA : 4);
+    pV = b(i * 2 + 1);
+    pN = b(i * 2 + 2);
+    if pV = *null or pN = *null;
+      reSuelta();
+      return *off;
+    endif;
+    n(RB_CAP) = 4;
+    n(RB_VIVA) = 1;
+    for k = 0 to RE_LIN - 1;
+      if i * RE_LIN + k < (reCaja(4) - reCaja(2)) * SUB;
+        n(k + 1) = 1;
+        v(k * 8 + 1) = reCaja(1);
+        v(k * 8 + 2) = reCaja(3);
+      endif;
+    endfor;
+  endfor;
+  return *on;
+end-proc;
+
+dcl-proc reSuelta;
+  dcl-s b pointer dim(1) based(pReBan);
+  dcl-s i int(10);
+  if pReBan <> *null;
+    for i = 1 to reNBan * 2;
+      libera(b(i));
+    endfor;
+  endif;
+  libera(pReBan);
+  pReBan = *null;
+end-proc;
+
+// ------------------------------------------------------------------ preparar una tanda
+// Cada recorte, partido por bandas y sin perder el orden del camino. Una arista en una banda son 32
+// bytes: x en su primera linea, avance por linea, primera linea y final (contadas en la banda) y sentido.
+dcl-proc rePrepara;
+  dcl-pi *n pointer;
+    nada pointer value;
+  end-pi;
+  dcl-s a  float(8) dim(1) based(pReWA);
+  dcl-s c  float(8) dim(1) based(pReWC);
+  dcl-s gr pointer dim(1) based(pReGru);
+  dcl-s ca int(20) dim(1) based(pReGru);
+  dcl-s pI pointer;
+  dcl-s ix int(10) dim(1) based(pI);
+  dcl-s pE pointer;
+  dcl-s e  int(10) dim(1) based(pE);
+  dcl-s t  float(8) dim(1) based(pE);
+  dcl-s pL pointer;
+  dcl-s l  int(10) dim(1) based(pL);
+  dcl-s capL int(20) inz(0);
+  dcl-s q  int(20);
+  dcl-s r  int(20);
+  dcl-s r0 int(20);
+  dcl-s r1 int(20);
+  dcl-s i  int(20);
+  dcl-s i0 int(20);
+  dcl-s n  int(20);
+  dcl-s f  int(20);
+  dcl-s s  int(20);
+  dcl-s b  int(10);
+  dcl-s k0 int(10);
+  dcl-s k1 int(10);
+  dcl-s m0 int(10);
+  dcl-s tope float(8);
+  dcl-s y0 float(8);
+  dcl-s dx float(8);
+  pL = *null;
+  tope = (reCaja(4) - reCaja(2)) * SUB;
+  dow *on;
+    q = otraTarea();
+    if q < 0;
+      leave;
+    endif;
+    r0 = q * RE_GRUPO;
+    r1 = %min(r0 + RE_GRUPO : nReW);
+    i0 = c(r0 * 8 + 1);
+    n = c((r1 - 1) * 8 + 1) + c((r1 - 1) * 8 + 2) - i0;
+    if n > capL or pL = *null;
+      capL = n * 2 + 16;
+      libera(pL);
+      pL = reserva(capL * 8);
+    endif;
+    n = (r1 - r0) * (reNBan + 2) + 1;
+    if n > ca(q * 4 + 3);
+      libera(gr(q * 4 + 1));
+      gr(q * 4 + 1) = reserva(n * 4);
+      ca(q * 4 + 3) = n;
+    endif;
+    pI = gr(q * 4 + 1);
+    if pI = *null or pL = *null;
+      ca(q * 4 + 3) = 0;
+      reMal = *on;
+      leave;
+    endif;
+    for i = 1 to n;
+      ix(i) = 0;
+    endfor;
+    // primera linea y final de cada arista, y cuantas tiene cada banda
+    s = 0;
+    for r = r0 to r1 - 1;
+      f = (r - r0) * (reNBan + 2) + 2;
+      for i = c(r * 8 + 1) - i0 to c(r * 8 + 1) + c(r * 8 + 2) - i0 - 1;
+        k0 = %int(cTecho(%max(0 : %min(tope : (a((i + i0) * 5 + 2) - reCaja(2)) * SUB - 0.5))));
+        k1 = %int(cTecho(%max(0 : %min(tope : (a((i + i0) * 5 + 4) - reCaja(2)) * SUB - 0.5))));
+        l(i * 2 + 1) = k0;
+        l(i * 2 + 2) = k1;
+        if k0 < k1;
+          for b = %shr(k0 : 7) to %shr(k1 - 1 : 7);
+            ix(f + b + 1) = ix(f + b + 1) + 1;
+            s += 1;
+          endfor;
+        endif;
+      endfor;
+    endfor;
+    if s > ca(q * 4 + 4) or gr(q * 4 + 2) = *null;
+      libera(gr(q * 4 + 2));
+      ca(q * 4 + 4) = s + %shr(s : 2);
+      gr(q * 4 + 2) = reserva(ca(q * 4 + 4) * 32 + 32);
+    endif;
+    pE = gr(q * 4 + 2);
+    if pE = *null;
+      ca(q * 4 + 4) = 0;
+      reMal = *on;
+      leave;
+    endif;
+    // ix pasa a decir donde empieza cada banda; al repartir, avanza hasta donde acaba
+    s = 0;
+    for i = 1 to (r1 - r0) * (reNBan + 2) + 1;
+      s += ix(i);
+      ix(i) = %int(s);
+    endfor;
+    for r = r0 to r1 - 1;
+      f = (r - r0) * (reNBan + 2) + 2;
+      for i = c(r * 8 + 1) - i0 to c(r * 8 + 1) + c(r * 8 + 2) - i0 - 1;
+        k0 = l(i * 2 + 1);
+        k1 = l(i * 2 + 2);
+        if k0 < k1;
+          y0 = a((i + i0) * 5 + 2);
+          dx = (a((i + i0) * 5 + 3) - a((i + i0) * 5 + 1)) / (a((i + i0) * 5 + 4) - y0);
+          for b = %shr(k0 : 7) to %shr(k1 - 1 : 7);
+            s = ix(f + b);
+            ix(f + b) = %int(s + 1);
+            m0 = %max(k0 : b * RE_LIN);
+            t(s * 4 + 1) = a((i + i0) * 5 + 1) + (reCaja(2) + (m0 + 0.5) * INVSUB - y0) * dx;
+            t(s * 4 + 2) = dx * INVSUB;
+            e(s * 8 + 5) = m0 - b * RE_LIN;
+            e(s * 8 + 6) = %min(k1 - b * RE_LIN : RE_LIN);
+            e(s * 8 + 7) = %int(a((i + i0) * 5 + 5));
+          endfor;
+        endif;
+      endfor;
+    endfor;
+  enddo;
+  libera(pL);
+  return *null;
+end-proc;
+
+// ------------------------------------------------------------------ aplicar una tanda a una banda
+
+// El trozo [p, q) de una linea se queda con este color
+dcl-proc reMuere;
+  dcl-pi *n;
+    pD pointer value;            // fila de la capa
+    p  float(8) value;
+    q  float(8) value;
+    r1 float(4) value;
+    g1 float(4) value;
+    b1 float(4) value;
+  end-pi;
+  dcl-s d  float(4) dim(1) based(pD);
+  dcl-s ia int(10);
+  dcl-s ib int(10);
+  dcl-s i  int(10);
+  dcl-s w  float(4);
+  if not (q > p);
+    return;
+  endif;
+  ia = %int(p);
+  ib = %int(q);
+  for i = ia to ib;
+    if i < ancho;
+      w = (%min(q : i + 1) - %max(p : i)) * INVSUB;
+      d(4 * i + 1) = d(4 * i + 1) + r1 * w;
+      d(4 * i + 2) = d(4 * i + 2) + g1 * w;
+      d(4 * i + 3) = d(4 * i + 3) + b1 * w;
+      d(4 * i + 4) = d(4 * i + 4) + w;
+    endif;
+  endfor;
+end-proc;
+
+// Cobertura de la fila f de la banda, en pC (que se pone a cero antes)
+dcl-proc reCubre;
+  dcl-pi *n;
+    pV pointer value;
+    pN pointer value;
+    f  int(10) value;
+    pC pointer value;
+  end-pi;
+  dcl-s v   float(8) dim(1) based(pV);
+  dcl-s n   int(10) dim(1) based(pN);
+  dcl-s cob float(4) dim(1) based(pC);
+  dcl-s lim int(10) dim(3);
+  dcl-s k   int(10);
+  dcl-s j   int(10);
+  dcl-s i   int(20);
+  for k = 1 to ancho;
+    cob(k) = 0;
+  endfor;
+  for k = f * SUB to f * SUB + SUB - 1;
+    for j = 0 to n(k + 1) - 1;
+      i = k * n(RB_CAP) + j;
+      raTramo(pC : v(i * 2 + 1) : v(i * 2 + 2) : INVSUB : %addr(lim) : *null);
+    endfor;
+  endfor;
+end-proc;
+
+// El primer color de una banda tapa lo que habia debajo de lo vivo
+dcl-proc reEstrena;
+  dcl-pi *n;
+    b  int(10) value;
+    pV pointer value;
+    pN pointer value;
+    pC pointer value;
+  end-pi;
+  dcl-s n   int(10) dim(1) based(pN);
+  dcl-s cob float(4) dim(1) based(pC);
+  dcl-s pD  pointer;
+  dcl-s d   float(4) dim(1) based(pD);
+  dcl-s f   int(10);
+  dcl-s i   int(10);
+  dcl-s w   float(4);
+  dcl-s y   int(20);
+  n(RB_EMPE) = 1;
+  for f = 0 to RE_FILAS - 1;
+    y = %int(reCaja(2)) + b * RE_FILAS + f;
+    if y >= reCaja(4);
+      leave;
+    endif;
+    reCubre(pV : pN : f : pC);
+    pD = pCapa + y * ancho * 16;
+    for i = 0 to ancho - 1;
+      w = 1 - %min(cob(i + 1) : 1);
+      d(4 * i + 1) = d(4 * i + 1) * w;
+      d(4 * i + 2) = d(4 * i + 2) * w;
+      d(4 * i + 3) = d(4 * i + 3) * w;
+      d(4 * i + 4) = d(4 * i + 4) * w;
+    endfor;
+  endfor;
+end-proc;
+
+// ¿Ninguna de estas m aristas toca lo vivo de la banda, entre a0 y a1, y queda dentro? 1: si; 0: no toca
+// pero queda fuera; -1: hay que mirarlo linea a linea. Las de la izquierda tienen que entrar y salir por
+// los bordes de la banda, cada una donde acaba la anterior: asi el numero de vueltas es igual en todas
+// las lineas. (Si el camino cruza de lado a lado entre dos lineas, la cadena se rompe y se nota.)
+dcl-proc reFacil;
+  dcl-pi *n int(10);
+    pE pointer value;
+    m  int(10) value;
+    a0 float(8) value;
+    a1 float(8) value;
+    parImpar ind value;
+  end-pi;
+  dcl-s t  float(8) dim(1) based(pE);
+  dcl-s e  int(10) dim(1) based(pE);
+  dcl-s i  int(10);
+  dcl-s x  float(8);
+  dcl-s z  float(8);
+  dcl-s de int(10);
+  dcl-s a  int(10);
+  dcl-s pri int(10) inz(-1);
+  dcl-s ult int(10) inz(-1);
+  dcl-s v  int(10) inz(0);
+  for i = 0 to m - 1;
+    x = t(i * 4 + 1);
+    z = x + (e(i * 8 + 6) - e(i * 8 + 5) - 1) * t(i * 4 + 2);
+    if %max(x : z) <= a0;
+      de = e(i * 8 + 5);
+      a = e(i * 8 + 6);
+      if e(i * 8 + 7) < 0;
+        a = de;
+        de = e(i * 8 + 6);
+      endif;
+      if pri < 0;
+        pri = de;
+      elseif de <> ult and (%rem(de : RE_LIN) <> 0 or %rem(ult : RE_LIN) <> 0);
+        return -1;
+      endif;
+      ult = a;
+      v += a - de;
+    elseif not (%min(x : z) >= a1);
+      return -1;
+    endif;
+  endfor;
+  if pri <> ult and (%rem(pri : RE_LIN) <> 0 or %rem(ult : RE_LIN) <> 0);
+    return -1;
+  endif;
+  v = %div(v : RE_LIN);
+  if parImpar;
+    v = %bitand(v : 1);
+  endif;
+  return %si(v <> 0 : 1 : 0);
+end-proc;
+
+// Sitio para que quepan mk tramos por linea en la banda b. *off si no hay memoria.
+dcl-proc reEnsancha;
+  dcl-pi *n ind;
+    b  int(10) value;
+    mk int(20) value;
+  end-pi;
+  dcl-s ba pointer dim(1) based(pReBan);
+  dcl-s pN pointer;
+  dcl-s n  int(10) dim(1) based(pN);
+  dcl-s pT pointer;
+  dcl-s k  int(10);
+  dcl-s z  int(20);
+  pN = ba(b * 2 + 2);
+  pT = reserva(mk * RE_LIN * 16);
+  if pT = *null;
+    reMal = *on;
+    return *off;
+  endif;
+  z = n(RB_CAP);
+  for k = 0 to RE_LIN - 1;
+    copia(pT + k * mk * 16 : ba(b * 2 + 1) + k * z * 16 : n(k + 1) * 16);
+  endfor;
+  libera(ba(b * 2 + 1));
+  ba(b * 2 + 1) = pT;
+  n(RB_CAP) = %int(mk);
+  return *on;
+end-proc;
+
+// Los n0 tramos vivos de una linea (pV) por los de dentro de un recorte con esos n cortes: lo que queda va a
+// pU y lo que no, a la capa si hay color. Devuelve cuantos quedan.
+dcl-proc reLinea;
+  dcl-pi *n int(10);
+    pV pointer value;
+    n0 int(10) value;
+    pX pointer value;
+    pS pointer value;
+    n  int(10) value;
+    parImpar ind value;
+    pU pointer value;
+    pD pointer value;            // *null si no hay color
+    r1 float(4) value;
+    g1 float(4) value;
+    b1 float(4) value;
+  end-pi;
+  dcl-s v  float(8) dim(1) based(pV);
+  dcl-s nu float(8) dim(1) based(pU);
+  dcl-s cx float(8) dim(1) based(pX);
+  dcl-s cs int(10) dim(1) based(pS);
+  dcl-s u  int(10) inz(0);       // tramos que quedan
+  dcl-s i  int(10) inz(1);       // siguiente corte
+  dcl-s w  int(10) inz(0);       // vueltas
+  dcl-s m  int(10) inz(-1);
+  dcl-s j  int(10);
+  dcl-s x0 float(8) inz(-1e30);  // tramo del recorte; vacio al empezar
+  dcl-s x1 float(8) inz(-1e30);
+  dcl-s s0 float(8);
+  dcl-s s1 float(8);
+  if parImpar;
+    m = 1;
+  endif;
+  raOrdena(pX : pS : n : *off);
+  for j = 0 to n0 - 1;
+    s0 = v(j * 2 + 1);
+    s1 = v(j * 2 + 2);
+    dow s0 < s1;
+      dow x1 <= s0 and x1 < 1e29;        // el siguiente tramo del recorte
+        dow i <= n and %bitand(w : m) = 0;
+          w += cs(i);
+          i += 1;
+        enddo;
+        if %bitand(w : m) = 0;
+          x0 = 1e30;
+          x1 = 1e30;
+          leave;
+        endif;
+        x0 = cx(i - 1);
+        dow i <= n and %bitand(w : m) <> 0;
+          w += cs(i);
+          i += 1;
+        enddo;
+        x1 = cx(i - 1);
+        if %bitand(w : m) <> 0;
+          x1 = 1e30;                     // le faltan las aristas de la derecha, que sobraban
+        endif;
+      enddo;
+      if x0 > s0;
+        if pD <> *null;
+          reMuere(pD : s0 : %min(x0 : s1) : r1 : g1 : b1);
+        endif;
+        s0 = %min(x0 : s1);
+      endif;
+      if s0 < s1;
+        nu(u * 2 + 1) = s0;
+        s0 = %min(x1 : s1);
+        nu(u * 2 + 2) = s0;
+        u += 1;
+      endif;
+    enddo;
+  endfor;
+  return u;
+end-proc;
+
+// Un hilo: bandas enteras, cada una con todos los recortes de la tanda en su orden
+dcl-proc reBanda;
+  dcl-pi *n pointer;
+    nada pointer value;
+  end-pi;
+  dcl-s ba pointer dim(1) based(pReBan);
+  dcl-s gr pointer dim(1) based(pReGru);
+  dcl-s c  float(8) dim(1) based(pReWC);
+  dcl-s pV pointer;                // tramos vivos: por linea, RB_CAP parejas
+  dcl-s v  float(8) dim(1) based(pV);
+  dcl-s pN pointer;
+  dcl-s n  int(10) dim(1) based(pN);
+  dcl-s pI pointer;
+  dcl-s ix int(10) dim(1) based(pI);
+  dcl-s pE pointer;
+  dcl-s t  float(8) dim(1) based(pE);
+  dcl-s e  int(10) dim(1) based(pE);
+  dcl-s pX pointer;                // cortes de una linea, sus sentidos y los tramos que le quedan
+  dcl-s cx float(8) dim(1) based(pX);
+  dcl-s pS pointer;
+  dcl-s cs int(10) dim(1) based(pS);
+  dcl-s pU pointer;
+  dcl-s nu float(8) dim(1) based(pU);
+  dcl-s capX int(20) inz(0);
+  dcl-s capU int(20) inz(0);
+  dcl-s pC pointer;                // una fila de cobertura
+  dcl-s pD pointer;
+  dcl-s num  float(8) dim(RE_LIN); // 0, 1, 2...
+  dcl-s izq  float(8) dim(RE_LIN); // entre donde y donde hay algo vivo en cada linea
+  dcl-s der  float(8) dim(RE_LIN);
+  dcl-s vu   float(8) dim(RE_LIN); // vueltas al llegar a izq
+  dcl-s nd   float(8) dim(RE_LIN); // cortes entre izq y der, la x del ultimo y la suma de sus sentidos
+  dcl-s xd   float(8) dim(RE_LIN);
+  dcl-s vd   float(8) dim(RE_LIN);
+  dcl-s b  int(10);
+  dcl-s q  int(20);
+  dcl-s r  int(20);
+  dcl-s f  int(20);
+  dcl-s o  int(20);
+  dcl-s mk int(20);
+  dcl-s m  int(10);
+  dcl-s k  int(10);
+  dcl-s i  int(10);
+  dcl-s j  int(10);
+  dcl-s u  int(10);
+  dcl-s a0 float(8);
+  dcl-s a1 float(8);
+  dcl-s x  float(8);
+  dcl-s dx float(8);
+  dcl-s s  float(8);
+  dcl-s xb float(8);
+  dcl-s r1 float(4);
+  dcl-s g1 float(4);
+  dcl-s b1 float(4);
+  dcl-s color ind;
+  dcl-s par   ind;
+  dcl-s antes ind;
+  dcl-s luego ind;
+  dcl-s cambia ind;
+  dcl-s y0 int(20);
+  pX = *null;
+  pS = *null;
+  pU = *null;
+  pC = reserva(ancho * 4 + 8);
+  if pC = *null;
+    reMal = *on;
+    return *null;
+  endif;
+  for k = 1 to RE_LIN;
+    num(k) = k - 1;
+  endfor;
+  dow not reMal;
+    b = %int(otraTarea());
+    if b < 0;
+      leave;
+    endif;
+    pV = ba(b * 2 + 1);
+    pN = ba(b * 2 + 2);
+    y0 = %int(reCaja(2)) + b * RE_FILAS;
+    a0 = 1e30;
+    a1 = -1e30;
+    for k = 0 to RE_LIN - 1;
+      izq(k + 1) = 1e30;
+      der(k + 1) = -1e30;
+      if n(k + 1) > 0;
+        o = k;
+        o = o * n(RB_CAP);
+        izq(k + 1) = v(o * 2 + 1);
+        der(k + 1) = v((o + n(k + 1)) * 2);
+      endif;
+      a0 = %min(a0 : izq(k + 1));
+      a1 = %max(a1 : der(k + 1));
+    endfor;
+    for r = 0 to nReW - 1;
+      if n(RB_VIVA) = 0;
+        leave;
+      endif;
+      q = %shr(r : 5);
+      pI = gr(q * 4 + 1);
+      f = (r - q * RE_GRUPO) * (reNBan + 2) + 1 + b;
+      o = ix(f);
+      pE = gr(q * 4 + 2) + o * 32;
+      m = ix(f + 1) - ix(f);
+      par = c(r * 8 + 3) <> 0;
+      k = reFacil(pE : m : a0 : a1 : par);
+      if k = 1;
+        iter;
+      endif;
+      if k = 0;
+        m = 0;                     // no queda nada
+      endif;
+      color = c(r * 8 + 4) <> 0;
+      r1 = c(r * 8 + 5);
+      g1 = c(r * 8 + 6);
+      b1 = c(r * 8 + 7);
+      if color and n(RB_EMPE) = 0;
+        reEstrena(b : pV : pN : pC);
+      endif;
+      if m > capX;
+        capX = m * 2;
+        libera(pX);
+        libera(pS);
+        pX = reserva(capX * 8);
+        pS = reserva(capX * 4);
+        if pX = *null or pS = *null;
+          reMal = *on;
+          leave;
+        endif;
+      endif;
+      for k = 1 to RE_LIN;
+        vu(k) = 0;
+        nd(k) = 0;
+        xd(k) = 0;
+        vd(k) = 0;
+      endfor;
+      for i = 0 to m - 1;
+        dx = t(i * 4 + 2);
+        x = t(i * 4 + 1) - e(i * 8 + 5) * dx;
+        s = e(i * 8 + 7);
+        for k = e(i * 8 + 5) + 1 to e(i * 8 + 6);
+          xb = x + num(k) * dx;
+          vu(k) = vu(k) + %si(xb <= izq(k) : s : 0);
+          luego = %bitand(xb > izq(k) : xb < der(k));
+          nd(k) = nd(k) + %si(luego : 1 : 0);
+          vd(k) = vd(k) + %si(luego : s : 0);
+          xd(k) = %si(luego : xb : xd(k));
+        endfor;
+      endfor;
+      cambia = *off;
+      for k = 0 to RE_LIN - 1;
+        if n(k + 1) = 0;
+          iter;
+        endif;
+        j = %int(vu(k + 1));
+        i = j + %int(vd(k + 1));
+        if par;
+          j = %bitand(j : 1);
+          i = %bitand(i : 1);
+        endif;
+        antes = j <> 0;
+        luego = i <> 0;
+        if nd(k + 1) = 0 and antes;
+          iter;
+        endif;
+        cambia = *on;
+        o = k;
+        o = o * n(RB_CAP) * 2;
+        pD = pCapa + (y0 + %shr(k : 4)) * ancho * 16;
+        if n(k + 1) = 1 and nd(k + 1) <= 1;
+          if nd(k + 1) = 0;        // fuera entero
+            if color;
+              reMuere(pD : izq(k + 1) : der(k + 1) : r1 : g1 : b1);
+            endif;
+            n(k + 1) = 0;
+            izq(k + 1) = 1e30;
+            der(k + 1) = -1e30;
+          elseif antes and not luego;
+            if color;
+              reMuere(pD : xd(k + 1) : der(k + 1) : r1 : g1 : b1);
+            endif;
+            der(k + 1) = xd(k + 1);
+            v(o + 2) = xd(k + 1);
+          elseif luego and not antes;
+            if color;
+              reMuere(pD : izq(k + 1) : xd(k + 1) : r1 : g1 : b1);
+            endif;
+            izq(k + 1) = xd(k + 1);
+            v(o + 1) = xd(k + 1);
+          elseif not antes;        // vueltas pares a los dos lados
+            if color;
+              reMuere(pD : izq(k + 1) : der(k + 1) : r1 : g1 : b1);
+            endif;
+            n(k + 1) = 0;
+            izq(k + 1) = 1e30;
+            der(k + 1) = -1e30;
+          endif;
+          iter;
+        endif;
+        // varios tramos o varios cortes: la linea entera, en orden
+        u = 0;
+        for i = 0 to m - 1;
+          if e(i * 8 + 5) <= k and k < e(i * 8 + 6);
+            u += 1;
+            dx = t(i * 4 + 2);
+            cx(u) = t(i * 4 + 1) - e(i * 8 + 5) * dx + num(k + 1) * dx;
+            cs(u) = e(i * 8 + 7);
+          endif;
+        endfor;
+        mk = n(k + 1) + %shr(u + 1 : 1);
+        if mk > capU;
+          capU = mk * 2;
+          libera(pU);
+          pU = reserva(capU * 16);
+          if pU = *null;
+            reMal = *on;
+            leave;
+          endif;
+        endif;
+        if not color;
+          pD = *null;
+        endif;
+        u = reLinea(pV + o * 8 : n(k + 1) : pX : pS : u : par : pU : pD : r1 : g1 : b1);
+        if u > n(RB_CAP);
+          if not reEnsancha(b : 2 * u);
+            leave;
+          endif;
+          pV = ba(b * 2 + 1);
+          o = k;
+          o = o * n(RB_CAP) * 2;
+        endif;
+        for i = 1 to u * 2;
+          v(o + i) = nu(i);
+        endfor;
+        n(k + 1) = u;
+        izq(k + 1) = 1e30;
+        der(k + 1) = -1e30;
+        if u > 0;
+          izq(k + 1) = nu(1);
+          der(k + 1) = nu(u * 2);
+        endif;
+      endfor;
+      if reMal;
+        leave;
+      endif;
+      if cambia;
+        a0 = 1e30;
+        a1 = -1e30;
+        for k = 1 to RE_LIN;
+          a0 = %min(a0 : izq(k));
+          a1 = %max(a1 : der(k));
+        endfor;
+        n(RB_VIVA) = %si(a1 > a0 : 1 : 0);
+      endif;
+    endfor;
+  enddo;
+  libera(pX);
+  libera(pS);
+  libera(pU);
+  libera(pC);
+  return *null;
+end-proc;
+
+// Aplica la tanda pReWC, con todos los hilos
+dcl-proc reCapataz;
+  dcl-pi *n pointer;
+    nada pointer value;
+  end-pi;
+  reparte(%paddr(rePrepara) : %div(nReW + RE_GRUPO - 1 : RE_GRUPO));
+  if reSig < reTope and not reMal;
+    rePrepara(*null);
+  endif;
+  if not reMal;
+    reparte(%paddr(reBanda) : reNBan);
+    if reSig < reTope and not reMal;
+      reBanda(*null);
+    endif;
+  endif;
+  return *null;
+end-proc;
+
+// Espera a que acabe la tanda que hubiera en marcha
+dcl-proc reEspera;
+  if reAndando;
+    hiloEsperar(reHilo : *null);
+    reAndando = *off;
+  endif;
+  if reMal;
+    falla('no hay memoria para los recortes');
+  endif;
+end-proc;
+
+// Pone en marcha los recortes guardados y deja sitio para seguir leyendo
+dcl-proc reAplica;
+  dcl-s p pointer;
+  dcl-s n int(20);
+  reEspera();
+  if nReC = 0 or pError <> *null;
+    return;
+  endif;
+  p = pReA;
+  pReA = pReWA;
+  pReWA = p;
+  n = capReA;
+  capReA = capReWA;
+  capReWA = n;
+  p = pReC;
+  pReC = pReWC;
+  pReWC = p;
+  nReW = nReC;
+  nReA = 0;
+  nReC = 0;
+  if hiloCrear(%addr(reHilo) : *null : %paddr(reCapataz) : *null) = 0;
+    reAndando = *on;
+  else;
+    reCapataz(*null);
+  endif;
+end-proc;
+
+// ------------------------------------------------------------------ acabar
+
+// Lo que sigue vivo se queda con el ultimo color, y la mascara, con su cobertura
+dcl-proc reAcaba;
+  dcl-pi *n pointer;
+    nada pointer value;
+  end-pi;
+  dcl-s ba  pointer dim(1) based(pReBan);
+  dcl-s pV  pointer;
+  dcl-s v   float(8) dim(1) based(pV);
+  dcl-s pN  pointer;
+  dcl-s n   int(10) dim(1) based(pN);
+  dcl-s pC  pointer;
+  dcl-s cob float(4) dim(1) based(pC);
+  dcl-s pR  pointer;
+  dcl-s r   uns(3) dim(1) based(pR);
+  dcl-s b   int(10);
+  dcl-s f   int(10);
+  dcl-s k   int(10);
+  dcl-s j   int(10);
+  dcl-s i   int(20);
+  dcl-s y   int(20);
+  pC = reserva(ancho * 4 + 8);
+  if pC = *null;
+    reMal = *on;
+    return *null;
+  endif;
+  dow *on;
+    b = %int(otraTarea());
+    if b < 0;
+      leave;
+    endif;
+    pV = ba(b * 2 + 1);
+    pN = ba(b * 2 + 2);
+    if reHay and n(RB_VIVA) = 1 and n(RB_EMPE) = 0;
+      reEstrena(b : pV : pN : pC);
+    endif;
+    for f = 0 to RE_FILAS - 1;
+      y = %int(reCaja(2)) + b * RE_FILAS + f;
+      if y >= reCaja(4);
+        leave;
+      endif;
+      if reHay;
+        for k = f * SUB to f * SUB + SUB - 1;
+          for j = 0 to n(k + 1) - 1;
+            i = k * n(RB_CAP) + j;
+            reMuere(pCapa + y * ancho * 16 : v(i * 2 + 1) : v(i * 2 + 2) : reR : reG : reB);
+          endfor;
+        endfor;
+      endif;
+      reCubre(pV : pN : f : pC);
+      pR = pRecorte(reNivel) + y * ancho;
+      for k = 1 to ancho;
+        r(k) = %int(255 * %min(cob(k) : 1) + 0.5);
+      endfor;
+    endfor;
+  enddo;
+  libera(pC);
+  return *null;
+end-proc;
+
+// Deja la capa y la mascara al dia. Hay que llamarlo antes de cualquier cosa que las use.
+dcl-proc reCierra;
+  if reEstado = 2;
+    if pError = *null;
+      reAplica();
+    endif;
+    reEspera();
+    if pError = *null;
+      reparte(%paddr(reAcaba) : reNBan);
+      if reSig < reTope and not reMal;
+        reAcaba(*null);
+      endif;
+      reEspera();
+    endif;
+    reSuelta();
+  endif;
+  reEstado = 0;
+end-proc;
