@@ -24,6 +24,7 @@ ctl-opt main(main);
 /copy texto.rpgle
 /copy reparto.rpgle
 /copy capas.rpgle
+/copy tiras.rpgle
 /copy losas.rpgle
 /copy grupos.rpgle
 /copy teselas.rpgle
