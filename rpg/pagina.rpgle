@@ -643,6 +643,12 @@ dcl-proc pintaCamino;
       return;
     endif;
   endif;
+  if traza and rellena = 0;
+    if franjaGuarda();             // se pinta luego, con las que vengan
+      return;
+    endif;
+  endif;
+  franjasVuelca();
   if rellena > 0 and traza and not capaKo and (g(G_TRAZ + C_ALFA) < 1 or g(G_FUSION) <> 0 or pSuave(nivel) <> *null);
     pintaJuntos(rellena : recursos : prof);
     return;
@@ -1018,6 +1024,9 @@ dcl-proc contenido;
         reCierra();
       endif;
     endif;
+    if frN > 0 and not franjaSigue(cl);
+      franjasVuelca();
+    endif;
 
     // --- caminos
     if cl = c_m and nNum >= 2;
@@ -1256,6 +1265,7 @@ dcl-proc contenido;
     endif;
   enddo;
   reCierra();
+  franjasVuelca();
   dow nivel > suelo;
     desapila();
   enddo;

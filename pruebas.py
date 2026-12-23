@@ -571,9 +571,54 @@ def prueba_forma(_):
         cab += " .2 .6 .9 rg .2 .6 .9 RG "
         ims = [parecida(cab + s.join(ops)) for s in ("\n", " %\n")]
         n += 1
-        if ims[0] is None or ims[1] is None or np.abs(ims[0] - ims[1]).max() > 1:
+        # sin remate redondo, el general mide el área exacta (franjas) y en masa se muestrea a 16 líneas: hasta medio paso
+        if ims[0] is None or ims[1] is None or np.abs(ims[0] - ims[1]).max() > (8 if k > 1 else 1):
             mal += 1
             print("MAL: en masa no sale lo mismo", cab)
+    # lo mismo con miles de pinturas escritas igual (moldes), y bastantes para repartirlas entre hilos
+    for cab in ("1 J 450 w .001 0 0 .001 0 0 cm", "1 J 38 w .006 0 0 .006 -3 2 cm 0 0 6000 6300 re W n",
+                "2 J 90 w .002 .001 -.001 .002 9 -9 cm"):
+        ops, filas = [], []
+        for _ in range(500):
+            x, y, d, e = r.randint(-900, 9000), r.randint(-900, 9000), r.choice((1, -1, 0)), r.choice((1, 900))
+            f = r.choice(("{x} {y} m {x} {y} l S", "{x}. {y} m\n{x}.0 {y} l\nS", "{x} {y} m {u} {v} l S",
+                          "{x} {y} 340 270 re f", "{x} {y} m {x} {v}.00 l {u} {v} l {u} {y} l h f", "{x} {y} m {u} {v} l {x} {v} l f"))
+            filas.append([f.format(x=x + 12 * i, y=y, u=x + 12 * i + d * e, v=y + e) for i in range(r.choice((3, 40, 90)))])
+        ops = sum(filas, [])
+        cab += " .2 .6 .9 rg .2 .6 .9 RG "
+        ims = [parecida(cab + s.join(ops)) for s in ("\n", " %\n")]
+        n += 1
+        if len("\n".join(ops)) < 530000 or ims[0] is None or ims[1] is None or np.abs(ims[0] - ims[1]).max() > 1:
+            mal += 1
+            print("MAL: en masa y con moldes no sale lo mismo", cab)
+    # trazos de un tramo, guardados y pintados juntos, contra los mismos partidos en dos, que van por el camino general
+    for k in range(12):
+        uno, dos = [], []
+        for _ in range((1, 40, 600)[k % 3]):
+            if r.random() < 0.2:
+                uno.append(r.choice(("q", "Q", "0 0 1 RG", ".9 .4 0 RG", "0 w", ".3 w", "2 w", "9 w", "0 J", "2 J", "[] 0 d",
+                                     "[.0000001 .0000003] 0 d", ".9 .3 -.2 1.1 3 2 cm", "5 5 30 30 re W n", "9 9 5 5 re f",
+                                     "0 0 m 20 20 l 30 0 l h W n")))
+                dos.append(uno[-1])
+                continue
+            x, y, u, v = (r.uniform(-9, 49) for _ in range(4))
+            u, v = r.choice(((u, v), (x, v), (u, y)))
+            uno.append(f"{x:.5f} {y:.5f} m {u:.5f} {v:.5f} l S")
+            dos.append(f"{x:.5f} {y:.5f} m {(x + u) / 2:.5f} {(y + v) / 2:.5f} l {u:.5f} {v:.5f} l S")
+        ims = [parecida("\n".join(o)) for o in (uno, dos)]
+        n += 1
+        if ims[0] is None or ims[1] is None or np.abs(ims[0] - ims[1]).max() > 24 or np.abs(ims[0] - ims[1]).mean() > 1:
+            mal += 1
+            print("MAL: trazos juntos y sueltos", k)
+    # dos trazos del mismo color que se tocan en mitad de un píxel lo tapan entero; si se pisan, cada uno lo suyo
+    for nombre, ops, esp in (("se tocan", "0 G 3 w 0 10 m 40 10 l S 0 13 m 40 13 l S", 0),
+                             ("se pisan", "0 G 3 w 0 10 m 40 10 l S 0 12.75 m 40 12.75 l S", 32),
+                             ("otro color", "1 0 0 RG 3 w 0 10 m 40 10 l S 0 0 1 RG 0 13 m 40 13 l S", 64)):
+        img = parecida(ops)
+        n += 1
+        if img is None or abs(int(img[28, 20, 1]) - esp) > 1:
+            mal += 1
+            print("MAL: trazos que", nombre, None if img is None else img[28, 20])
     for nombre, cont, esp in (
             ("guiones finísimos", "[1e-6 3e-6] 0 d 40 w 0 20 m 40 20 l S".replace("1e-6 3e-6", ".000001 .000003"), 191.25),
             ("con remate", "2 J [.000001 .000003] 0 d 40 w 0 20 m 40 20 l S", 0),

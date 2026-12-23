@@ -3239,6 +3239,7 @@ dcl-proc mePinta;
     endfor;
   endif;
   if bien;
+    franjasVuelca();                     // los trazos que esperaban van debajo
     cont(1) = 0;
     enHilos(%paddr(meJuntan) : hilos : meCont);
     bien = cont(1) >= alto;
