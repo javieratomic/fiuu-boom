@@ -36,4 +36,71 @@ dcl-proc rutaFuente;
   return r((familia - 1) * 4 + estilo + 1);
 end-proc;
 
+// Fuente china, japonesa o coreana: candidata vez (desde 1) de una coleccion (1 GB1, 2 CNS1, 3 Japan1, 4 Korea1)
+dcl-proc rutaCjk;
+  dcl-pi *n pointer;
+    col   int(10) value;
+    serif ind value;
+    negra ind value;
+    vez   int(10) value;
+  end-pi;
+  if serif;
+    if vez = 1;
+      return '/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc';
+    endif;
+    if vez = 2;
+      return '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc';
+    endif;
+    if vez = 3;
+      return '/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf';
+    endif;
+    if vez = 4;
+      return '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc';
+    endif;
+    return *null;
+  endif;
+  if vez = 1;
+    return '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc';
+  endif;
+  if vez = 2;
+    return '/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf';
+  endif;
+  if vez = 3;
+    return '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc';
+  endif;
+  return *null;
+end-proc;
+
+// Fuente de simbolos: 1 Symbol, 2 ZapfDingbats, 3 Wingdings, 4 Webdings. La primera (vez = 1) es la propia; las demas, por Unicode
+dcl-proc rutaSimbolos;
+  dcl-pi *n pointer;
+    clase int(10) value;
+    vez   int(10) value;
+  end-pi;
+  if clase = 1;
+    if vez = 2;
+      return '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';
+    endif;
+  endif;
+  if clase = 2;
+    if vez = 2;
+      return '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';
+    endif;
+    if vez = 3;
+      return '/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf';
+    endif;
+  endif;
+  return *null;
+end-proc;
+
+// Familias corrientes: 1 Georgia, 2 Verdana, 3 Trebuchet, 4 Impact, 5 Arial Black, 6 Arial Narrow, 7 Comic Sans, 8 Tahoma.
+// *null si no la hay; el estilo, como en rutaFuente
+dcl-proc rutaFamilia;
+  dcl-pi *n pointer;
+    k      int(10) value;
+    estilo int(10) value;
+  end-pi;
+  return *null;
+end-proc;
+
 dcl-c ES_ARM 1;              // elige entre dos formas de escribir la misma cuenta (primo16, orbita)

@@ -44,6 +44,8 @@ ctl-opt main(main);
 /copy fuentes.rpgle
 /copy letras.rpgle
 /copy texto.rpgle
+/copy cmaps.rpgle
+/copy sinincrustar.rpgle
 /copy masa.rpgle
 /copy reparto.rpgle
 /copy capas.rpgle

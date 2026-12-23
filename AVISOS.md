@@ -25,6 +25,12 @@
 > WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 > OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+`rpg/cmaps.rpgle` contiene los CMaps predefinidos de la norma (los de Adobe-GB1, Adobe-CNS1, Adobe-Japan1 y Adobe-Korea1),
+de [cmap-resources](https://github.com/adobe-type-tools/cmap-resources) (BSD-3-Clause, las mismas condiciones de arriba;
+Copyright 1990-2019 Adobe. All rights reserved.), y las codificaciones de Symbol y ZapfDingbats, datos de Adobe tomados
+de [pdf.js](https://github.com/mozilla/pdf.js) (Apache-2.0).
+
 La conversión de CMYK (`rpg/color.rpgle`) interpola entre 81 colores medidos en lo que dibuja PDFium; no lleva código suyo.
 
-Las fuentes sin incrustar se leen de las del sistema (Arial, Times New Roman y Courier New); aquí no hay ninguna fuente.
+Las fuentes sin incrustar se leen de las del sistema (Arial, Times New Roman, Courier New, las de símbolos y las chinas,
+japonesas y coreanas); aquí no hay ninguna fuente.

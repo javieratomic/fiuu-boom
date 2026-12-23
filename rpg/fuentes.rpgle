@@ -402,6 +402,7 @@ dcl-proc ttTabla;
   return 0;
 end-proc;
 
+dcl-s ttCmUni int(20);                  // cmap de Unicode de la ultima OpenType con CFF, en el fichero entero
 dcl-proc ttAbre;
   dcl-pi *n ind;
   end-pi;
@@ -411,6 +412,7 @@ dcl-proc ttAbre;
   dcl-s i   int(20);
   dcl-s pl  int(20);
   dcl-s en  int(20);
+  dcl-s lc  int(20);
   dcl-s upm float(8);
   if fl(0) = clave('ttcf');
     dir = fl(12);
@@ -437,12 +439,15 @@ dcl-proc ttAbre;
   ponFt(X_HMTX : ttTabla(dir : clave('hmtx') : l));
   ponFt(X_POST : ttTabla(dir : clave('post') : l));
   t = ttTabla(dir : clave('cmap') : l);
-  if t > 0;
+  if t > 0 and fw(t + 2) * 8 + 4 <= l;
+    lc = l;
     for i = 0 to %min(fw(t + 2) : 200) - 1;
       pl = fw(t + 4 + i * 8);
       en = fw(t + 6 + i * 8);
       l = t + fl(t + 8 + i * 8);
-      if pl = 3 and (en = 1 or en = 10);
+      if l >= t + lc;                   // fuera de la tabla no hay mas que basura
+        iter;
+      elseif pl = 3 and (en = 1 or en = 10);
         ponFt(X_C31 : l);
       elseif pl = 3 and en = 0;
         ponFt(X_C30 : l);
@@ -455,6 +460,8 @@ dcl-proc ttAbre;
   endif;
   t = ttTabla(dir : clave('CFF ') : l);
   if ft(X_GLYF) = 0 and t > 0;          // OpenType con contornos CFF
+    ttCmUni = %si(ft(X_C31) > 0 : ft(X_C31) : ft(X_COT));
+    ponFt(X_LSU : 0);
     pFt = pFt + t;
     nFt = %max(0 : %min(l : nFt - t));
     foDat(fA) = pFt;

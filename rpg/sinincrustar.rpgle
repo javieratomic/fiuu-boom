@@ -1,0 +1,708 @@
+**FREE
+// Fiuu-Boom: CMaps predefinidos (los datos, en cmaps.rpgle) y fuentes que no vienen en el PDF: las Type0, las de
+// simbolos y las familias corrientes que trae el sistema. Un CID se pasa a Unicode dandole la vuelta al CMap UTF-16
+// de su coleccion, y el Unicode, a glifo con el cmap de la fuente del sistema.
+
+dcl-c CO_GB1    1;
+dcl-c CO_CNS1   2;
+dcl-c CO_JAPAN1 3;
+dcl-c CO_KOREA1 4;
+
+dcl-s cmBlob  pointer dim(4);         // los CMaps de cada coleccion, ya descomprimidos
+dcl-s cmTam   int(20) dim(4);
+dcl-s cmPos   int(20);                // por donde va cmNum
+dcl-s cmCual  pointer;
+dcl-s cuTab   pointer dim(4);         // uns(10) dim(65536): Unicode de cada CID
+
+dcl-s foUni   pointer dim(MAXFU);     // Unicode de cada CID, si la fuente es del sistema
+dcl-s foUniT  ind dim(MAXFU);         // con las anchuras del PDF, estirando las letras
+dcl-s foEnt   pointer dim(MAXFU);     // OpenType con CFF del sistema: el fichero entero y su cmap
+dcl-s foEntN  int(20) dim(MAXFU);
+dcl-s foCm    int(20) dim(MAXFU);
+dcl-s foTab   pointer dim(MAXFU);     // uns(5): CID de cada codigo de 2 bytes, y detras los de 1
+dcl-s foEsp   int(10) dim(MAXFU);     // cuantos espacios de codigos tiene el CMap
+
+// ------------------------------------------------------------------ CMaps predefinidos
+
+dcl-proc cmNum;                       // numero de 7 bits por byte, los bajos primero
+  dcl-pi *n int(20);
+  end-pi;
+  dcl-s b uns(3) dim(1) based(cmCual);
+  dcl-s v int(20) inz(0);
+  dcl-s k int(10) inz(0);
+  dow b(cmPos + 1) >= 128;
+    v += %shl(%bitand(b(cmPos + 1) : 127) : k);
+    k += 7;
+    cmPos += 1;
+  enddo;
+  v += %shl(b(cmPos + 1) : k);
+  cmPos += 1;
+  return v;
+end-proc;
+
+dcl-proc cmAbre;                      // deja listos los de una coleccion
+  dcl-pi *n ind;
+    col int(10) value;
+  end-pi;
+  dcl-s p pointer;
+  dcl-s c uns(3) dim(1) based(p);
+  dcl-s n int(20);
+  dcl-s i int(20);
+  if cmBlob(col) = *null;
+    n = largoC(cmDatos(col));
+    p = reserva(n + 1);
+    if p = *null;
+      return *off;
+    endif;
+    copia(p : cmDatos(col) : n);
+    for i = 1 to n;
+      if c(i) >= 118 and c(i) <= 120;     // v w x: los tres que no caben en un literal
+        c(i) = %si(c(i) = 118 : 34 : %si(c(i) = 119 : 39 : 92));
+      endif;
+    endfor;
+    fAscii85(p : n);
+    libera(p);
+    p = fSal;
+    if p = *null;
+      return *off;
+    endif;
+    cmBlob(col) = infla(p : fTam : cmTam(col));
+    libera(p);
+  endif;
+  return cmBlob(col) <> *null;
+end-proc;
+
+// Anade a la fuente activa los tramos del CMap i (desde 1) de una coleccion, y antes los del CMap en que se basa
+dcl-proc cmCarga;
+  dcl-pi *n;
+    col int(10) value;
+    i   int(10) value;
+  end-pi;
+  dcl-s b    uns(3) dim(1) based(cmCual);
+  dcl-s k    int(10);
+  dcl-s n    int(20);
+  dcl-s j    int(20);
+  dcl-s q    int(10);
+  dcl-s ini  int(20);
+  dcl-s l1   int(20);
+  dcl-s l2   int(20);
+  dcl-s l3   int(20);
+  dcl-s a    int(20);
+  dcl-s z    int(20);
+  dcl-s d    int(20);
+  cmCual = cmBlob(col);
+  cmPos = 0;
+  for k = 2 to i;
+    n = cmNum();
+    cmPos += n;
+  endfor;
+  cmNum();
+  foVert(fA) = foVert(fA) or b(cmPos + 1) = 1;
+  k = b(cmPos + 2);
+  if k > 0 and k < i;
+    ini = cmPos;
+    cmCarga(col : k);
+    cmPos = ini;
+  endif;
+  cmPos += 2;
+  n = cmNum();
+  for j = 1 to n;
+    l1 = cmNum();
+    a = cmNum();
+    z = cmNum();
+    tramo5(1 : l1 : a : z : 0);
+  endfor;
+  for q = 0 to 2;                     // codigos de 1, 2 y 4 bytes: primero todos los comienzos, luego los largos y los CID
+    n = cmNum();
+    l1 = cmPos;
+    for j = 1 to n;
+      cmNum();
+    endfor;
+    l2 = cmPos;
+    for j = 1 to n;
+      cmNum();
+    endfor;
+    l3 = cmPos;
+    z = 0;
+    d = 0;
+    for j = 1 to n;
+      cmPos = l1;
+      a = z + cmNum();
+      l1 = cmPos;
+      cmPos = l2;
+      z = a + cmNum();
+      l2 = cmPos;
+      cmPos = l3;
+      ini = cmNum();
+      l3 = cmPos;
+      if %bitand(ini : 1) = 1;
+        d -= %shr(ini : 1) + 1;
+      else;
+        d += %shr(ini : 1);
+      endif;
+      tramo5(2 : %shl(1 : q) : a : z : d);
+      d += z - a;
+    endfor;
+    cmPos = l3;
+  endfor;
+end-proc;
+
+// Que numero hace un nombre en la lista de una coleccion; 0 = no esta
+dcl-proc cmNumero;
+  dcl-pi *n int(10);
+    col int(10) value;
+    pB  pointer value;                // el nombre, en [ini, fin)
+    ini int(20) value;
+    fin int(20) value;
+  end-pi;
+  dcl-s p pointer;
+  dcl-s c uns(3) dim(1) based(p);
+  dcl-s b uns(3) dim(1) based(pB);
+  dcl-s i int(20) inz(0);
+  dcl-s j int(20);
+  dcl-s k int(10) inz(1);
+  p = cmNombres(col);
+  dow c(i + 1) <> 0;
+    j = 0;
+    dow ini + j < fin and c(i + j + 1) = b(ini + j + 1);
+      j += 1;
+    enddo;
+    if ini + j = fin and (c(i + j + 1) = 32 or c(i + j + 1) = 0);
+      return k;
+    endif;
+    dow c(i + 1) <> 0 and c(i + 1) <> 32;
+      i += 1;
+    enddo;
+    if c(i + 1) = 32;
+      i += 1;
+    endif;
+    k += 1;
+  enddo;
+  return 0;
+end-proc;
+
+dcl-proc cmPredefinido;               // carga en la fuente activa el que se llama asi
+  dcl-pi *n ind;
+    en int(20) value;
+  end-pi;
+  dcl-s q   int(20);
+  dcl-s ini int(20);
+  dcl-s fin int(20);
+  dcl-s col int(10);
+  dcl-s i   int(10);
+  if en < 0;
+    return *off;
+  endif;
+  q = en;
+  if pieza(pPdf : nPdf : q) <> T_NOMBRE;
+    return *off;
+  endif;
+  ini = tkIni + 1;
+  fin = tkFin;
+  for col = 1 to 4;
+    i = cmNumero(col : pPdf : ini : fin);
+    if i > 0;
+      if not cmAbre(col);
+        return *off;
+      endif;
+      cmCarga(col : i);
+      return *on;
+    endif;
+  endfor;
+  return *off;
+end-proc;
+
+// Con muchos tramos, el CID de cada codigo de 1 y 2 bytes se apunta en una tabla
+dcl-proc cmTabla;
+  dcl-s p  pointer;
+  dcl-s r  int(20) dim(1) based(p);
+  dcl-s pT pointer;
+  dcl-s t  uns(5) dim(65792) based(pT);
+  dcl-s i  int(20);
+  dcl-s c  int(20);
+  dcl-s o  int(20);
+  if foCmapN(fA) < 32;
+    return;
+  endif;
+  pT = reservaCeros(65792 : 2);
+  if pT = *null;
+    return;
+  endif;
+  p = foCmap(fA);
+  for i = 0 to foCmapN(fA) - 1;
+    if r(i * 5 + 1) = 2 and r(i * 5 + 2) <= 2 and r(i * 5 + 3) >= 0;
+      o = 1 + %si(r(i * 5 + 2) = 1 : 65536 : 0);
+      for c = r(i * 5 + 3) to %min(r(i * 5 + 4) : %si(o = 1 : 65535 : 255));
+        t(o + c) = %bitand(r(i * 5 + 5) + c - r(i * 5 + 3) : 65535);
+      endfor;
+    endif;
+  endfor;
+  foTab(fA) = pT;
+end-proc;
+
+// ------------------------------------------------------------------ de CID a Unicode
+
+dcl-proc cuPon;                       // los tramos del CMap UTF-16 cargado, al reves
+  dcl-pi *n;
+    pU    pointer value;
+    raros ind value;                  // solo los radicales y las formas de compatibilidad, que van despues
+  end-pi;
+  dcl-s u  uns(10) dim(65536) based(pU);
+  dcl-s p  pointer;
+  dcl-s r  int(20) dim(1) based(p);
+  dcl-s i  int(20);
+  dcl-s c  int(20);
+  dcl-s v  int(20);
+  dcl-s d  int(20);
+  p = foCmap(fA);
+  for i = 0 to foCmapN(fA) - 1;
+    if r(i * 5 + 1) = 2 and r(i * 5 + 2) >= 2;
+      for c = r(i * 5 + 3) to r(i * 5 + 4);
+        d = r(i * 5 + 5) + c - r(i * 5 + 3);
+        v = c;
+        if r(i * 5 + 2) = 4;
+          v = 65536 + %shl(%bitand(%shr(c : 16) : 1023) : 10) + %bitand(c : 1023);
+        endif;
+        if d > 0 and d < 65536;
+          if u(d + 1) = 0 and raros = ((v >= 11904 and v <= 12255) or (v >= 63744 and v <= 64255) or v = 160 or v = 173);
+            u(d + 1) = v;
+          endif;
+        endif;
+      endfor;
+    endif;
+  endfor;
+end-proc;
+
+dcl-proc cuCarga;                     // el CMap de ese nombre, en lugar del que tenga la fuente activa
+  dcl-pi *n;
+    col int(10) value;
+    nom pointer value options(*string);
+  end-pi;
+  libera(foCmap(fA));
+  foCmap(fA) = *null;
+  foCmapN(fA) = 0;
+  cmCarga(col : cmNumero(col : nom : 0 : largoC(nom)));
+end-proc;
+
+dcl-proc cuUnicode;                   // tabla de una coleccion; *null si no hay memoria
+  dcl-pi *n pointer;
+    col int(10) value;
+  end-pi;
+  dcl-s pU   pointer;
+  dcl-s u    uns(10) dim(65536) based(pU);
+  dcl-s aP   pointer;
+  dcl-s aN   int(10);
+  dcl-s aV   ind;
+  dcl-s aE   int(10);
+  dcl-s p    pointer;
+  dcl-s r    int(20) dim(1) based(p);
+  dcl-s i    int(20);
+  dcl-s c    int(20);
+  dcl-s d    int(20);
+  if cuTab(col) <> *null;
+    return cuTab(col);
+  endif;
+  pU = reservaCeros(65536 : 4);
+  if pU = *null or not cmAbre(col);
+    return *null;
+  endif;
+  aP = foCmap(fA);
+  aN = foCmapN(fA);
+  aV = foVert(fA);
+  aE = foEsp(fA);
+  foCmap(fA) = *null;
+  if col = CO_GB1;
+    cuCarga(col : 'UniGB-UTF16-V');
+  elseif col = CO_CNS1;
+    cuCarga(col : 'UniCNS-UTF16-V');
+  elseif col = CO_JAPAN1;
+    cuCarga(col : 'UniJIS-UTF16-V');
+  else;
+    cuCarga(col : 'UniKS-UTF16-V');
+  endif;
+  cuPon(pU : *off);
+  cuPon(pU : *on);
+  // las letras latinas estrechas no salen en UTF-16: son las de un byte de las codificaciones de siempre
+  if col = CO_GB1;
+    cuCarga(col : 'GBK-EUC-H');
+  elseif col = CO_CNS1;
+    cuCarga(col : 'ETen-B5-H');
+  elseif col = CO_JAPAN1;
+    cuCarga(col : '90ms-RKSJ-H');
+  else;
+    cuCarga(col : 'KSCms-UHC-HW-H');
+  endif;
+  p = foCmap(fA);
+  for i = 0 to foCmapN(fA) - 1;
+    if r(i * 5 + 1) = 2 and r(i * 5 + 2) = 1;
+      for c = r(i * 5 + 3) to %min(r(i * 5 + 4) : 126);
+        d = r(i * 5 + 5) + c - r(i * 5 + 3);
+        if c >= 32 and d > 0 and d < 65536;
+          if u(d + 1) = 0;
+            u(d + 1) = %si(c = 92 and col = CO_JAPAN1 : 165 : c);
+          endif;
+        endif;
+      endfor;
+    endif;
+  endfor;
+  libera(foCmap(fA));
+  foCmap(fA) = aP;
+  foCmapN(fA) = aN;
+  foVert(fA) = aV;
+  foEsp(fA) = aE;
+  cuTab(col) = pU;
+  return pU;
+end-proc;
+
+// Tabla de un /ToUnicode: el primer caracter de cada codigo
+dcl-proc cuDelPdf;
+  dcl-pi *n pointer;
+    tu int(20) value;
+  end-pi;
+  dcl-s pU   pointer;
+  dcl-s u    uns(10) dim(65536) based(pU);
+  dcl-s p    pointer;
+  dcl-s tam  int(20);
+  dcl-s q    int(20) inz(0);
+  dcl-s t    int(10);
+  dcl-s modo int(10) inz(0);          // 1 bfrange, 2 bfchar
+  dcl-s a    int(20);
+  dcl-s z    int(20);
+  dcl-s n    int(20);
+  dcl-s c    int(20);
+  dcl-s v    int(20);
+  if not esNombre(tu : '/Identity-H') and dato(tu : '/Length') < 0;
+    return *null;
+  endif;
+  pU = reservaCeros(65536 : 4);
+  if pU = *null;
+    return *null;
+  endif;
+  if esNombre(tu : '/Identity-H');    // los codigos ya son Unicode
+    for c = 1 to 65535;
+      u(c + 1) = c;
+    endfor;
+    return pU;
+  endif;
+  p = leeStream(tu : tam);
+  if p = *null;
+    pError = *null;                   // sin el se dibuja igual
+    libera(pU);
+    return *null;
+  endif;
+  dow *on;
+    t = pieza(p : tam : q);
+    if t = T_FIN;
+      leave;
+    elseif t = T_PALABRA;
+      modo = 0;
+      if esTexto(p : tkIni : tkFin : 'beginbfrange');
+        modo = 1;
+      elseif esTexto(p : tkIni : tkFin : 'beginbfchar');
+        modo = 2;
+      endif;
+    elseif t = T_CADENA and modo > 0;
+      a = codigoHex(p : n);
+      z = a;
+      if modo = 1;
+        if pieza(p : tam : q) <> T_CADENA;
+          leave;
+        endif;
+        z = codigoHex(p : n);
+      endif;
+      t = pieza(p : tam : q);
+      if t = T_CADENA;
+        v = cuPrimero(p);
+        for c = %max(a : 0) to %min(z : 65535);
+          u(c + 1) = v + c - a;
+        endfor;
+      elseif t = T_ABREL;
+        c = a;
+        dow pieza(p : tam : q) = T_CADENA;
+          if c >= 0 and c <= %min(z : 65535);
+            u(c + 1) = cuPrimero(p);
+          endif;
+          c += 1;
+        enddo;
+      endif;
+    endif;
+  enddo;
+  libera(p);
+  return pU;
+end-proc;
+
+dcl-proc cuPrimero;                   // primer caracter UTF-16 de la ultima cadena <...>
+  dcl-pi *n int(20);
+    pBuf pointer value;
+  end-pi;
+  dcl-s nb int(20);
+  dcl-s v  int(20);
+  v = codigoHex(pBuf : nb);
+  if nb >= 4;
+    if %shr(v : 26) = 54;
+      return 65536 + %shl(%bitand(%shr(v : 16) : 1023) : 10) + %bitand(v : 1023);
+    endif;
+    return %shr(v : 8 * (nb - 2));
+  endif;
+  return v;
+end-proc;
+
+// ------------------------------------------------------------------ fuentes del sistema
+
+dcl-proc fuSistema;                   // carga ese fichero en la fuente activa
+  dcl-pi *n ind;
+    ruta pointer value;
+  end-pi;
+  dcl-s i   int(10);
+  dcl-s p   pointer;
+  dcl-s tam int(20);
+  dcl-s cap int(20);
+  if ruta = *null;
+    return *off;
+  endif;
+  p = mapaAbre(ruta : tam : cap);
+  if p = *null;
+    p = leeFichero(ruta : tam);
+  endif;
+  if p = *null;
+    return *off;
+  endif;
+  for i = 1 to 16;                    // nada de la incrustada, si la habia y no valia
+    ponFt(i : 0);
+  endfor;
+  for i = 1 to 6;
+    foMat((fA - 1) * 6 + i) = 0;
+  endfor;
+  foDat(fA) = p;
+  foTam(fA) = tam;
+  foTipo(fA) = FU_TT;
+  elige(fA);
+  if not ttAbre();
+    return *off;
+  endif;
+  if foTipo(fA) = FU_CFF;
+    foEnt(fA) = p;
+    foEntN(fA) = tam;
+    foCm(fA) = ttCmUni;
+  endif;
+  return *on;
+end-proc;
+
+dcl-proc gidUnicode;                  // glifo de un Unicode en la fuente del sistema activa, o 0
+  dcl-pi *n int(10);
+    u int(20) value;
+  end-pi;
+  dcl-s aP  pointer;
+  dcl-s aN  int(20);
+  dcl-s gid int(10);
+  if u <= 0;
+    return 0;
+  endif;
+  if foTipo(fA) = FU_CFF;
+    aP = pFt;
+    aN = nFt;
+    pFt = foEnt(fA);
+    nFt = foEntN(fA);
+    gid = ttCmap(foCm(fA) : u);
+    pFt = aP;
+    nFt = aN;
+    return gid;
+  endif;
+  gid = ttCmap(ft(X_C31) : u);
+  if gid = 0;
+    gid = ttCmap(ft(X_COT) : u);
+  endif;
+  return gid;
+end-proc;
+
+// Una Type0 sin programa: letras del sistema, por su Unicode. dic es la fuente; des, su CIDFont
+dcl-proc cidSistema;
+  dcl-pi *n ind;
+    dic int(20) value;
+    des int(20) value;
+  end-pi;
+  dcl-s nom  int(20);
+  dcl-s p    pointer;
+  dcl-s tam  int(20);
+  dcl-s col  int(10) inz(0);
+  dcl-s i    int(10);
+  dcl-s marcas int(20);
+  dcl-s serif ind;
+  dcl-s negra ind;
+  nom = dato(des : '/BaseFont');
+  if nom < 0;
+    nom = dato(dic : '/BaseFont');
+  endif;
+  p = leeCadena(dato(dato(des : '/CIDSystemInfo') : '/Ordering') : tam);
+  if p <> *null;
+    if esTexto(p : 0 : tam : 'GB1');
+      col = CO_GB1;
+    elseif esTexto(p : 0 : tam : 'CNS1');
+      col = CO_CNS1;
+    elseif esTexto(p : 0 : tam : 'Japan1');
+      col = CO_JAPAN1;
+    elseif esTexto(p : 0 : tam : 'Korea1');
+      col = CO_KOREA1;
+    endif;
+    libera(p);
+  endif;
+  if col = 0;                         // la propia fuente, o una parecida; los codigos los explica /ToUnicode
+    if not sustituta(des);
+      return *off;
+    endif;
+    foUni(fA) = cuDelPdf(dato(dic : '/ToUnicode'));
+    foUniT(fA) = *on;
+    if foUni(fA) = *null and familiaPropia(nom) = 0 and not contiene(nom : 'Arial')
+       and not contiene(nom : 'TimesNewRoman') and not contiene(nom : 'Times New Roman')
+       and not contiene(nom : 'CourierNew') and not contiene(nom : 'Courier New');
+      return *off;                    // los codigos son numeros de glifo de una fuente que no se tiene
+    endif;
+    return *on;
+  endif;
+  marcas = aInt(numero(dato(dato(des : '/FontDescriptor') : '/Flags') : 0));
+  serif = contiene(nom : 'Min') or contiene(nom : 'Ryumin') or contiene(nom : 'Song') or contiene(nom : 'Sun')
+          or contiene(nom : 'Ming') or contiene(nom : 'Batang') or contiene(nom : 'Myeongjo')
+          or (%bitand(marcas : 2) <> 0 and not contiene(nom : 'Goth'));
+  negra = contiene(nom : 'Bold') or %bitand(marcas : 262144) <> 0;
+  for i = 1 to 6;
+    if fuSistema(rutaCjk(col : serif : negra : i));
+      foUni(fA) = cuUnicode(col);
+      return foUni(fA) <> *null;
+    endif;
+  endfor;
+  falla('fuente china, japonesa o coreana sin incrustar, y no encuentro una del sistema');
+  return *off;
+end-proc;
+
+// ------------------------------------------------------------------ simbolos
+dcl-s siNom  pointer dim(448);        // nombre de cada codigo desde el 32: Symbol y ZapfDingbats
+dcl-s siHay  ind;
+
+dcl-proc siListos;
+  dcl-s p pointer;
+  dcl-s b uns(3) dim(1) based(p);
+  dcl-s c int(10);
+  dcl-s i int(10);
+  dcl-s k int(10);
+  if siHay;
+    return;
+  endif;
+  siHay = *on;
+  aUnicode('space');                  // pone en marcha la lista de nombres
+  cmDingbats();
+  for c = 1 to 2;
+    k = %int(largoC(cmSimbolos(c)));
+    p = reserva(k + 1);
+    if p = *null;
+      return;
+    endif;
+    copia(p : cmSimbolos(c) : k + 1);
+    i = 0;
+    for k = 1 to 224;
+      siNom((c - 1) * 224 + k) = %si(b(i + 1) = 45 : *null : p + i);
+      dow b(i + 1) <> 32 and b(i + 1) <> 0;
+        i += 1;
+      enddo;
+      if b(i + 1) = 0;
+        leave;
+      endif;
+      b(i + 1) = 0;
+      i += 1;
+    endfor;
+  endfor;
+end-proc;
+
+dcl-proc claseSimbolos;               // 1 Symbol, 2 ZapfDingbats, 3 Wingdings, 4 Webdings; 0 = una de letras
+  dcl-pi *n int(10);
+    nom int(20) value;
+  end-pi;
+  if contiene(nom : 'Wingdings');
+    return 3;
+  elseif contiene(nom : 'Webdings');
+    return 4;
+  elseif contiene(nom : 'Dingbats');
+    return 2;
+  elseif contiene(nom : 'Symbol');
+    return 1;
+  endif;
+  return 0;
+end-proc;
+
+// Carga una fuente de simbolos y apunta en pGi el glifo de cada codigo. pNom: los nombres de /Differences
+dcl-proc simbolos;
+  dcl-pi *n ind;
+    clase int(10) value;
+    pNom  pointer value;
+    pGi   pointer value;
+  end-pi;
+  dcl-s nom pointer dim(256) based(pNom);
+  dcl-s gi  int(10) dim(256) based(pGi);
+  dcl-s i   int(10);
+  dcl-s c   int(10);
+  dcl-s n   pointer;
+  dcl-s u   int(10);
+  dcl-s gid int(10);
+  for i = 1 to 4;
+    if fuSistema(rutaSimbolos(clase : i));
+      leave;
+    endif;
+  endfor;
+  if i > 4;
+    falla('fuente de simbolos sin incrustar, y no encuentro una del sistema');
+    return *off;
+  endif;
+  siListos();
+  for c = 0 to 255;
+    n = nom(c + 1);
+    gid = 0;
+    if n = *null and clase <= 2 and c >= 32;
+      n = siNom((clase - 1) * 224 + c - 31);
+    endif;
+    if n <> *null;
+      u = aUnicode(n);
+      gid = gidUnicode(u);
+      if gid = 0 and (u = 8710 or u = 8486 or u = 181);       // Delta, Omega y mu, como letras griegas
+        gid = gidUnicode(%si(u = 8710 : 916 : %si(u = 8486 : 937 : 956)));
+      endif;
+      if gid = 0 and foTipo(fA) = FU_TT;
+        gid = ttPorNombre(n);
+      endif;
+    endif;
+    if gid = 0 and foTipo(fA) = FU_TT and i = 1 and nom(c + 1) = *null;    // la de verdad: el codigo es el suyo
+      gid = ttCmap(ft(X_C30) : 61440 + c);
+      if gid = 0;
+        gid = ttCmap(ft(X_C30) : c);
+      endif;
+      if gid = 0 and ft(X_C30) = 0;
+        gid = ttCmap(ft(X_C10) : c);
+      endif;
+    endif;
+    gi(c + 1) = %si(gid = 0 : -1 : gid);
+  endfor;
+  return *on;
+end-proc;
+
+// Familias corrientes que no son Arial, Times ni Courier: 0 = ninguna
+dcl-proc familiaPropia;
+  dcl-pi *n int(10);
+    nom int(20) value;
+  end-pi;
+  if contiene(nom : 'Georgia');
+    return 1;
+  elseif contiene(nom : 'Verdana');
+    return 2;
+  elseif contiene(nom : 'Trebuchet');
+    return 3;
+  elseif contiene(nom : 'Impact');
+    return 4;
+  elseif contiene(nom : 'ArialBlack') or contiene(nom : 'Arial Black') or contiene(nom : 'Arial-Black');
+    return 5;
+  elseif contiene(nom : 'ArialNarrow') or contiene(nom : 'Arial Narrow') or contiene(nom : 'Arial-Narrow');
+    return 6;
+  elseif contiene(nom : 'ComicSans') or contiene(nom : 'Comic Sans');
+    return 7;
+  elseif contiene(nom : 'Tahoma');
+    return 8;
+  endif;
+  return 0;
+end-proc;

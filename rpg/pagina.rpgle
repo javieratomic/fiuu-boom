@@ -500,6 +500,9 @@ dcl-proc mosaico;
   m(4) = 1;
   numeros(dato(pat : '/Matrix') : %addr(m) : 6);
   multiplica(%addr(m) : %addr(matBase) : %addr(m));
+  if numeros(dato(pat : '/BBox') : %addr(caja) : 4) = 4 and (dato(pat : '/XStep') < 0 or dato(pat : '/YStep') < 0);
+    return *null;                  // sin paso no hay mosaico
+  endif;
   px1 = %abs(numero(dato(pat : '/XStep') : 0));
   py1 = %abs(numero(dato(pat : '/YStep') : 0));
   if numeros(dato(pat : '/BBox') : %addr(caja) : 4) <> 4 or not (px1 > 0) or not (py1 > 0)
@@ -1727,7 +1730,10 @@ dcl-proc dibuja;
   endif;
   datos = leeContenido(dato(pgPos : '/Contents') : x);
   if datos <> *null;
-    contenido(datos : x : pgRecursos : 0);
+    if apila();                  // lo que deje cambiado el contenido no va con las anotaciones
+      contenido(datos : x : pgRecursos : 0);
+      desapila();
+    endif;
     liberaLuego(datos : x);
   endif;
   if pError = *null;

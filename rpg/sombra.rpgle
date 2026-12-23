@@ -64,7 +64,7 @@ dcl-proc sombraPrepara;
     falla('sombreado mal escrito');
     return *off;
   endif;
-  k = numeros(dato(shFn : '/Domain') : %addr(c) : 2);
+  k = numeros(dato(shFn : '/Domain') : %addr(c) : 4);
   if k > 0 and k <> 2 * %si(shTipo = 1 : 2 : 1);
     return *off;                  // una funcion de otras tantas variables no le da color a ningun punto
   endif;
