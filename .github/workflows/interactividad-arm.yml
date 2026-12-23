@@ -1,0 +1,52 @@
+# Interactividad (pasar paginas, saltar, zoom y documento gigante) en Linux ARM64, con las cuentas y notas de la arena.
+# Usa los rivales ya compilados por una ejecucion de monstruos-arm.yml: hay que dar su numero.
+name: Interactividad en Linux ARM
+on:
+  workflow_dispatch:
+    inputs:
+      rivales:
+        description: 'numero de la ejecucion de monstruos-arm.yml de la que se toman los rivales'
+        required: true
+      vueltas:
+        description: 'vueltas de cada lector'
+        default: '5'
+permissions:
+  contents: read
+  actions: read
+env:
+  ARENA: ${{ github.workspace }}/pdf-arena
+  ARENA_COMMIT: 2652262a6cd9d063755f10cac490fb940df8d509
+jobs:
+  medir:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - run: sudo apt-get -q install -y fonts-liberation php-cli libc++1-18 libc++abi1-18 > /dev/null
+      - run: pip install -q numpy
+      - name: Clonar la arena
+        run: git clone -q https://github.com/devruso-php-caca/pdf-arena "$ARENA" && git -C "$ARENA" checkout -q "$ARENA_COMMIT"
+      - run: sh compila.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: rivales
+          run-id: ${{ inputs.rivales }}
+          github-token: ${{ github.token }}
+      - name: Medir
+        shell: bash
+        run: |
+          mkdir r && tar xf rivales.tar -C r
+          set -- "Fiuu-Boom=bin/fiuuboom"
+          for l in KriptaPDF ZigZagPdf parrocha Colibri Centollo goPDF; do
+            f="r/bin/$(echo $l | tr A-Z a-z)"
+            [ -x "$f" ] && set -- "$@" "$l=$f"
+          done
+          set -- "$@" "Churro=env XDEBUG_MODE=off php -d memory_limit=-1 -d opcache.enable_cli=1 -d opcache.jit=tracing -d opcache.jit_buffer_size=128M $ARENA/medir/adaptadores/churro/churro.php"
+          python interactivo.py $((RANDOM * 1000 + RANDOM)) ${{ inputs.vueltas }} "$@" | tee interactividad.txt
+          test "${PIPESTATUS[0]}" = 0
+          sed -n '/^### /,$p' interactividad.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: interactividad, path: interactividad.txt }
