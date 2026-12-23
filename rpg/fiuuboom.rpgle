@@ -18,6 +18,7 @@ ctl-opt main(main);
 /copy raster.rpgle
 /copy finas.rpgle
 /copy recortes.rpgle
+/copy camino.rpgle
 /copy color.rpgle
 /copy sombra.rpgle
 /copy malla.rpgle

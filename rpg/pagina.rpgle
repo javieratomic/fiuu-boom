@@ -571,8 +571,10 @@ dcl-proc pintaCamino;
   endif;
   if rellena > 0;
     if ponFuente(G_RELL : recursos : prof);
-      aristasRelleno();
-      rayasFinas();
+      if not caAristas();
+        aristasRelleno();
+        rayasFinas();
+      endif;
       rasteriza(rellena = 2 : 1);
     endif;
     quitaFuente();
@@ -796,6 +798,7 @@ dcl-proc contenido;
   dcl-s caIni  int(20) inz(0);     // ultima cadena
   dcl-s caFin  int(20) inz(0);
   dcl-s lista  int(20) inz(-1);    // detras del ultimo [
+  dcl-s largo  int(20) inz(CA_MIN);
   suelo = nivel;
   ocIni = oculto;
   nCam = 0;
@@ -887,6 +890,7 @@ dcl-proc contenido;
         corte = 0;
       endif;
       nCam = 0;
+      largo = CA_MIN;
 
     // --- estado
     elseif cl = c_q;
@@ -1068,6 +1072,9 @@ dcl-proc contenido;
     caFin = 0;
     caIni = 0;
     lista = -1;
+    if nCam >= largo;              // un camino larguisimo: lo que falta, entre todos (camino.rpgle)
+      largo = caLee(pBuf : tam : pos);
+    endif;
   enddo;
   reCierra();
   dow nivel > suelo;
