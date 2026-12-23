@@ -82,6 +82,7 @@ jobs:
           command -v php && set -- "$@" "Churro=php -d memory_limit=-1 -d opcache.enable_cli=1 -d opcache.jit=tracing -d opcache.jit_buffer_size=128M $ARENA/medir/adaptadores/churro/churro.php"
           python medir.py 5 $((RANDOM * 1000 + RANDOM)) "$@" | tee medida.txt
           sed -n '/^Enigma/,$p' medida.txt >> "$GITHUB_STEP_SUMMARY"
+        shell: bash
       # Los demas monstruos, sin calcular la respuesta (eso ya se comprueba en Linux) y sin el gigapixel, que no cabe
       - name: Medir los demas monstruos
         run: |
@@ -96,7 +97,6 @@ jobs:
             sed -n '/^### /,$p' un.txt >> "$GITHUB_STEP_SUMMARY"
             rm -rf salida/monstruos
           done
-        shell: bash
         shell: bash
       - uses: actions/upload-artifact@v4
         with:
