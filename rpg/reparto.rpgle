@@ -24,11 +24,57 @@ dcl-proc siguienteFila;      // primera fila de una tanda de rpGrano, o -1
   return f;
 end-proc;
 
-// Empieza a repartir [ini, fin) lanzando n - 1 hilos con «obrero». Quien llama hace despues lo
-// mismo en su hilo (obrero(*null)) y acaba con esperaObreros().
-dcl-s rpIds int(20) dim(MAXREPARTO);
-dcl-s rpHay int(10);
+// Los hilos se crean la primera vez que hacen falta y luego esperan al siguiente trabajo: muchos
+// trabajos duran menos que crearlos. Quien reparte no espera a los que aun no han despertado.
+dcl-pr condInicia int(10) extproc('pthread_cond_init');
+  c      pointer value;
+  atrib  pointer value;
+end-pr;
+dcl-pr condEspera int(10) extproc('pthread_cond_wait');
+  c      pointer value;
+  m      pointer value;
+end-pr;
+dcl-pr condAvisa int(10) extproc('pthread_cond_signal');
+  c      pointer value;
+end-pr;
+dcl-pr condAvisaTodos int(10) extproc('pthread_cond_broadcast');
+  c      pointer value;
+end-pr;
 
+dcl-s rpTurno  int(20) dim(16);      // cierre de lo que sigue
+dcl-s rpSale   int(20) dim(16);      // hay plazas
+dcl-s rpVuelve int(20) dim(16);      // han acabado todos
+dcl-s rpObrero pointer;              // el trabajo
+dcl-pr haceObra pointer extproc(rpObrero);
+  arg    pointer value;
+end-pr;
+dcl-s rpPlazas int(10);              // cuantos hilos mas pueden entrar en el
+dcl-s rpDentro int(10);              // y cuantos estan
+dcl-s rpHilos  int(10);              // hilos creados
+
+dcl-proc cuadrilla;                  // hilo: hace un trabajo tras otro
+  dcl-pi *n pointer;
+    arg pointer value;
+  end-pi;
+  cierreEcha(%addr(rpTurno));
+  dow *on;
+    dow rpPlazas <= 0;
+      condEspera(%addr(rpSale) : %addr(rpTurno));
+    enddo;
+    rpPlazas -= 1;
+    rpDentro += 1;
+    cierreQuita(%addr(rpTurno));
+    haceObra(*null);
+    cierreEcha(%addr(rpTurno));
+    rpDentro -= 1;
+    if rpDentro = 0;
+      condAvisa(%addr(rpVuelve));
+    endif;
+  enddo;
+  return *null;
+end-proc;
+// Empieza a repartir [ini, fin) entre n hilos, contando el que llama, que hace despues lo mismo que
+// los otros (obrero(*null)) y acaba con esperaObreros().
 dcl-proc lanzaObreros;
   dcl-pi *n;
     obrero pointer value;
@@ -37,28 +83,42 @@ dcl-proc lanzaObreros;
     grano  int(10) value;
     n      int(10) value;
   end-pi;
-  dcl-s i int(10);
+  dcl-s id int(20);
   if not rpListo;
     cierreInicia(%addr(rpCierre) : *null);
+    cierreInicia(%addr(rpTurno) : *null);
+    condInicia(%addr(rpSale) : *null);
+    condInicia(%addr(rpVuelve) : *null);
     rpListo = *on;
   endif;
   rpSig = ini;
   rpFin = fin;
   rpGrano = %max(1 : grano);
-  rpHay = 0;
-  n = %min(%min(n : numHilos) : MAXREPARTO);
-  for i = 2 to n;
-    if hiloCrear(%addr(rpIds(rpHay + 1)) : *null : obrero : *null) <> 0;
+  n = %min(%min(n : numHilos) : MAXREPARTO) - 1;
+  if n <= 0;
+    return;
+  endif;
+  cierreEcha(%addr(rpTurno));
+  rpObrero = obrero;
+  dow rpHilos < n;
+    if hiloCrear(%addr(id) : *null : %paddr(cuadrilla) : *null) <> 0;
       leave;
     endif;
-    rpHay += 1;
-  endfor;
+    rpHilos += 1;
+  enddo;
+  rpPlazas = %min(n : rpHilos);
+  cierreQuita(%addr(rpTurno));
+  condAvisaTodos(%addr(rpSale));
 end-proc;
 
 dcl-proc esperaObreros;
-  dcl-s i int(10);
-  for i = 1 to rpHay;
-    hiloEsperar(rpIds(i) : *null);
-  endfor;
-  rpHay = 0;
+  if rpHilos = 0;
+    return;
+  endif;
+  cierreEcha(%addr(rpTurno));
+  rpPlazas = 0;                      // el trabajo esta dado: quien no ha entrado ya no hace falta
+  dow rpDentro > 0;
+    condEspera(%addr(rpVuelve) : %addr(rpTurno));
+  enddo;
+  cierreQuita(%addr(rpTurno));
 end-proc;
