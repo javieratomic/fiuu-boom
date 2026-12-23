@@ -1,5 +1,5 @@
 **FREE
-dcl-c ALTAS_SUELTAS 0;       // ARM64: mejor acumular en 32 bits, con smlsl (ver primo16.rpgle)
+dcl-c ES_ARM 1;              // elige entre dos formas de escribir la misma cuenta (primo16, orbita)
 dcl-pr sysconf int(20) extproc('sysconf');
   cual int(10) value;
 end-pr;

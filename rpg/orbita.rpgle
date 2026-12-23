@@ -26,6 +26,13 @@ dcl-s obY      int(10) dim(MAXSEG);
 dcl-s obCx     int(10) dim(MAXSEG);
 dcl-s obCy     int(10) dim(MAXSEG);
 dcl-s obK      float(8) dim(MAXSEG);
+dcl-s obTr     int(10) dim(MAXSEG);     // guarda de senos: 1 la de antes de la vuelta, 2 la de despues, 0 no hay
+dcl-s obTrA    int(10) dim(MAXSEG);     // sen(ka * a) * sen(kb * b), con a y b huecos, comparado con u
+dcl-s obTrB    int(10) dim(MAXSEG);
+dcl-s obTrKa   float(8) dim(MAXSEG);
+dcl-s obTrKb   float(8) dim(MAXSEG);
+dcl-s obTrU    float(8) dim(MAXSEG);
+dcl-s obTrMas  ind dim(MAXSEG);         // se espera que sea mayor
 dcl-s obLim    float(8) dim(MAXSEG);
 
 // mientras se analiza
@@ -244,6 +251,72 @@ dcl-proc obMapa;
   return 0;
 end-proc;
 
+// Es la guarda g de la forma sen(ka*a) * sen(kb*b) > u, o < u, con a y b los x e y del mapa (los dos de antes
+// de la vuelta o los dos de despues)?
+dcl-proc obTrampa;
+  dcl-pi *n ind;
+    s int(10) value;
+    g int(10) value;
+  end-pi;
+  dcl-s c  int(10);
+  dcl-s p  int(10);
+  dcl-s u  int(10);
+  dcl-s v  int(10);
+  dcl-s h  int(10) dim(2);
+  dcl-s kk float(8) dim(2);
+  dcl-s i  int(10);
+  dcl-s mas ind;
+  c = esGua(g);
+  if ndOp(c) <> N_LT and ndOp(c) <> N_LE;
+    return *off;
+  endif;
+  u = ndA(c);
+  p = ndB(c);
+  mas = *on;                            // u < p
+  if ndOp(p) = N_CTE;
+    u = p;
+    p = ndA(c);
+    mas = *off;
+  endif;
+  if ndOp(u) <> N_CTE or ndOp(p) <> N_MUL;
+    return *off;
+  endif;
+  for i = 1 to 2;
+    v = %si(i = 1 : ndA(p) : ndB(p));
+    if ndOp(v) <> N_SENK;
+      return *off;
+    endif;
+    c = ndB(v);
+    v = ndA(v);
+    if ndOp(v) = N_CTE;
+      v = c;
+      c = %si(i = 1 : ndA(ndA(p)) : ndA(ndB(p)));
+    endif;
+    if ndOp(v) <> N_ENT or ndOp(c) <> N_CTE;
+      return *off;
+    endif;
+    h(i) = ndA(v);
+    kk(i) = ndV(c);
+  endfor;
+  obTr(s) = 0;
+  if (h(1) = obX(s) or h(1) = obY(s)) and (h(2) = obX(s) or h(2) = obY(s));
+    obTr(s) = 1;
+  elseif h(1) > sgHond(s) and h(2) > sgHond(s);
+    obTr(s) = 2;
+    h(1) = %si(h(1) = sgHond(s) + 1 : obX(s) : obY(s));
+    h(2) = %si(h(2) = sgHond(s) + 1 : obX(s) : obY(s));
+  else;
+    return *off;
+  endif;
+  obTrA(s) = h(1);
+  obTrB(s) = h(2);
+  obTrKa(s) = kk(1);
+  obTrKb(s) = kk(2);
+  obTrU(s) = ndV(u);
+  obTrMas(s) = mas = (esGuaPol(g) = 1);
+  return *on;
+end-proc;
+
 // Prepara el camino de siempre del bucle s, cuyo cuerpo esta en blP. Llama a blCodigo para el sitio s + MAXSEG.
 dcl-proc obAnaliza;
   dcl-pi *n;
@@ -262,6 +335,7 @@ dcl-proc obAnaliza;
   cl = (s - 1) * 104;
   obHay(s) = *off;
   obCuad(s) = *off;
+  sgHond(s) = hond;
   if hond > 30;
     return;
   endif;
@@ -375,13 +449,26 @@ dcl-proc obAnaliza;
       endif;
     endif;
   endfor;
+  obTr(s) = 0;
+  if obCuad(s);
+    for g = esNGua downto 1;
+      if obTr(s) = 0;
+        if obTrampa(s : g);
+          esGua(g) = esGua(esNGua);
+          esGuaPol(g) = esGuaPol(esNGua);
+          esNGua -= 1;
+        endif;
+      endif;
+    endfor;
+  endif;
   obHay(s) = blCodigo(s + MAXSEG : k);
 end-proc;
 
 // ------------------------------------------------------------------ ejecucion
 
 // n vueltas del mapa cuadratico en los bloques de carriles que se digan. Se copia donde se usa, con la forma
-// constante: queda una rutina por forma. Las cuentas van de una en una para que no se fundan producto y suma.
+// constante: queda una rutina por forma. El maximo se salta los NaN, pero un NaN en x o en y ya no se va: basta
+// con mirarlos al final (y un infinito tambien se da por malo). Las cuentas van de una en una para que no se fundan producto y suma.
 dcl-proc obVuela inline;
   dcl-pi *n;
     forma int(10) value;
@@ -406,7 +493,7 @@ dcl-proc obVuela inline;
   dcl-s mal int(20) dim(LAN) based(pMal);
   dcl-s x   float(8) dim(ANCHOB);
   dcl-s y   float(8) dim(ANCHOB);
-  dcl-s m   int(20) dim(ANCHOB);
+  dcl-s m   float(8) dim(ANCHOB);       // el mayor x*x + y*y
   dcl-s xx  float(8);
   dcl-s yy  float(8);
   dcl-s s   float(8);
@@ -418,17 +505,17 @@ dcl-proc obVuela inline;
     for i = 1 to ANCHOB;
       x(i) = ex(b + i);
       y(i) = ey(b + i);
-      m(i) = mal(b + i);
+      m(i) = -1;
     endfor;
     for v = 1 to n;
       for i = 1 to ANCHOB;
         xx = x(i) * x(i);
         yy = y(i) * y(i);
         s = xx + yy;
-        if %bitand(forma : 8) = 0;
-          m(i) = %bitor(m(i) : %si(s < lim : 0 : 1));
+        if ES_ARM = 1;
+          m(i) = cMayor(m(i) : s);
         else;
-          m(i) = %bitor(m(i) : %si(s <= lim : 0 : 1));
+          m(i) = %si(s > m(i) : s : m(i));
         endif;
         p = %si(%bitand(forma : 2) > 0 : %abs(x(i)) : x(i)) * %si(%bitand(forma : 4) > 0 : %abs(y(i)) : y(i));
         p = p * k;
@@ -443,7 +530,15 @@ dcl-proc obVuela inline;
     for i = 1 to ANCHOB;
       nx(b + i) = x(i);
       ny(b + i) = y(i);
-      mal(b + i) = m(i);
+      if %bitand(forma : 8) = 0;
+        mal(b + i) = %bitor(mal(b + i) : %si(m(i) < lim : 0 : -1));
+      else;
+        mal(b + i) = %bitor(mal(b + i) : %si(m(i) <= lim : 0 : -1));
+      endif;
+      s = x(i) - x(i);
+      mal(b + i) = %bitor(mal(b + i) : %si(s = 0 : 0 : -1));
+      s = y(i) - y(i);
+      mal(b + i) = %bitor(mal(b + i) : %si(s = 0 : 0 : -1));
     endfor;
   endfor;
 end-proc;
@@ -458,8 +553,58 @@ dcl-proc obGuarda;                      // apunta los carriles en los que no sal
   dcl-s a   float(8) dim(LAN) based(pA);
   dcl-s i   int(10);
   for i = 1 to LAN;
-    mal(i) = %bitor(mal(i) : %si(a(i) = v : 0 : 1));
+    mal(i) = %bitor(mal(i) : %si(a(i) = v : 0 : -1));
   endfor;
+end-proc;
+
+// Apunta los carriles en los que sen(ka*a) * sen(kb*b), en grados, no queda claramente al lado de u que se
+// espera. Los senos van aproximados, con error menor que 0,00003; el margen es 0,0002, y el que caiga en el se
+// calcula luego bien, como si hubiera fallado. Es decir: aqui solo se descarta, no se decide.
+dcl-proc obSenos;
+  dcl-pi *n;
+    pMal pointer value;
+    pA   pointer value;
+    ka   float(8) value;
+    pB   pointer value;
+    kb   float(8) value;
+    u    float(8) value;
+    mas  ind value;
+    n    int(10) value;
+  end-pi;
+  dcl-s mal int(20) dim(LAN) based(pMal);
+  dcl-s a   float(8) dim(LAN) based(pA);
+  dcl-s b   float(8) dim(LAN) based(pB);
+  dcl-s i   int(10);
+  dcl-s x   float(8);
+  dcl-s y   float(8);
+  dcl-s p   float(8);
+  dcl-s sg  float(8);
+  // se compara sg*p con sg*u: siempre se espera quedar por debajo
+  sg = %si(mas : -1 : 1);
+  u = sg * u - 0.0002;
+  for i = 1 to n;
+    x = a(i) * ka;
+    y = b(i) * kb;
+    p = sg * obSeno(x) * obSeno(y);
+    mal(i) = %bitor(mal(i) : %si(p < u : 0 : -1));
+    p = %abs(x) + %abs(y);
+    mal(i) = %bitor(mal(i) : %si(p < 1000000000.0 : 0 : -1));
+  endfor;
+end-proc;
+
+// sen(2*pi*t) = signo(t) * cos(2*pi*(|t| - 1/4)), con t en [-1/2, 1/2]
+dcl-proc obSeno inline;
+  dcl-pi *n float(8);
+    g float(8) value;
+  end-pi;
+  dcl-s t float(8);
+  dcl-s q float(8);
+  t = g * 0.002777777777777778;
+  t = t - cSuelo(t + 0.5);
+  q = %abs(t) - 0.25;
+  q = q * q;
+  q = 1 + q * (-19.739208802178716 + q * (64.93939402266829 + q * (-85.45681720669373 + q * 60.24464137187666)));
+  return cSigno(q : t);
 end-proc;
 
 // n vueltas del bucle s, suponiendo
@@ -485,6 +630,8 @@ dcl-proc obVueltas;
   dcl-s pCy pointer;
   dcl-s pNx pointer;
   dcl-s pNy pointer;
+  dcl-s pTa pointer;
+  dcl-s pTb pointer;
   t = s + MAXSEG;
   hasta = 1;
   cada = n;
@@ -498,6 +645,14 @@ dcl-proc obVueltas;
     pCy = pR + (obCy(s) - 1) * BYTESL;
     pNx = pX;
     pNy = pY;
+    if obTr(s) > 0;
+      pTa = pR + (obTrA(s) - 1) * BYTESL;
+      pTb = pR + (obTrB(s) - 1) * BYTESL;
+    endif;
+  endif;
+  if obCuad(s) and obTr(s) > 0;
+    cada = 1;
+    hasta = n;
   endif;
   if not obCuad(s) or obNGua(s) > 0 or sgNCod(t) > 0;
     hasta = n;
@@ -508,6 +663,9 @@ dcl-proc obVueltas;
     endif;
   endif;
   for v = 1 to hasta;
+    if obCuad(s) and obTr(s) = 1;
+      obSenos(pMal : pTa : obTrKa(s) : pTb : obTrKb(s) : obTrU(s) : obTrMas(s) : bloques * ANCHOB);
+    endif;
     if not obCuad(s);
       // sin mapa: todo va en el codigo de registros
     elseif f = 0;
@@ -529,8 +687,12 @@ dcl-proc obVueltas;
     else;
       obVuela(f : pX : pY : pCx : pCy : pNx : pNy : pMal : k : lim : cada : bloques);
     endif;
-    if cada = n and hasta = 1 and obCuad(s) and pNx = pX;
-      return;
+    if obCuad(s) and obTr(s) = 2;
+      obSenos(pMal : %si(obTrA(s) = obX(s) : pNx : pNy) : obTrKa(s) : %si(obTrB(s) = obX(s) : pNx : pNy) : obTrKb(s)
+              : obTrU(s) : obTrMas(s) : bloques * ANCHOB);
+    endif;
+    if obCuad(s) and pNx = pX;
+      iter;
     endif;
     blVueltas(t : pR : 1);
     for i = 1 to obNGua(s);
@@ -543,27 +705,39 @@ dcl-proc obVueltas;
   endfor;
 end-proc;
 
-// El bucle s sobre los n pixeles de la lista (posicion en la tanda y grupos de vueltas que le faltan a cada
-// uno). Devuelve cuantos quedan sin acabar, apuntados al principio de la misma lista; los demas estan hechos.
-dcl-proc orbita;
-  dcl-pi *n int(10);
+// Una pasada sobre los n pixeles de la lista: grupos de g*POR_VEZ vueltas con hasta LAN pixeles a la vez.
+// Los que fallan una guarda van a la lista de falladas, como estaban antes del grupo; los que llegan a corte
+// grupos, o ya no pueden con un grupo entero, a la de largos. Con los demas se acaba.
+dcl-proc obPasada;
+  dcl-pi *n;
     s    int(10) value;
-    pV   pointer value;
-    pIdx pointer value;
-    pLis pointer value;
+    pTab pointer value;
+    pR   pointer value;                 // registros, y detras: antes del grupo, y guardado
+    pLis pointer value;                 // pixel, y grupos de POR_VEZ vueltas que le faltan
     pFal pointer value;
     n    int(10) value;
+    g    int(10) value;
+    corte int(10) value;
+    pLisF pointer value;                // falladas
+    pFalF pointer value;
+    nF   int(10);
+    pLisL pointer value;                // largos
+    pFalL pointer value;
+    nL   int(10);
   end-pi;
-  dcl-s lis   int(10) dim(TANDA) based(pLis);
-  dcl-s fal   int(10) dim(TANDA) based(pFal);
-  dcl-s pR    pointer;                  // registros, y detras: antes del grupo, y guardado
+  dcl-s lis   int(10) dim(1) based(pLis);
+  dcl-s fal   int(10) dim(1) based(pFal);
+  dcl-s lisF  int(10) dim(1) based(pLisF);
+  dcl-s falF  int(10) dim(1) based(pFalF);
+  dcl-s lisL  int(10) dim(1) based(pLisL);
+  dcl-s falL  int(10) dim(1) based(pFalL);
   dcl-s r     float(8) dim(1) based(pR);
   dcl-s pAn   pointer;
   dcl-s an    float(8) dim(1) based(pAn);
   dcl-s pG1   pointer;
   dcl-s gu    float(8) dim(1) based(pG1);
   dcl-s pX    pointer;
-  dcl-s x     float(8) dim(TANDA) based(pX);
+  dcl-s x     float(8) dim(1) based(pX);
   dcl-s quien int(10) dim(LAN);
   dcl-s entro int(10) dim(LAN);         // grupos que le faltaban al entrar
   dcl-s quedan int(20) dim(LAN);
@@ -581,16 +755,16 @@ dcl-proc orbita;
   dcl-s hond  int(10);
   dcl-s cl    int(10);
   dcl-s sig   int(10) inz(1);
-  dcl-s sale  int(10) inz(0);
   dcl-s vivos int(10) inz(0);
+  dcl-s act   int(10);                  // carriles con los que se cuenta: bloques enteros
   dcl-s i     int(10);
   dcl-s j     int(10);
   dcl-s k     int(10);
   dcl-s l     int(10);
   dcl-s o     int(10);
   dcl-s q     int(10);
+  dcl-s hasta int(10);
   dcl-s fuera ind;
-  dcl-s act   int(10);                  // carriles con los que se cuenta: bloques enteros
   hond = sgHond(s);
   cl = (s - 1) * 104;
   for k = 1 to hond;
@@ -601,31 +775,35 @@ dcl-proc orbita;
         nCam += 1;
         cam(nCam) = k;
       endif;
-    elseif not obEnteros(hueco(pV : pIdx : k));
-      return n;
     endif;
   endfor;
-  pR = reservaCeros(MAXREG + 2 * hond : BYTESL);
-  if pR = *null;
-    return n;                           // que lo intente blEjecuta
+  hasta = 1000000000;
+  if corte > 0;
+    hasta = corte;
   endif;
   pAn = pR + MAXREG * BYTESL;
   pG1 = pAn + hond * BYTESL;
-  blConstantes(s + MAXSEG : pR);
   dow *on;
     dow vivos < LAN and sig <= n;
+      if fal(sig) < g;
+        nL += 1;
+        lisL(nL) = lis(sig);
+        falL(nL) = fal(sig);
+        sig += 1;
+        iter;
+      endif;
       vivos += 1;
       l = vivos;
       for j = 1 to nEst;
-        pX = hueco(pV : pIdx : est(j));
-        r((est(j) - 1) * LAN + l) = x(lis(sig));
+        pX = blCelda(pTab : est(j) : lis(sig));
+        r((est(j) - 1) * LAN + l) = x(1);
       endfor;
       quien(l) = lis(sig);
       entro(l) = fal(sig);
       quedan(l) = fal(sig);
       edad(l) = 0;
       marca(l) = 0;
-      tope(l) = 1;
+      tope(l) = g;
       sig += 1;
     enddo;
     if vivos = 0;
@@ -640,7 +818,7 @@ dcl-proc orbita;
       ig1(l) = 1;
       ig2(l) = 1;
     endfor;
-    obVueltas(s : pR : %addr(mal) : POR_VEZ : %div(act : ANCHOB));
+    obVueltas(s : pR : %addr(mal) : g * POR_VEZ : %div(act : ANCHOB));
     for j = 1 to nCam;
       o = (cam(j) - 1) * LAN;
       for l = 1 to act;
@@ -649,10 +827,10 @@ dcl-proc orbita;
       endfor;
     endfor;
     for l = 1 to act;
-      quedan(l) = quedan(l) - 1;
-      edad(l) = edad(l) + 1;
+      quedan(l) = quedan(l) - g;
+      edad(l) = edad(l) + g;
       avisa(l) = %bitor(%bitor(mal(l) : %bitor(ig1(l) : ig2(l)))
-                        : %bitor(%si(quedan(l) <= 0 : 1 : 0) : %si(edad(l) = tope(l) : 1 : 0)));
+                        : %bitor(%si(quedan(l) < g : 1 : 0) : %si(edad(l) >= %min(tope(l) : hasta) : 1 : 0)));
     endfor;
     for l = vivos downto 1;             // del ultimo al primero: un hueco se tapa con el ultimo, ya visto
       if avisa(l) = 0;
@@ -660,30 +838,34 @@ dcl-proc orbita;
       endif;
       fuera = *off;
       if mal(l) <> 0;
-        // como antes del grupo, y que lo acabe otro
         fuera = *on;
-        quedan(l) = quedan(l) + 1;
+        quedan(l) = quedan(l) + g;
         for j = 1 to nCam;
-          pX = hueco(pV : pIdx : cam(j));
-          x(quien(l)) = an((cam(j) - 1) * LAN + l);
+          pX = blCelda(pTab : cam(j) : quien(l));
+          x(1) = an((cam(j) - 1) * LAN + l);
         endfor;
-        sale += 1;
-        lis(sale) = quien(l);
-        fal(sale) = quedan(l);
+        nF += 1;
+        lisF(nF) = quien(l);
+        falF(nF) = quedan(l);
       else;
-        if tope(l) > 0 and quedan(l) > 0 and (ig1(l) = 1 or (ig2(l) = 1 and marca(l) > 0));
+        if tope(l) < 2000000000 and quedan(l) > 0 and (ig1(l) = 1 or (ig2(l) = 1 and marca(l) > 0));
           // el estado se repite: solo falta lo que sobre de los ciclos enteros
-          q = %si(ig1(l) = 1 : 1 : edad(l) - marca(l));
+          q = %si(ig1(l) = 1 : g : edad(l) - marca(l));
           quedan(l) = %rem(quedan(l) : q);
-          tope(l) = 0;
+          tope(l) = 2000000000;
         endif;
-        if quedan(l) <= 0;
+        if quedan(l) < g or (edad(l) >= hasta and tope(l) < 2000000000);
           fuera = *on;
           for j = 1 to nCam;
-            pX = hueco(pV : pIdx : cam(j));
-            x(quien(l)) = r((cam(j) - 1) * LAN + l);
+            pX = blCelda(pTab : cam(j) : quien(l));
+            x(1) = r((cam(j) - 1) * LAN + l);
           endfor;
-        elseif edad(l) = tope(l);
+          if quedan(l) > 0;
+            nL += 1;
+            lisL(nL) = quien(l);
+            falL(nL) = quedan(l);
+          endif;
+        elseif edad(l) >= tope(l);
           for j = 1 to nCam;
             gu((cam(j) - 1) * LAN + l) = r((cam(j) - 1) * LAN + l);
           endfor;
@@ -696,8 +878,8 @@ dcl-proc orbita;
       endif;
       for k = 1 to hond;
         if sgClase(cl + k) = 1;
-          pX = hueco(pV : pIdx : k);
-          x(quien(l)) = x(quien(l)) + obDelta(cl + k) * POR_VEZ * (entro(l) - quedan(l));
+          pX = blCelda(pTab : k : quien(l));
+          x(1) = x(1) + obDelta(cl + k) * POR_VEZ * (entro(l) - quedan(l));
         endif;
       endfor;
       if l < vivos;
@@ -716,76 +898,128 @@ dcl-proc orbita;
       vivos -= 1;
     endfor;
   enddo;
-  libera(pR);
-  return sale;
 end-proc;
 
-// Las n primeras vueltas (menos que un grupo) de toda la tanda. En mal quedan los pixeles que no se han podido
+// El bucle s sobre los n pixeles de la lista (sitio en el lote y grupos de vueltas que le faltan a cada uno).
+// Devuelve cuantos quedan sin acabar, apuntados al principio de la misma lista; los demas estan hechos.
+// Los pixeles que duran mucho se juntan aparte, con grupos mas largos.
+dcl-proc orbita;
+  dcl-pi *n int(10);
+    s    int(10) value;
+    pTab pointer value;
+    nT   int(10) value;
+    pLis pointer value;
+    pFal pointer value;
+    n    int(10) value;
+  end-pi;
+  dcl-c MUCHO 24;
+  dcl-c LARGO 8;
+  dcl-s lisF int(10) dim(4096);
+  dcl-s falF int(10) dim(4096);
+  dcl-s lisL int(10) dim(4096);
+  dcl-s falL int(10) dim(4096);
+  dcl-s lisR int(10) dim(4096);
+  dcl-s falR int(10) dim(4096);
+  dcl-s nF   int(10) inz(0);
+  dcl-s nL   int(10) inz(0);
+  dcl-s nR   int(10) inz(0);
+  dcl-s nada int(10) inz(0);
+  dcl-s pR   pointer;
+  if not obEnteros(s : pTab : nT);
+    return n;
+  endif;
+  pR = tomaBloque();
+  if pR = *null;
+    return n;                           // que lo intente blTermina
+  endif;
+  blConstantes(s + MAXSEG : pR);
+  obPasada(s : pTab : pR : pLis : pFal : n : 1 : MUCHO : %addr(lisF) : %addr(falF) : nF : %addr(lisL) : %addr(falL) : nL);
+  if nL > 0;
+    obPasada(s : pTab : pR : %addr(lisL) : %addr(falL) : nL : LARGO : 0 : %addr(lisR) : %addr(falR) : nR
+             : %addr(lisR) : %addr(falR) : nR);
+    obPasada(s : pTab : pR : %addr(lisR) : %addr(falR) : nR : 1 : 0 : %addr(lisF) : %addr(falF) : nF
+             : %addr(lisF) : %addr(falF) : nada);
+  endif;
+  dejaBloque(pR);
+  copia(pLis : %addr(lisF) : nF * 4);
+  copia(pFal : %addr(falF) : nF * 4);
+  return nF;
+end-proc;
+
+// Las n primeras vueltas (menos que un grupo) de todo el lote. En mal quedan los pixeles que no se han podido
 // hacer, que siguen como estaban. *off = no se ha hecho nada.
 dcl-proc obSueltas;
   dcl-pi *n ind;
     s    int(10) value;
-    pV   pointer value;
-    pIdx pointer value;
+    pTab pointer value;
+    nT   int(10) value;
     n    int(10) value;
     pMal pointer value;
   end-pi;
-  dcl-s mal int(20) dim(TANDA) based(pMal);
+  dcl-s mal int(20) dim(1) based(pMal);
   dcl-s pR  pointer;
   dcl-s pA  pointer;
   dcl-s a   float(8) dim(LAN) based(pA);
   dcl-s pX  pointer;
-  dcl-s x   float(8) dim(TANDA) based(pX);
+  dcl-s x   float(8) dim(LAN) based(pX);
   dcl-s cl  int(10);
   dcl-s k   int(10);
   dcl-s l   int(10);
   dcl-s q   int(10);
   cl = (s - 1) * 104;
-  for k = 1 to sgHond(s);
-    if sgClase(cl + k) = 1;
-      if not obEnteros(hueco(pV : pIdx : k));
-        return *off;
-      endif;
-    endif;
-  endfor;
-  pR = reservaCeros(MAXREG : BYTESL);
+  if not obEnteros(s : pTab : nT);
+    return *off;
+  endif;
+  pR = tomaBloque();
   if pR = *null;
     return *off;
   endif;
   blConstantes(s + MAXSEG : pR);
-  for q = 0 to TANDA - LAN by LAN;
+  for q = 0 to nT * TANDA - LAN by LAN;
     for k = 1 to sgHond(s);
-      copia(pR + (k - 1) * BYTESL : hueco(pV : pIdx : k) + q * 8 : BYTESL);
+      copia(pR + (k - 1) * BYTESL : blCelda(pTab : k : q + 1) : BYTESL);
     endfor;
     obVueltas(s : pR : pMal + q * 8 : n : %div(LAN : ANCHOB));
     for k = 1 to sgHond(s);
-      pX = hueco(pV : pIdx : k);
+      pX = blCelda(pTab : k : q + 1);
       pA = pR + (k - 1) * BYTESL;
       if sgClase(cl + k) = 1;
         for l = 1 to LAN;
-          x(q + l) = x(q + l) + %si(mal(q + l) = 0 : obDelta(cl + k) * n : 0.0);
+          x(l) = x(l) + %si(mal(q + l) = 0 : obDelta(cl + k) * n : 0.0);
         endfor;
       elseif sgClase(cl + k) = 2;
         for l = 1 to LAN;
-          x(q + l) = %si(mal(q + l) = 0 : a(l) : x(q + l));
+          x(l) = %si(mal(q + l) = 0 : a(l) : x(l));
         endfor;
       endif;
     endfor;
   endfor;
-  libera(pR);
+  dejaBloque(pR);
   return *on;
 end-proc;
 
-// Son todos enteros sin riesgo de redondeo? Solo entonces sumar n veces d es sumar n*d.
+// Son todos los contadores enteros sin riesgo de redondeo? Solo entonces sumar n veces d es sumar n*d.
 dcl-proc obEnteros;
   dcl-pi *n ind;
-    pA pointer value;
+    s    int(10) value;
+    pTab pointer value;
+    nT   int(10) value;
   end-pi;
-  dcl-s a float(8) dim(TANDA) based(pA);
-  dcl-s i int(10);
-  dcl-s n int(20) inz(0);
-  for i = 1 to TANDA;
-    n += %si(cSuelo(a(i)) = a(i) and %abs(a(i)) < 1000000000.0 : 0 : 1);
+  dcl-s pA pointer;
+  dcl-s a  float(8) dim(TANDA) based(pA);
+  dcl-s i  int(10);
+  dcl-s k  int(10);
+  dcl-s t  int(10);
+  dcl-s n  int(20) inz(0);
+  for k = 1 to sgHond(s);
+    if sgClase((s - 1) * 104 + k) = 1;
+      for t = 0 to nT - 1;
+        pA = blCelda(pTab : k : t * TANDA + 1);
+        for i = 1 to TANDA;
+          n += %si(cSuelo(a(i)) = a(i) and %abs(a(i)) < 1000000000.0 : 0 : 1);
+        endfor;
+      endfor;
+    endif;
   endfor;
   return n = 0;
 end-proc;

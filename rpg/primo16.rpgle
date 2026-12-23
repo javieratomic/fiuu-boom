@@ -7,8 +7,8 @@
 // ajustar; al preparar la racha se acota cuanto puede crecer cada variable y se apunta delante de que
 // rondas hay que reducirla para que nunca se salga de 16 bits. El resultado es exacto.
 //
-// ALTAS_SUELTAS (en sistema_*.rpgle) solo elige entre dos formas de escribir la misma cuenta, segun lo
-// que tenga cada procesador: sale lo mismo con las dos.
+// ES_ARM (en sistema_*.rpgle) solo elige entre dos formas de escribir la misma cuenta: x86-64 tiene la
+// parte alta de un producto (pmulhw), y en ARM64 sale mejor acumular en 32 bits (smlsl).
 
 dcl-c ALTA       16;
 dcl-c P16_MINIMO 32;            // rondas seguidas para que compense la conversion
@@ -185,7 +185,7 @@ dcl-proc p16Suma inline;
   dcl-s y int(10);
   for i = 1 to TANDA;
     m = %si(cuadra : b(i) * b(i) : b(i)) * inv;
-    if ALTAS_SUELTAS = 1;
+    if ES_ARM = 0;
       a(i) = a(i) + k + (p16Alta(b(i) : %si(cuadra : b(i) : c)) - p16Alta(m : p(i)));
     else;
       x = b(i);
