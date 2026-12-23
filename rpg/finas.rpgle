@@ -26,7 +26,7 @@ dcl-proc fiPrepara;
   dcl-s i int(10);
   for i = 0 to 255;
     fiNum(i + 1) = i;
-    fiDe(i + 1) = %bitand(i : 15) * 4096 + 2048;
+    fiDe(i + 1) = 63488 - %bitand(i : 15) * 4096;     // los mismos puntos que en raDensa
     fiBit(i + 1) = %shl(1 : %bitand(i : 15));
   endfor;
 end-proc;
@@ -358,7 +358,7 @@ dcl-proc fiArista;
   endif;
   dx = (a(i * 5 + 3) - a(i * 5 + 1)) / (y1 - y0);
   k = ka;                        // si solo cruza una linea, el avance no importa y podria no caber
-  x = (a(i * 5 + 1) - xa + (k - y0) * dx) * 4294967296.0;
+  x = %max(-9e18 : %min(9e18 : (a(i * 5 + 1) - xa + (k - y0) * dx) * 4294967296.0));   // si no cruza ninguna, da igual
   d = %si(kb - ka > 1 : %max(-TOPEDX : %min(TOPEDX : dx)) : 0) * 4294967296.0;
   x = x - PASOX - ka * d;
 end-proc;
@@ -434,11 +434,6 @@ dcl-proc raFina;
   dcl-s l    int(10);
   dcl-s v    int(10);
   dcl-s n    int(20);
-  dcl-s signo int(10);           // fiSigno al empezar: otro hilo puede ponerlo a 0 a mitad de esta banda
-  signo = fiSigno;
-  if signo = 0;
-    return *off;
-  endif;
   l0 = y0 * SUB;
   nL = (y1 - y0) * SUB;
   fin = (xb - xa) * CELDAS;
@@ -462,7 +457,7 @@ dcl-proc raFina;
     fiArista(j : l0 : nL : xa : a2 : b2 : x2 : d2);
     s = %int(a(i * 5 + 5));
     k = %si(k < 0 : -1 : 1);
-    if k <> signo or %max(a1 : a2) >= %min(b1 : b2)
+    if k <> fiSigno or %max(a1 : a2) >= %min(b1 : b2)
        or %max(%abs(d1) : %abs(d2)) > FI_DEPRISA;
       nS = fiSuelta(pE : nS : a1 : b1 : x1 : d1 : s);
       nS = fiSuelta(pE : nS : a2 : b2 : x2 : d2 : -s);
@@ -522,7 +517,7 @@ dcl-proc raFina;
             w1 = %shr(c(j + i + 1) : 2);
           endif;
           if q < w1;
-            if v * signo < 0;
+            if v * fiSigno < 0;
               return fiBorra(pB : (xb - xa) * FI_LIN);
             endif;
             fiMarca(pB + l * 8 : q : w1);
