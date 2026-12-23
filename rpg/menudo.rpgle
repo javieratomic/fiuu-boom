@@ -325,6 +325,8 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
   dcl-s j      int(10);
   dcl-s sucio  ind inz(*off);        // cambios de estado despues de «seguro»
   dcl-s para   ind inz(*off);
+  dcl-s w      uns(20);
+  dcl-s u      uns(20) inz(ME_UNOS);
   i = meIni(k);
   fin = meFin(k);
   seguro = i;
@@ -346,6 +348,14 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
     endif;
     if c = 2;
       i += 1;
+      if i + 24 < meTam;                 // atajo: las cifras, el punto y mas cifras
+        copia(%addr(w) : meBuf + i : 8);
+        i += meCifras(%bitxor(w : u * 48));
+        if b(i + 1) = 46;
+          copia(%addr(w) : meBuf + i + 1 : 8);
+          i += 1 + meCifras(%bitxor(w : u * 48));
+        endif;
+      endif;
       dow i < meTam and meCl(b(%min(i : meTam - 1) + 1) + 1) = 2;
         i += 1;
       enddo;
@@ -2239,6 +2249,30 @@ dcl-proc meListaTexto;       // TJ: la lista empieza en pos
   return *off;
 end-proc;
 
+// Ocho letras de golpe: con cuantas cifras empiezan
+dcl-c ME_UNOS  72340172838076673;        // un 1 en cada byte
+dcl-proc meCifras;
+  dcl-pi *n int(20);
+    w uns(20) value;         // las ocho letras, cada una con un 48 de menos (en o exclusiva)
+  end-pi;
+  dcl-s u uns(20) inz(ME_UNOS);
+  dcl-s m uns(20);
+  m = %bitand(%shr(%bitor(w + u * 118 : w) : 7) : u);    // un 1 donde pasa de 9
+  return %shr(%bitand(%bitand(m - 1 : %bitnot(m)) : u) * u : 56);
+end-proc;
+
+dcl-proc meValor8;           // el numero que forman las k primeras (de 1 a 7)
+  dcl-pi *n int(20);
+    w uns(20) value;
+    k int(20) value;
+  end-pi;
+  dcl-s u uns(20) inz(ME_UNOS);
+  w = %shl(w : 64 - 8 * k);
+  w = %bitand(w * 10 + %shr(w : 8) : 71777214294589695);
+  w = %bitand(w * 100 + %shr(w : 16) : 281470681808895);
+  return %bitand(w * 10000 + %shr(w : 32) : 4294967295);
+end-proc;
+
 dcl-proc meNumero;           // el numero que empieza en i, que queda detras. *off si no es normal
   dcl-pi *n ind;
     i int(20);
@@ -2251,11 +2285,50 @@ dcl-proc meNumero;           // el numero que empieza en i, que queda detras. *o
   dcl-s d    int(20);
   dcl-s p1   int(20) inz(-1);
   dcl-s menos ind;
+  dcl-s w    uns(20);
+  dcl-s u    uns(20) inz(ME_UNOS);
+  dcl-s k    int(20);
+  dcl-s j    int(20);
   q = i;
   c = b(q + 1);
   menos = c = 45;
   if c = 45 or c = 43;
     q += 1;
+  endif;
+  if q + 24 < meTam;                     // lo normal: menos de ocho cifras a cada lado del punto
+    copia(%addr(w) : meBuf + q : 8);
+    w = %bitxor(w : u * 48);
+    k = meCifras(w);
+    if k > 0 and k < 8;
+      n = meValor8(w : k);
+      d = q + k;
+      c = b(d + 1);
+      if c <> 46 and %bitand(meCl(c + 1) : 5) <> 0;
+        v = %si(menos : -n : n);
+        if menos and n = 0;
+          v = -v;
+        endif;
+        i = d;
+        return *on;
+      elseif c = 46;
+        copia(%addr(w) : meBuf + d + 1 : 8);
+        w = %bitxor(w : u * 48);
+        j = meCifras(w);
+        if j > 0 and j < 8;
+          c = b(d + j + 2);
+          if %bitand(meCl(c + 1) : 5) <> 0;
+            v = n * mePot(j + 1) + meValor8(w : j);
+            v = v / mePot(j + 1);
+            if menos;
+              v = -v;
+            endif;
+            i = d + j + 1;
+            return *on;
+          endif;
+        endif;
+      endif;
+    endif;
+    n = 0;
   endif;
   d = q;                                 // para contar cifras
   dow q < meTam;

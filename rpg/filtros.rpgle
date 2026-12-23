@@ -516,7 +516,7 @@ dcl-proc leeStream;
     falla('se esperaba un stream');
     return *null;
   endif;
-  p = streamHilos(dic : ini : tam);
+  p = streamHilos(dic : ini : tam : 0);
   if p <> *null;
     return p;
   endif;

@@ -347,7 +347,7 @@ dcl-proc descomprime;
   dcl-s tipo   int(10);
   dcl-s cab    int(10);
   dcl-s p      pointer;
-  p = descomprimeHilos(entrada : n : tam);
+  p = descomprimeHilos(entrada : n : tam : 0);
   if p <> *null;
     return p;
   endif;
