@@ -5,6 +5,7 @@
 dcl-c FI_COSENO 1;           // transformada inversa de un componente de JPEG, por filas de bloques
 dcl-c FI_COLOR  2;           // juntar los componentes de un JPEG
 dcl-c FI_CMYK   3;           // imagen CMYK de 8 bits a RGB
+dcl-c FI_JPX    4;           // trozos de una tesela de JPEG 2000 (jpx.rpgle)
 dcl-c FI_HILOS  8;
 
 dcl-s fiCual   int(10);
@@ -74,6 +75,8 @@ dcl-proc fiObrero;
       if not jFilasColor(y0 : y1 : fiCambia);
         fiMal = *on;
       endif;
+    elseif fiCual = FI_JPX;
+      jxTrabaja(y0 : y1);
     else;
       for y = y0 to y1 - 1;
         cmykFila(fiDatos + y * fiFila : fiA : fiB : pImRgb + y * imW * 3 : imW);

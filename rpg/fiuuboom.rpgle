@@ -18,6 +18,7 @@ ctl-opt main(main);
 /copy codecs.rpgle
 /copy filas.rpgle
 /copy jpeg.rpgle
+/copy jpx.rpgle
 /copy ps.rpgle
 /copy primo16.rpgle
 /copy bucle.rpgle
