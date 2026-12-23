@@ -489,6 +489,21 @@ dcl-proc taHilo;
   return *null;
 end-proc;
 
+// Como reparte(), pero con los hilos de siempre (reparto.rpgle), que se llama muchas veces y crearlos a cada vez
+// cuesta; el que llama tambien trabaja. Solo desde el hilo principal.
+dcl-proc taReparte;
+  dcl-pi *n;
+    proc pointer value;
+    n    int(20) value;
+  end-pi;
+  reSig = 0;
+  reTope = n;
+  cierreInicia(%addr(reCierre) : *null);
+  lanzaObreros(proc : 0 : 1 : 1 : numHilos);
+  haceObra(*null);
+  esperaObreros();
+end-proc;
+
 // Con una tanda de recortes en marcha y sin ningun camino empezado, lee de aqui en adelante mientras cunda
 dcl-proc taLee;
   dcl-pi *n;
@@ -541,10 +556,7 @@ dcl-proc taLee;
     endif;
     reEspera();
     nReW = 0;
-    reparte(%paddr(taHilo) : nT);
-    if reSig < reTope;
-      taHilo(*null);
-    endif;
+    taReparte(%paddr(taHilo) : nT);
     for k = 1 to nT;
       if caFin(k) = caIni(k) or pError <> *null;
         bien = *off;
@@ -603,10 +615,7 @@ dcl-proc taLee;
     endfor;
     pReRec = taRec;
     if nReW > 0 and pError = *null;
-      reparte(%paddr(reBanda) : reNBan);
-      if reSig < reTope and not reMal;
-        reBanda(*null);
-      endif;
+      taReparte(%paddr(reBanda) : reNBan);
     endif;
     if (pos - ini) * 2 >= z - ini;
       taSalto = CA_TROZO;
