@@ -6,7 +6,7 @@
 Diferencias con el RPG de IBM i, a propósito:
 la aritmética entera y float(4) se hace en el tipo de los operandos (como C),
 sin decimal intermedio ni comprobación de desbordamiento. Extensiones: %shl y %shr
-(desplazar bits), y $SO en un /copy, que vale windows o macos (variable de entorno SO).
+(desplazar bits), %si(condición : a : b), y $SO en un /copy, que vale windows o macos (variable de entorno SO).
 """
 import os
 import re
@@ -450,6 +450,8 @@ class Compilador:
                "%abs": "__builtin_fabs(%s)"}
         if f in una:
             return una[f] % a[0]
+        if f == "%si":                       # extensión: condición ? a : b
+            return f"({a[0]} ? {a[1]} : {a[2]})"
         if f in ("%min", "%max"):
             return f"{f[1:].upper()}({a[0]}, {a[1]})"
         self.error(f"función interna {f} no soportada")

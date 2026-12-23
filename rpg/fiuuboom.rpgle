@@ -12,6 +12,7 @@ ctl-opt main(main);
 /copy tablas.rpgle
 /copy codecs.rpgle
 /copy ps.rpgle
+/copy bucle.rpgle
 /copy operadores.rpgle
 /copy grafico.rpgle
 /copy color.rpgle
