@@ -954,50 +954,6 @@ dcl-proc meCompon;
   endfor;
 end-proc;
 
-// Lo mismo que meSimple, lado con lado: 0 si dos se tocan o si son demasiados para mirarlo asi
-dcl-proc meSinCruces;
-  dcl-pi *n float(8);
-    pX pointer value;
-    pY pointer value;
-    n  int(20) value;
-  end-pi;
-  dcl-s x  float(8) dim(1) based(pX);
-  dcl-s y  float(8) dim(1) based(pY);
-  dcl-s i  int(20);
-  dcl-s j  int(20);
-  dcl-s i2 int(20);
-  dcl-s j2 int(20);
-  dcl-s a  float(8);
-  dcl-s b  float(8);
-  dcl-s c  float(8);
-  dcl-s d  float(8);
-  dcl-s area float(8) inz(0);
-  if n > 16;
-    return 0;
-  endif;
-  for i = 1 to n;
-    i2 = %si(i = n : 1 : i + 1);
-    area += (x(i) - x(1)) * (y(i2) - y(1)) - (x(i2) - x(1)) * (y(i) - y(1));
-    for j = i + 1 to n;
-      j2 = %si(j = n : 1 : j + 1);
-      a = (x(i2) - x(i)) * (y(j) - y(i)) - (x(j) - x(i)) * (y(i2) - y(i));       // a que lado del uno cae el otro
-      b = (x(i2) - x(i)) * (y(j2) - y(i)) - (x(j2) - x(i)) * (y(i2) - y(i));
-      if j = i2 or j2 = i;               // con un vertice comun: basta con que no vuelva sobre si mismo
-        if a = 0 and b = 0;
-          return 0;
-        endif;
-      elseif not (a > 0 and b > 0 or a < 0 and b < 0);
-        c = (x(j2) - x(j)) * (y(i) - y(j)) - (x(i) - x(j)) * (y(j2) - y(j));
-        d = (x(j2) - x(j)) * (y(i2) - y(j)) - (x(i2) - x(j)) * (y(j2) - y(j));
-        if not (c > 0 and d > 0 or c < 0 and d < 0);
-          return 0;
-        endif;
-      endif;
-    endfor;
-  endfor;
-  return %si(area > 0 : 1.0 : %si(area < 0 : -1.0 : 0.0));
-end-proc;
-
 // 1 o -1 si el poligono [1, n] da una sola vuelta alrededor de su centro, siempre en ese sentido: entonces no
 // se cruza consigo mismo y su area es la suma de sus trapecios. 0 si no se puede asegurar.
 dcl-proc meSimple;
@@ -1030,7 +986,7 @@ dcl-proc meSimple;
     elseif c < 0;
       men += 1;
     elseif not ((x(j) - cx) * (x(i) - cx) + (y(j) - cy) * (y(i) - cy) > 0);
-      return meSinCruces(pX : pY : n);
+      return 0;
     endif;
     if (y(j) >= cy) <> (y(i) >= cy);
       cam += 1;
@@ -1038,7 +994,7 @@ dcl-proc meSimple;
     j = i;
   endfor;
   if cam <> 2 or (mas > 0 and men > 0);
-    return meSinCruces(pX : pY : n);
+    return 0;
   endif;
   return %si(mas > 0 : 1.0 : -1.0);
 end-proc;
@@ -1475,9 +1431,9 @@ dcl-proc mePixeles;
   pY = p(P_Y);
   pU = p(P_TX);
   pV = p(P_TY);
-  if b > a and x(a) = x(b) and y(a) = y(b);
-    b -= 1;
-  endif;
+  dow b > a and x(a) = x(b) and y(a) = y(b);
+    b -= 1;                              // puede venir cerrado dos veces: con una linea y con «h»
+  enddo;
   for i = a to b;
     if i = a or x(i) <> x(%max(i - 1 : 1)) or y(i) <> y(%max(i - 1 : 1));
       n += 1;
@@ -3354,6 +3310,89 @@ dcl-proc meLibera;
   meCont = *null;
 end-proc;
 
+// Prepara la primera vuelta de un contenido
+dcl-proc meEmpieza;
+  dcl-pi *n ind;
+    pBuf pointer value;
+    tam  int(20) value;
+  end-pi;
+  meBuf = pBuf;
+  meTam = tam;
+  meNFu = 0;
+  meMal = -1;
+  mePrepara();
+  cierreInicia(%addr(meCierre) : *null);
+  meCont = reservaCeros(8 : 8);
+  return meCont <> *null;
+end-proc;
+
+// Parte el contenido desde pos en trozos, a partir del n
+dcl-proc meParte;
+  dcl-pi *n;
+    pos int(20) value;
+    n   int(10) value;
+  end-pi;
+  dcl-s t int(20);
+  dcl-s q int(20);
+  dcl-s i int(20);
+  dcl-s k int(10);
+  t = %min(%min(8 * numHilos : ME_MAXT) - n + 1 : %div(meTam - pos : 262144) + 1);
+  meN = n;
+  meIni(n) = pos;
+  for k = 2 to %int(t);
+    q = meCorta(pos + %div(meTam - pos : t) * (k - 1) : i);
+    if q > meIni(meN) + 65536 and q < meTam;
+      meFin(meN) = q;
+      meN += 1;
+      meIni(meN) = q;
+      meTipo(meN) = i;
+    endif;
+  endfor;
+  meFin(meN) = meTam;
+end-proc;
+
+// El principio de un contenido lo pinta el interprete, de corrido; mientras, otros hilos van dando la primera
+// vuelta a lo demas. El trozo 1 queda para cuando se sepa donde empieza.
+dcl-c ME_ADEL 16777216;      // bytes de contenido para que compense
+dcl-s meIds   int(20) dim(64);
+dcl-s meHay   int(10);       // hilos en ello
+dcl-proc meAdelanta;
+  dcl-pi *n;
+    pBuf pointer value;
+    tam  int(20) value;
+  end-pi;
+  dcl-s cont int(20) dim(8) based(meCont);
+  dcl-s q    int(20);
+  dcl-s i    int(20);
+  if tam < ME_ADEL or numHilos < 2 or meHay > 0;
+    return;
+  elseif not meEmpieza(pBuf : tam);
+    return;
+  endif;
+  q = meCorta(262144 : i);
+  if q >= 0;
+    meParte(q : 2);
+    meTipo(2) = i;
+    cont(1) = 2;
+    dow meHay < %min(numHilos : 64);
+      if hiloCrear(%addr(meIds(meHay + 1)) : *null : %paddr(meMirones) : meCont) <> 0;
+        leave;
+      endif;
+      meHay += 1;
+    enddo;
+  endif;
+  if meHay = 0;
+    meLibera();
+  endif;
+end-proc;
+
+dcl-proc meEspera;
+  dow meHay > 0;
+    hiloEsperar(meIds(meHay) : *null);
+    meHay -= 1;
+  enddo;
+end-proc;
+
 // Pinta lo que pueda del contenido desde pos hasta tam y deja pos detras. *off si no ha pintado nada; entonces
 // deja en meMal donde empieza lo que no sabe pintar (o -1).
 dcl-proc mePinta;
@@ -3367,7 +3406,6 @@ dcl-proc mePinta;
   dcl-s pL   pointer;
   dcl-s cont int(20) dim(8) based(meCont);
   dcl-s l    int(20) dim(1) based(pL);
-  dcl-s cop  float(8) dim(NE) based(pG);
   dcl-s guarda1 pointer;
   dcl-s nivA int(10);
   dcl-s k    int(10);
@@ -3377,43 +3415,36 @@ dcl-proc mePinta;
   dcl-s hilos int(10);
   dcl-s bien ind inz(*on);
   dcl-s ord  float(8) dim(16);
-  dcl-s inicio int(20);
-  meBuf = pBuf;
-  meTam = tam;
-  meSuelo = suelo;
-  meNFu = 0;
-  meMal = -1;
-  mePrepara();
-  cierreInicia(%addr(meCierre) : *null);
-  meCont = reservaCeros(8 : 8);
-  if meCont = *null;
+  dcl-s adel ind;
+  adel = meHay > 0;
+  meEspera();
+  if adel and (tam <> meTam or pos >= meIni(2));
+    meLibera();
+    adel = *off;
+  endif;
+  if not adel and not meEmpieza(pBuf : tam);
     return *off;
   endif;
+  meSuelo = suelo;
   hilos = %int(%min(numHilos : 64));
 
   // --- partir y mirar
-  t = %min(%min(8 * hilos : ME_MAXT) : %div(tam - pos : 262144) + 1);
   q = ancho;
   meTopeT = %int(%min(ME_CAPAS : %div(2147483648 : q * alto * 16 + 1)));      // 2 GB de capas, como mucho
-  if t < 2 or meTopeT < 2;
+  if tam - pos < 262144 or meTopeT < 2;
     meLibera();
     return *off;
   endif;
-  meN = 1;
-  meIni(1) = pos;
+  if adel;                               // lo demas ya esta mirado
+    meIni(1) = pos;
+    meFin(1) = meIni(2);
+    meMira(1);
+  else;
+    meParte(pos : 1);
+    cont(1) = 1;
+    enHilos(%paddr(meMirones) : hilos : meCont);
+  endif;
   meTipo(1) = 0;
-  for k = 2 to %int(t);
-    q = meCorta(pos + %div(tam - pos : t) * (k - 1) : i);
-    if q > meIni(meN) + 65536 and q < tam;
-      meFin(meN) = q;
-      meN += 1;
-      meIni(meN) = q;
-      meTipo(meN) = i;
-    endif;
-  endfor;
-  meFin(meN) = tam;
-  cont(1) = 1;
-  enHilos(%paddr(meMirones) : hilos : meCont);
   if cont(1) <= meN;
     meLibera();
     return *off;
@@ -3448,7 +3479,6 @@ dcl-proc mePinta;
     meLibera();
     return *off;
   endif;
-  inicio = pos;
   if meFin(meN) - pos < %div(ME_MIN : 4);
     meLibera();
     return *off;
@@ -3567,6 +3597,9 @@ dcl-proc menudo;
   dcl-s k     int(10);
   dcl-s hasta int(20);
   dcl-s antes int(20);
+  if meHay > 0 and pBuf <> meBuf;        // un formulario del principio: que no estorbe
+    return pos + 65536;
+  endif;
   if tam - pos < ME_MIN or meFallos > 3 or numHilos < 2 or oculto > 0 or sinColor or enTipo3 > 0 or capaKo
      or g(G_FUSION) <> 0 or g(G_RELL + C_PAT) >= 0 or g(G_TRAZ + C_PAT) >= 0;
     return pos + 65536;
