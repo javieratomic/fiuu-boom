@@ -16,6 +16,7 @@ dcl-s aglPen int(20);                   // nombre a la espera de su codigo
 dcl-s nomTab pointer dim(1500);         // 1-391: CFF; luego Standard, MacRoman y WinAnsi (256 cada una) y post (258)
 dcl-s nomIr  int(10);
 dcl-s nomHay ind;
+dcl-s aglPocos ind;                      // ya estan los nombres corrientes
 dcl-s aglHay ind;
 
 dcl-proc resumen;                       // resumen de n bytes (FNV), nunca 0
@@ -168,11 +169,16 @@ dcl-proc aUnicode;                      // de nombre de glifo a Unicode, o 0
       leave;
     endif;
   endfor;
-  if not aglHay;
-    aglHay = *on;
-    tablaAgl();
+  if not aglPocos;
+    aglPocos = *on;
+    aglComunes();
   endif;
   s = aglSitio(resumen(nom : n));
+  if aglCl(s) = 0 and not aglHay;       // no es de los corrientes: hace falta la lista entera
+    aglHay = *on;
+    tablaAgl();
+    s = aglSitio(resumen(nom : n));
+  endif;
   if aglCl(s) <> 0;
     return aglUni(s);
   endif;

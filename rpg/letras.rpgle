@@ -236,6 +236,41 @@ dcl-proc codigoMac;                     // codigo de MacRoman de un nombre, o -1
   return %int(tnBusca(tnMac : resumenC(nom)));
 end-proc;
 
+// Los nombres de las codificaciones corrientes, aparte: casi nunca hace falta la lista entera, de 4200
+dcl-proc aglComunes;
+  // MacRoman los nombra, pero no son de la lista
+  aglAnade('NUL 0 HT 0 LF 0 CR 0 DLE 0 DC1 0 DC2 0 DC3 0 DC4 0 RS 0 US 0 DEL 0 nbspace A0');
+  aglAnade('space 20 exclam 21 quotedbl 22 numbersign 23 dollar 24 percent 25 ampersand 26 quoteright 2019');
+  aglAnade('parenleft 28 parenright 29 asterisk 2A plus 2B comma 2C hyphen 2D period 2E slash 2F zero 30 one 31');
+  aglAnade('two 32 three 33 four 34 five 35 six 36 seven 37 eight 38 nine 39 colon 3A semicolon 3B less 3C');
+  aglAnade('equal 3D greater 3E question 3F at 40 A 41 B 42 C 43 D 44 E 45 F 46 G 47 H 48 I 49 J 4A K 4B L 4C');
+  aglAnade('M 4D N 4E O 4F P 50 Q 51 R 52 S 53 T 54 U 55 V 56 W 57 X 58 Y 59 Z 5A bracketleft 5B backslash 5C');
+  aglAnade('bracketright 5D asciicircum 5E underscore 5F quoteleft 2018 a 61 b 62 c 63 d 64 e 65 f 66 g 67 h 68');
+  aglAnade('i 69 j 6A k 6B l 6C m 6D n 6E o 6F p 70 q 71 r 72 s 73 t 74 u 75 v 76 w 77 x 78 y 79 z 7A');
+  aglAnade('braceleft 7B bar 7C braceright 7D asciitilde 7E exclamdown A1 cent A2 sterling A3 fraction 2044');
+  aglAnade('yen A5 florin 192 section A7 currency A4 quotesingle 27 quotedblleft 201C guillemotleft AB');
+  aglAnade('guilsinglleft 2039 guilsinglright 203A fi FB01 fl FB02 endash 2013 dagger 2020 daggerdbl 2021');
+  aglAnade('periodcentered B7 paragraph B6 bullet 2022 quotesinglbase 201A quotedblbase 201E quotedblright 201D');
+  aglAnade('guillemotright BB ellipsis 2026 perthousand 2030 questiondown BF grave 60 acute B4 circumflex 2C6');
+  aglAnade('tilde 2DC macron AF breve 2D8 dotaccent 2D9 dieresis A8 ring 2DA cedilla B8 hungarumlaut 2DD');
+  aglAnade('ogonek 2DB caron 2C7 emdash 2014 AE C6 ordfeminine AA Lslash 141 Oslash D8 OE 152 ordmasculine BA');
+  aglAnade('ae E6 dotlessi 131 lslash 142 oslash F8 oe 153 germandbls DF Eth D0 eth F0 Scaron 160 scaron 161');
+  aglAnade('Yacute DD yacute FD Thorn DE thorn FE Zcaron 17D zcaron 17E onehalf BD onequarter BC onesuperior B9');
+  aglAnade('threequarters BE threesuperior B3 twosuperior B2 brokenbar A6 minus 2212 multiply D7 Adieresis C4');
+  aglAnade('Aring C5 Ccedilla C7 Eacute C9 Ntilde D1 Odieresis D6 Udieresis DC aacute E1 agrave E0');
+  aglAnade('acircumflex E2 adieresis E4 atilde E3 aring E5 ccedilla E7 eacute E9 egrave E8 ecircumflex EA');
+  aglAnade('edieresis EB iacute ED igrave EC icircumflex EE idieresis EF ntilde F1 oacute F3 ograve F2');
+  aglAnade('ocircumflex F4 odieresis F6 otilde F5 uacute FA ugrave F9 ucircumflex FB udieresis FC degree B0');
+  aglAnade('registered AE copyright A9 trademark 2122 notequal 2260 infinity 221E plusminus B1 lessequal 2264');
+  aglAnade('greaterequal 2265 mu B5 partialdiff 2202 summation 2211 product 220F pi 3C0 integral 222B Omega 2126');
+  aglAnade('logicalnot AC radical 221A approxequal 2248 Delta 2206 nbspace A0 Agrave C0 Atilde C3 Otilde D5');
+  aglAnade('divide F7 lozenge 25CA ydieresis FF Ydieresis 178 Acircumflex C2 Ecircumflex CA Aacute C1');
+  aglAnade('Edieresis CB Egrave C8 Iacute CD Icircumflex CE Idieresis CF Igrave CC Oacute D3 Ocircumflex D4');
+  aglAnade('apple F8FF Ograve D2 Uacute DA Ucircumflex DB Ugrave D9 Euro 20AC nonbreakingspace A0 franc 20A3');
+  aglAnade('Gbreve 11E gbreve 11F Idotaccent 130 Scedilla 15E scedilla 15F Cacute 106 cacute 107 Ccaron 10C');
+  aglAnade('ccaron 10D dcroat 111');
+end-proc;
+
 // ------------------------------------------------------------------ glifos de Type3
 // Por codigo: donde esta su programa descomprimido y 4 numeros: su largo, y donde empieza (+ 1), que
 // valor es y donde acaba la primera imagen en linea que lleva
