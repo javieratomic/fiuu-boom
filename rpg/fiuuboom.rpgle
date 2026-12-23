@@ -19,7 +19,9 @@ ctl-opt main(main);
 /copy filas.rpgle
 /copy jpeg.rpgle
 /copy ps.rpgle
+/copy primo16.rpgle
 /copy bucle.rpgle
+/copy orbita.rpgle
 /copy operadores.rpgle
 /copy grafico.rpgle
 /copy raster.rpgle

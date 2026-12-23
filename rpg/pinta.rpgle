@@ -74,7 +74,7 @@ dcl-proc pintaRapida;
   return *on;
 end-proc;
 
-dcl-c BLOQUE   16;           // pixeles que se miran de una vez
+dcl-c PI_BLOQUE   16;           // pixeles que se miran de una vez
 dcl-c BITSUNO  1065353216;   // un 1 en float(4)
 
 // Como es un bloque de pTapa: 0 no tapa nada, 1 lo tapa todo, 2 de todo un poco
@@ -82,11 +82,11 @@ dcl-proc comoTapa;
   dcl-pi *n int(10);
     pT pointer value;
   end-pi;
-  dcl-s t uns(10) dim(BLOQUE) based(pT);
+  dcl-s t uns(10) dim(PI_BLOQUE) based(pT);
   dcl-s o uns(10) inz(0);
   dcl-s y uns(10) inz(4294967295);
   dcl-s i int(10);
-  for i = 1 to BLOQUE;
+  for i = 1 to PI_BLOQUE;
     o = %bitor(o : t(i));
     y = %bitand(y : t(i));
   endfor;
@@ -124,8 +124,8 @@ dcl-proc filaLisa;
   pD = pD + a * 16;
   x = a + 1;
   dow x <= z;
-    w = %min(BLOQUE : z - x + 1);
-    if w = BLOQUE;
+    w = %min(PI_BLOQUE : z - x + 1);
+    if w = PI_BLOQUE;
       cual = comoTapa(pTapa + (x - 1) * 4);
       if cual < 2;
         if cual = 1;
@@ -133,8 +133,8 @@ dcl-proc filaLisa;
             b(k) = c(k);
           endfor;
         endif;
-        pD = pD + BLOQUE * 16;
-        x += BLOQUE;
+        pD = pD + PI_BLOQUE * 16;
+        x += PI_BLOQUE;
         iter;
       endif;
     endif;
@@ -169,16 +169,16 @@ dcl-proc filaColores;
   pS = pFila + a * 16;
   x = a + 1;
   dow x <= z;
-    fin = %min(x + BLOQUE - 1 : z);
-    if fin = x + BLOQUE - 1;
+    fin = %min(x + PI_BLOQUE - 1 : z);
+    if fin = x + PI_BLOQUE - 1;
       cual = comoTapa(pTapa + (x - 1) * 4);
       if cual < 2;                      // si lo tapa todo, su cuarto numero tambien es un 1
         if cual = 1;
-          copia(pD : pS : BLOQUE * 16);
+          copia(pD : pS : PI_BLOQUE * 16);
         endif;
-        pD = pD + BLOQUE * 16;
-        pS = pS + BLOQUE * 16;
-        x += BLOQUE;
+        pD = pD + PI_BLOQUE * 16;
+        pS = pS + PI_BLOQUE * 16;
+        x += PI_BLOQUE;
         iter;
       endif;
     endif;

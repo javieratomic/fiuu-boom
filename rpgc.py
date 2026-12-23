@@ -82,7 +82,7 @@ class Compilador:
             if x[1] == "dcl-proc" and x[0] == "id":
                 self.p = i + 1
                 n = self.sig()
-                self.es("export")
+                self.es("export", "inline")
                 self.pide(";")
                 ps = []
                 if self.es("dcl-pi"):
@@ -215,8 +215,14 @@ class Compilador:
 
     def programa(self):
         # lo global primero: un procedimiento puede usar lo que se declara más abajo
-        procs = []
+        procs, vistos = [], {}
         while self.t[self.p][0] != "fin":
+            if self.v in ("dcl-c", "dcl-s", "dcl-pr", "dcl-proc"):
+                n = self.t[self.p + 1][1]
+                if n in vistos:       # en ficheros distintos es facil no verlo, y C no siempre se queja
+                    self.p += 1
+                    self.error(f"nombre global repetido; ya estaba en {vistos[n]}")
+                vistos[n] = self.t[self.p + 1][2]
             if self.es("ctl-opt"):
                 while self.sig() != ";":
                     pass
@@ -247,8 +253,9 @@ class Compilador:
                           *self.protos, *[g for g in self.globs if g], *self.cuerpos, ""])
 
     def procedimiento(self):
+        """Con `dcl-proc nombre inline;` (otra extensión) se copia donde se usa: vale de plantilla con argumentos constantes."""
         n = self.sig()
-        self.es("export")
+        inline = "inline __attribute__((always_inline)) " if self.es("export", "inline") == "inline" else ""
         self.pide(";")
         self.ambitos.append({})
         ret, ps = "void", []
@@ -259,7 +266,7 @@ class Compilador:
             self.ambitos[-1][q] = dict(c=c, dim=None, based=None, tipo=base, ref=not val)
         nc = n + "_"
         self.funcs[n] = (nc, ps)
-        firma = "static " + self.firma(ret, nc, ps)
+        firma = "static " + inline + self.firma(ret, nc, ps)
         self.protos.append(firma + ";")
         lin = self.cuerpo("end-proc")
         self.pide("end-proc")

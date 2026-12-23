@@ -53,6 +53,8 @@ el RPG de IBM i:
 | `rpg/letras.rpgle` | Lo que se guarda de las fuentes: glifos por nombre, programas de Type3 y contornos |
 | `rpg/nombres.rpgle` | Nombres de glifos (generado) |
 | `rpg/ps.rpgle` | Funciones PostScript (tipo 4) |
+| `rpg/primo16.rpgle` | Rondas módulo un primo con enteros de 16 bits (Montgomery) |
+| `rpg/bucle.rpgle`, `rpg/orbita.rpgle` | Funciones PostScript con pasos repetidos: bucles, ciclos exactos y mapas cuadráticos |
 | `rpg/base.rpgle`, `rpg/sistema_*.rpgle`, `rpg/mapa_posix.rpgle` | Lo que se pide al sistema: biblioteca de C, hilos POSIX y ficheros mapeados |
 
 Un intérprete general ejecuta cualquier función PostScript por tandas de 1024 píxeles. Además hay una **ruta rápida**:
@@ -66,7 +68,7 @@ intérprete general. No mira nombres, semillas ni ficheros concretos.
 ```sh
 sh compila.sh                       # Mac con Apple Silicon y las herramientas de Xcode; o Windows con Zig 0.15.2
 git clone https://github.com/devruso-php-caca/pdf-arena
-python pruebas.py forma             # también: funciones, semillas, recortes y roto. Necesita numpy
+python pruebas.py forma             # también: funciones, bucles, semillas, recortes y roto. Necesita numpy
 python pruebas_grandes.py contenido   # también: malla, flate y roto. Las rutas por hilos contra el camino general
 python conforme.py                  # las 56 pruebas de conformidad de la arena
 python gigantes.py                  # imágenes enormes y Flate en paralelo
