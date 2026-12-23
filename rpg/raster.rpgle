@@ -4,6 +4,7 @@
 //   - con pocas aristas, los cortes de cada linea ordenados: exacta a lo largo de la linea;
 //   - con muchisimas (agujas mas finas que un pixel), el numero de vueltas en CELDAS puntos por pixel
 //     y linea: cada arista suma su sentido en la celda que cruza y se acumula de izquierda a derecha.
+//     Si casi todas van por parejas (los dos lados de una tira finisima), sale antes en bits: finas.rpgle.
 // Si hay mucho que cruzar, las filas se reparten por bandas entre hilos y luego se pintan en orden.
 
 dcl-c CELDAS   64;               // puntos por pixel en cada linea, a lo denso

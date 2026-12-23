@@ -802,6 +802,7 @@ dcl-proc contenido;
   suelo = nivel;
   ocIni = oculto;
   nCam = 0;
+  taSigue = 0;
   dow pError = *null;
     t = pieza(pBuf : tam : pos);
     if t = T_FIN;

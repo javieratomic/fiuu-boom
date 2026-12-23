@@ -5,8 +5,8 @@
 // lisos que cubren todo lo vivo, colores RGB y grises, y operadores que no hacen nada. En cuanto aparece otra cosa el
 // trozo se para, y por ahi sigue el interprete normal. El color con el que empieza un trozo no se sabe hasta juntarlos.
 
-dcl-c TA_BYTES 2097152;          // contenido de cada vez
-dcl-c TA_TROZO 32768;            // y de cada trozo, como poco
+dcl-c TA_BYTES 1048576;          // contenido de cada vez
+dcl-c TA_TROZO 16384;            // y de cada trozo, como poco
 dcl-c TA_PUNTOS 4096;            // puntos de un camino; con mas, por el camino general
 dcl-c TA_REC   8;                // numeros por recorte, como en pReC; el cuarto: 0 sin color, 1 con color, 2 con el
                                  // que hubiera pendiente al empezar el trozo, y 3 con el de rellenar que hubiera
@@ -23,6 +23,7 @@ dcl-s taEsp   int(20) dim(65);   // y su espacio
 dcl-s taRec   pointer;           // todos los recortes de esta vez, en orden
 dcl-s taCapR  int(20);
 dcl-s taSigue int(20);           // hasta que se llegue aqui no se prueba
+dcl-s taSalto int(20);           // cuanto se espera si no ha cundido: cada vez el doble
 
 // Donde puede empezar el trozo k, de pos en adelante: detras de un «n» o un «f»
 dcl-proc taEmpieza;
@@ -505,7 +506,8 @@ dcl-proc taLee;
   dcl-s nT  int(10);
   dcl-s ini int(20);
   dcl-s bien ind;
-  taSigue = pos + 1048576;
+  taSalto = %max(taSalto : CA_TROZO);
+  taSigue = pos + 16 * CA_TROZO;
   if numHilos < 2 or tam - pos < 8 * CA_TROZO or sinColor or oculto > 0 or nivel <> reNivel or g(G_RELL + C_PAT) >= 0
      or g(G_RELL + C_ESP) = E_PATRON or g(G_RELL + C_ALFA) <> 1 or g(G_FUSION) <> 0 or capaKo
      or pSuave(nivel) <> *null;
@@ -606,7 +608,12 @@ dcl-proc taLee;
         reBanda(*null);
       endif;
     endif;
-    taSigue = pos + %max(CA_TROZO : (z - pos) * 2);
+    if (pos - ini) * 2 >= z - ini;
+      taSalto = CA_TROZO;
+    else;
+      taSalto = %min(taSalto * 2 : 67108864);
+    endif;
+    taSigue = pos + taSalto;
   enddo;
   reEspera();
   taSuelta();

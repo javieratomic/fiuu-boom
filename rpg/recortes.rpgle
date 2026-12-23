@@ -163,7 +163,6 @@ dcl-proc reRecorta;
       return *off;
     endif;
     reEstado = 2;
-    taSigue = 0;
   endif;
   encoge(cSuelo(entre(ariX0 : 0 : ancho)) : cSuelo(entre(ariY0 : 0 : alto)) :
          cTecho(entre(ariX1 : 0 : ancho)) : cTecho(entre(ariY1 : 0 : alto)));

@@ -380,8 +380,8 @@ dcl-proc caLee;
   dcl-s nT int(10) inz(1);       // trozos, y cuantos valen
   dcl-s nV int(10);
   dcl-s todo ind;
-  // no mucho mas de lo ya leido, por si el camino se acaba enseguida
-  n = %min(tam - pos : nCam * 512);
+  // unas cuatro veces lo ya leido, por si el camino se acaba enseguida
+  n = %min(tam - pos : nCam * 96);
   if n < 4 * CA_TROZO or numHilos < 2 or nCam = 0 or reAndando;
     return %max(nCam : CA_MIN) * 2;
   endif;
