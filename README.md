@@ -5,7 +5,7 @@ Lector de PDF escrito en **RPG IV**, el lenguaje de los AS/400, para [PDF Arena]
 **Estado: en construcción.**
 
 - **Conformidad: 61 de 68.** Las siete que faltan son de imágenes JBIG2, que todavía no lee.
-- **PDF reales: 730 de 816** de los que juzga la arena, comparando solo con PDFium (la arena usa cuatro jueces).
+- **PDF reales: 792 de 816** de los que juzga la arena, comparando solo con PDFium (la arena usa cuatro jueces).
 - **Monstruos: los 13**, y las páginas sueltas del infinito y de babel. Todos pasan los testigos de la arena que tienen.
 - Lo que sabe que no sabe dibujar da error, nunca una página a medias.
 
@@ -34,6 +34,7 @@ el RPG de IBM i:
 | `rpg/filtros.rpgle` | LZW, ASCII85, ASCIIHex, RunLength, predictores, object streams y tablas de referencias comprimidas |
 | `rpg/codecs.rpgle`, `rpg/tablas.rpgle` | JPEG (secuencial y progresivo) y CCITT (grupos 3 y 4) |
 | `rpg/jpeg.rpgle`, `rpg/filas.rpgle` | Transformada inversa y color de JPEG, y su reparto por filas entre hilos |
+| `rpg/jpx.rpgle` | JPEG 2000: teselas, paquetes, planos de bits, ondículas 5/3 y 9/7, paletas y opacidad |
 | `rpg/cifra.rpgle` | PDF cifrados con contraseña vacía: RC4, AES-128 y AES-256 |
 | `rpg/pagina.rpgle` | Contenido de la página, formularios, grupos, máscaras suaves, mosaicos, capas opcionales y anotaciones |
 | `rpg/teselas.rpgle` | Mosaicos de mosaicos: el color de cada píxel se busca bajando por los niveles, con el color medio de las celdas diminutas |

@@ -266,7 +266,7 @@ dcl-proc leeXrefStream;
     return -1;
   endif;
   for c = 1 to 3;
-    wi(c) = w(c);
+    wi(c) = entre(w(c) : -1 : 8);
     if wi(c) < 0 or wi(c) > 7;
       return -1;
     endif;
