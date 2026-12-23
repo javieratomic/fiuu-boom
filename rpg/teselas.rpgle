@@ -967,6 +967,7 @@ dcl-s teCapa  pointer;           // donde se dibujan: el pixel (teOx, teOy) es e
 dcl-s teOx    int(10);
 dcl-s teOy    int(10);
 dcl-s tePaso  int(10);           // y pixeles de una fila a otra
+dcl-s teZona  float(8);          // pixeles del recorte, si solo se va a dibujar una parte; o 0
 dcl-s teDirecto ind;             // quien pide el patron sabe pintarlo sin capa (teselasDirectas)
 dcl-s teLosa  pointer;           // las celdas se repiten: un dibujo de teLx x teLy, o *null
 dcl-s teLx    int(10);
@@ -1921,11 +1922,12 @@ end-proc;
 // Capa con el patron pat en todo lo que deja el recorte. *null si no vale (y sin error) o si falla.
 dcl-proc teselas;
   dcl-pi *n pointer;
-    pat int(20) value;
+    pat  int(20) value;
+    zona float(8) value;
   end-pi;
   dcl-s capa pointer inz(*null);
   dcl-s bien ind;
-  if apuntando or prohibida(pat);
+  if apuntando or prohibida(pat : zona);
     return *null;
   endif;
   bien = preparaTeselas(pat);
@@ -1943,14 +1945,15 @@ end-proc;
 // *off si no vale, o si falla.
 dcl-proc teselasDirectas;
   dcl-pi *n ind;
-    pat int(20) value;
+    pat  int(20) value;
+    zona float(8) value;
   end-pi;
   dcl-s y0 int(10);
   dcl-s i  int(20);
   dcl-s t  float(4) dim(1) based(teLosa);
   dcl-s lisos int(20) inz(0);
   dcl-s uno float(4) inz(0.99999);     // una suma de fracciones no siempre llega
-  if apuntando or prohibida(pat);
+  if apuntando or prohibida(pat : zona);
     return *off;
   endif;
   if not preparaTeselas(pat) or pError <> *null;
@@ -1988,7 +1991,8 @@ end-proc;
 
 dcl-proc prohibida;          // solo merece la pena si hay patrones dentro o muchisimas teselas
   dcl-pi *n ind;
-    pat int(20) value;
+    pat  int(20) value;
+    zona float(8) value;         // el mismo patron, siempre de la misma manera aunque se vea poco trozo
   end-pi;
   dcl-s m   float(8) dim(6);
   dcl-s x   float(8);
@@ -2000,7 +2004,7 @@ dcl-proc prohibida;          // solo merece la pena si hay patrones dentro o muc
   matrizPatron(pat : %addr(m));
   multiplica(%addr(m) : %addr(matBase) : %addr(m));
   x = %abs(m(1) * m(4) - m(2) * m(3)) * %abs(numero(dato(pat : '/XStep') : 0) * numero(dato(pat : '/YStep') : 0));
-  return (g(G_REC + 3) - g(G_REC + 1)) * (g(G_REC + 4) - g(G_REC + 2)) < x * 5000;
+  return %max((g(G_REC + 3) - g(G_REC + 1)) * (g(G_REC + 4) - g(G_REC + 2)) : zona) < x * 5000;
 end-proc;
 
 dcl-proc preparaTeselas;
@@ -2229,10 +2233,11 @@ dcl-proc filaTeselas;
   dcl-s o  int(10);
   dcl-s n  int(10);
   if teLosa <> *null;
-    p = teLosa + aEnt64(%rem(y - teOy : teLy)) * teLx * 16;
+    // (el camino no se sale de lo preparado, pero si el redondeo lo saca no se lee fuera)
+    p = teLosa + aEnt64(%rem(%max(y - teOy : 0) : teLy)) * teLx * 16;
     x = a;
     dow x < z;
-      o = %rem(x - teOx : teLx);
+      o = %rem(%max(x - teOx : 0) : teLx);
       n = %min(teLx - o : z - x);
       copia(pD + aEnt64(x - a) * 16 : p + aEnt64(o) * 16 : aEnt64(n) * 16);
       x += n;
