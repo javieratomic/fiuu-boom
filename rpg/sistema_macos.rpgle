@@ -1,4 +1,9 @@
 **FREE
+dcl-c MAPAMIN   4194304;       // los ficheros mas pequenos se leen y ya esta
+dcl-c MAPAEXTRA 17179869184;
+dcl-c MP_ANONIMO 4162;        // MAP_PRIVATE + MAP_ANON + MAP_NORESERVE
+/copy mapa_posix.rpgle
+
 dcl-pr sysconf int(20) extproc('sysconf');
   cual int(10) value;
 end-pr;
