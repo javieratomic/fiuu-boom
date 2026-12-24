@@ -42,6 +42,9 @@ dcl-proc vaciaLosas;             // entre paginas
   lsN = 0;
 end-proc;
 
+dcl-c SF_TOPE 20000;             // diccionarios de recursos que se miran, como mucho
+dcl-s sfMirados int(10);
+
 // ¿Se pinta todo con fusion normal? Se mira en los recursos, sin interpretar nada.
 dcl-proc sinFundir;
   dcl-pi *n ind;
@@ -52,7 +55,11 @@ dcl-proc sinFundir;
   dcl-s v   int(20);
   dcl-s bm  int(20);
   dcl-s cual int(10);
-  if prof > 4;
+  if prof = 0;
+    sfMirados = 0;
+  endif;
+  sfMirados += 1;
+  if prof > 4 or sfMirados > SF_TOPE;       // con muchos nombres por nivel, son su producto
     return *off;
   endif;
   for cual = 1 to 3;
