@@ -135,17 +135,18 @@ dcl-proc gzDesfiltra;
 end-proc;
 
 // El que mas se acerca a a + b - c, sin valores absolutos: si c esta entre a y b gana c cuando los tercios
-// quedan dentro; si no, el menor o el mayor de los dos.
-dcl-proc gzPaeth;
-  dcl-pi *n int(10);
-    a int(10) value;
-    b int(10) value;
-    c int(10) value;
+// quedan dentro; si no, el menor o el mayor de los dos. Cada pixel espera al de su izquierda, asi que lo que cuenta es
+// lo que tarda la cadena desde a: con enteros de 64 bits clang no la pasa a vectores de ARM, donde tarda el doble.
+dcl-proc gzPaeth inline;
+  dcl-pi *n int(20);
+    a int(20) value;
+    b int(20) value;
+    c int(20) value;
   end-pi;
-  dcl-s t  int(10);
-  dcl-s me int(10);
-  dcl-s ma int(10);
-  t = 3 * c - b - a;
+  dcl-s t  int(20);
+  dcl-s me int(20);
+  dcl-s ma int(20);
+  t = (3 * c - b) - a;
   me = %min(a : b);
   ma = %max(a : b);
   c = %si(ma <= t : me : c);
