@@ -49,6 +49,7 @@ end-proc;
 dcl-s fSal pointer;          // salida del filtro que se esta aplicando
 dcl-s fTam int(20);
 dcl-s fCap int(20);
+dcl-s fRoto ind;             // el ultimo leeStream() ha fallado porque los datos estan corruptos
 
 dcl-proc fEmpieza;
   dcl-pi *n;
@@ -459,6 +460,8 @@ dcl-proc aplica;
     fAscii85(p : n);
   elseif esNombre(nombre : '/RunLengthDecode') or esNombre(nombre : '/RL');
     fRachas(p : n);
+  elseif esNombre(nombre : '/BrotliDecode');
+    fBrotli(p : n);
   elseif esNombre(nombre : '/CCITTFaxDecode') or esNombre(nombre : '/CCF');
     fFax(p : n : parms);
     if fSal = *null;
@@ -499,6 +502,7 @@ dcl-proc aplica;
     return *null;
   endif;
   if fSal = *null;
+    fRoto = pError = *null;           // si no, es que no cabian: eso no se perdona
     falla('datos comprimidos corruptos');
     return *null;
   endif;
@@ -568,6 +572,7 @@ dcl-proc leeStream;
   dcl-s i      int(10);
   dcl-s propio ind inz(*off);
   tam = 0;
+  fRoto = *off;
   if fGasto > MAXGASTO;
     falla('datos comprimidos demasiado grandes');
     return *null;
@@ -631,6 +636,26 @@ dcl-proc leeStream;
   endfor;
   if not propio;
     return duplica(p : tam);
+  endif;
+  return p;
+end-proc;
+
+// Lo mismo, con un contenido (de una pagina, un formulario, un patron o un glifo). Si esta tan roto que no se descomprime
+// ni un byte, no dibuja nada, y se avisa; lo que falte por lo demas sigue siendo un error.
+dcl-proc leeOperadores;
+  dcl-pi *n pointer;
+    dic int(20) value;
+    tam int(20);
+  end-pi;
+  dcl-s p   pointer;
+  dcl-s ant pointer;
+  ant = pError;
+  p = leeStream(dic : tam);
+  if p = *null and fRoto and ant = *null;
+    pError = *null;
+    pAviso = 'un contenido corrupto no se ha podido leer';
+    tam = 0;
+    p = reserva(1);
   endif;
   return p;
 end-proc;

@@ -21,6 +21,7 @@ dcl-s mapeado ind;              // el fichero esta mapeado: pPdf no cambia de si
 dcl-s pOffs   pointer;          // posicion de cada objeto + 1 (0 = no hay)
 dcl-s rehecho ind;
 dcl-s pRaiz   int(20) inz(-1);  // valor de /Root
+dcl-s reCola  int(20) inz(-1);  // al rehacer la tabla: el ultimo diccionario con /Encrypt
 
 // Ultima pieza leida
 dcl-s tkIni   int(20);
@@ -514,6 +515,7 @@ dcl-proc rehace;
   dcl-s q    int(20);
   dcl-s fin  int(20);
   dcl-s nStm int(10) inz(0);
+  dcl-s nTra int(10) inz(0);
   dcl-s stm  int(20) dim(20000) static;
   rehecho = *on;
   if not vaciaTablas();
@@ -533,6 +535,8 @@ dcl-proc rehace;
             topeObj = %max(topeObj : q);
             if esNombre(claveDirecta(j : '/Type') : '/Catalog');
               pRaiz = j;
+            elseif esNombre(claveDirecta(j : '/Type') : '/XRef') and claveDirecta(j : '/Encrypt') >= 0;
+              reCola = j;
             elseif esNombre(claveDirecta(j : '/Type') : '/ObjStm') and nStm < 20000;
               nStm += 1;
               stm(nStm) = q;
@@ -549,6 +553,19 @@ dcl-proc rehace;
       i += 1;
     endif;
   enddo;
+  i = fin - 7;                        // el ultimo trailer; mirarlos todos, si hay miles, no se acaba nunca
+  dow i >= 0 and nTra < 16 and reCola < 0;
+    if b(i + 1) = 116 and aqui(i : 'trailer' : 7);
+      nTra += 1;
+      if claveDirecta(i + 7 : '/Encrypt') >= 0;
+        reCola = i + 7;
+      endif;
+    endif;
+    i -= 1;
+  enddo;
+  if ciStm = CI_NADA and reCola >= 0;
+    miraCifrado(reCola);              // antes de abrir los object streams, que van cifrados
+  endif;
   for i = 1 to nStm;
     apuntaStm(stm(i));
   endfor;
@@ -733,15 +750,27 @@ dcl-proc aqui1;                  // byte del buffer
   return b(pos + 1);
 end-proc;
 
-dcl-proc raizDe;
-  dcl-pi *n ind;
+dcl-proc miraCifrado;
+  dcl-pi *n;
     trailer int(20) value;
   end-pi;
-  if dato(trailer : '/Encrypt') >= 0;
+  dcl-s q int(20);
+  q = dato(trailer : '/Encrypt');
+  if q < 0;
+    return;
+  endif;
+  if pieza(pPdf : nPdf : q) = T_ABRED;       // si no es un diccionario, no dice nada
     if not abreCifrado(trailer);
       falla('PDF cifrado: pide contrasena, o no se sabe descifrar');
     endif;
   endif;
+end-proc;
+
+dcl-proc raizDe;
+  dcl-pi *n ind;
+    trailer int(20) value;
+  end-pi;
+  miraCifrado(trailer);
   pRaiz = dato(trailer : '/Root');
   return pRaiz >= 0;
 end-proc;

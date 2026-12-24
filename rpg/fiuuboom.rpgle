@@ -11,6 +11,8 @@ ctl-opt main(main);
 /copy infla.rpgle
 /copy pdf.rpgle
 /copy filtros.rpgle
+/copy brotlidic.rpgle
+/copy brotli.rpgle
 /copy xref.rpgle
 /copy arbol.rpgle
 /copy cifra.rpgle
@@ -169,6 +171,7 @@ dcl-proc main;
   for i = 5 to argc;
     n = aEntero(args(i));
     pError = *null;
+    pAviso = *null;
     if i > 5;
       vgDesde = segundos();
       vgCpu = segundosCpu();
@@ -190,8 +193,12 @@ dcl-proc main;
       mal = 1;
       compon(%addr(linea) : '{"paso":"pagina","n":%d,"error":"%s"}' : n : pError);
     else;
-      compon(%addr(linea) : '{"paso":"pagina","n":%d,"s":%.6f,"pt":[%.3f,%.3f],"px":[%d,%d]}'
+      compon(%addr(linea) : '{"paso":"pagina","n":%d,"s":%.6f,"pt":[%.3f,%.3f],"px":[%d,%d]'
              : n : t1 - t0 : ptAncho : ptAlto : ancho : alto);
+      if pAviso <> *null;
+        compon(%addr(linea) + largoC(%addr(linea)) : ',"aviso":"%s"' : pAviso);
+      endif;
+      compon(%addr(linea) + largoC(%addr(linea)) : '}');
     endif;
     cuenta();
     pImagen = *null;

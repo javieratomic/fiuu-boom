@@ -35,6 +35,13 @@ dcl-proc rutaFuente;
   return r((familia - 1) * 4 + estilo + 1);
 end-proc;
 
+// La Times de Linotype, con sus cuatro estilos en una coleccion; *null si el sistema no la trae
+dcl-proc rutaTimes;
+  dcl-pi *n pointer;
+  end-pi;
+  return '/System/Library/Fonts/Times.ttc';
+end-proc;
+
 // Fuente china, japonesa o coreana: candidata vez (desde 1) de una coleccion (1 GB1, 2 CNS1, 3 Japan1, 4 Korea1)
 dcl-proc rutaCjk;
   dcl-pi *n pointer;

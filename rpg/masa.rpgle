@@ -291,9 +291,6 @@ dcl-proc msApunta;
   if not (l < MS_COORD);
     return *off;
   endif;
-  if (x1 - x0 < 0.02 or y1 - y0 < 0.02) and (x1 - x0 > 0.5 or y1 - y0 > 0.5);
-    return *off;                       // una raya fina: la engorda rayasFinas
-  endif;
   nF += 1;
   if nv = 4 and ((qx(1) = qx(2) and qy(2) = qy(3) and qx(3) = qx(4) and qy(4) = qy(1))
                  or (qy(1) = qy(2) and qx(2) = qx(3) and qy(3) = qy(4) and qx(4) = qx(1)));

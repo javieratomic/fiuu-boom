@@ -267,7 +267,7 @@ dcl-proc nodoDe;
   copia(%addr(noK) + (i + K_INV) * 8 : %addr(noInv) + (n - 1) * 48 : 48);
   noK(i + K_ESC) = noEsc(n);
   noK(i + K_MIN) = %min(px1 : py1);
-  datos = leeStream(pat : tam);
+  datos = leeOperadores(pat : tam);
   if datos = *null;
     return 0;
   endif;

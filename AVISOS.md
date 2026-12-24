@@ -30,7 +30,11 @@ de [cmap-resources](https://github.com/adobe-type-tools/cmap-resources) (BSD-3-C
 Copyright 1990-2019 Adobe. All rights reserved.), y las codificaciones de Symbol y ZapfDingbats, datos de Adobe tomados
 de [pdf.js](https://github.com/mozilla/pdf.js) (Apache-2.0).
 
-La conversión de CMYK (`rpg/color.rpgle`) interpola entre 81 colores medidos en lo que dibuja PDFium; no lleva código suyo.
+`rpg/brotlidic.rpgle` contiene el diccionario y las transformaciones de Brotli, que son datos de la norma (RFC 7932,
+apéndices A y B); los publica también [google/brotli](https://github.com/google/brotli) (MIT, Copyright 2009, 2010,
+2013-2016 by the Brotli Authors). El descompresor está escrito aquí.
+
+La conversión de CMYK (`rpg/tintas.rpgle`) interpola entre 625 colores medidos en lo que dibuja PDFium; no lleva código suyo.
 
 Las fuentes sin incrustar se leen de las del sistema (Arial, Times New Roman, Courier New, las de símbolos y las chinas,
 japonesas y coreanas); aquí no hay ninguna fuente.

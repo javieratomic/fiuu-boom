@@ -501,34 +501,45 @@ end-proc;
 
 // ------------------------------------------------------------------ clave del fichero
 
-// Resumen de la revision 6 (ISO 32000-2, algoritmo 2.B), con la contrasena vacia
+// Resumen de la revision 6 (ISO 32000-2, algoritmo 2.B), con la contrasena vacia. Para la del dueno entran ademas los
+// 48 bytes de /U
 dcl-proc resumen6;
   dcl-pi *n;
     pSal1 pointer value;     // 8 bytes de sal
+    p48   pointer value;     // /U, o *null si es la del usuario
     r     int(10) value;
     pK    pointer value;     // 32 bytes
   end-pi;
   dcl-s k   uns(3) dim(64);
-  dcl-s e   uns(3) dim(4096);
+  dcl-s e   uns(3) dim(7168);
   dcl-s n   int(10) inz(32);
+  dcl-s nu  int(10) inz(0);
   dcl-s i   int(10) inz(0);
   dcl-s j   int(10);
   dcl-s s   int(10);
-  sha2(pSal1 : 8 : 256 : %addr(k));
+  copia(%addr(e) : pSal1 : 8);
+  if p48 <> *null;
+    nu = 48;
+    copia(%addr(e) + 8 : p48 : nu);
+  endif;
+  sha2(%addr(e) : 8 + nu : 256 : %addr(k));
   dow r >= 6;
     for j = 0 to 63;
-      copia(%addr(e) + j * n : %addr(k) : n);
+      copia(%addr(e) + j * (n + nu) : %addr(k) : n);
+      if nu > 0;
+        copia(%addr(e) + j * (n + nu) + n : p48 : nu);
+      endif;
     endfor;
     aesClave(%addr(k) : 16);
-    aesCbc(%addr(e) : 64 * n : %addr(k) + 16 : *on);
+    aesCbc(%addr(e) : 64 * (n + nu) : %addr(k) + 16 : *on);
     s = 0;
     for j = 1 to 16;
       s += e(j);
     endfor;
     s = 256 + 128 * %rem(s : 3);
-    sha2(%addr(e) : 64 * n : s : %addr(k));
+    sha2(%addr(e) : 64 * (n + nu) : s : %addr(k));
     i += 1;
-    if i >= 64 and e(64 * n) <= i - 32;
+    if i >= 64 and e(64 * (n + nu)) <= i - 32;
       leave;
     endif;
     n = %div(s : 8);
@@ -562,6 +573,16 @@ dcl-proc metodo;             // como va cifrado un filtro de /CF
   return CI_NADA;
 end-proc;
 
+dcl-proc iguales32;
+  dcl-pi *n ind;
+    pA pointer value;
+    pB pointer value;
+  end-pi;
+  dcl-s a uns(20) dim(4) based(pA);
+  dcl-s b uns(20) dim(4) based(pB);
+  return a(1) = b(1) and a(2) = b(2) and a(3) = b(3) and a(4) = b(4);
+end-proc;
+
 dcl-proc abreCifrado;        // *off si pide contrasena o no se entiende
   dcl-pi *n ind;
     trailer int(20) value;
@@ -575,7 +596,6 @@ dcl-proc abreCifrado;        // *off si pide contrasena o no se entiende
   dcl-s nU    int(20);
   dcl-s pX    pointer;
   dcl-s nX    int(20);
-  dcl-s u     uns(3) dim(1) based(pU);
   dcl-s b     uns(3) dim(4096);
   dcl-s h     uns(3) dim(32);
   dcl-s cero  uns(3) dim(16);
@@ -610,17 +630,27 @@ dcl-proc abreCifrado;        // *off si pide contrasena o no se entiende
     return *off;
   endif;
   if v = 5;
-    pX = leeCadena(dato(enc : '/UE') : nX);
-    if pX = *null or nX < 32 or nU < 48;
+    if nU < 48;
       return *off;
     endif;
-    resumen6(pU + 32 : r : %addr(h));
-    for i = 1 to 32;
-      if h(i) <> u(i);
-        return *off;                  // la contrasena vacia no abre
+    resumen6(pU + 32 : *null : r : %addr(h));
+    if iguales32(%addr(h) : pU);
+      pX = leeCadena(dato(enc : '/UE') : nX);
+      resumen6(pU + 40 : *null : r : %addr(h));
+    else;                             // tambien puede ser la del dueno la que esta vacia
+      if nO < 48;
+        return *off;
       endif;
-    endfor;
-    resumen6(pU + 40 : r : %addr(h));
+      resumen6(pO + 32 : pU : r : %addr(h));
+      if not iguales32(%addr(h) : pO);
+        return *off;
+      endif;
+      pX = leeCadena(dato(enc : '/OE') : nX);
+      resumen6(pO + 40 : pU : r : %addr(h));
+    endif;
+    if pX = *null or nX < 32;
+      return *off;
+    endif;
     aesClave(%addr(h) : 32);
     aesCbc(pX : 32 : %addr(cero) : *off);
     copia(%addr(ciClave) : pX : 32);
