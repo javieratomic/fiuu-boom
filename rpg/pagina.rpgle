@@ -737,6 +737,7 @@ dcl-proc limitaPatron;
   dcl-pi *n;
     base int(10) value;
     pRe  pointer value;
+    mas  float(8) value;         // lo que se sale del camino: medio trazo
   end-pi;
   dcl-s cx float(8) dim(1) based(pCx);
   dcl-s cy float(8) dim(1) based(pCy);
@@ -764,7 +765,7 @@ dcl-proc limitaPatron;
     y1 = %max(y1 : y);
   endfor;
   // con dos pixeles de mas, por los redondeos
-  encoge(%max(cSuelo(x0) - 2 : 0) : %max(cSuelo(y0) - 2 : 0) : cTecho(x1) + 2 : cTecho(y1) + 2);
+  encoge(%max(cSuelo(x0 - mas) - 2 : 0) : %max(cSuelo(y0 - mas) - 2 : 0) : cTecho(x1 + mas) + 2 : cTecho(y1 + mas) + 2);
 end-proc;
 
 dcl-proc pintaCamino;
@@ -799,7 +800,7 @@ dcl-proc pintaCamino;
     return;
   endif;
   if rellena > 0;
-    limitaPatron(G_RELL : %addr(rec4));
+    limitaPatron(G_RELL : %addr(rec4) : 0);
     teDirecto = not capaKo;
     hay = ponFuente(G_RELL : recursos : prof);
     teDirecto = *off;
@@ -815,7 +816,12 @@ dcl-proc pintaCamino;
     quitaFuente();
   endif;
   if traza;
-    if ponFuente(G_TRAZ : recursos : prof);
+    // los picos de las uniones en inglete salen mas que medio trazo; los remates cuadrados, 1,42 veces
+    limitaPatron(G_TRAZ : %addr(rec4) : g(G_GROSOR) / 2 * %max(1.5 : %si(g(G_UNION) = 0 and nCam > 2 : g(G_INGLETE) : 1.5))
+                 * (%abs(g(1)) + %abs(g(2)) + %abs(g(3)) + %abs(g(4))) + finoPix);
+    hay = ponFuente(G_TRAZ : recursos : prof);
+    copia(%addr(g) + G_REC * 8 : %addr(rec4) : 32);
+    if hay;
       aristasTrazo();
       if not capaKo;                 // en un knockout es forma, no opacidad: va en pintaFila
         fuAlfa *= ciclo;
@@ -1298,6 +1304,28 @@ dcl-proc contenido;
   dcl-s lim    int(20) inz(TUB_SIN);  // hasta donde se puede leer sin mirar si ya se ha descomprimido
   dcl-s antes  int(20);
   dcl-s deEsp  int(20);               // el espacio, como lo dicen los recursos
+  dcl-s teAnt  float(8) dim(12);
+  dcl-s coAnt  pointer dim(3);
+  dcl-s foAnt  int(10);
+  dcl-s nuAnt  int(20);
+  dcl-s caAnt  int(20);
+  dcl-s haAnt  ind;
+  // lo de dentro (la celda de un patron, una mascara suave puesta entre BT y ET) lleva su propio texto
+  copia(%addr(teAnt) : %addr(mTm) : 48);
+  copia(%addr(teAnt) + 48 : %addr(mTlm) : 48);
+  foAnt = fA;
+  coAnt(1) = rCx;
+  coAnt(2) = rCy;
+  coAnt(3) = rCm;
+  nuAnt = rN;
+  caAnt = rCap;
+  haAnt = rHay;
+  rCx = *null;
+  rCy = *null;
+  rCm = *null;
+  rN = 0;
+  rCap = 0;
+  rHay = *off;
   hoja = hoToca;
   hoToca = *off;
   suelo = nivel;
@@ -1678,6 +1706,20 @@ dcl-proc contenido;
   dow nivel > suelo;
     desapila();
   enddo;
+  libera(rCx);
+  libera(rCy);
+  libera(rCm);
+  rCx = coAnt(1);
+  rCy = coAnt(2);
+  rCm = coAnt(3);
+  rN = nuAnt;
+  rCap = caAnt;
+  rHay = haAnt;
+  copia(%addr(mTm) : %addr(teAnt) : 48);
+  copia(%addr(mTlm) : %addr(teAnt) + 48 : 48);
+  if foAnt > 0;
+    elige(foAnt);
+  endif;
   oculto = ocIni;
   nCam = 0;
 end-proc;

@@ -861,6 +861,9 @@ dcl-proc pintor;
         for i = 1 to MAXPILA;
           idx(t * 128 + i) = t * MAXPILA + i;
         endfor;
+        cierreEcha(%addr(cierre));      // se leen todos los pasos, tambien los de los bucles reconocidos
+        psPon(1 : nOps + 1);
+        cierreQuita(%addr(cierre));
         puntosTanda(bases(t + 1) : cuan(t + 1) : hueco(pV : %addr(idx) + t * 512 : 1) : hueco(pV : %addr(idx) + t * 512 : 2)
                     : %addr(dentro) + t * TANDA);
         if not psSueltos(2 : hueco(pV : %addr(idx) + t * 512 : 1) : shComp : hueco(pV : %addr(idx) + t * 512 : 1) : cuan(t + 1));

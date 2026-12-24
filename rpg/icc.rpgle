@@ -3,7 +3,8 @@
 // y tablas de color (mft1, mft2 y mAB) de 3 o 4 componentes. Los que dan lo mismo que sRGB, y los que no se
 // entienden, siguen siendo el espacio de dispositivo con esos componentes.
 
-dcl-c MAXIC   24;
+dcl-c MAXIC   256;
+dcl-c IC_MAXTAM 33554432;     // un perfil no ocupa esto ni de lejos
 dcl-c IC_NADA  1;            // como el de dispositivo
 dcl-c IC_GRIS  2;
 dcl-c IC_MATRIZ 3;
@@ -13,8 +14,8 @@ dcl-s icPos   int(20) dim(MAXIC);       // el stream + 1
 dcl-s icTipo  int(10) dim(MAXIC);
 dcl-s icDat   pointer dim(MAXIC);       // el perfil entero
 dcl-s icTam   int(20) dim(MAXIC);
-dcl-s icEt    int(20) dim(96);          // 4 por perfil: donde empiezan sus curvas o su tabla
-dcl-s icMat   float(8) dim(216);        // 9 por perfil: de lineal del perfil a lineal de sRGB
+dcl-s icEt    int(20) dim(1024);        // 4 por perfil: donde empiezan sus curvas o su tabla
+dcl-s icMat   float(8) dim(2304);       // 9 por perfil: de lineal del perfil a lineal de sRGB
 dcl-s icRej   pointer dim(MAXIC);       // la tabla ya pasada a RGB, float(4), para las imagenes
 dcl-s icN     int(10) dim(MAXIC);
 dcl-s icUlt   int(10);
@@ -90,7 +91,7 @@ dcl-proc icTramo;
   dcl-s a float(8);
   dcl-s b float(8);
   x = %min(%max(x : 0) : 1) * (n - 1);
-  i = %min(%int(x) : %max(n - 2 : 0));
+  i = %int(%min(x : %max(n - 2 : 0) + 0.0));
   f = x - i;
   if by = 1;
     a = icByte(o + i) / 255.0;
@@ -121,6 +122,9 @@ dcl-proc icCurva;            // curv o para
       return x;
     elseif n = 1;
       return cPotencia(x : ic16(o + 12) / 256.0);
+    endif;
+    if o + 12 + 2 * n > nIc;
+      return x;
     endif;
     return icTramo(o + 12 : n : 2 : x);
   elseif ic32(o) <> 1885434465;        // para
@@ -492,7 +496,7 @@ dcl-proc icDe;
   pError = *null;                      // un perfil roto no estropea la pagina
   icN(k) = n;
   icTipo(k) = IC_NADA;
-  if icDat(k) <> *null;
+  if icDat(k) <> *null and icTam(k) <= IC_MAXTAM;
     icTipo(k) = icAbre(k);
   endif;
   icPos(k) = st + 1;

@@ -480,6 +480,24 @@ dcl-proc imagenFila;
   endfor;
 end-proc;
 
+dcl-proc esJpx;              // su ultimo filtro es JPXDecode?
+  dcl-pi *n ind;
+    im int(20) value;
+  end-pi;
+  dcl-s f int(20);
+  dcl-s i int(10);
+  f = clave2(im : '/Filter' : '/F');
+  if not esLista(f);
+    return esNombre(f : '/JPXDecode');
+  endif;
+  for i = 1 to 16;
+    if esNombre(elemento(f : i) : '/JPXDecode');
+      return *on;
+    endif;
+  endfor;
+  return *off;
+end-proc;
+
 dcl-proc pintaImagen;
   dcl-pi *n;
     im       int(20) value;
@@ -490,7 +508,7 @@ dcl-proc pintaImagen;
     return;                  // aplastada: no se ve
   endif;
   sua = pSuave(nivel);
-  if dato(im : '/SMask') >= 0 or numero(dato(im : '/SMaskInData') : 0) >= 1;
+  if dato(im : '/SMask') >= 0 or (numero(dato(im : '/SMaskInData') : 0) >= 1 and esJpx(im));
     pSuave(nivel) = *null;   // la mascara de la imagen sustituye a la del estado grafico (ISO 32000-2, tabla 87)
   endif;
   pGz = *null;

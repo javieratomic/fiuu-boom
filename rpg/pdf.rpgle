@@ -638,6 +638,7 @@ dcl-proc rehace;
   dcl-s nStm int(10) inz(0);
   dcl-s nTra int(10) inz(0);
   dcl-s stm  int(20) dim(20000) static;
+  dcl-s guarda int(20) dim(MAXABRE);
   rehecho = *on;
   if not vaciaTablas();
     falla('no hay memoria');
@@ -687,9 +688,15 @@ dcl-proc rehace;
   if ciStm = CI_NADA and reCola >= 0;
     miraCifrado(reCola);              // antes de abrir los object streams, que van cifrados
   endif;
+  // si se ha llegado aqui abriendo uno que no estaba en su sitio, ahora si que se puede abrir
+  j = abHay;
+  copia(%addr(guarda) : %addr(abStm) : MAXABRE * 8);
+  abHay = 0;
   for i = 1 to nStm;
     apuntaStm(stm(i));
   endfor;
+  abHay = %int(j);
+  copia(%addr(abStm) : %addr(guarda) : MAXABRE * 8);
   if pRaiz < 0;                     // el catalogo puede estar comprimido
     for i = 1 to topeObj + 1;
       if offs(i) < 0;
@@ -877,7 +884,7 @@ dcl-proc miraCifrado;
   end-pi;
   dcl-s q int(20);
   q = dato(trailer : '/Encrypt');
-  if q < 0;
+  if q < 0 or ciStm <> CI_NADA or ciStr <> CI_NADA;    // buscarlo puede haber rehecho la tabla, y ya esta abierto
     return;
   endif;
   if pieza(pPdf : nPdf : q) = T_ABRED;       // si no es un diccionario, no dice nada

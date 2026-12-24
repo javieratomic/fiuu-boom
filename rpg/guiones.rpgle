@@ -7,6 +7,7 @@
 // de una pagina para otra.
 dcl-c GU_CORTO 16;
 dcl-c GU_CASAS 4096;
+dcl-c GU_TODOS 33554432;               // numeros guardados en una pagina, como mucho: 256 MB
 dcl-s pGu    pointer;                  // de cada uno: suma, sus numeros, y lo que suman los de delante de cada numero
 dcl-s nGu    int(20);
 dcl-s capGu  int(20);
@@ -105,6 +106,7 @@ dcl-proc ponGuion;
     fase  float(8) value;
   end-pi;
   dcl-s d float(8) dim(1) based(lista);
+  dcl-s e uns(20) dim(1) based(lista);
   dcl-s p float(8) dim(1) based(pGu);
   dcl-s q pointer;
   dcl-s i int(10);
@@ -119,7 +121,8 @@ dcl-proc ponGuion;
       return;
     endif;
     total += d(i);
-    h = (h + %int(%min(d(i) : 1e6) * 1000)) * 1000003;
+    h = %bitxor(h : e(i));
+    h = %bitxor(h : %shr(h : 32)) * 1000003;
   endfor;
   if not (total > 0);
     return;
@@ -135,6 +138,10 @@ dcl-proc ponGuion;
   tam *= 8;
   i = %int(%bitand(%shr(h : 20) : GU_CASAS - 1)) + 1;
   if guDe(i) = 0 or guNum(i) <> n or compara(pGu + guDe(i) * 8 : lista : tam) <> 0;
+    if nGu + 2 * n + 1 > GU_TODOS;
+      falla('demasiados guiones');
+      return;
+    endif;
     if nGu + 2 * n + 1 > capGu;
       capGu = 2 * (nGu + 2 * n + 1);
       q = amplia(pGu : capGu * 8);

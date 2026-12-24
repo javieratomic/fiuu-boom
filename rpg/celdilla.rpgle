@@ -348,6 +348,7 @@ dcl-proc celdilla;
     recursos int(20) value;
     prof     int(10) value;
   end-pi;
+  dcl-s tinte float(8) dim(4);       // en cdTinte no: el dibujo de la celda puede llevar otra dentro
   dcl-s m     float(8) dim(6) based(pM);
   dcl-s inv   float(8) dim(6) based(pInv);
   dcl-s caja  float(8) dim(4) based(pCaja);
@@ -387,15 +388,15 @@ dcl-proc celdilla;
   mt(5) = -x0 * mt(1);
   mt(6) = -y0 * mt(4);
   for c = 1 to 3;
-    cdTinte(c) = 1;
+    tinte(c) = 1;
     color(c) = 0;
   endfor;
-  cdTinte(4) = 1;
+  tinte(4) = 1;
   if sinColor;
     copia(%addr(color) : %addr(g) + G_RELL * 8 : 24);
     if dato(recursos : '/XObject') < 0 and dato(recursos : '/Shading') < 0 and dato(recursos : '/Pattern') < 0;
       for c = 1 to 3;            // de un solo color: en blanco, y se tine al ponerla
-        cdTinte(c) = color(c);
+        tinte(c) = color(c);
         color(c) = -1;
         g(G_RELL + c) = 1;
         g(G_TRAZ + c) = 1;
@@ -430,6 +431,7 @@ dcl-proc celdilla;
       cgB(cgToca) = color(3);
     endif;
   endif;
+  copia(%addr(cdTinte) : %addr(tinte) : 32);
   cdW = w;
   cdH = h;
   // un pixel, en puntos del trozo
