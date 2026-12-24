@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   ARENA: ${{ github.workspace }}/pdf-arena
-  ARENA_COMMIT: ea568c0600a5634fc8cbf7a5d0b8e4fe3c00c537
+  ARENA_COMMIT: 4e845fda7279f08ae24602505f4da1f1ba9fe0ca
 jobs:
   # Como lo hara la arena: clonar y "sh compila.sh RUTA" en un Mac. Basta con que un Mac tenga hueco.
   pruebas:
@@ -15,7 +15,7 @@ jobs:
       matrix:
         mac: [macos-15, macos-26, macos-latest]
     runs-on: ${{ matrix.mac }}
-    timeout-minutes: 60
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -33,6 +33,9 @@ jobs:
       - run: sh compila.sh
       - run: python pruebas.py forma
       - run: python pruebas.py estado
+      - run: python pruebas.py lectura
+      - run: python pruebas.py patrones
+      - run: python sencillos.py propios
       - run: python gigantes.py
       - run: python conforme.py
       - run: python paginas.py
@@ -52,7 +55,7 @@ jobs:
       - run: python pruebas_grandes.py roto
   pruebas-linux-arm:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 50
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -64,6 +67,9 @@ jobs:
       - run: sh compila.sh
       - run: python pruebas.py forma
       - run: python pruebas.py estado
+      - run: python pruebas.py lectura
+      - run: python pruebas.py patrones
+      - run: python sencillos.py propios
       - run: python pruebas.py funciones
       - run: python pruebas.py semillas
       - run: python pruebas.py roto
@@ -81,7 +87,7 @@ jobs:
       - run: python pruebas.py jbig2
   medir-linux-arm:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 50
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
