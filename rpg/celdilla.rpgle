@@ -7,8 +7,6 @@
 dcl-c CD_AMPLIA 8;               // puntos por pixel
 dcl-c CD_MIN    64;              // lados del trozo ampliado
 dcl-c CD_MAX    4096;
-dcl-c CD_PUNTOS 16777216;        // y todo el trozo. Dentro de otro, la cuarta parte, y asi: sus pixeles ya van ampliados
-dcl-s cdHondo int(10);           // trozos que se estan dibujando
 dcl-c CD_LADO   16.0;            // celda pequena: algun lado mide menos de estos pixeles...
 dcl-c CD_JUNTA  64.0;            // ...o viene a medir esto por esto, y toca a la de al lado: tesela a tesela se notarian las juntas
 dcl-c CD_MUCHAS 20000.0;         // y no tan pequena, si hay mas de estas
@@ -366,7 +364,6 @@ dcl-proc celdilla;
   dcl-s h     int(10);
   dcl-s a     float(8);
   dcl-s b     float(8);
-  dcl-s x     float(8);
   dcl-s i     int(10);
   dcl-s c     int(10);
   dcl-s suya  ind;               // las sumas no se guardan
@@ -385,12 +382,6 @@ dcl-proc celdilla;
   b = alta * %sqrt(m(3) * m(3) + m(4) * m(4));
   w = %int(entre(cTecho(a * CD_AMPLIA) : CD_MIN : CD_MAX));
   h = %int(entre(cTecho(b * CD_AMPLIA) : CD_MIN : CD_MAX));
-  x = %shr(aEnt64(CD_PUNTOS) : %min(2 * cdHondo : 10));
-  x = %sqrt(x / (aEnt64(w) * h));
-  if x < 1;
-    w = %int(%max(w * x : CD_MIN));
-    h = %int(%max(h * x : CD_MIN));
-  endif;
   fino = entre(%sqrt((w / a) * (h / b)) : 1 : %max(w : h));      // lo mas fino que se ve es un pixel de los de fuera
   mt(1) = w / largo;
   mt(4) = h / alta;
@@ -421,9 +412,7 @@ dcl-proc celdilla;
     endif;
   endfor;
   if pCdSuma = *null;
-    cdHondo += 1;
     trozoSuma(pat : %addr(mt) : pCaja : px1 : py1 : w : h : fino : datos : tam : recursos : prof);
-    cdHondo -= 1;
     if pCdSuma = *null;
       return;
     endif;
