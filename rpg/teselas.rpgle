@@ -975,6 +975,7 @@ dcl-s tePaso  int(10);           // y pixeles de una fila a otra
 dcl-s teZona  float(8);          // pixeles del recorte, si solo se va a dibujar una parte; o 0
 dcl-s teDirecto ind;             // quien pide el patron sabe pintarlo sin capa (teselasDirectas)
 dcl-s teLosa  pointer;           // las celdas se repiten: un dibujo de teLx x teLy, o *null
+dcl-s teLosaB pointer;           // y en bytes, si es opaco
 dcl-s teLx    int(10);
 dcl-s teLy    int(10);
 dcl-s teRepite ind;              // cada celda mide pixeles justos
@@ -2256,12 +2257,22 @@ dcl-proc teselasDirectas;
     lisos += %si(t(4 * i) >= uno : 1 : 0);
   endfor;
   teOpaca = lisos = aEnt64(teLx) * teLy;
+  if teOpaca;
+    teLosaB = reserva(aEnt64(teLx) * teLy * 3);
+    if teLosaB = *null;
+      teOpaca = *off;
+    else;
+      liPasa(teLosaB : teLosa : teLx * teLy);
+    endif;
+  endif;
   return *on;
 end-proc;
 
 dcl-proc acabaTeselas;
   libera(teLosa);
+  libera(teLosaB);
   teLosa = *null;
+  teLosaB = *null;
   teOpaca = *off;
   sueltaNodos();
 end-proc;
@@ -2490,6 +2501,77 @@ dcl-proc pintaTeselas;
     p = capa + (aEnt64(y) * ancho + teX0) * 16;
     copia(p : p - aEnt64(teLy) * ancho * 16 : w * 16);
   endfor;
+end-proc;
+
+// Los pixeles [a, z) de la fila y, sobre blanco o tapandolo todo, directos a los bytes de la pagina: la capa, cinco
+// veces mayor, ni se estrena (ver liEnBytes). *off si no es el caso. pO: sitio para una fila.
+dcl-proc teselasBytes;
+  dcl-pi *n ind;
+    y   int(10) value;
+    a   int(10) value;
+    z   int(10) value;
+    pCo pointer value;
+    pO  pointer value;
+  end-pi;
+  dcl-s co float(4) dim(1) based(pCo);
+  dcl-s c  float(4) dim(1) based(pO);
+  dcl-s pB pointer;
+  dcl-s b  uns(3) dim(1) based(pB);
+  dcl-s p  pointer;
+  dcl-s i  int(20);
+  dcl-s x  int(10);
+  dcl-s o  int(10);
+  dcl-s n  int(10);
+  dcl-s medias int(10) inz(0);         // pixeles tapados a medias
+  dcl-s uno float(4) inz(1);
+  dcl-s m  float(4);
+  dcl-s q  float(4);
+  if pCapa <> liCapa or cpModo <> 0 or cpRec <> *null or cpSua <> *null or cpAlfa <> 1;
+    return *off;
+  endif;
+  if liB(y + 1) > liA(y + 1) and not (teOpaca and pCo = *null);
+    return *off;
+  endif;
+  liEnBytes(y : a : z : 0 : 0.00392156862745098);
+  pB = pImagen + (aEnt64(y) * ancho + a) * 3;
+  if pCo <> *null;
+    pCo = pCo + a * 4;
+    for i = 1 to z - a;
+      medias += %si((co(i) > 0) and (co(i) < uno) : 1 : 0);
+    endfor;
+  endif;
+  if teOpaca and medias = 0;
+    p = teLosaB + aEnt64(%rem(%max(y - teOy : 0) : teLy)) * teLx * 3;
+    x = a;
+    dow x < z;
+      o = %rem(%max(x - teOx : 0) : teLx);
+      n = %min(teLx - o : z - x);
+      copia(pB + (x - a) * 3 : p + o * 3 : n * 3);
+      x += n;
+    enddo;
+    if pCo <> *null;
+      for i = 0 to z - a - 1;
+        n = %si(co(i + 1) > 0 : 0 : 255);
+        b(3 * i + 1) = %bitor(b(3 * i + 1) : n);
+        b(3 * i + 2) = %bitor(b(3 * i + 2) : n);
+        b(3 * i + 3) = %bitor(b(3 * i + 3) : n);
+      endfor;
+    endif;
+    return *on;
+  endif;
+  filaTeselas(y : a : z : %si(pCo = *null : pCo : pCo - a * 4) : pO);
+  for i = 0 to z - a - 1;
+    m = uno;
+    if pCo <> *null;
+      m = %min(co(i + 1) : uno);
+    endif;
+    q = uno - c(4 * i + 4) * m;
+    c(4 * i + 1) = c(4 * i + 1) * m + q;
+    c(4 * i + 2) = c(4 * i + 2) * m + q;
+    c(4 * i + 3) = c(4 * i + 3) * m + q;
+  endfor;
+  liPasa(pB : pO : z - a);
+  return *on;
 end-proc;
 
 // Los pixeles [a, z) de la fila y, a partir de pD. pCo dice cuanto se ve de cada uno (como la de
