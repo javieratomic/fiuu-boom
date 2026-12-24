@@ -26,3 +26,5 @@ jobs:
       - run: python grafica.py 12 4000
       - run: python grafica.py 1 100000
       - run: python medir.py 7 $RANDOM "Fiuu-Boom=bin/fiuuboom" "sin grafica=salida/grafica/sin/f.exe"
+      - run: for q in semillas funciones bucles forma; do python pruebas.py $q 2>&1 | tail -4; done
+      - run: SEMILLAS="55 1234" VECES=11 sh sondeo/mide.sh
