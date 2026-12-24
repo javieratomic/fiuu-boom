@@ -767,6 +767,7 @@ dcl-s pReDe   pointer;       // mascara que habia antes de recortar, o *null si 
 dcl-proc recortaFila;
   dcl-pi *n;
     y int(10) value;
+    repite ind value;            // la cobertura es la de la fila de encima, que se acaba de hacer
   end-pi;
   dcl-s pR  pointer;
   dcl-s r   uns(3) dim(1) based(pR);
@@ -782,7 +783,10 @@ dcl-proc recortaFila;
   a = %int(g(G_REC + 1));
   z = %int(g(G_REC + 3));
   pR = pRecorte(nivel) + t;
-  if pReDe = *null;
+  if pReDe = *null and repite;
+    copia(pR + a : pR + a - ancho : z - a);
+    return;
+  elseif pReDe = *null;
     for i = a + 1 to z;
       r(i) = %int(255 * %min(cob(i) : 1) + 0.5);
     endfor;
