@@ -55,6 +55,9 @@ dcl-proc esCeldilla;
   if cuantas < 16;
     return *off;                 // casi una sola: es un dibujo, no una trama
   endif;
+  if %min(%max(a : b) : %max(g(G_REC + 3) - g(G_REC + 1) : g(G_REC + 4) - g(G_REC + 2))) > CD_MAX / 2.0 and cuantas <= MAXLOSAS;
+    return *off;                 // el trozo quedaria con menos detalle que la pagina
+  endif;
   junta = %abs(caja(3) - caja(1)) > px1 * 0.999 or %abs(caja(4) - caja(2)) > py1 * 0.999;
   return %min(a : b) < CD_LADO or (junta and a * b < CD_JUNTA * CD_JUNTA) or (cuantas > CD_MUCHAS and a * b < 1000);
 end-proc;
@@ -135,6 +138,31 @@ dcl-proc cdCaja;                 // la media del rectangulo de centro (u, v) y l
   cdHasta(u : v : f : pR);
 end-proc;
 
+// De un paso muy largo, solo hace falta lo que se ve: si es menos que el paso, deja en ini y largo ese trozo, sin
+// repeticion. c0, cx y cy: la coordenada del patron en el pixel (0, 0) y lo que cambia con cada uno.
+dcl-proc cdVentana;
+  dcl-pi *n ind;
+    paso   float(8) value;
+    c0     float(8) value;
+    cx     float(8) value;
+    cy     float(8) value;
+    pVisto pointer value;
+    ini    float(8);
+    largo  float(8);
+  end-pi;
+  dcl-s r  int(10) dim(4) based(pVisto);
+  dcl-s z0 float(8);
+  dcl-s z1 float(8);
+  z0 = c0 + %min(cx * (r(1) - 2) : cx * (r(3) + 2)) + %min(cy * (r(2) - 2) : cy * (r(4) + 2));
+  z1 = c0 + %max(cx * (r(1) - 2) : cx * (r(3) + 2)) + %max(cy * (r(2) - 2) : cy * (r(4) + 2));
+  if not (z1 - z0 < paso * 0.9) or not (z1 > z0);
+    return *off;
+  endif;
+  ini = z0;
+  largo = z1 - z0;
+  return *on;
+end-proc;
+
 // Deja en pCdSuma las sumas del trozo que se repite, de w x h puntos, con el estado de partida del patron ya puesto
 dcl-proc trozoSuma;
   dcl-pi *n;
@@ -163,14 +191,20 @@ dcl-proc trozoSuma;
   dcl-s fiAn  float(8);
   dcl-s cobAn pointer;
   dcl-s filAn pointer;
-  dcl-s u     float(8);
-  dcl-s v     float(8);
+  dcl-s mt    float(8) dim(6) based(pMt);
+  dcl-s u0    float(8);
+  dcl-s u1    float(8);
+  dcl-s v0    float(8);
+  dcl-s v1    float(8);
   dcl-s x     int(10);
   dcl-s y     int(10);
   pCdSuma = *null;
-  u = cSuelo(%abs(caja(3) - caja(1)) / px1);       // las vecinas que llegan
-  v = cSuelo(%abs(caja(4) - caja(2)) / py1);
-  if not ((u + 1) * (v + 1) <= MAXTESELAS);
+  // las que tocan el trozo
+  u0 = cTecho((-mt(5) / mt(1) - %max(caja(1) : caja(3))) / px1 - 1e-9);
+  u1 = cSuelo(((w - mt(5)) / mt(1) - %min(caja(1) : caja(3))) / px1 + 1e-9);
+  v0 = cTecho((-mt(6) / mt(4) - %max(caja(2) : caja(4))) / py1 - 1e-9);
+  v1 = cSuelo(((h - mt(6)) / mt(4) - %min(caja(2) : caja(4))) / py1 + 1e-9);
+  if not ((u1 - u0 + 1) * (v1 - v0 + 1) <= MAXTESELAS) or %abs(u0) > 1e8 or %abs(v0) > 1e8;
     falla('patron con demasiadas teselas unas encima de otras: no soportado');
     return;
   endif;
@@ -196,7 +230,7 @@ dcl-proc trozoSuma;
   if pCob = *null or pFila = *null;
     falla('no hay memoria para un patron');
   else;
-    losas(pat : pMt : pCaja : px1 : py1 : %addr(todo) : -%int(u) : 0 : -%int(v) : 0 : datos : tam : recursos : prof);
+    losas(pat : pMt : pCaja : px1 : py1 : %addr(todo) : %int(u0) : %int(u1) : %int(v0) : %int(v1) : datos : tam : recursos : prof);
   endif;
   libera(pCob);
   libera(pFila);
@@ -320,6 +354,10 @@ dcl-proc celdilla;
   dcl-s r     int(10) dim(4) based(pVisto);
   dcl-s mt    float(8) dim(6);
   dcl-s color float(8) dim(3);
+  dcl-s largo float(8);          // lo que mide el trozo, y donde empieza
+  dcl-s alta  float(8);
+  dcl-s x0    float(8);
+  dcl-s y0    float(8);
   dcl-s fino  float(8);
   dcl-s w     int(10);
   dcl-s h     int(10);
@@ -328,15 +366,26 @@ dcl-proc celdilla;
   dcl-s i     int(10);
   dcl-s c     int(10);
   dcl-s suya  ind;               // las sumas no se guardan
-  a = px1 * %sqrt(m(1) * m(1) + m(2) * m(2));
-  b = py1 * %sqrt(m(3) * m(3) + m(4) * m(4));
+  largo = px1;
+  alta = py1;
+  x0 = %min(caja(1) : caja(3));
+  y0 = %min(caja(2) : caja(4));
+  suya = *off;
+  if px1 * %sqrt(m(1) * m(1) + m(2) * m(2)) * CD_AMPLIA > CD_MAX;
+    suya = cdVentana(px1 : inv(5) : inv(1) : inv(3) : pVisto : x0 : largo);
+  endif;
+  if py1 * %sqrt(m(3) * m(3) + m(4) * m(4)) * CD_AMPLIA > CD_MAX;
+    suya = cdVentana(py1 : inv(6) : inv(2) : inv(4) : pVisto : y0 : alta) or suya;
+  endif;
+  a = largo * %sqrt(m(1) * m(1) + m(2) * m(2));
+  b = alta * %sqrt(m(3) * m(3) + m(4) * m(4));
   w = %int(entre(cTecho(a * CD_AMPLIA) : CD_MIN : CD_MAX));
   h = %int(entre(cTecho(b * CD_AMPLIA) : CD_MIN : CD_MAX));
   fino = entre(%sqrt((w / a) * (h / b)) : 1 : %max(w : h));      // lo mas fino que se ve es un pixel de los de fuera
-  mt(1) = w / px1;
-  mt(4) = h / py1;
-  mt(5) = -%min(caja(1) : caja(3)) * mt(1);
-  mt(6) = -%min(caja(2) : caja(4)) * mt(4);
+  mt(1) = w / largo;
+  mt(4) = h / alta;
+  mt(5) = -x0 * mt(1);
+  mt(6) = -y0 * mt(4);
   for c = 1 to 3;
     cdTinte(c) = 1;
     color(c) = 0;
@@ -354,20 +403,19 @@ dcl-proc celdilla;
     endif;
   endif;
   pCdSuma = *null;
-  for i = 1 to CD_HUECOS;
+  for i = 1 to %si(suya : 0 : CD_HUECOS);
     if cgSuma(i) <> *null and cgPat(i) = pat and cgRec(i) = recursos and cgW(i) = w and cgH(i) = h and cgFino(i) = fino
        and cgR(i) = color(1) and cgG(i) = color(2) and cgB(i) = color(3);
       pCdSuma = cgSuma(i);
       leave;
     endif;
   endfor;
-  suya = *off;
   if pCdSuma = *null;
     trozoSuma(pat : %addr(mt) : pCaja : px1 : py1 : w : h : fino : datos : tam : recursos : prof);
     if pCdSuma = *null;
       return;
     endif;
-    suya = aEnt64(w) * h > CD_GUARDA;
+    suya = suya or aEnt64(w) * h > CD_GUARDA;
     if not suya;
       cgToca = %rem(cgToca : CD_HUECOS) + 1;
       libera(cgSuma(cgToca));

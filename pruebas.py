@@ -837,7 +837,7 @@ def mosaico_azar(r):
     lado = 10 ** r.uniform(-1.3, 1.2)
     paso = [round(lado * r.uniform(0.6, 1.6), 5) for _ in range(2)]
     if r.random() < 0.15:
-        paso[r.randrange(2)] = round(r.uniform(20, 60), 3)
+        paso[r.randrange(2)] = round(r.choice([1, 1, 200]) * r.uniform(20, 60), 3)
     x0, y0 = (round(r.uniform(-1, 1) * p, 5) for p in paso)
     k = r.choice([1, 1, 1, r.uniform(0.4, 1), r.uniform(1, 2.6)])
     caja = [x0, y0, round(x0 + k * paso[0], 5), round(y0 + k * paso[1], 5)]
