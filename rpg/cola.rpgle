@@ -353,7 +353,7 @@ dcl-proc quCompon;
     if z <= a;
       return;
     endif;
-    if al = UNO and liT(y + 1) = 0 and a >= liC(y + 1) and z <= liD(y + 1);
+    if al = UNO and liT(y + 1) = 0 and %abs(liInv(y + 1) * 255 - 1) < 1e-6 and a >= liC(y + 1) and z <= liD(y + 1);
       if quTapa(i : y : pF : a : z);
         return;
       endif;
