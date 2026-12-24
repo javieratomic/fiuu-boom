@@ -68,7 +68,7 @@ dcl-proc cargaMascara;
   if not estampa;
     bits = %int(numero(clave2(im : '/BitsPerComponent' : '/BPC') : 8));
     x = espacio(clave2(im : '/ColorSpace' : '/CS') : -1);
-    if (x <> E_GRIS and x <> E_NADA) or (bits <> 1 and bits <> 2 and bits <> 4 and bits <> 8 and bits <> 16);
+    if (x <> E_NADA and (espComp(x) <> 1 or esIndexado(x))) or (bits <> 1 and bits <> 2 and bits <> 4 and bits <> 8 and bits <> 16);
       falla('/SMask no soportada');
       return *off;
     endif;

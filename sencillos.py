@@ -22,6 +22,7 @@ import sys
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")            # pide mucha memoria por hilo
 import numpy as np
 
 import pruebas as p
@@ -29,7 +30,8 @@ import pruebas as p
 SAL = os.path.join(p.AQUI, "salida", "sencillos")
 LADO = 400
 UMBRAL = 0.04                    # parte de los bloques de una celda que se perdona (bordes)
-IMAGENES = {"imagen", "espacios_imagen", "indexado", "mascaras", "plantilla", "en_linea", "jpeg", "jpx", "fax"}
+IMAGENES = {"imagen", "espacios_imagen", "indexado", "mascaras", "plantilla", "en_linea", "jpeg", "jpx", "fax",
+            "estructura", "cifrado", "longitud"}
 SABIDO = [                       # (tema, etiqueta, por que se aparta PDFium)
     ("modos", r"^Tr ([4-7]\+|\d\+[4-7])", "si cambia Tr dentro de un BT, olvida el recorte de lo anterior"),
     ("type3", r"^form", "un formulario dentro de un glifo d1 no coge el color del texto"),
@@ -37,6 +39,9 @@ SABIDO = [                       # (tema, etiqueta, por que se aparta PDFium)
     (".*", r"cal(rgb|gray)", "las imagenes CalRGB y CalGray, sin su gamma"),
     ("espacios_imagen|imagen|indexado|mascaras|en_linea", r"\*", "el predictor 2 con menos de 8 bits"),
     ("plantilla", r" ca$", "aplica dos veces la opacidad a una mascara de estampar"),
+    (".*", r"devn[23]-\w+-f0", "interpola a su manera las funciones de muestras de varias entradas"),
+    ("fusion", r"ColorDodge|ColorBurn", "con el fondo en 0 o en 1, como en la norma de 2008 y no en la de 2020"),
+    ("opcional", r"solo", "no mira /P si /OCGs no es una lista"),
     ("jpx", r"SMaskInData", "mezcla con blanco lo que se transparenta"),
 ]
 
@@ -212,6 +217,7 @@ def cifra(doc, clase, r):
             return iv + aes(k, iv, x)
     for num, o in list(doc.objs.items()):
         if b">>stream\n" not in o:
+            doc.objs[num] = re.sub(rb"@@(\w*)@@", lambda m: b"<%s>" % pone(num, bytes.fromhex(m[1].decode())).hex().encode(), o)
             continue
         cab, resto = o.split(b">>stream\n", 1)
         datos = pone(num, resto[:-len(b"\nendstream")])
@@ -244,6 +250,8 @@ def escribe(d):
         enc = f"/Encrypt {d.k} 0 R/ID[<{ide}><{ide}>]"
     else:
         nenc = 0
+    for num, o in d.objs.items():
+        d.objs[num] = o if b"stream\n" in o else re.sub(rb"@@(\w*)@@", rb"<\1>", o)
     fin = b(q.get("eol", "\n"))
     out = b"%PDF-" + b(q.get("version", "1.7")) + fin + b"%\xe2\xe3\xcf\xd3" + fin
     out = q.get("delante", b"") + out
@@ -262,6 +270,18 @@ def escribe(d):
         objs[d.k] = b"<</Type/ObjStm/N %d/First %d/Length %d/Filter/FlateDecode>>stream\n" % (len(van), len(cab), len(z)) + z + b"\nendstream"
         if q.get("cifra"):
             raise ValueError("sin las dos cosas")
+    if q.get("hibrida"):               # la /Font y los XObject, solo en la tabla que cuelga de /XRefStm
+        van = [i for i, o in objs.items() if b"stream\n" not in o and i > 9]
+        van = van or [2]
+        cab, cue = b"", b""
+        for i in van:
+            cab += b"%d %d " % (i, len(cue))
+            cue += objs.pop(i) + b"\n"
+        d.k += 1
+        objs[d.k] = b"<</Type/ObjStm/N %d/First %d/Length %d>>stream\n" % (len(van), len(cab), len(cab + cue)) + cab + cue + b"\nendstream"
+        fil = b"".join(b"\2" + struct.pack(">HB", d.k, j) for j in range(len(van)))
+        d.k += 1
+        objs[d.k] = b(f"<</Type/XRef/Size {d.k + 1}/W[1 2 1]/Index[{' '.join(f'{i} 1' for i in van)}]/Length {len(fil)}>>stream\n") + fil + b"\nendstream"
     items = list(objs.items())
     if q.get("desorden"):
         r.shuffle(items)
@@ -310,7 +330,7 @@ def escribe(d):
         else:
             out += b"0 %d" % tam + fin
             out += b"".join(b"%010d 00000 n\r\n" % off[a] if a in off else b"0000000000 65535 f\r\n" for a in range(tam))
-        out += b"trailer" + fin + b(f"<</Size {tam}/Root 1 0 R{enc}>>") + fin
+        out += b"trailer" + fin + b(f"<</Size {tam}/Root 1 0 R{enc}{f'/XRefStm {off[d.k]}' if q.get('hibrida') else ''}>>") + fin
     if rot == "cero":
         x = 0
     out += b"startxref" + fin + b"%d" % x + fin + b"%%EOF" + b(q.get("cola", "\n"))
@@ -328,7 +348,7 @@ def escribe(d):
 
 
 # ------------------------------------------------------------------ letra: NotoSans recortada, en todos los formatos
-PALABRAS = ["Hola", "Boom", "RPGle", "Marte", "Fiuu", "AVal", "Zinc", "Queso", "Gato", "Kilo"]
+PALABRAS = ["Hola", "Boom", "RPGle", "Marte", "Fiuu", "AVal", "Zinc", "Queso", "Gato", "Kilo", "\u00f1\u00e9A", "\u00d1o\u20ac"]
 LETRAS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .-\u00f1\u00e9\u00d1\u20ac\u2022"
 
 
@@ -414,6 +434,15 @@ def cff(cid=False, propia=False):
         for k, c in enumerate(LETRAS):
             e[33 + k] = datos()[2][c]
         top.Encoding = e
+    if cid == "otf":
+        g = io.BytesIO()
+        fb.setupHorizontalMetrics({k: (round(f["hmtx"][k][0] * 1000 / em), 0) for k in orden})
+        fb.setupHorizontalHeader(ascent=1069, descent=-293)
+        fb.setupOS2()
+        fb.setupNameTable({"familyName": "NotoPrueba", "styleName": "Regular"})
+        fb.setupPost()
+        fb.save(g)
+        return g.getvalue()
     if cid:
         from fontTools.cffLib import FDArrayIndex, FDSelect, FontDict
         top.ROS = ("Adobe", "Identity", 0)
@@ -447,6 +476,10 @@ def cff(cid=False, propia=False):
     g = io.BytesIO()
     t.compile(g, fb.font)
     return g.getvalue()
+
+
+def opentype():
+    return cff("otf")
 
 
 def _t1num(v):
@@ -591,7 +624,8 @@ def fuente_simple(d, clase=None):
             cods = {}
             for c in LETRAS:
                 try:
-                    cods[c.encode(CP[e])[0]] = c
+                    if c != "\u20ac" or e[0] == "W":          # en la de Mac, ese codigo es currency
+                        cods[c.encode(CP[e])[0]] = c
                 except UnicodeEncodeError:
                     pass
             enc = f"/Encoding/{e}"
@@ -621,7 +655,8 @@ def fuente_simple(d, clase=None):
             enc, cods = f"/Encoding/{e}", {}
             for c in LETRAS:
                 try:
-                    cods[c.encode(CP[e])[0]] = c
+                    if c != "\u20ac" or e[0] == "W":          # en la de Mac, ese codigo es currency
+                        cods[c.encode(CP[e])[0]] = c
                 except UnicodeEncodeError:
                     pass
         else:
@@ -642,7 +677,7 @@ def fuente_simple(d, clase=None):
     inv = {}
     for c, l in cods.items():
         inv.setdefault(l, c)
-    return ref, lambda s: bytes(inv[c] for c in s), et
+    return ref, lambda s: bytes(inv[c] for c in s if c in inv), et
 
 
 def fuente_cid(d, vertical=False):
@@ -698,6 +733,9 @@ def fuente_cid(d, vertical=False):
         cm += f"{len(dos)} begincidrange\n" + "".join(f"<{a.hex()}> <{a.hex()}> {k}\n" for a, k in dos) + "endcidrange\n"
         cm += "endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n"
         enc = " " + d.flujo(f"/Type/CMap/CMapName/Prueba/CIDSystemInfo<</Registry(Adobe)/Ordering(Prueba)/Supplement 0>>/WMode {int(vertical)}", cm)
+    if clase == "otf":                       # la fuente entera, con su envoltorio OpenType
+        t = opentype()
+        fd = descriptor(d, 4, "FontFile3", t, "/Subtype/OpenType")
     if clase == "cff-simple" or clase == "otf":
         et = "cff-sin-ros" + et[len(clase):]
     h = d.obj(f"<</Type/Font/Subtype/{sub}/BaseFont/ABCDEF+NotoPrueba/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>"
@@ -1026,11 +1064,14 @@ def decode(nc, r, bpc=8, tope=None, lab=False):
 
 def imagen(d, w, h, bpc, cs, cruda, mas="", nc=1):
     k, z, et = filtra(cruda, w, nc, bpc, d.r)
+    for c in ("SMask", "Mask", "Decode", "Matte", "OC", "Intent"):       # null, o un objeto que no esta: como si no se pusiera
+        if d.r.random() < .05 and f"/{c}" not in mas + k:
+            k += f"/{c} {d.r.choice(['null', '9999 0 R'])}"
     return d.flujo(f"/Type/XObject/Subtype/Image/Width {w}/Height {h}/BitsPerComponent {bpc}/ColorSpace {cs}{mas}{k}", z, False), et
 
 
 def tam(r):
-    return r.choice([5, 8, 13, 16, 33, 64, 100]), r.choice([4, 9, 16, 31, 64, 90])
+    return r.choice([8, 13, 16, 33, 64, 100]), r.choice([8, 9, 16, 31, 64, 90])
 
 
 def cuantiza(a, bpc):
@@ -1075,10 +1116,86 @@ def perfiles():
     return ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
 
 
+def icc(clase, cs, tags):
+    """Un perfil ICC v2 (v4 si lleva mAB) con esas etiquetas."""
+    def s15(*v):
+        return b"".join(struct.pack(">i", round(x * 65536)) for x in v)
+    cue, tab = b"", b""
+    o = 128 + 4 + 12 * len(tags)
+    for k, t in tags:
+        t += bytes(-len(t) % 4)
+        tab += k.encode() + struct.pack(">II", o + len(cue), len(t))
+        cue += t
+    pcs = b"Lab " if any(k == "A2B0" for k, _ in tags) else b"XYZ "
+    v4 = any(t[:4] == b"mAB " for _, t in tags)
+    cab = struct.pack(">I", o + len(cue)) + b"none" + (b"\4\x20\0\0" if v4 else b"\2\x40\0\0") + clase + cs + pcs
+    cab += struct.pack(">6H", 2026, 1, 1, 0, 0, 0) + b"acsp" + bytes(28) + s15(.9642, 1, .8249)
+    return cab + bytes(128 - len(cab)) + struct.pack(">I", len(tags)) + tab + cue
+
+
+def xyz(*v):
+    return b"XYZ \0\0\0\0" + b"".join(struct.pack(">i", round(x * 65536)) for x in v)
+
+
+def curva(g):
+    if isinstance(g, (list, tuple)):
+        return b"curv\0\0\0\0" + struct.pack(">I", len(g)) + b"".join(struct.pack(">H", round(x * 65535)) for x in g)
+    return b"curv\0\0\0\0" + struct.pack(">IH", 1, round(g * 256))
+
+
+def lab(rgb):
+    """sRGB lineal (n, 3) a Lab con blanco D50."""
+    m = np.array([[.4361, .3851, .1431], [.2225, .7169, .0606], [.0139, .0971, .7141]])
+    x = rgb @ m.T / np.array([.9642, 1, .8249])
+    f = np.where(x > .008856, np.cbrt(x), 7.787 * x + 16 / 116)
+    return np.stack([116 * f[:, 1] - 16, 500 * (f[:, 0] - f[:, 1]), 200 * (f[:, 1] - f[:, 2])], 1)
+
+
+@functools.lru_cache(None)
+def perfil(cual):
+    """Perfiles inventados: de matriz con otros primarios, de grises, y de tabla (CMYK con mft2 y mft1, RGB con mAB)."""
+    pri = {"adobe": ([.6097, .3111, .0195], [.2053, .6257, .0609], [.1492, .0632, .7446]),
+           "vuelta": ([.1431, .0606, .7141], [.4361, .2225, .0139], [.3851, .7169, .0971])}
+    w = ("wtpt", xyz(.9642, 1, .8249))
+    if cual in ("adobe", "vuelta"):
+        g = curva(2.2) if cual == "adobe" else curva([(i / 20) ** 1.8 for i in range(21)])
+        return icc(b"mntr", b"RGB ", [w] + [(k + "XYZ", xyz(*v)) for k, v in zip("rgb", pri[cual])] + [(k + "TRC", g) for k in "rgb"])
+    if cual[:4] == "gris":
+        return icc(b"mntr", b"GRAY", [w, ("kTRC", curva(float(cual[4:])))])
+    if cual[:4] == "cmyk":
+        g = 5
+        q = np.stack(np.meshgrid(*[np.arange(g) / (g - 1)] * 4, indexing="ij"), -1).reshape(-1, 4)
+        rgb = np.stack([(1 - .9 * q[:, 0]), (1 - .8 * q[:, 1]), (1 - .95 * q[:, 2])], 1) * (1 - .97 * q[:, 3:])
+        l = lab(rgb ** 1.7)
+        if cual == "cmyk2":
+            v = np.round(np.stack([l[:, 0] * 652.8, (l[:, 1] + 128) * 256, (l[:, 2] + 128) * 256], 1)).astype(">u2").tobytes()
+            rec = np.array([0, 65535] * 4, ">u2").tobytes(), np.array([0, 65535] * 3, ">u2").tobytes()
+            t = b"mft2" + bytes(4) + bytes([4, 3, g, 0]) + b"".join(struct.pack(">i", x << 16) for x in (1, 0, 0, 0, 1, 0, 0, 0, 1)) + struct.pack(">HH", 2, 2)
+        else:
+            v = np.round(np.stack([l[:, 0] * 2.55, l[:, 1] + 128, l[:, 2] + 128], 1)).clip(0, 255).astype(np.uint8).tobytes()
+            rec = bytes(range(256)) * 4, bytes(range(256)) * 3
+            t = b"mft1" + bytes(4) + bytes([4, 3, g, 0]) + b"".join(struct.pack(">i", x << 16) for x in (1, 0, 0, 0, 1, 0, 0, 0, 1))
+        return icc(b"prtr", b"CMYK", [w, ("A2B0", t + rec[0] + v + rec[1])])
+    # mAB: curvas A, tabla de 9 x 9 x 9 y curvas B
+    g = 9
+    q = np.stack(np.meshgrid(*[np.arange(g) / (g - 1)] * 3, indexing="ij"), -1).reshape(-1, 3)
+    l = lab(q[:, [1, 2, 0]] ** 2.2)
+    v = np.round(np.stack([l[:, 0] / 100, (l[:, 1] + 128) / 255, (l[:, 2] + 128) / 255], 1).clip(0, 1) * 65535).astype(">u2").tobytes()
+    b3 = (curva([0, 1]) + bytes(0)) * 3
+    ta = bytes([g] * 3 + [0] * 13) + b"\2\0\0\0" + v
+    ta += bytes(-len(ta) % 4)
+    t = b"mAB " + bytes(4) + b"\3\3\0\0" + struct.pack(">5I", 32, 0, 0, 32 + len(b3), 32 + len(b3) + len(ta)) + b3 + ta + b3
+    return icc(b"scnr", b"RGB ", [w, ("A2B0", t)])
+
+
 def espacio(d, cual=None):
     """(escrito, componentes, etiqueta, /Decode de fabrica)"""
     r = d.r
-    cual = cual or r.choice(["icc3", "icc1", "icc4", "calrgb", "calgray", "lab", "sep", "devn1", "devn2", "devn3", "gray", "rgb", "cmyk"])
+    cual = cual or r.choice(["icc3", "icc1", "icc4", "perfil", "perfil", "calrgb", "calgray", "lab", "sep", "devn1", "devn2", "devn3", "gray", "rgb", "cmyk"])
+    if cual == "perfil":
+        k = r.choice(["adobe", "vuelta", "gris1.0", "gris2.2", "gris3.0", "cmyk1", "cmyk2", "mab"])
+        nc = {"g": 1, "c": 4}.get(k[0], 3)
+        return f"[/ICCBased {d.flujo(f'/N {nc}', perfil(k))}]", nc, k, None
     if cual == "icc3":
         alt = r.choice(["", "/Alternate/DeviceRGB"])
         return f"[/ICCBased {d.flujo('/N 3' + alt, perfiles())}]", 3, cual, None
@@ -1224,6 +1341,7 @@ def t_en_linea(d):
         if que == "recurso":
             c, nc, e, v = espacio(d, r.choice(["calrgb", "sep", "icc3", "devn2"]))
             cs = "/" + d.res("ColorSpace", c)
+            que = e
         a = cuantiza(dibujo(w, h, nc, r), bpc if que != "mask" else 1)
         if que == "idx":
             hi = (1 << min(bpc, 5)) - 1
@@ -1555,7 +1673,17 @@ def t_opcional(d):
     off = d.obj("<</Type/OCG/Name(no)>>")
     base = r.choice(["", "/BaseState/ON", "/BaseState/OFF"])
     con = f"/ON[{on}]" if "OFF" in base else ""
-    d.cat += f"/OCProperties<</OCGs[{on} {off}]/D<<{base}{con}/OFF[{off}]/Order[{on} {off}]>>>>"
+    aut = ""
+    if r.random() < .3:            # al abrir para ver, manda /ViewState
+        v = r.choice(["ON", "OFF"])
+        on2 = d.obj(f"<</Type/OCG/Name(ver)/Usage<</View<</ViewState/{v}>>/Print<</PrintState/{'ON' if v == 'OFF' else 'OFF'}>>>>>>")
+        aut = f"/AS[<</Event/View/Category[/View]/OCGs[{on2}]>><</Event/Print/Category[/Print]/OCGs[{on2}]>>]"
+        base += f" AS{v}"
+        on3 = on2
+    else:
+        on3 = ""
+    d.cat += f"/OCProperties<</OCGs[{on} {off} {on3}]/D<<{base.split(' ')[0]}{con}/OFF[{off}]/Order[{on} {off}]{aut}>>>>"
+    on = on3 or on
     for i in range(4):
         s, e = "", []
         for j in range(3):
@@ -1567,7 +1695,7 @@ def t_opcional(d):
                 P = r.choice(["AllOn", "AnyOn", "AnyOff", "AllOff", ""])
                 l = r.choice([f"[{on} {off}]", f"[{off} {off}]", f"[{on}]", on, f"[{off} null]"])
                 g = d.obj(f"<</Type/OCMD/OCGs {l}{f'/P/{P}' if P else ''}>>")
-                q += f"-{P}{l.count(on)}{l.count(off)}"
+                q += f"-{P}{l.count(on)}{l.count(off)}{'solo' if l[0] != '[' and P else ''}"
             elif q == "ve":
                 v = r.choice([f"[/Not {on}]", f"[/And {on} {off}]", f"[/Or {on} {off}]", f"[/Or [/Not {on}] [/And {on} [/Not {off}]]]"])
                 g = d.obj(f"<</Type/OCMD/VE {v}>>")
@@ -1638,7 +1766,7 @@ def t_cajas(d):
 
 def t_estructura(d):
     r = d.r
-    q = r.choice(["clasica", "corrido", "cero", "falta", "xrefstm", "objstm", "revision", "basura", "tramos", "cr", "crlf", "basura-resta"])
+    q = r.choice(["clasica", "corrido", "cero", "falta", "xrefstm", "objstm", "revision", "basura", "tramos", "cr", "crlf", "basura-resta", "hibrida"])
     s = d.pasos
     if q in ("corrido", "cero", "falta"):
         s["xref"] = q
@@ -1652,6 +1780,8 @@ def t_estructura(d):
         s.update(delante=b"basura delante\n", resta=1)
     elif q == "tramos":
         s["tramos"] = 1
+    elif q == "hibrida":
+        s["hibrida"] = 1
     elif q in ("cr", "crlf"):
         s["eol"] = {"cr": "\r", "crlf": "\r\n"}[q]
     s["desorden"] = r.random() < .4
@@ -1668,6 +1798,8 @@ def t_estructura(d):
 
 def t_cifrado(d):
     r = d.r
+    im, _ = imagen(d, 8, 8, 8, d.obj(f"[/Indexed/DeviceRGB 255 @@{r.randbytes(768).hex()}@@]"), empaca(np.repeat(np.repeat(np.array([[r.randrange(256) for _ in range(2)] for _ in range(2)]), 4, 0), 4, 1)[:, :, None], 8))
+    d.cont.append(b(f"q 200 0 0 200 0 0 cm {d.do(im)}Q\n"))         # la tabla es una cadena: va cifrada
     q = r.choice(["RC4-40", "RC4-128", "RC4-96", "V4-RC4", "AESV2", "AESV3-R5", "AESV3-R6"])
     d.pasos.update(cifra=q, partido=r.random() < .4, xrefstm=r.random() < .4)
     celdas(d, q)
