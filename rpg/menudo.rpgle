@@ -1818,7 +1818,7 @@ dcl-proc meTrazaSub;
   if r * esc < 0.00001 and esc > 0;
     r = 0.5 * finoPix / esc;
   endif;
-  if not meOrdena(pC : a : b : r);
+  if not meOrden(p(P_ORD) : x0 - r : x1 + r : y0 - r : y1 + r);    // todos los puntos caen en esa caja
     return *off;
   endif;
   rp = r * esc;
