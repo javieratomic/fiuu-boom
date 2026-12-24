@@ -15,6 +15,7 @@ import ctypes
 import os
 import random
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -28,6 +29,8 @@ ARENA = os.path.abspath(os.environ.get("ARENA68", os.environ.get("ARENA", os.pat
 SUF = ".exe" if os.name == "nt" else ""
 EXE = os.path.join(AQUI, "bin", "fiuuboom" + SUF)
 UB = os.path.join(AQUI, "bin", "fiuuboom_ub" + SUF)
+ASAN = os.path.join(AQUI, "bin", "fiuuboom_asan" + SUF)          # si esta: ver compila.sh
+INFORME = re.compile(rb"AddressSanitizer|runtime error:|SUMMARY: ")
 MEMORIA = 24 << 30
 MALOS = os.path.join(AQUI, "salida", "malos")
 
@@ -82,6 +85,9 @@ def ejecuta(exe, pdf, lado, limite, pag="1"):
         lee.join()
         if estado == "aguanta" and proc.returncode not in (0, 1, 2):
             estado = "cierre"
+        informe = [l for l in sale[0].splitlines() if INFORME.search(l)]
+        if informe and estado == "aguanta":               # el detector acaba con un 1, como un error limpio
+            return "detector", s, pico / 2**20, informe[-1].decode("latin1")
         lineas = sale[0].decode("latin1").strip().splitlines()
         dice = lineas[-1] if lineas else ""
         if estado == "cierre":
@@ -161,15 +167,21 @@ def corpus(a):
     if a.orden == "propios":
         propios(out)
         os.makedirs(os.path.join(out, "fuzz"), exist_ok=True)
-    elif not os.path.exists(os.path.join(out, "fuzz")):
+    else:                                               # siempre de nuevo: el corpus de la arena crece
+        shutil.rmtree(out, ignore_errors=True)
         subprocess.run([sys.executable, os.path.join(ARENA, "hostil.py"), "todos", "--out", out, "--n", str(a.n)]
                        + ([] if a.semilla is None else ["--semilla", str(a.semilla)]), check=True, stdout=subprocess.DEVNULL)
+        import json
+        faltan = set(json.loads(subprocess.run([sys.executable, "-c", "import sys, json; sys.path.insert(0, sys.argv[1]); "
+                                                "import hostil; print(json.dumps(list(hostil.CASOS)))", ARENA],
+                                               capture_output=True, text=True, check=True).stdout)) - {f[:-4] for f in os.listdir(out)}
+        assert not faltan, faltan
     casos = sorted(f for f in os.listdir(out) if f.endswith(".pdf"))
     if a.casos:
         casos = [c + ".pdf" for c in a.casos]
     fuzz = [] if a.casos else [os.path.join("fuzz", f) for f in sorted(os.listdir(os.path.join(out, "fuzz")))]
     mal = 0
-    for exe in a.exe or [EXE, UB]:
+    for exe in a.exe or [EXE, UB] + [ASAN] * os.path.exists(ASAN):
         print("==", os.path.basename(exe), flush=True)
         for c in casos:                                    # de uno en uno: aqui cuentan el tiempo y la memoria
             e, s, mb, dice = ejecuta(exe, os.path.join(out, c), a.lado, a.limite)
