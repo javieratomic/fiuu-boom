@@ -203,11 +203,13 @@ def rondas(r):
     return p + ["exch", 9000, "div", "exch", 9000, "div", 1, 2, "index", "sub"]
 
 
-def azar(r, prof=0, pila=2):
-    """Programa cualquiera; `pila` lleva la cuenta de lo que hay (solo reales y enteros)."""
+def azar(r, prof=0, pila=2, vario=False):
+    """Programa cualquiera; `pila` lleva la cuenta de lo que hay (solo reales y enteros). Con `vario`, además index, roll y
+    copy con un número que sale del punto, y ramas que dejan pilas distintas: `pila` es lo que hay como mínimo."""
     p, n = [], pila
     for _ in range(r.randint(3, 25)):
-        o = r.choice(["num", "num", "dup", "exch", "index", "roll", "una", "dos", "dos", "if", "bits", "copy"])
+        o = r.choice(["num", "num", "dup", "exch", "index", "roll", "una", "dos", "dos", "if", "bits", "copy"]
+                     + ["vindex", "vroll", "vcopy"] * vario)
         if o == "num":
             p.append(r.choice([r.randint(-20, 50), round(r.uniform(-3, 60), 3)]))
             n += 1
@@ -221,6 +223,13 @@ def azar(r, prof=0, pila=2):
             k = r.randint(0, min(n, 3))
             p += [k, "copy"]
             n += k
+        elif n >= 1 and o == "vindex":
+            p += ["dup", "abs", "cvi", n, "mod", "index"]
+            n += 1
+        elif n >= 1 and o == "vroll":
+            p += ["dup", 3, "mul", "abs", "cvi", n + 1, "mod", 1, "index", 7, "mul", "cvi", 50, "mod", "roll"]
+        elif n >= 1 and o == "vcopy" and r.random() < 0.4:
+            p += ["dup", "abs", "cvi", min(n, 3) + 1, "mod", "copy"]
         elif n >= 1 and o == "una":
             p.append(r.choice(["neg", "abs", "cvi", "cvr", "sqrt", "sin", "cos", "floor", "ceiling", "round", "truncate"]))
         elif n >= 2 and o == "exch":
@@ -235,11 +244,12 @@ def azar(r, prof=0, pila=2):
                                                             [31, "and", "bitshift"]])
             n -= 1
         elif n >= 2 and prof < 3 and o == "if":
-            a, na = azar(r, prof + 1, n - 1)
-            b, nb = azar(r, prof + 1, n - 1)
+            a, na = azar(r, prof + 1, n - 1, vario)
+            b, nb = azar(r, prof + 1, n - 1, vario)
             fin = min(na, nb)
-            a += ["pop"] * (na - fin)
-            b += ["pop"] * (nb - fin)
+            if not vario or r.random() < 0.7:
+                a += ["pop"] * (na - fin)
+                b += ["pop"] * (nb - fin)
             p += [r.randint(0, 30), r.choice(["lt", "le", "gt", "ge", "eq", "ne"]), a, b, "ifelse"]
             n = fin
     return p, n
@@ -255,7 +265,7 @@ def ultimo_bit(prog, dom, L, j, k, color):
                 v = evalua(prog, x0 + a * math.ulp(x0), y0 + b * math.ulp(y0))
             except (Fuera, OverflowError, ValueError):
                 continue
-            if all(abs(min(max(float(c), 0), 1) * 255 - d) <= 0.51 for c, d in zip(v, color)):
+            if all(abs(min(max(float(c), 0), 1) * 255 - d) <= 0.51 for c, d in zip(v[-3:], color)):
                 return True
     return False
 
@@ -263,8 +273,12 @@ def ultimo_bit(prog, dom, L, j, k, color):
 def prueba_funciones(sem):
     r = random.Random(sem)
     casos = mal = saltadas = 0
-    for i in range(130):
-        if i % 2:
+    for i in range(190):
+        if i >= 130:                    # cada punto, a su manera
+            prog, n = azar(r, vario=True)
+            prog += [0.5] * max(0, 3 - n) + ["sin", "abs", 3, 1, "roll"] * 3
+            dom = (0.137, 40.219, 0.291, 40.533)
+        elif i % 2:
             prog = rondas(r)
             dom = r.choice([(0, 1000, 0, 1000), (0, 4000, 0, 40), (0, 40, 0, 40), (0, 70000, 0, 9), (-5, 40, 0, 40)])
         else:
@@ -280,7 +294,8 @@ def prueba_funciones(sem):
             for j in range(L):
                 for k in range(L):
                     v = evalua(prog, dom[0] + (k + .5) * w / L, dom[2] + (L - 1 - j + .5) * h / L)
-                    assert len(v) == 3
+                    assert len(v) == 3 or i >= 130 and 3 < len(v)
+                    v = v[-3:]
                     esp[j, k] = [min(max(float(c), 0), 1) * 255 for c in v]
         except (Fuera, OverflowError, ValueError):
             saltadas += 1

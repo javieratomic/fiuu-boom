@@ -64,6 +64,7 @@ el RPG de IBM i:
 | `rpg/sinincrustar.rpgle`, `rpg/cmaps.rpgle` | CMaps predefinidos y fuentes que no vienen en el PDF: chinas, japonesas, coreanas, de símbolos y otras del sistema (los datos, generados) |
 | `rpg/nombres.rpgle` | Nombres de glifos (generado) |
 | `rpg/ps.rpgle` | Funciones PostScript (tipo 4) |
+| `rpg/suelto.rpgle` | Lo de esas funciones que cada punto hace a su manera: index y roll de cuenta variable, y punto a punto lo que no cabe en una tanda |
 | `rpg/primo16.rpgle` | Rondas módulo un impar con enteros de 16 bits (Montgomery) |
 | `rpg/pliegue.rpgle` | Rondas módulo un primo plegadas (las lineales no cuestan nada) y binarias de tres en tres |
 | `rpg/bucle.rpgle`, `rpg/orbita.rpgle` | Funciones PostScript con pasos repetidos: bucles, ciclos exactos y mapas cuadráticos |

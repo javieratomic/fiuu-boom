@@ -1095,16 +1095,17 @@ end-proc;
 // y sin nadie mas trabajando.
 dcl-s psN int(10) inz(TANDA);
 
-// Entero que tiene que valer lo mismo en toda la tanda (copy, index, roll)
+// Entero que vale lo mismo en toda la tanda (copy, index, roll); si no, *on en vario
 dcl-proc comun;
   dcl-pi *n int(10);
-    pA pointer value;
+    pA    pointer value;
+    vario ind;
   end-pi;
   dcl-s a float(8) dim(TANDA) based(pA);
   dcl-s i int(10);
   for i = 2 to psN;
     if a(i) <> a(1);
-      falla('copy, index o roll con un numero distinto en cada pixel: no soportado');
+      vario = *on;
       return -1;
     endif;
   endfor;
@@ -1374,7 +1375,8 @@ dcl-proc guarda;
   endfor;
 end-proc;
 
-// Ejecuta los pasos [ini, fin) sobre la pila de n elementos. *off = error (en pError)
+// Ejecuta los pasos [ini, fin) sobre la pila de n elementos. *off = error (en pError) o, si no hay ninguno
+// apuntado, que cada pixel va a su manera y hay que hacer la tanda punto a punto (psSueltos)
 dcl-proc psEjecuta;
   dcl-pi *n ind;
     pV   pointer value;
@@ -1401,6 +1403,7 @@ dcl-proc psEjecuta;
   dcl-s b2   int(10);
   dcl-s c2   int(10);
   dcl-s v    float(8);
+  dcl-s vario ind inz(*off);
   i = ini;
   dow i < fin;
     o = op(i);
@@ -1456,8 +1459,17 @@ dcl-proc psEjecuta;
       tip(n + 1) = tip(n);
       n += 1;
     elseif o = O_INDEX or o = O_COPY;
-      m = comun(hueco(pV : pIdx : n));
+      m = comun(hueco(pV : pIdx : n) : vario);
       n -= 1;
+      if vario;
+        if o = O_COPY or not indexVario(pV : pIdx : pTip : n : hueco(pV : pIdx : n + 1));
+          return *off;
+        endif;
+        vario = *off;
+        n += 1;
+        i += 1;
+        iter;
+      endif;
       if m < 0 or (o = O_INDEX and m >= n) or (o = O_COPY and (m > n or n + m > MAXPILA));
         falla('index o copy fuera de la pila');
         return *off;
@@ -1489,9 +1501,17 @@ dcl-proc psEjecuta;
       m = 2;
       j = 1;
       if o = O_ROLL;
-        j = comun(hueco(pV : pIdx : n));
-        m = comun(hueco(pV : pIdx : n - 1));
+        j = comun(hueco(pV : pIdx : n) : vario);
+        m = comun(hueco(pV : pIdx : n - 1) : vario);
         n -= 2;
+        if vario;
+          if not rollVario(pV : pIdx : pTip : n : hueco(pV : pIdx : n + 1) : hueco(pV : pIdx : n + 2));
+            return *off;
+          endif;
+          vario = *off;
+          i += 1;
+          iter;
+        endif;
       endif;
       if m < 0 or m > n;
         falla('roll fuera de la pila');
@@ -1592,8 +1612,7 @@ dcl-proc psCondicion;
     bien = psEjecuta(pV : pIdx : pTip : n : b2 : c2);
   endif;
   if bien and n <> nSi;
-    falla('las dos ramas de un if dejan pilas distintas: no soportado');
-    bien = *off;
+    bien = *off;                        // pilas distintas: punto a punto
   endif;
   if bien;
     for k = 1 to n;
