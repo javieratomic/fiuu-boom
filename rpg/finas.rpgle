@@ -17,11 +17,18 @@ dcl-c FI_MEDIA 2147483648;       // y media
 dcl-c FI_NUNCA 4611686018427387904;
 dcl-c FI_TOPE  200000;           // cruces de aristas sueltas en una banda
 dcl-c FI_TROZO 16384;            // aristas que empareja un hilo de una vez
+dcl-c FI_LARGAS 65536;           // sueltas largas que se buscan del reves
 
 dcl-s pFiPar   pointer;          // por arista, en int(3): 0 suelta; 1 o 2, su pareja esta a esa distancia (mas 2, si es igual a otra), y negativo
 dcl-s pFiCla   pointer;          // y en uns(10), una clave de sus coordenadas si es la primera de una pareja, o 0
 dcl-s pFiTab   pointer;          // para buscar las iguales: 16 tablas de fiHuecos
 dcl-s fiHuecos int(20);
+dcl-s pFiLar   pointer;          // las sueltas largas, y detras, las de tiras que son una de ellas del reves
+dcl-s nFiLar   int(20);
+dcl-s nFiRev   int(20);
+dcl-s pFiTul   pointer;          // para buscar las sueltas largas: su numero, mas uno, por la clave
+dcl-s fiTulM   int(20);
+dcl-s fiCriba  uns(20) dim(1024); // un bit por cada clave de la y de arriba
 dcl-s fiMas    int(20);          // si el lado izquierdo es de bajada; 9, pareja de una de antes
 dcl-s fiMenos  int(20);          // cuantas hay de cada signo
 dcl-s fiSigno  int(10);          // el de las que se usan
@@ -419,12 +426,172 @@ dcl-proc fiEmpareja;
         endif;
       endfor;
     endfor;
+    for i = b * FI_TROZO to i1;
+      if par(i + 1) = 0 and nFiLar <= FI_LARGAS;
+        if %abs(a(i * 5 + 3) - a(i * 5 + 1)) + a(i * 5 + 4) - a(i * 5 + 2) > 1;
+          fiApunta(pFiLar : nFiLar : i);
+        endif;
+      endif;
+    endfor;
   enddo;
   cierreEcha(%addr(reCierre));
   fiMas += mas;
   fiMenos += menos;
   cierreQuita(%addr(reCierre));
   return *null;
+end-proc;
+
+// Apunta una arista en una lista de FI_LARGAS; si no cabe, queda n en FI_LARGAS + 1
+dcl-proc fiApunta;
+  dcl-pi *n;
+    pL pointer value;
+    n  int(20);
+    i  int(20) value;
+  end-pi;
+  dcl-s l int(10) dim(1) based(pL);
+  cierreEcha(%addr(reCierre));
+  if n < FI_LARGAS;
+    l(n + 1) = %int(i);
+  endif;
+  n = %min(n + 1 : FI_LARGAS + 1);
+  cierreQuita(%addr(reCierre));
+end-proc;
+
+// Donde esta en pFiTul la suelta con las mismas coordenadas que la arista i y el sentido s, o el hueco donde iria
+dcl-proc fiHueco;
+  dcl-pi *n int(20);
+    i int(20) value;
+    s float(8) value;
+  end-pi;
+  dcl-s a int(20) dim(1) based(pAri);
+  dcl-s f float(8) dim(1) based(pAri);
+  dcl-s t int(10) dim(1) based(pFiTul);
+  dcl-s z uns(20) inz(0);
+  dcl-s c int(10);
+  dcl-s p int(20);
+  dcl-s j int(20);
+  for c = 1 to 4;
+    z = %bitxor(z : a(i * 5 + c)) * 11400714819323198485;
+    z = %bitxor(z : %shr(z : 32));
+  endfor;
+  p = %bitand(z : fiTulM);
+  dow t(p + 1) <> 0;
+    j = t(p + 1) - 1;
+    if a(j * 5 + 1) = a(i * 5 + 1) and a(j * 5 + 2) = a(i * 5 + 2) and a(j * 5 + 3) = a(i * 5 + 3)
+       and a(j * 5 + 4) = a(i * 5 + 4) and f(j * 5 + 5) = s;
+      leave;
+    endif;
+    p = %bitand(p + 1 : fiTulM);
+  enddo;
+  return p;
+end-proc;
+
+// Un hilo: que lados de las tiras son una suelta larga recorrida al reves
+dcl-proc fiReveses;
+  dcl-pi *n pointer;
+    nada pointer value;
+  end-pi;
+  dcl-s a   uns(20) dim(1) based(pAri);
+  dcl-s f   float(8) dim(1) based(pAri);
+  dcl-s par int(3) dim(1) based(pFiPar);
+  dcl-s t   int(10) dim(1) based(pFiTul);
+  dcl-s z   uns(20);
+  dcl-s uno uns(20) inz(1);
+  dcl-s b   int(20);
+  dcl-s i   int(20);
+  dow *on;
+    b = otraTarea();
+    if b < 0;
+      leave;
+    endif;
+    for i = b * FI_TROZO to %min((b + 1) * FI_TROZO : nAri) - 1;
+      z = %shr(a(i * 5 + 2) * 11400714819323198485 : 48);
+      if %bitand(fiCriba(%shr(z : 6) + 1) : %shl(uno : %bitand(z : 63))) <> 0;
+        if par(i + 1) <> 0;
+          if t(fiHueco(i : -f(i * 5 + 5)) + 1) <> 0;
+            fiApunta(pFiLar + FI_LARGAS * 4 : nFiRev : i);
+          endif;
+        endif;
+      endif;
+    endfor;
+  enddo;
+  return *null;
+end-proc;
+
+// Un tramo recorrido de ida y de vuelta no encierra nada. Si la vuelta ha quedado de lado de una tira y la ida suelta,
+// la tira se marcaria y las sueltas darian el signo contrario, que echa a perder la banda: se quitan las dos, y el otro
+// lado de esa tira queda suelto. Por orden, para que no dependa de los hilos.
+dcl-proc fiAnula;
+  dcl-s a   uns(20) dim(1) based(pAri);
+  dcl-s f   float(8) dim(1) based(pAri);
+  dcl-s par int(3) dim(1) based(pFiPar);
+  dcl-s cl  uns(10) dim(1) based(pFiCla);
+  dcl-s l   int(10) dim(1) based(pFiLar);
+  dcl-s t   int(10) dim(1) based(pFiTul);
+  dcl-s z   uns(20);
+  dcl-s uno uns(20) inz(1);
+  dcl-s i   int(20);
+  dcl-s j   int(20);
+  dcl-s o   int(20);
+  dcl-s n   int(20);
+  dcl-s p   int(20);
+  if nFiLar = 0 or nFiLar > FI_LARGAS;
+    return;
+  endif;
+  n = 1024;
+  dow n < nFiLar * 4;
+    n *= 2;
+  enddo;
+  fiTulM = n - 1;
+  pFiTul = reservaCeros(n : 4);
+  if pFiTul = *null;
+    return;
+  endif;
+  for i = 1 to 1024;
+    fiCriba(i) = 0;
+  endfor;
+  fiOrdena(pFiLar : %int(nFiLar));
+  for n = 1 to nFiLar;
+    i = l(n);
+    p = fiHueco(i : f(i * 5 + 5));
+    if t(p + 1) = 0;             // de varias iguales, basta una
+      t(p + 1) = %int(i + 1);
+      z = %shr(a(i * 5 + 2) * 11400714819323198485 : 48);
+      fiCriba(%shr(z : 6) + 1) = %bitor(fiCriba(%shr(z : 6) + 1) : %shl(uno : %bitand(z : 63)));
+    endif;
+  endfor;
+  nFiRev = 0;
+  reparte(%paddr(fiReveses) : %div(nAri + FI_TROZO - 1 : FI_TROZO));
+  if reSig < reTope;
+    fiReveses(*null);
+  endif;
+  if nFiRev <= FI_LARGAS;
+    fiOrdena(pFiLar + FI_LARGAS * 4 : %int(nFiRev));
+    for n = 1 to nFiRev;
+      i = l(FI_LARGAS + n);
+      j = t(fiHueco(i : -f(i * 5 + 5)) + 1) - 1;
+      if par(j + 1) <> 0;        // ya se ha ido con otra
+        iter;
+      endif;
+      par(j + 1) = 9;
+      if par(i + 1) <> 0;        // si es 0, su pareja se ha quitado antes
+        o = i;
+        if par(i + 1) <> 9;
+          o = i + %abs(par(i + 1));
+        elseif i > 0 and %abs(par(%max(i : 1))) = 1;
+          o = i - 1;
+        elseif i > 1 and %abs(par(%max(i - 1 : 1))) = 2;
+          o = i - 2;
+        endif;
+        if pFiCla <> *null;
+          cl(%min(i : o) + 1) = 0;
+        endif;
+        par(o + 1) = 0;
+      endif;
+      par(i + 1) = 9;
+    endfor;
+  endif;
+  libera(pFiTul);
 end-proc;
 
 // Una clave de los dos lados de una tira, que no es 0
