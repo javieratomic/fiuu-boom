@@ -35,7 +35,10 @@ def pasada(nombre, orden, pdf, esperada):
         if os.name == "nt":
             subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
         else:
-            os.killpg(proc.pid, signal.SIGKILL)
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):  # macOS, si ya se estaba cerrando
+                proc.kill()
         proc.communicate()
         return None, f"no termina en {LIMITE} s"
     for l in out.decode("utf-8", "replace").splitlines():
