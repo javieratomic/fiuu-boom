@@ -85,6 +85,7 @@ def main():
     generar.lado_ronda = lambda s: lado
     arena._generar = lambda: generar
     arena.maquina = lambda: ""                   # pregunta a macOS
+    arena.contexto = lambda cmd: {}              # y esto, la carga: en Windows no la hay
     if os.environ.get("SIN_ABISMO"):
         it.SUBPRUEBAS.pop("gigante")
     regs = {n: [] for n in lectores}
