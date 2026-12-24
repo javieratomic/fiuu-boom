@@ -442,6 +442,16 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
         leave;
       endif;
     endif;
+    if cam >= 0 and nomFin = 0 and i > antes and i + 1 < meTam;
+      c = b(i + 1);                      // casi todo son lados: una letra sola, entre blancos corrientes
+      if (c = 108 or c = 99 or c = 104 or c = 118 or c = 121) and (b(i) = 32 or b(i) = 10)
+         and (b(i + 2) = 32 or b(i + 2) = 10);
+        antes = i + 1;
+        op = -1;
+        i += 2;
+        iter;
+      endif;
+    endif;
     c = meCl(b(i + 1) + 1);
     if c = 1;                            // un blanco de los raros
       i += 1;
