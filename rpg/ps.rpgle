@@ -312,6 +312,7 @@ dcl-proc psCorre;
     n    int(20) value;
     pPos int(20);
     porLineas ind value;
+    pCuantos int(10);           // los pasos apuntados: nOps, o los de un trozo
   end-pi;
   dcl-s b    uns(3) dim(1) based(pBuf);
   dcl-s op   int(10) dim(1) based(pOp);
@@ -328,7 +329,7 @@ dcl-proc psCorre;
   dcl-s d    float(8);
   dcl-s cuantos int(10);
   pos = pPos;
-  cuantos = nOps;
+  cuantos = pCuantos;
   dow pos < n - 24;                     // ninguna de estas piezas pasa de 20 letras
     c = b(pos + 1);
     if c = 32 or c = 10 or c = 13;
@@ -401,7 +402,7 @@ dcl-proc psCorre;
     endif;
     pos = i;
   enddo;
-  nOps = cuantos;
+  pCuantos = cuantos;
   pPos = pos;
 end-proc;
 
@@ -443,9 +444,10 @@ dcl-proc psCompila;
   nRen = 0;
   lnToca = 1;
   linea0 = -1;
+  psTrozos(pBuf : n : pos);
   dow *on;
     cl = pos;
-    psCorre(pBuf : n : pos : prof = 0);
+    psCorre(pBuf : n : pos : prof = 0 : nOps);
     if pos > cl and b(pos) = 10 and prof = 0;
       if linea0 >= 0 and nOps >= paso0 and pos - linea0 < 100000;
         lnTexto(lnToca) = linea0;
