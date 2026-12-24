@@ -1,53 +1,28 @@
-# ¿Dejan los Mac de GitHub usar la GPU? Se lanza a mano: dice que grafica hay y multiplica unos enteros en ella.
+# El Enigma con la grafica del Mac, contra el procesador solo, y con averias. Se lanza a mano: los Mac de GitHub son maquinas
+# virtuales con tres nucleos de un M1 y su grafica.
 name: Grafica en Mac
 on:
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  ARENA: ${{ github.workspace }}/pdf-arena
 jobs:
   mirar:
     strategy:
       fail-fast: false
       matrix:
-        mac: [macos-15, macos-26, macos-latest]
+        mac: [macos-15, macos-26, macos-latest]   # el que tenga hueco
     runs-on: ${{ matrix.mac }}
-    timeout-minutes: 10
+    timeout-minutes: 60
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - run: pip install -q numpy
       - run: sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize; sw_vers
-      - run: |
-          cat > g.swift <<'S'
-          import Metal
-          import Foundation
-          let t0 = Date()
-          guard let d = MTLCreateSystemDefaultDevice() else { print("sin GPU"); exit(0) }
-          print("GPU:", d.name, "memoria unificada:", d.hasUnifiedMemory, "hilos por grupo:", d.maxThreadsPerThreadgroup)
-          let f = """
-          #include <metal_stdlib>
-          using namespace metal;
-          kernel void k(device uint *a [[buffer(0)]], uint i [[thread_position_in_grid]]) {
-            uint x = i % 4093, y = i / 4093;
-            for (uint r = 0; r < 20000; r++) { uint z = (x + y * y + r) % 4093; x = y; y = z; }
-            a[i] = x * 4096 + y;
-          }
-          """
-          let l = try d.makeLibrary(source: f, options: nil)
-          let p = try d.makeComputePipelineState(function: l.makeFunction(name: "k")!)
-          print("preparar:", Date().timeIntervalSince(t0), "s")
-          let n = 1 << 20, b = d.makeBuffer(length: n * 4, options: .storageModeShared)!
-          for _ in 0..<3 {
-            let t1 = Date(), c = d.makeCommandQueue()!.makeCommandBuffer()!, e = c.makeComputeCommandEncoder()!
-            e.setComputePipelineState(p); e.setBuffer(b, offset: 0, index: 0)
-            e.dispatchThreads(MTLSize(width: n, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: p.threadExecutionWidth, height: 1, depth: 1))
-            e.endEncoding(); c.commit(); c.waitUntilCompleted()
-            print("20000 rondas x 1M pixeles:", Date().timeIntervalSince(t1), "s; estado", c.status.rawValue, c.error as Any)
-          }
-          let a = b.contents().bindMemory(to: UInt32.self, capacity: n)
-          var mal = 0
-          for i in stride(from: 0, to: n, by: 50021) {
-            var x = UInt32(i) % 4093, y = UInt32(i) / 4093
-            for r in 0..<UInt32(20000) { let z = (x + y * y + r) % 4093; x = y; y = z }
-            if a[i] != x * 4096 + y { mal += 1 }
-          }
-          print("mal:", mal)
-          S
-          swiftc -O g.swift -o g && ./g
+      - run: git clone -q https://github.com/devruso-php-caca/pdf-arena "$ARENA"
+      - run: sh compila.sh
+      - run: python grafica.py 24 4000
+      - run: python grafica.py 2 100000
+      - run: python medir.py 7 $RANDOM "Fiuu-Boom=bin/fiuuboom" "sin grafica=salida/grafica/sin/f.exe"
