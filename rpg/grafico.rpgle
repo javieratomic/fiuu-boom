@@ -154,6 +154,7 @@ dcl-proc entre;
 end-proc;
 
 // ------------------------------------------------------------------ camino, en unidades de usuario
+dcl-c MAXCAMINO 200000000;   // puntos: con mas, aristasRelleno no lo rellena, y un trazo tampoco cabe
 dcl-s pCx     pointer;
 dcl-s pCy     pointer;
 dcl-s pCm     pointer;       // 1: empieza subcamino; 2: sigue; 3: sigue y lo cierra
@@ -177,6 +178,11 @@ dcl-proc punto;
   dcl-s b  pointer;
   dcl-s c  pointer;
   if nCam >= capCam;
+    if capCam >= MAXCAMINO;
+      falla('camino con demasiados puntos');
+      capCam = 0;
+      nCam = 0;
+    endif;
     capCam = %max(1024 : capCam * 2);
     a = amplia(pCx : capCam * 8);
     pCx = %si(a = *null : pCx : a);
@@ -443,7 +449,7 @@ dcl-proc aristasRelleno;
   endfor;
   if nCam + n + 1 > capAri;
     p = *null;
-    if nCam + n <= 200000000;
+    if nCam + n <= MAXCAMINO;
       p = amplia(pAri : %max(%max(4096 : capAri * 2) : nCam + n + 1) * 40);
     endif;
     if p = *null;
