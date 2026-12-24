@@ -602,6 +602,24 @@ dcl-proc fpHilo;
   return *null;
 end-proc;
 
+// Libera los sitios de trabajo de mas de esos simbolos. Los demas valen para el siguiente stream de la pagina.
+dcl-proc fpSuelta;
+  dcl-pi *n;
+    tope int(20) value;
+  end-pi;
+  dcl-s i int(10);
+  for i = 1 to 128;
+    if fpC16(i) > tope or fpC8(i) > tope;
+      libera(fpP16(i));
+      libera(fpP8(i));
+      fpP16(i) = *null;
+      fpP8(i) = *null;
+      fpC16(i) = 0;
+      fpC8(i) = 0;
+    endif;
+  endfor;
+end-proc;
+
 // Empieza a descomprimir todo el stream (con su cabecera zlib, ya comprobada), dejando hueco1 bytes libres delante.
 // *off si no compensa. Solo puede haber uno a la vez, y hay que terminarlo con fpTermina.
 dcl-proc fpEmpieza;
@@ -638,8 +656,6 @@ dcl-proc fpEmpieza;
   fpSitios = %min(4 * nh : 128);             // mientras un nucleo lento tiene el del frente, los demas siguen
   for i = 1 to fpSitios;
     fpUsa(i) = *off;
-    fpP16(i) = *null;
-    fpP8(i) = *null;
   endfor;
   pFpT = reservaCeros(fpNum : FP_CAMPOS * 8);
   // sitio de sobra: el sistema solo da la memoria que se usa. Si hace falta mas, en serie
@@ -724,10 +740,7 @@ dcl-proc fpTermina;
   for i = 1 to fpLanzados;
     hiloEsperar(fpIds(i) : *null);
   endfor;
-  for i = 1 to fpSitios;
-    libera(fpP16(i));
-    libera(fpP8(i));
-  endfor;
+  fpSuelta(FP_TROZO * 16);
   libera(pFpT);
   fpVivo = *off;
   if fpMal;

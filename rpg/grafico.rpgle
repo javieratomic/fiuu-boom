@@ -336,7 +336,7 @@ end-proc;
 dcl-s pAri   pointer;        // x0 y0 x1 y1 (y0 < y1) y sentido: 5 numeros por arista
 dcl-s nAri   int(20);
 dcl-s capAri int(20);
-dcl-s ariSubs int(20);       // subcaminos que ha visto aristasRelleno, o 0 si no se sabe
+dcl-s ariGorda ind;          // aristasRelleno ha visto que todos los subcaminos tienen cuerpo, a lo ancho y a lo alto
 dcl-s ariX0  float(8);
 dcl-s ariX1  float(8);
 dcl-s ariY0  float(8);
@@ -344,7 +344,7 @@ dcl-s ariY1  float(8);
 
 dcl-proc ariEmpieza;
   nAri = 0;
-  ariSubs = 0;
+  ariGorda = *off;
   ariX0 = 1e30;
   ariY0 = 1e30;
   ariX1 = -1e30;
@@ -428,6 +428,11 @@ dcl-proc aristasRelleno;
   dcl-s y0  float(8) inz(1e30);
   dcl-s x1  float(8) inz(-1e30);
   dcl-s y1  float(8) inz(-1e30);
+  dcl-s sx0 float(8);            // lo que ocupa el subcamino
+  dcl-s sy0 float(8);
+  dcl-s sx1 float(8);
+  dcl-s sy1 float(8);
+  dcl-s gorda ind inz(*on);
   ariEmpieza();
   if nCam < 2;
     return;
@@ -447,7 +452,6 @@ dcl-proc aristasRelleno;
     pAri = p;
     capAri = %max(%max(4096 : capAri * 2) : nCam + n + 1);
   endif;
-  ariSubs = n;
   m1 = g(1);
   m2 = g(2);
   m3 = g(3);
@@ -459,18 +463,31 @@ dcl-proc aristasRelleno;
   py1 = entre(cx(1) * m2 + cy(1) * m4 + m6 : -1e9 : 1e9);
   ix = px1;
   iy = py1;
+  sx0 = px1;
+  sx1 = px1;
+  sy0 = py1;
+  sy1 = py1;
   for i = 1 to nCam;
     x = entre(cx(i) * m1 + cy(i) * m3 + m5 : -1e9 : 1e9);
     y = entre(cx(i) * m2 + cy(i) * m4 + m6 : -1e9 : 1e9);
-    x0 = %min(x0 : x);
-    x1 = %max(x1 : x);
-    y0 = %min(y0 : y);
-    y1 = %max(y1 : y);
     if cm(i) = 1;                // se cierra el que habia
       n += ariPon(pAri + n * 40 : px1 : py1 : ix : iy);
       ix = x;
       iy = y;
+      gorda = gorda and (i = 1 or (sx1 - sx0 > 0.021 and sy1 - sy0 > 0.021));
+      x0 = %min(x0 : sx0);
+      x1 = %max(x1 : sx1);
+      y0 = %min(y0 : sy0);
+      y1 = %max(y1 : sy1);
+      sx0 = x;
+      sx1 = x;
+      sy0 = y;
+      sy1 = y;
     else;
+      sx0 = %min(sx0 : x);
+      sx1 = %max(sx1 : x);
+      sy0 = %min(sy0 : y);
+      sy1 = %max(sy1 : y);
       n += ariPon(pAri + n * 40 : px1 : py1 : x : y);
     endif;
     px1 = x;
@@ -478,10 +495,11 @@ dcl-proc aristasRelleno;
   endfor;
   n += ariPon(pAri + n * 40 : px1 : py1 : ix : iy);
   nAri = n;
-  ariX0 = x0;
-  ariX1 = x1;
-  ariY0 = y0;
-  ariY1 = y1;
+  ariX0 = %min(x0 : sx0);
+  ariX1 = %max(x1 : sx1);
+  ariY0 = %min(y0 : sy0);
+  ariY1 = %max(y1 : sy1);
+  ariGorda = gorda and sx1 - sx0 > 0.021 and sy1 - sy0 > 0.021;
 end-proc;
 
 dcl-proc ariPon;             // una arista, con sitio de sobra; devuelve cuantas: ninguna, si es horizontal
@@ -515,7 +533,7 @@ dcl-proc rayasFinas;
   dcl-s y0  float(8) inz(1e30);
   dcl-s y1  float(8) inz(-1e30);
   dcl-s v   float(8) dim(6);
-  if ariSubs = 1 and ariX1 - ariX0 > 0.021 and ariY1 - ariY0 > 0.021;     // uno solo, y con cuerpo
+  if ariGorda;
     return;
   endif;
   if not invierte(%addr(g) : %addr(v));
