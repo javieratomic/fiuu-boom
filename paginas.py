@@ -17,13 +17,14 @@ if __name__ == "__main__":
     semilla = sys.argv[1] if len(sys.argv) > 1 else "4242"
     out = os.path.join(p.TMP, "corrientes")
 
-    # Pocos procesos y que se renuevan: cada pagina pide bastante memoria
-    corrientes.ProcessPoolExecutor = lambda n: cf.ProcessPoolExecutor(int(os.environ.get("PROCESOS", 3)), max_tasks_per_child=4)
-    sys.argv = ["corrientes.py", "--semilla", semilla, "--out", out]
-    rel = os.path.relpath         # en Windows no sabe ir de un disco a otro, y solo es para el mensaje
-    os.path.relpath = lambda a, *b: a
-    corrientes.main()
-    os.path.relpath = rel
+    os.makedirs(out, exist_ok=True)
+    # Por tandas, cada una en un proceso que acaba: cada pagina pide bastante memoria
+    todas = range(len(corrientes.plan()))
+    orden = "import sys; sys.path.insert(0, sys.argv[1]); import corrientes as c; [c._una((int(sys.argv[2]), int(i), sys.argv[3])) for i in sys.argv[4:]]"
+    with cf.ThreadPoolExecutor(int(os.environ.get("PROCESOS", 3))) as ex:
+        for r in ex.map(lambda t: subprocess.run([sys.executable, "-c", orden, p.ARENA, semilla, out, *map(str, t)]).returncode,
+                        [todas[i:i + 8] for i in range(0, len(todas), 8)]):
+            assert r == 0, "no se han podido generar"
     plan = corrientes.plan()
 
     def una(i):
