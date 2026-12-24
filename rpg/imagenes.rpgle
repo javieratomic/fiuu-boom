@@ -16,6 +16,11 @@ dcl-s giA     pointer dim(MAXIM);
 dcl-s giMed   int(20) dim(1280);       // 5 por imagen: imW imH imAW imAH imPaso
 dcl-s giVez   int(20) dim(MAXIM);      // cuando se uso
 dcl-s giReloj int(20);
+dcl-s giPxW   float(8) dim(MAXIM);     // si se redujo al leerla (JPEG 2000), para que tamano: a uno mayor no vale
+dcl-s giPxH   float(8) dim(MAXIM);
+dcl-s imPart  ind;                     // la que se esta pintando, reducida, y para que tamano
+dcl-s imTopeW float(8);
+dcl-s imTopeH float(8);
 
 dcl-proc imOcupa;
   dcl-pi *n int(20);
@@ -39,7 +44,10 @@ dcl-proc imGuardada;
   end-pi;
   dcl-s i int(10);
   for i = 1 to MAXIM;
-    if giIm(i) = im + 1 and giRec(i) = recursos;
+    if giIm(i) = im + 1 and giRec(i) = recursos and (giPxW(i) = 0 or (giPxW(i) >= imPxW and giPxH(i) >= imPxH));
+      imPart = giPxW(i) > 0;
+      imTopeW = giPxW(i);
+      imTopeH = giPxH(i);
       pImRgb = giRgb(i);
       pImA = giA(i);
       imW = giMed(i * 5 - 4);
@@ -86,6 +94,8 @@ dcl-proc imGuarda;
   giMed(s * 5 - 2) = imAW;
   giMed(s * 5 - 1) = imAH;
   giMed(s * 5) = imPaso;
+  giPxW(s) = %si(imPart : imTopeW : 0);
+  giPxH(s) = %si(imPart : imTopeH : 0);
   giVez(s) = giReloj;
   pImRgb = *null;
   pImA = *null;

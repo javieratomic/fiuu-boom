@@ -599,6 +599,11 @@ dcl-proc abreCifrado;        // *off si pide contrasena o no se entiende
     mStm = metodo(enc : '/StmF');
     mStr = metodo(enc : '/StrF');
   endif;
+  if v >= 4 and mStm = CI_NADA and mStr = CI_NADA;
+    ciStm = CI_NADA;                    // solo van cifrados los ficheros adjuntos
+    ciStr = CI_NADA;
+    return *on;
+  endif;
   pO = leeCadena(dato(enc : '/O') : nO);
   pU = leeCadena(dato(enc : '/U') : nU);
   if pO = *null or pU = *null or nO < 32 or nU < 32;

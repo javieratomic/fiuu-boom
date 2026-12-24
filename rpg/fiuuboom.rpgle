@@ -19,6 +19,7 @@ ctl-opt main(main);
 /copy jbig2.rpgle
 /copy filas.rpgle
 /copy jpeg.rpgle
+/copy jpx.rpgle
 /copy ps.rpgle
 /copy primo16.rpgle
 /copy pliegue.rpgle
@@ -47,6 +48,8 @@ ctl-opt main(main);
 /copy fuentes.rpgle
 /copy letras.rpgle
 /copy texto.rpgle
+/copy cmaps.rpgle
+/copy sinincrustar.rpgle
 /copy masa.rpgle
 /copy reparto.rpgle
 /copy capas.rpgle
