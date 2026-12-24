@@ -229,7 +229,7 @@ dcl-proc psUno;
         return *off;
       endif;
       m = %int(p(n + 1));
-      if (o = O_INDEX and m >= n) or n + m > MAXPILA;
+      if (o = O_INDEX and m >= n) or (o = O_COPY and n + m > MAXPILA);
         falla('index o copy fuera de la pila');
         return *off;
       endif;

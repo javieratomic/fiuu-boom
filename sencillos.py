@@ -2553,6 +2553,11 @@ def propios():
             f"/G gs 1 1 0 rg 0 0 {q} {q} re f")) + " scn 0 0 90 90 re f", (0, 255, 0)) for q in (200, 60)),
         # guiones que no se distinguen, en tramos que no llegan a acabar el primero: el trazo entero, y no su media
         ("tramos mas cortos que un guion", lambda d: "0 1 0 RG 90 w [.02 .01] 0 d " + "".join(f"{i * .015:.3f} 45 m {(i + 1) * .015:.3f} 45 l " for i in range(6000)) + "S", (0, 255, 0)),
+        # 40 ifelse, uno dentro de otro, con mucha pila: cada pixel sale por el suyo, y todos dan verde
+        ("muchos ifelse con la pila casi llena", lambda d: "/" + d.res("Shading", d.obj(
+            "<</ShadingType 1/ColorSpace/DeviceRGB/Domain[0 200 0 200]/Function " + d.flujo(
+                "/FunctionType 4/Domain[0 200 0 200]/Range[0 1 0 1 0 1]",
+                "{ " + "dup " * 90 + "".join(f"91 index 7 mul cvi 41 mod {i + 1} lt {{ pop 1 }} {{ " for i in range(40)) + "pop 1 " + "} ifelse " * 40 + "0 exch 0 }") + ">>")) + " sh", (0, 255, 0)),
         *((f"grupo que multiplica, {q}", lambda d, q=q: multiplica(d, q), (0, 255, 0)) for q in ("con recursos heredados", "en el XObject 60", "en un mosaico")),
         *((f"rayas sin ancho, {q}", lambda d, q=q: rayas(q, True), lambda d, q=q: rayas(q, False)) for q in ("sueltas", "en masa", "menudas", "juntas", "f*")),
         # la celda pinta algo y encima un mosaico con huecos: por ellos se ve lo de la celda, y no la pagina
