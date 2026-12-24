@@ -41,7 +41,7 @@ el RPG de IBM i:
 | `rpg/teselas.rpgle` | Mosaicos de mosaicos: el color de cada píxel se busca bajando por los niveles, con el color medio de las celdas diminutas |
 | `rpg/losas.rpgle` | Mosaicos corrientes: cada tesela se dibuja en un lienzo de su tamaño y se guarda por si otra cae igual en los píxeles |
 | `rpg/tiras.rpgle` | Curvas trazadas en una sola tira, en lugar de una pieza por tramo |
-| `rpg/grupos.rpgle` | Grupos de transparencia repetidos: cada uno se dibuja una vez por tamaño y se coloca con su matriz |
+| `rpg/grupos.rpgle` | Grupos de transparencia repetidos: cada uno se dibuja una vez por tamaño y se coloca con su matriz, con cuatro muestras por píxel en la página |
 | `rpg/capas.rpgle`, `rpg/reparto.rpgle` | Capas, sombreados y máscaras enteros, por filas entre hilos |
 | `rpg/grafico.rpgle` | Estado gráfico, caminos, trazos, rasterizador, recortes y modos de fusión |
 | `rpg/lienzo.rpgle` | La capa de la página, que se blanquea según se pinta, y su paso a bytes |

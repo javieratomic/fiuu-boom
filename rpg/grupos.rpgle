@@ -3,12 +3,15 @@
 // su dibujo solo depende de su contenido, del estado que hereda y de su tamano: si una pagina repite
 // grupos dentro de grupos hasta no poder dibujarlos uno a uno, cada uno se dibuja una vez por tamano,
 // en una textura de su /BBox, y las demas veces se coloca con su matriz.
-// El primer grupo, y todo lo que no sea un grupo aislado, se dibuja como siempre, en la pagina.
+// Un formulario corriente (una hoja) que se repite dentro de esas texturas no es un grupo: lo que pinta se funde pieza a
+// pieza. Si son pocas y sencillas, cada una se guarda en una textura propia, y al repetirlo se colocan una tras otra, con
+// la opacidad y el modo de fusion de cada vez.
+// El primer grupo, y todo lo demas, se dibuja como siempre, en la pagina.
 
 dcl-c MINPESO   1000;        // formularios que tiene que abarcar un grupo para guardar los de dentro
-dcl-c MINTEX    32;
+dcl-c MINTEX    128;
 dcl-c MAXTEX    4096;
-dcl-c TEXELS    1.0;
+dcl-c TEXELS    1.25;         // por texel de la textura en que se coloca: con uno justo, el dibujo sale borroso
 dcl-c MAXTEXTOT 40000000;    // texeles en total
 dcl-c TOPETEX      256;
 dcl-c NMIP      13;
@@ -125,7 +128,7 @@ dcl-proc peso;
 end-proc;
 
 // ------------------------------------------------------------------ texturas
-// Cada nivel es una imagen r g b a (multiplicados por a) en float(4), con un borde de un texel
+// Cada nivel es una imagen r g b a (multiplicados por a) de 16 bits, con un borde de un texel
 // transparente alrededor; el siguiente mide la mitad.
 dcl-s nTex     int(10);
 dcl-s txTotal  int(20);
@@ -136,6 +139,18 @@ dcl-s txAlto   int(10) dim(TOPETEX);
 dcl-s txTinta  ind dim(TOPETEX);             // sinColor
 dcl-s txEstado pointer dim(TOPETEX);         // estado que heredo
 dcl-s txMip    pointer dim(3328);         // TOPETEX x NMIP
+dcl-s txPartes int(10) dim(TOPETEX);         // texturas de este dibujo, contando esta: 1 si es un grupo, 0 si no es la primera
+dcl-s txTrazo  ind dim(TOPETEX);             // la pieza es un trazo: su opacidad es /CA
+
+dcl-c MAXPARTES 4;                           // piezas de una hoja
+dcl-s hoToca   ind;                          // el contenido que se va a interpretar es el de una hoja
+dcl-s hoMal    ind;                          // no vale: hay que dibujarla cada vez
+dcl-s hoPrim   int(10);                      // sus texturas: primera y cuantas
+dcl-s hoN      int(10);
+dcl-s hoXo     int(20);
+dcl-s hoRec    int(20);
+dcl-s hoNo     int(20) dim(TOPETEX);         // las que no valen
+dcl-s nHoNo    int(10);
 
 dcl-proc vaciaTexturas;      // entre paginas
   dcl-s i int(10);
@@ -153,7 +168,14 @@ dcl-proc vaciaTexturas;      // entre paginas
   nTex = 0;
   txTotal = 0;
   hayPesos = 0;
+  nHoNo = 0;
+  hoToca = *off;
   guardando = *off;
+  enTextura = *off;
+  gcN = 0;
+  gcVirgen = *null;
+  gcSobre = *null;
+  gcTex = *null;
 end-proc;
 
 // Estados iguales, sin contar la matriz, el recorte ni lo que se aplica al grupo entero
@@ -171,7 +193,94 @@ dcl-proc mismoEstado;
   return *on;
 end-proc;
 
-// La textura de xo con ese tamano; la dibuja si no esta. 0 si no se puede.
+// Da de alta una textura del tamano de la capa activa, con su borde. Con el estado que heredo ya en g. *off si no cabe.
+dcl-proc altaTextura;
+  dcl-pi *n ind;
+    tex  pointer value;
+    xo   int(20) value;
+    rec1 int(20) value;
+    w    int(10) value;
+    h    int(10) value;
+  end-pi;
+  dcl-s i int(10);
+  if nTex >= TOPETEX;
+    return *off;
+  endif;
+  i = nTex + 1;
+  txEstado(i) = reserva(512);
+  if txEstado(i) = *null;
+    falla('no hay memoria para un grupo');
+    return *off;
+  endif;
+  nTex = i;
+  txMip((i - 1) * NMIP + 1) = tex;
+  copia(txEstado(i) : %addr(g) : 512);
+  txXo(i) = xo;
+  txRec(i) = rec1;
+  txAncho(i) = w;
+  txAlto(i) = h;
+  txTinta(i) = sinColor;
+  txPartes(i) = 1;
+  txTrazo(i) = *off;
+  txTotal += aEnt64(w + 2) * (h + 2);
+  return *on;
+end-proc;
+
+// Que hace un operador en una hoja: 0 nada que se vea, 1 pinta con /ca, 2 con /CA, -1 algo que aqui no vale
+dcl-proc hoClase;
+  dcl-pi *n int(10);
+    cl int(20) value;
+  end-pi;
+  if cl = c_f or cl = c_Fmay or cl = c_fast or cl = c_sh;
+    return 1;
+  elseif cl = c_Smay or cl = c_s;
+    return 2;
+  elseif cl = c_m or cl = c_l or cl = c_c or cl = c_v or cl = c_y or cl = c_h or cl = c_re or cl = c_Wmay or cl = c_Wmayast
+         or cl = c_n or cl = c_q or cl = c_Qmay or cl = c_cm or cl = c_w or cl = c_Jmay or cl = c_j or cl = c_Mmay or cl = c_d
+         or cl = c_ri or cl = c_i or cl = c_g or cl = c_Gmay or cl = c_rg or cl = c_RmayGmay or cl = c_k or cl = c_Kmay
+         or cl = c_cs or cl = c_CmaySmay or cl = c_sc or cl = c_scn or cl = c_SmayCmay or cl = c_SmayCmayNmay;
+    return 0;
+  endif;
+  return -1;
+end-proc;
+
+// Se ha pintado una pieza en la capa: a su textura, y la capa, limpia otra vez
+dcl-proc hoGuarda;
+  dcl-pi *n;
+    trazo ind value;
+  end-pi;
+  dcl-s tex pointer;
+  dcl-s n   int(20);
+  dcl-s i   int(20);
+  dcl-s c   float(4) dim(1) based(pCapa);
+  n = ancho;
+  n = n * alto;
+  franjasVuelca();
+  if hoN >= MAXPARTES or reEstado = 2 or txTotal + n > MAXTEXTOT;
+    hoMal = *on;
+    return;
+  endif;
+  tex = reserva(n * 8);
+  if tex = *null;
+    hoMal = *on;
+    return;
+  endif;
+  aTex(pCapa : tex : n);
+  for i = 1 to n * 4;
+    c(i) = 0;
+  endfor;
+  if not altaTextura(tex : hoXo : hoRec : ancho - 2 : alto - 2);
+    libera(tex);
+    hoMal = *on;
+    return;
+  endif;
+  hoN += 1;
+  txTrazo(nTex) = trazo;
+  txPartes(nTex) = 0;
+  txPartes(hoPrim) = hoN;
+end-proc;
+
+// La textura de xo, de ese tamano por lo menos; la dibuja si no esta. 0 si no se puede.
 dcl-proc texturaDe;
   dcl-pi *n int(10);
     xo       int(20) value;
@@ -181,33 +290,40 @@ dcl-proc texturaDe;
     h        int(10) value;
     pCaja    pointer value;
     pMf      pointer value;      // su /Matrix
+    hoja     ind value;          // no es un grupo
   end-pi;
   dcl-s caja  float(8) dim(4) based(pCaja);
   dcl-s capa  pointer;
+  dcl-s tex   pointer;
   dcl-s antes pointer;
   dcl-s cobAn pointer;
   dcl-s filAn pointer;
   dcl-s wAn   int(10);
   dcl-s hAn   int(10);
   dcl-s koAn  ind;
+  dcl-s enAn  ind;
+  dcl-s viAn  pointer;
   dcl-s bAn   float(8) dim(6);
   dcl-s m     float(8) dim(6);
   dcl-s t     float(8) dim(6);
   dcl-s rec1  int(20);
   dcl-s i     int(10);
-  dcl-s k     int(10);
   dcl-s n     int(20);
   rec1 = recursos;
   if dato(xo : '/Resources') >= 0;
     rec1 = -1;
   endif;
-  for i = 1 to nTex;
-    if txXo(i) = xo and txAncho(i) = w and txAlto(i) = h and txRec(i) = rec1 and txTinta(i) = sinColor;
+  for i = 1 to nTex;             // esa, o una algo mayor que ya este
+    if txXo(i) = xo and txPartes(i) > 0 and txAncho(i) >= w and txAncho(i) <= 2 * w and txAlto(i) >= h and txAlto(i) <= 2 * h
+       and txRec(i) = rec1 and txTinta(i) = sinColor;
       if mismoEstado(txEstado(i));
         return i;
       endif;
     endif;
   endfor;
+  if gcN > 0;
+    gcVuelca();                  // lo que espere aqui, antes de cambiar de capa
+  endif;
   n = w;
   n = (n + 2) * (h + 2);
   if nTex >= TOPETEX or txTotal + n > MAXTEXTOT or not invierte(pMf : %addr(m));
@@ -225,15 +341,30 @@ dcl-proc texturaDe;
   cobAn = pCob;
   filAn = pFila;
   koAn = capaKo;
+  enAn = enTextura;
+  viAn = gcVirgen;
   copia(%addr(bAn) : %addr(matBase) : 48);
   ancho = w + 2;                 // con el borde
   alto = h + 2;
-  capa = nuevaCapa();
+  capa = nuevaCapa();            // si solo hay colocaciones no se llega a estrenar
+  if hoja;
+    tex = capa;                  // las suyas las hace hoGuarda
+    hoToca = *on;
+    hoMal = *off;
+    hoPrim = nTex + 1;
+    hoN = 0;
+    hoXo = xo;
+    hoRec = rec1;
+  else;
+    tex = reservaCeros(n : 8);
+  endif;
   pCapa = capa;
+  gcVirgen = capa;
   pCob = reservaCeros(ancho + 2 : 4);
   pFila = reservaCeros(ancho + 2 : 16);
   capaKo = *off;
-  if pCob = *null or pFila = *null or capa = *null;
+  enTextura = *on;
+  if pCob = *null or pFila = *null or capa = *null or tex = *null;
     falla('no hay memoria para un grupo');
   elseif apilaLimpio(*on);
     g(G_REC + 1) = 1;
@@ -243,7 +374,21 @@ dcl-proc texturaDe;
     copia(%addr(g) : %addr(m) : 48);
     interpretaForm(xo : recursos : prof);
     desapila();
+    if hoja;
+      hoMal = hoMal or hoToca or hoN = 0;
+      hoToca = *off;
+    elseif gcVirgen = capa and gcN > 0 and gcCapa = capa;
+      gcTex = tex;
+      gcVuelca();
+      gcTex = *null;
+    elseif pError = *null;
+      gcVuelca();
+      for i = 0 to alto - 1;
+        aTex(capa + aEnt64(i) * ancho * 16 : tex + aEnt64(i) * ancho * 8 : ancho);
+      endfor;
+    endif;
   endif;
+  libera(capa);
   libera(pCob);
   libera(pFila);
   ancho = wAn;
@@ -252,28 +397,35 @@ dcl-proc texturaDe;
   pCob = cobAn;
   pFila = filAn;
   capaKo = koAn;
+  enTextura = enAn;
+  gcVirgen = viAn;
   copia(%addr(matBase) : %addr(bAn) : 48);
-  if pError <> *null or nTex >= TOPETEX;
-    libera(capa);
+  if hoja;
+    if hoMal or pError <> *null;
+      dow nTex >= hoPrim;                    // lo que se llego a hacer no sirve
+        libera(txMip((nTex - 1) * NMIP + 1));
+        txMip((nTex - 1) * NMIP + 1) = *null;
+        libera(txEstado(nTex));
+        txTotal -= n;
+        nTex -= 1;
+      enddo;
+      if nHoNo < TOPETEX;
+        nHoNo += 1;
+        hoNo(nHoNo) = xo;
+      endif;
+      return 0;
+    endif;
+    return hoPrim;
+  endif;
+  if pError <> *null;
+    libera(tex);
     return 0;
   endif;
-  i = nTex + 1;
-  k = (i - 1) * NMIP + 1;
-  txMip(k) = capa;
-  txEstado(i) = reserva(512);
-  nTex = i;
-  if txEstado(i) = *null;
-    falla('no hay memoria para un grupo');
+  if not altaTextura(tex : xo : rec1 : w : h);
+    libera(tex);
     return 0;
   endif;
-  copia(txEstado(i) : %addr(g) : 512);
-  txXo(i) = xo;
-  txRec(i) = rec1;
-  txAncho(i) = w;
-  txAlto(i) = h;
-  txTinta(i) = sinColor;
-  txTotal += n;
-  return i;
+  return nTex;
 end-proc;
 
 // El nivel m (0 es la textura entera) de la textura i, con la media de 2 x 2 del anterior
@@ -292,10 +444,10 @@ dcl-proc mipDe;
   dcl-s pD pointer;
   dcl-s pA pointer;
   dcl-s pB pointer;
-  dcl-s a  float(4) dim(1) based(pA);
-  dcl-s b  float(4) dim(1) based(pB);
-  dcl-s d  float(4) dim(1) based(pD);
-  dcl-s cuarto float(4) inz(0.25);
+  dcl-s a  uns(5) dim(1) based(pA);
+  dcl-s b  uns(5) dim(1) based(pB);
+  dcl-s d  uns(5) dim(1) based(pD);
+  dcl-s antes int(20);           // ancho del anterior
   k = (i - 1) * NMIP + m + 1;
   if m = 0 or txMip(k) <> *null;
     return txMip(k);
@@ -306,35 +458,79 @@ dcl-proc mipDe;
   if pO = *null or w < 1 or h < 1;
     return *null;
   endif;
-  txMip(k) = reservaCeros((w + 2) * (h + 2) : 16);
+  txMip(k) = reservaCeros((w + 2) * (h + 2) : 8);
+  antes = %shr(txAncho(i) : m - 1);
   if txMip(k) = *null;
     return *null;
   endif;
   for y = 0 to h - 1;
-    pA = pO + ((2 * y + 1) * (2 * w + 2) + 1) * 16;
-    pB = pA + (2 * w + 2) * 16;
-    pD = txMip(k) + ((y + 1) * (w + 2) + 1) * 16;
+    pA = pO + ((2 * y + 1) * (antes + 2) + 1) * 8;
+    pB = pA + (antes + 2) * 8;
+    pD = txMip(k) + ((y + 1) * (w + 2) + 1) * 8;
     for x = 0 to w - 1;
       for c = 1 to 4;
-        d(4 * x + c) = (a(8 * x + c) + a(8 * x + 4 + c) + b(8 * x + c) + b(8 * x + 4 + c)) * cuarto;
+        d(4 * x + c) = %shr(a(8 * x + c) + a(8 * x + 4 + c) + b(8 * x + c) + b(8 * x + 4 + c) + 2 : 2);
       endfor;
     endfor;
   endfor;
   return txMip(k);
 end-proc;
 
+dcl-proc aTex;                 // n pixeles de una capa, a 16 bits
+  dcl-pi *n;
+    pO pointer value;
+    pD pointer value;
+    n  int(20) value;
+  end-pi;
+  dcl-s o float(4) dim(1) based(pO);
+  dcl-s d uns(5) dim(1) based(pD);
+  dcl-s i int(20);
+  dcl-s x float(4);
+  dcl-s cero float(4) inz(0);
+  dcl-s uno  float(4) inz(1);
+  dcl-s esc  float(4) inz(65535);
+  dcl-s mm   float(4) inz(0.5);
+  for i = 1 to n * 4;
+    x = %min(%max(o(i) : cero) : uno);
+    d(i) = %int(x * esc + mm);
+  endfor;
+end-proc;
+
 // ------------------------------------------------------------------ colocar una textura
 
-dcl-s plMip  pointer;
-dcl-s plW    int(10);        // tamano sin el borde
-dcl-s plH    int(10);
-dcl-s plInv  float(8) dim(6);  // de pixeles a texeles
-dcl-s plModo int(10);
-dcl-s plAlfa float(4);
-dcl-s plX0   int(10);
-dcl-s plX1   int(10);
-dcl-s plRec  pointer;
-dcl-s plSua  pointer;
+// Las colocaciones seguidas en una misma capa se apuntan, y se hacen todas juntas (gcVuelca) antes de pintar ahi otra
+// cosa. Asi cada fila se compone entera de una vez, y en la pagina con varias muestras por pixel: fundir los colores
+// medios de dos dibujos con mucho detalle no da el color medio de fundirlos.
+dcl-c TOPECO   64;
+dcl-c MUESTRASG 2;           // por lado (1 o 2), en las capas que no son una textura
+dcl-c GCLOSA 64;
+dcl-s enTextura ind;         // pCapa es una textura: su detalle ya es el que hace falta
+dcl-s gcN     int(10);
+dcl-s gcCapa  pointer;       // donde van todas
+dcl-s gcAncho int(10);
+dcl-s gcS     int(10);       // muestras por lado
+dcl-s gcX0    int(10);       // lo que abarcan
+dcl-s gcX1    int(10);
+dcl-s gcMip   pointer dim(TOPECO);
+dcl-s gcW     int(10) dim(TOPECO);       // tamano sin el borde
+dcl-s gcH     int(10) dim(TOPECO);
+dcl-s gcInv   float(8) dim(384);         // de pixeles a texeles, 6 por colocacion
+dcl-s gcModo  int(10) dim(TOPECO);
+dcl-s gcAlfa  float(4) dim(TOPECO);
+dcl-s gcCaja  int(10) dim(256);          // x0 y0 x1 y1
+dcl-s gcRec   pointer dim(TOPECO);
+dcl-s gcSua   pointer dim(TOPECO);
+dcl-s gcSuelta pointer dim(TOPECO);      // mascaras suaves y recortes que ya no son de nadie
+dcl-s gcTam    int(20) dim(TOPECO);      // bytes del recorte, o 0 si es una mascara suave
+dcl-s gcNSuelta int(10);
+// Si en la capa de un grupo solo hay colocaciones, no hace falta la capa: cada fila se compone y se funde con lo de debajo
+dcl-s gcVirgen pointer;                  // capa en la que aun no se ha pintado nada, o *null
+dcl-s gcTex    pointer;                  // *null, o la textura que se llena con ellas
+dcl-s gcSobre  pointer;                  // *null, o donde va el resultado, y como
+dcl-s gcSoModo int(10);
+dcl-s gcSoAlfa float(4);
+dcl-s gcSoRec  pointer;
+dcl-s gcSoSua  pointer;
 
 // Recorta [a, z) a las x en que  0 <= c + d * (x + 0.5) < fin
 dcl-proc tramoDentro;
@@ -371,63 +567,171 @@ dcl-proc colocaTextura;
     pM    pointer value;         // de la textura a pixeles
   end-pi;
   dcl-s m   float(8) dim(6) based(pM);
+  dcl-s inv float(8) dim(6);
   dcl-s esc float(8);
   dcl-s mip int(10) inz(0);
   dcl-s y0  float(8) inz(1e30);
   dcl-s y1  float(8) inz(-1e30);
   dcl-s y   float(8);
+  dcl-s x0  float(8) inz(1e30);
+  dcl-s x1  float(8) inz(-1e30);
+  dcl-s x   float(8);
   dcl-s k   int(10);
-  dcl-s a   int(10);
-  dcl-s b   int(10);
-  if not invierte(pM : %addr(plInv));
+  dcl-s c   int(10) dim(4);
+  dcl-s p   pointer;
+  dcl-s s   int(10);
+  if not invierte(pM : %addr(inv));
     return *on;                  // aplastada: no se ve
   endif;
-  // que un pixel no salte mas de dos texeles
-  esc = %sqrt(%abs(plInv(1) * plInv(4) - plInv(2) * plInv(3)));
+  // que una muestra no salte mas de dos texeles
+  s = %si(enTextura : 1 : MUESTRASG);
+  esc = %sqrt(%abs(inv(1) * inv(4) - inv(2) * inv(3))) / s;
   dow esc >= 1.999 and mip < NMIP - 1 and %shr(txAncho(i) : mip) > 1 and %shr(txAlto(i) : mip) > 1;
     esc = esc / 2;
     mip += 1;
   enddo;
-  plMip = mipDe(i : mip);
-  if plMip = *null;
+  p = mipDe(i : mip);
+  if p = *null;
     falla('no hay memoria para un grupo');
     return *off;
   endif;
-  plW = %shr(txAncho(i) : mip);
-  plH = %shr(txAlto(i) : mip);
-  for k = 1 to 6;
-    plInv(k) = plInv(k) / %shl(1 : mip);
-  endfor;
   for k = 0 to 3;
+    x = m(5);
     y = m(6);
     if k = 1 or k = 3;
+      x += m(1) * txAncho(i);
       y += m(2) * txAncho(i);
     endif;
     if k > 1;
+      x += m(3) * txAlto(i);
       y += m(4) * txAlto(i);
     endif;
+    x0 = %min(x0 : x);
+    x1 = %max(x1 : x);
     y0 = %min(y0 : y);
     y1 = %max(y1 : y);
   endfor;
-  a = %int(entre(cSuelo(y0) - 1 : g(G_REC + 2) : g(G_REC + 4)));
-  b = %int(entre(cTecho(y1) + 1 : g(G_REC + 2) : g(G_REC + 4)));
-  plX0 = %int(g(G_REC + 1));
-  plX1 = %int(g(G_REC + 3));
-  if a >= b or plX0 >= plX1;
+  c(1) = %int(entre(cSuelo(x0) - 1 : g(G_REC + 1) : g(G_REC + 3)));
+  c(2) = %int(entre(cSuelo(y0) - 1 : g(G_REC + 2) : g(G_REC + 4)));
+  c(3) = %int(entre(cTecho(x1) + 1 : g(G_REC + 1) : g(G_REC + 3)));
+  c(4) = %int(entre(cTecho(y1) + 1 : g(G_REC + 2) : g(G_REC + 4)));
+  if c(2) >= c(4) or c(1) >= c(3);
     return *on;
   endif;
-  plModo = %int(g(G_FUSION));
-  plAlfa = g(G_RELL + C_ALFA);
-  plRec = pRecorte(nivel);
-  plSua = pSuave(nivel);
-  k = 1;
-  if (b - a) * (plX1 - plX0) > 40000;
-    k = numHilos;
+  if gcN > 0 and (gcN = TOPECO or gcCapa <> pCapa);
+    gcVuelca();
   endif;
-  lanzaObreros(%paddr(colocador) : a : b : 16 : k);
-  colocador(*null);
-  esperaObreros();
+  gcN += 1;
+  gcCapa = pCapa;
+  gcAncho = ancho;
+  gcS = s;
+  gcMip(gcN) = p;
+  gcW(gcN) = %shr(txAncho(i) : mip);
+  gcH(gcN) = %shr(txAlto(i) : mip);
+  for k = 1 to 6;
+    gcInv(6 * gcN - 6 + k) = inv(k) / %shl(1 : mip);
+  endfor;
+  for k = 1 to 4;
+    gcCaja(4 * gcN - 4 + k) = c(k);
+  endfor;
+  gcModo(gcN) = %int(g(G_FUSION));
+  gcAlfa(gcN) = g(%si(txTrazo(i) : G_TRAZ : G_RELL) + C_ALFA);
+  gcRec(gcN) = pRecorte(nivel);
+  gcSua(gcN) = pSuave(nivel);
   return pError = *null;
+end-proc;
+
+// Hace las colocaciones apuntadas
+dcl-proc gcVuelca;
+  dcl-s i  int(10);
+  dcl-s k  int(10);
+  dcl-s y0 int(10);
+  dcl-s y1 int(10);
+  dcl-s n  int(20) inz(0);
+  gcVirgen = *null;
+  if gcN = 0;
+    return;
+  endif;
+  gcX0 = gcCaja(1);
+  y0 = gcCaja(2);
+  gcX1 = gcCaja(3);
+  y1 = gcCaja(4);
+  for i = 1 to gcN;
+    k = 4 * i - 4;
+    gcX0 = %min(gcX0 : gcCaja(k + 1));
+    y0 = %min(y0 : gcCaja(k + 2));
+    gcX1 = %max(gcX1 : gcCaja(k + 3));
+    y1 = %max(y1 : gcCaja(k + 4));
+    n += aEnt64(gcCaja(k + 3) - gcCaja(k + 1)) * (gcCaja(k + 4) - gcCaja(k + 2)) * gcS * gcS;
+  endfor;
+  if pError = *null;
+    lanzaObreros(%paddr(colocador) : y0 : y1 : 8 : %int(%min(%div(n : 20000) + 1 : MAXREPARTO)));
+    colocador(*null);
+    esperaObreros();
+  endif;
+  gcN = 0;
+  for i = 1 to gcNSuelta;
+    if gcTam(i) > 0;
+      recorteSuelta(gcSuelta(i) : gcTam(i));
+    else;
+      libera(gcSuelta(i));
+    endif;
+  endfor;
+  gcNSuelta = 0;
+end-proc;
+
+// Hace las colocaciones apuntadas para la capa de un grupo, que sigue virgen, directamente sobre pCapa, con el recorte,
+// la fusion y demas de ahora. *off si no es el caso.
+dcl-proc gcDirecto;
+  dcl-pi *n ind;
+    capa pointer value;
+  end-pi;
+  dcl-s i int(10);
+  dcl-s k int(10);
+  if gcVirgen <> capa or gcN = 0 or capaKo or gcCapa <> capa or pError <> *null;
+    return *off;
+  endif;
+  for i = 1 to gcN;
+    k = 4 * i - 4;
+    gcCaja(k + 1) = %int(%max(gcCaja(k + 1) : g(G_REC + 1)));
+    gcCaja(k + 2) = %int(%max(gcCaja(k + 2) : g(G_REC + 2)));
+    gcCaja(k + 3) = %int(%max(gcCaja(k + 1) : %min(gcCaja(k + 3) : g(G_REC + 3))));
+    gcCaja(k + 4) = %int(%max(gcCaja(k + 2) : %min(gcCaja(k + 4) : g(G_REC + 4))));
+  endfor;
+  gcSobre = pCapa;
+  gcSoModo = %int(g(G_FUSION));
+  gcSoAlfa = g(G_RELL + C_ALFA);
+  gcSoRec = pRecorte(nivel);
+  gcSoSua = pSuave(nivel);
+  gcVuelca();
+  gcSobre = *null;
+  return *on;
+end-proc;
+
+// Una mascara suave (tam = 0) o un recorte de tam bytes que ya no hacen falta, salvo quiza a las colocaciones que esperan
+dcl-proc sueltaMascara;
+  dcl-pi *n;
+    p   pointer value;
+    tam int(20) value;
+  end-pi;
+  dcl-s i int(10);
+  for i = 1 to gcN;
+    if p <> *null and (gcSua(i) = p or gcRec(i) = p);
+      if gcNSuelta < TOPECO;
+        gcNSuelta += 1;
+        gcSuelta(gcNSuelta) = p;
+        gcTam(gcNSuelta) = tam;
+        return;
+      endif;
+      gcVuelca();
+      leave;
+    endif;
+  endfor;
+  if tam > 0;
+    recorteSuelta(p : tam);
+  else;
+    libera(p);
+  endif;
 end-proc;
 
 dcl-proc colocador;
@@ -437,7 +741,10 @@ dcl-proc colocador;
   dcl-s pF pointer;
   dcl-s y  int(10);
   dcl-s f  int(10);
-  pF = reserva(ancho * 20 + 64);   // r g b a por separado, y cuanto se ve
+  dcl-s a  int(10);
+  dcl-s z  int(10);
+  // cuanto se ve de cada pixel, la fila compuesta (con sus muestras), la que se coloca y las sumas
+  pF = reserva(aEnt64(%min(gcX1 - gcX0 : GCLOSA)) * (4 + 32 * gcS + 16) + 256);
   if pF = *null;
     falla('no hay memoria para un hilo');
     return *null;
@@ -447,9 +754,15 @@ dcl-proc colocador;
     if f < 0;
       leave;
     endif;
-    for y = f to %min(f + rpGrano : rpFin) - 1;
-      colocaFila(y : pF);
-    endfor;
+    // por losas, para que lo que se lee de cada textura siga en la cache de una fila a la siguiente
+    a = gcX0;
+    dow a < gcX1;
+      z = %min(a + GCLOSA : gcX1);
+      for y = f to %min(f + rpGrano : rpFin) - 1;
+        colocaFila(y : a : z : pF);
+      endfor;
+      a = z;
+    enddo;
   enddo;
   libera(pF);
   return *null;
@@ -462,24 +775,182 @@ dcl-proc aEnt64;
   return n;
 end-proc;
 
+// Los pixeles [x0, x1) de una fila de la capa: todas las colocaciones que la tocan, muestra a muestra, y luego la media
 dcl-proc colocaFila;
   dcl-pi *n;
     y  int(10) value;
+    x0 int(10) value;
+    x1 int(10) value;
     pF pointer value;
   end-pi;
-  dcl-s pMu pointer;
-  dcl-s mu  float(4) dim(1) based(pMu);
-  dcl-s s   float(4) dim(1) based(pF);
-  dcl-s pT  pointer;
-  dcl-s t   float(4) dim(1) based(pT);
-  dcl-s pU  pointer;
-  dcl-s v0  float(4) dim(1) based(pT);
-  dcl-s v1  float(4) dim(1) based(pU);
-  dcl-s pD  pointer;
-  dcl-s pR  pointer;
-  dcl-s rec uns(3) dim(1) based(pR);
+  dcl-s w   int(20);
+  dcl-s mu  float(4) dim(1) based(pF);
+  dcl-s pB  pointer;
+  dcl-s b   float(4) dim(1) based(pB);
   dcl-s pS  pointer;
-  dcl-s sua float(4) dim(1) based(pS);
+  dcl-s pA  pointer;
+  dcl-s ac  float(4) dim(1) based(pA);
+  dcl-s pD  pointer;
+  dcl-s d   float(4) dim(1) based(pD);
+  dcl-s i   int(20);
+  dcl-s j   int(10);
+  dcl-s k   int(10);
+  dcl-s hay int(10) inz(0);
+  dcl-s esc float(4);
+  dcl-s cero float(4) inz(0);
+  dcl-s suma float(4) inz(0);
+  for i = 1 to gcN;
+    if y >= gcCaja(4 * i - 2) and y < gcCaja(4 * i);
+      hay += 1;
+    endif;
+  endfor;
+  if hay = 0;
+    return;
+  endif;
+  w = x1 - x0;
+  pD = gcCapa + (aEnt64(y) * gcAncho + x0) * 16;
+  if gcTex <> *null;
+    pB = pF + w * 4 + 64;
+    pS = pB + w * 16 + 64;
+    for i = 1 to w * 4;
+      b(i) = cero;
+    endfor;
+    for i = 1 to gcN;
+      if y >= gcCaja(4 * i - 2) and y < gcCaja(4 * i);
+        colocaUna(%int(i) : y : 0 : x0 : x1 : pB : pS : pF);
+      endif;
+    endfor;
+    aTex(pB : gcTex + (aEnt64(y) * gcAncho + x0) * 8 : w);
+    return;
+  endif;
+  if gcSobre = *null;
+    liVale(gcCapa : y : x0 : x1);
+  endif;
+  if gcS = 1 and gcSobre = *null;
+    for i = 1 to gcN;
+      if y >= gcCaja(4 * i - 2) and y < gcCaja(4 * i);
+        colocaUna(%int(i) : y : 0 : x0 : x1 : pD : pF + w * 4 : pF);
+      endif;
+    endfor;
+    return;
+  endif;
+  pB = pF + w * 4 + 64;
+  pS = pB + w * gcS * 16 + 64;
+  pA = pS + w * gcS * 16 + 64;
+  for i = 1 to w * 4;
+    ac(i) = cero;
+  endfor;
+  if gcSobre = *null;                        // si no, la capa no se ha estrenado
+    for i = 1 to w * 4;
+      suma += %abs(d(i));
+    endfor;
+  endif;
+  for j = 0 to gcS - 1;
+    for i = 1 to w * gcS * 4;
+      b(i) = cero;
+    endfor;
+    if suma > cero;                          // ya habia algo en la capa
+      for i = 0 to w - 1;
+        for k = 0 to gcS - 1;
+          copia(pB + (i * gcS + k) * 16 : pD + i * 16 : 16);
+        endfor;
+      endfor;
+    endif;
+    for i = 1 to gcN;
+      if y >= gcCaja(4 * i - 2) and y < gcCaja(4 * i);
+        colocaUna(%int(i) : y : j : x0 : x1 : pB : pS : pF);
+      endif;
+    endfor;
+    if gcS = 2;
+      for i = 0 to w - 1;
+        ac(4 * i + 1) = ac(4 * i + 1) + (b(8 * i + 1) + b(8 * i + 5));
+        ac(4 * i + 2) = ac(4 * i + 2) + (b(8 * i + 2) + b(8 * i + 6));
+        ac(4 * i + 3) = ac(4 * i + 3) + (b(8 * i + 3) + b(8 * i + 7));
+        ac(4 * i + 4) = ac(4 * i + 4) + (b(8 * i + 4) + b(8 * i + 8));
+      endfor;
+    else;
+      for i = 0 to w - 1;
+        for k = 0 to gcS - 1;
+          ac(4 * i + 1) = ac(4 * i + 1) + b(4 * (i * gcS + k) + 1);
+          ac(4 * i + 2) = ac(4 * i + 2) + b(4 * (i * gcS + k) + 2);
+          ac(4 * i + 3) = ac(4 * i + 3) + b(4 * (i * gcS + k) + 3);
+          ac(4 * i + 4) = ac(4 * i + 4) + b(4 * (i * gcS + k) + 4);
+        endfor;
+      endfor;
+    endif;
+  endfor;
+  esc = 1.0 / (gcS * gcS);
+  if gcSobre <> *null;
+    liVale(gcSobre : y : x0 : x1);
+    cuantoDe(y : x0 : %int(w) : pF : gcSoRec : gcSoSua);
+    for i = 0 to w - 1;
+      esc = mu(i + 1) * gcSoAlfa / (gcS * gcS);
+      ac(4 * i + 1) = ac(4 * i + 1) * esc;
+      ac(4 * i + 2) = ac(4 * i + 2) * esc;
+      ac(4 * i + 3) = ac(4 * i + 3) * esc;
+      ac(4 * i + 4) = ac(4 * i + 4) * esc;
+    endfor;
+    fundeFila(gcSobre + (aEnt64(y) * gcAncho + x0) * 16 : pA : %int(w) : gcSoModo);
+    return;
+  endif;
+  for i = 1 to w * 4;
+    d(i) = ac(i) * esc;
+  endfor;
+end-proc;
+
+// Lo que dejan ver un recorte y una mascara suave (o *null) de los n pixeles de la fila y desde x
+dcl-proc cuantoDe;
+  dcl-pi *n;
+    y   int(10) value;
+    x   int(10) value;
+    n   int(10) value;
+    pMu pointer value;
+    pR  pointer value;
+    pV  pointer value;
+  end-pi;
+  dcl-s mu  float(4) dim(1) based(pMu);
+  dcl-s rec uns(3) dim(1) based(pR);
+  dcl-s sua float(4) dim(1) based(pV);
+  dcl-s esc float(4) inz(0.00392156862745098);
+  dcl-s i   int(20);
+  if pR = *null;
+    for i = 1 to n;
+      mu(i) = 1;
+    endfor;
+  else;
+    pR = pR + aEnt64(y) * gcAncho + x;
+    for i = 1 to n;
+      mu(i) = rec(i) * esc;
+    endfor;
+  endif;
+  if pV <> *null;
+    pV = pV + (aEnt64(y) * gcAncho + x) * 4;
+    for i = 1 to n;
+      mu(i) = mu(i) * sua(i);
+    endfor;
+  endif;
+end-proc;
+
+// La fila de muestras sub (de 0 a gcS - 1) de la fila y, entre los pixeles x0 y x1, de la colocacion c, sobre pB (que empieza en x0)
+dcl-proc colocaUna;
+  dcl-pi *n;
+    c   int(10) value;
+    y   int(10) value;
+    sub int(10) value;
+    x0  int(10) value;
+    x1  int(10) value;
+    pB  pointer value;
+    pS  pointer value;
+    pMu pointer value;
+  end-pi;
+  dcl-s mu  float(4) dim(1) based(pMu);
+  dcl-s s   float(4) dim(1) based(pS);
+  dcl-s pT  pointer;
+  dcl-s pU  pointer;
+  dcl-s v0  uns(5) dim(1) based(pT);
+  dcl-s v1  uns(5) dim(1) based(pU);
+  dcl-s pI  pointer;
+  dcl-s inv float(8) dim(6) based(pI);
   dcl-s a   int(10);
   dcl-s z   int(10);
   dcl-s n   int(20);
@@ -493,6 +964,8 @@ dcl-proc colocaFila;
   dcl-s quant float(4) inz(0.00000095367431640625);
   dcl-s o   int(20);
   dcl-s fil int(20);
+  dcl-s mip pointer;
+  dcl-s cy  float(8);
   dcl-s bu  float(8);
   dcl-s bv  float(8);
   dcl-s du  float(8);
@@ -508,46 +981,35 @@ dcl-proc colocaFila;
   dcl-s r3  float(4);
   dcl-s r4  float(4);
   dcl-s m   float(4);
-  dcl-s esc float(4) inz(0.00392156862745098);
-  a = plX0;
-  z = plX1;
-  // sitio en la textura con borde: el centro del texel (0, 0) esta en 1
-  du = plInv(1);
-  dv = plInv(2);
-  bu = plInv(3) * (y + 0.5) + plInv(5) + 0.5;
-  bv = plInv(4) * (y + 0.5) + plInv(6) + 0.5;
-  tramoDentro(bu : du : plW + 1 : a : z);
-  tramoDentro(bv : dv : plH + 1 : a : z);
+  dcl-s alfa float(4);
+  pI = %addr(gcInv) + (c - 1) * 48;
+  mip = gcMip(c);
+  // en muestras; sitio en la textura con borde: el centro del texel (0, 0) esta en 1
+  cy = y + (sub + 0.5) / gcS;
+  du = inv(1) / gcS;
+  dv = inv(2) / gcS;
+  bu = inv(3) * cy + inv(5) + 0.5;
+  bv = inv(4) * cy + inv(6) + 0.5;
+  a = %max(gcCaja(4 * c - 3) : x0) * gcS;
+  z = %min(gcCaja(4 * c - 1) : x1) * gcS;
+  if a >= z;
+    return;
+  endif;
+  tramoDentro(bu : du : gcW(c) + 1 : a : z);
+  tramoDentro(bv : dv : gcH(c) + 1 : a : z);
   n = z - a;
   if n <= 0;
     return;
   endif;
-  o = y;
-  o = o * ancho + a;
-  pMu = pF + ancho * 16;
-  for i = 1 to n;
-    mu(i) = plAlfa;
-  endfor;
-  if plRec <> *null;
-    pR = plRec + o;
-    for i = 1 to n;
-      mu(i) = mu(i) * rec(i) * esc;
-    endfor;
-  endif;
-  if plSua <> *null;
-    pS = plSua + o * 4;
-    for i = 1 to n;
-      mu(i) = mu(i) * sua(i);
-    endfor;
-  endif;
+  alfa = gcAlfa(c) / 65535;
   // coordenadas con 32 bits de fraccion; en una recta basta con mirar los extremos
-  fil = (plW + 2) * 16;
+  fil = (gcW(c) + 2) * 8;
   du1 = du * 4294967296.0;
   dv1 = dv * 4294967296.0;
   u1 = (bu + du * (a + 0.5)) * 4294967296.0;
   v1f = (bv + dv * (a + 0.5)) * 4294967296.0;
-  topeU = %shl(aEnt64(plW + 1) : 32);
-  topeV = %shl(aEnt64(plH + 1) : 32);
+  topeU = %shl(aEnt64(gcW(c) + 1) : 32);
+  topeV = %shl(aEnt64(gcH(c) + 1) : 32);
   u1 = %min(%max(u1 : 0) : topeU - 1);
   v1f = %min(%max(v1f : 0) : topeV - 1);
   dow n > 1 and (u1 + du1 * (n - 1) < 0 or u1 + du1 * (n - 1) >= topeU
@@ -555,28 +1017,38 @@ dcl-proc colocaFila;
     n -= 1;
   enddo;
   for i = 1 to n;
-    pT = plMip + %shr(v1f : 32) * fil + %shr(u1 : 32) * 16;
+    pT = mip + %shr(v1f : 32) * fil + %shr(u1 : 32) * 8;
     pU = pT + fil;
     fu = %int(%bitand(%shr(u1 : 12) : 1048575)) * quant;
     fv = %int(%bitand(%shr(v1f : 12) : 1048575)) * quant;
     u1 += du1;
     v1f += dv1;
-    m = mu(i);
-    w3 = fu * fv;
-    w2 = fv - w3;
-    w1 = fu - w3;
-    w0 = 1 - fu - w2;
-    r1 = (v0(1) * w0 + v0(5) * w1 + v1(1) * w2 + v1(5) * w3) * m;
-    r2 = (v0(2) * w0 + v0(6) * w1 + v1(2) * w2 + v1(6) * w3) * m;
-    r3 = (v0(3) * w0 + v0(7) * w1 + v1(3) * w2 + v1(7) * w3) * m;
-    r4 = (v0(4) * w0 + v0(8) * w1 + v1(4) * w2 + v1(8) * w3) * m;
-    s(4 * i - 3) = r1;
+    w3 = fu * fv * alfa;
+    w2 = fv * alfa - w3;
+    w1 = fu * alfa - w3;
+    w0 = alfa - fu * alfa - w2;
+    r1 = v0(1) * w0 + v0(5) * w1 + v1(1) * w2 + v1(5) * w3;
+    r2 = v0(2) * w0 + v0(6) * w1 + v1(2) * w2 + v1(6) * w3;
+    r3 = v0(3) * w0 + v0(7) * w1 + v1(3) * w2 + v1(7) * w3;
+    r4 = v0(4) * w0 + v0(8) * w1 + v1(4) * w2 + v1(8) * w3;
+    s(4 * i - 3) = r1;                       // en cuatro pasos: asi clang las lleva juntas
     s(4 * i - 2) = r2;
     s(4 * i - 1) = r3;
     s(4 * i) = r4;
   endfor;
-  liVale(pCapa : y : plX0 : plX1);
-  fundeFila(pCapa + o * 16 : pF : n : plModo);
+  if gcRec(c) <> *null or gcSua(c) <> *null;
+    o = %div(a : gcS);
+    z = %div(a + %int(n) - 1 : gcS) + 1;
+    cuantoDe(y : %int(o) : %int(z - o) : pMu + (o - x0) * 4 : gcRec(c) : gcSua(c));
+    for i = 0 to n - 1;
+      m = mu(%shr(a + i : gcS - 1) - x0 + 1);
+      s(4 * i + 1) = s(4 * i + 1) * m;
+      s(4 * i + 2) = s(4 * i + 2) * m;
+      s(4 * i + 3) = s(4 * i + 3) * m;
+      s(4 * i + 4) = s(4 * i + 4) * m;
+    endfor;
+  endif;
+  fundeFila(pB + (a - aEnt64(x0) * gcS) * 16 : pS : %int(n) : gcModo(c));
 end-proc;
 
 // Compone n pixeles (r g b a, multiplicados por a) sobre los de pD. En un grupo normal:
@@ -709,23 +1181,27 @@ end-proc;
 
 // ------------------------------------------------------------------ entrada
 
-dcl-proc ladoTextura;          // la potencia de dos que no se queda corta
+dcl-proc ladoTextura;          // el menor de 4, 5, 6 o 7 por una potencia de dos que no se queda corto
   dcl-pi *n float(8);
     x float(8) value;
   end-pi;
   dcl-s p float(8) inz(MINTEX);
-  dow p < x * 0.999 and p <= MAXTEX;
+  dow p * 2 <= x * 0.999 and p <= MAXTEX;
     p *= 2;
   enddo;
+  if p < x * 0.999;
+    p = p * (1 + cTecho((x * 0.999 / p - 1) * 4) / 4);
+  endif;
   return p;
 end-proc;
 
-// Dibuja el grupo aislado xo desde su textura. *off si hay que dibujarlo como siempre.
+// Dibuja el grupo aislado xo, o la hoja, desde sus texturas. *off si hay que dibujarlo como siempre.
 dcl-proc grupoRepetido;
   dcl-pi *n ind;
     xo       int(20) value;
     recursos int(20) value;
     prof     int(10) value;
+    hoja     ind value;
   end-pi;
   dcl-s caja float(8) dim(4);
   dcl-s mf   float(8) dim(6);
@@ -735,8 +1211,19 @@ dcl-proc grupoRepetido;
   dcl-s w    float(8);
   dcl-s h    float(8);
   dcl-s i    int(10);
+  dcl-s k    int(10);
   if not guardando or capaKo or enTipo3 > 0 or numeros(dato(xo : '/BBox') : %addr(caja) : 4) <> 4;
     return *off;
+  endif;
+  if hoja;
+    if not enTextura;
+      return *off;               // en la pagina se dibuja con todo su detalle
+    endif;
+    for i = 1 to nHoNo;
+      if hoNo(i) = xo;
+        return *off;
+      endif;
+    endfor;
   endif;
   for i = 1 to 2;
     if caja(i) > caja(i + 2);
@@ -756,25 +1243,33 @@ dcl-proc grupoRepetido;
   if not (caja(3) - caja(1) > 1e-6 and caja(4) - caja(2) > 1e-6);
     return *off;
   endif;
-  w = ladoTextura(%sqrt(m(1) * m(1) + m(2) * m(2)) * (caja(3) - caja(1)) * TEXELS);
-  h = ladoTextura(%sqrt(m(3) * m(3) + m(4) * m(4)) * (caja(4) - caja(2)) * TEXELS);
+  x = %si(enTextura : TEXELS : MUESTRASG);
+  w = ladoTextura(%sqrt(m(1) * m(1) + m(2) * m(2)) * (caja(3) - caja(1)) * x);
+  h = ladoTextura(%sqrt(m(3) * m(3) + m(4) * m(4)) * (caja(4) - caja(2)) * x);
   if not (w <= MAXTEX and h <= MAXTEX);
     return *off;                 // muy ampliado: se dibuja en la pagina, y los de dentro ya caben
   endif;
-  i = texturaDe(xo : recursos : prof : %int(w) : %int(h) : %addr(caja) : %addr(mf));
+  i = texturaDe(xo : recursos : prof : %int(w) : %int(h) : %addr(caja) : %addr(mf) : hoja);
   if pError <> *null;
     return *on;
   elseif i = 0;
     return *off;
   endif;
   nCam = 0;
+  w = txAncho(i);
+  h = txAlto(i);
   // de la textura a la caja, y de ahi a los pixeles
   t(1) = (caja(3) - caja(1)) / w;
   t(4) = -(caja(4) - caja(2)) / h;
   t(5) = caja(1);
   t(6) = caja(4);
   multiplica(%addr(t) : %addr(m) : %addr(m));
-  return colocaTextura(i : %addr(m)) or pError <> *null;
+  for k = i to i + txPartes(i) - 1;
+    if not colocaTextura(k : %addr(m));
+      return *on;                // sin memoria
+    endif;
+  endfor;
+  return *on;
 end-proc;
 
 // ------------------------------------------------------------------ grupos no aislados

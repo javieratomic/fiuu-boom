@@ -70,6 +70,11 @@ dcl-proc reparte;
   if h > n;
     h = %int(n);
   endif;
+  if cuadrillaToma(proc : *null : h - 1);      // los hilos que ya hay, y este
+    haceObra(*null);
+    cuadrillaDeja();
+    return;
+  endif;
   for i = 1 to h;
     if hiloCrear(%addr(ids(i)) : *null : proc : *null) <> 0;
       leave;

@@ -308,7 +308,7 @@ dcl-proc ihFijas;            // tablas del bloque de codigos fijos
   ihTabla(pL + 288 : 32 : pT + 1152 : pT + 1280 + IH_TL * 4 : IH_BD : *off);
 end-proc;
 
-// Lanza cuantos hilos con ese trabajo y los espera; si no se puede ninguno, lo hace este
+// Hace ese trabajo en cuantos hilos, contando este, y los espera
 dcl-proc enHilos;
   dcl-pi *n;
     trabajo pointer value;
@@ -318,6 +318,11 @@ dcl-proc enHilos;
   dcl-s ids int(20) dim(64);
   dcl-s i   int(10);
   dcl-s hay int(10) inz(0);
+  if cuadrillaToma(trabajo : arg : %min(cuantos : 64) - 1);
+    haceObra(arg);
+    cuadrillaDeja();
+    return;
+  endif;
   for i = 1 to %min(cuantos : 64);
     if hiloCrear(%addr(ids(i)) : *null : trabajo : arg) <> 0;
       leave;
