@@ -7,7 +7,8 @@ Lector de PDF escrito en **RPG IV**, el lenguaje de los AS/400, para [PDF Arena]
 - **Conformidad: 68 de 68.**
 - **PDF reales: 795 de 816** de los que juzga la arena, comparando solo con PDFium (la arena usa cuatro jueces).
 - **Monstruos: los 13**, y las páginas sueltas del infinito y de babel. Todos pasan los testigos de la arena que tienen.
-- Lo que sabe que no sabe dibujar da error, nunca una página a medias.
+- Lo que sabe que no sabe dibujar da error, nunca una página a medias. La excepción: un contenido tan roto que no se
+  descomprime ni un byte no dibuja nada, y la salida lleva un `"aviso"`.
 
 ## Es RPG, con un asterisco
 
@@ -32,11 +33,12 @@ el RPG de IBM i:
 | `rpg/infla.rpgle`, `rpg/inflahilos.rpgle` | Flate con la memoria de quien llama, reparto entre hilos y streams grandes sin copiarlos |
 | `rpg/flate.rpgle` | Descompresor Flate, con lecturas y escrituras acotadas |
 | `rpg/filtros.rpgle` | LZW, ASCII85, ASCIIHex, RunLength, predictores, object streams y tablas de referencias comprimidas |
+| `rpg/brotli.rpgle`, `rpg/brotlidic.rpgle` | Brotli (RFC 7932) y su diccionario (generado), para /BrotliDecode |
 | `rpg/codecs.rpgle`, `rpg/tablas.rpgle` | JPEG (secuencial y progresivo) y CCITT (grupos 3 y 4) |
 | `rpg/jbig2.rpgle` | JBIG2 (T.88): regiones genéricas, refinamiento, símbolos, texto y semitonos, con Huffman, MMR y MQ. No, la plantilla de 12 píxeles adaptativos si además marca filas repetidas |
 | `rpg/jpeg.rpgle`, `rpg/filas.rpgle` | Transformada inversa y color de JPEG, y su reparto por filas entre hilos |
 | `rpg/jpx.rpgle` | JPEG 2000: teselas, paquetes, planos de bits, ondículas 5/3 y 9/7, paletas y opacidad |
-| `rpg/cifra.rpgle` | PDF cifrados con contraseña vacía: RC4, AES-128 y AES-256 |
+| `rpg/cifra.rpgle` | PDF cifrados con contraseña vacía (la del usuario o, con AES-256, la del dueño): RC4, AES-128 y AES-256 |
 | `rpg/pagina.rpgle` | Contenido de la página, formularios, grupos, máscaras suaves, mosaicos, capas opcionales y anotaciones |
 | `rpg/teselas.rpgle` | Mosaicos de mosaicos: el color de cada píxel se busca bajando por los niveles, con el color medio de las celdas diminutas |
 | `rpg/losas.rpgle` | Mosaicos corrientes: cada tesela se dibuja en un lienzo de su tamaño y se guarda por si otra cae igual en los píxeles |
@@ -81,7 +83,7 @@ intérprete general. No mira nombres, semillas ni ficheros concretos.
 sh compila.sh fiuuboom              # solo el lector, en un Mac con Apple Silicon (o Linux): Python 3 y las herramientas de Xcode
 sh compila.sh                       # y con sus pruebas: Mac con Apple Silicon y las herramientas de Xcode; o Windows con Zig 0.15.2
 git clone https://github.com/devruso-php-caca/pdf-arena
-python pruebas.py forma             # también: funciones, bucles, semillas, recortes, largos, roto y jbig2. Necesita numpy
+python pruebas.py forma             # también: funciones, bucles, semillas, lectura, recortes, largos, roto y jbig2. Necesita numpy
 python pruebas_grandes.py contenido   # también: malla, flate y roto. Las rutas por hilos contra el camino general
 python conforme.py                  # las pruebas de conformidad de la arena
 python gigantes.py                  # imágenes enormes y Flate en paralelo

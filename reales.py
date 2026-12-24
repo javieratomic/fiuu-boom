@@ -74,7 +74,7 @@ if __name__ == "__main__":
     os.makedirs(JUEZ, exist_ok=True)
     nombres = json.load(open(os.path.join(p.ARENA, "medir", "reales_corpus.json"), encoding="utf-8"))["paginas"]
     nombres = [n for n in nombres if not sys.argv[1:] or any(a in n for a in sys.argv[1:])]
-    with ProcessPoolExecutor(12) as ex:
+    with ProcessPoolExecutor(int(os.environ.get("HILOS", "12"))) as ex:
         res = list(ex.map(una, nombres, chunksize=4))
     json.dump(res, open(os.path.join(p.AQUI, "salida", "reales.json"), "w"))
     c = collections.Counter(r[1] for r in res)

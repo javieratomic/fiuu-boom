@@ -1,8 +1,9 @@
-"""Pruebas de Fiuu-Boom: python pruebas.py semillas|funciones|bucles|forma|recortes|largos|roto|jbig2 [SEMILLA]
+"""Pruebas de Fiuu-Boom: python pruebas.py semillas|funciones|bucles|forma|lectura|recortes|largos|roto|jbig2 [SEMILLA]
 
 Necesitan numpy y un clon de https://github.com/devruso-php-caca/pdf-arena en la carpeta ARENA (variable de entorno;
 por defecto, ./pdf-arena), de donde salen el generador y las respuestas calculadas.
 """
+import base64
 import math
 import glob
 import os
@@ -709,6 +710,122 @@ def prueba_forma(_):
     return n, mal, 0
 
 
+def pdf_objetos(*objs, trailer=b"", xref=True):
+    """Un PDF con esos objetos (el 1 es el catálogo; un par es un diccionario con su stream). xref=False: sin tabla."""
+    out, off = b"%PDF-1.7\n", []
+    for n, o in enumerate(objs, 1):
+        off.append(len(out))
+        if isinstance(o, tuple):
+            o = b"<</Length %d%s>>stream\n" % (len(o[1]), o[0]) + o[1] + b"\nendstream"
+        out += b"%d 0 obj\n" % n + o + b"\nendobj\n"
+    x = len(out)
+    if xref:
+        out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1) + b"".join(b"%010d 00000 n \n" % i for i in off)
+    return out + b"trailer<</Size %d/Root 1 0 R%s>>\nstartxref\n%d\n%%%%EOF" % (len(objs) + 1, trailer, x if xref else 0)
+
+
+# AES-256, revisión 6: la contraseña del usuario es otra, y la del dueño está vacía. El contenido pinta la página de rojo
+CIFRADO = {
+    "U": "86ee38b424ff0d58c8276b44617d34e5507726b9c1e3428e1867d1983f0f6c9594a065685d64c4980bb8d4544a8721a9",
+    "UE": "e6008bc0a054bd6dad298cf9b07998f31ca891fa843c6980ab01dedb43678164",
+    "O": "849616f5faa1681ad2921141316e36050e559712c125ffcc7017a812b1bd7d159a01ad219eb59cf6a15ef6f15a1d830b",
+    "OE": "21f98338576a2b8a0a130bdbac524dbd90a886e8f58b63f994d76ec310c4f794"}
+CIFRADO_CONT = "b7ce09d6bbc004e7175c643c7decb0b50d699bb0b9a848dd8546adf7f946e284bc0616e35607082149792f8bd6a7bed0"
+# Brotli con palabras del diccionario, transformadas, contextos y distancias directas
+BROTLI = ("G2MBoIyUq+VsQWVuo1SPPkZfXioyvyseaFFlB+zbXoB5kbw9iDjhdJvQdYxVmk9NhdYegGNENKc+KIwHgJar6htdy8/vCqZTv6zice9wvRmxhcLfZBV12"
+          "qWiEx7SxA2BYd7rRSYBFc8D6rGb+Xgr3DEWIBm5yaoVQz8+b59T6QgqpkhVTQE=")
+BROTLI_TEXTO = (
+    "The quick brown fox jumps over the lazy dog. Information about the development of the world, the Government of the United "
+    "States and the University of the North. Diccionario: tiempo, porque, siempre, mundo, pero. <div class=\"content\"><a "
+    "href=\"http://www.example.com/\">Home Page</a></div> THE HISTORY OF THE CHURCH, international, что это такое. ").encode()
+
+
+def prueba_lectura(sem):
+    """Lo que han enseñado los PDF reales: cifrado, contenidos rotos, Brotli, máscaras de imagen, CMYK y rellenos sin área."""
+    n = mal = 0
+    r = random.Random(sem)
+    ruta = os.path.join(TMP, "lectura.pdf")
+    cat = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 40 40]>>"]
+
+    def mira(nombre, datos, esp, holgura=1, aviso=False, exe=EXE):
+        """esp: color de toda la página, imagen entera o None si tiene que dar error."""
+        nonlocal n, mal
+        n += 1
+        open(ruta, "wb").write(datos)
+        rc, sal, img = dibuja(ruta, 40, exe, "lectura")
+        if (img is None) != (esp is None) or ('"aviso"' in sal) != aviso \
+                or (esp is not None and np.abs(img - np.array(esp)).max() > holgura):
+            mal += 1
+            print("MAL", nombre, rc, sal[-150:], None if img is None else img[20, 20])
+
+    def pagina(cont, *mas, rec=b"", **k):
+        return pdf_objetos(*cat, b"<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<<%s>>>>" % rec,
+                           cont if isinstance(cont, tuple) else (b"", cont), *mas, **k)
+
+    rojo, blanco = (255, 0, 0), (255, 255, 255)
+
+    def cifrado(que, xref):
+        enc = b"<</Filter/Standard/V 5/R 6/Length 256/P -4/StmF/S/StrF/S/CF<</S<</CFM/AESV3/Length 32>>>>%s>>" % b"".join(
+            b"/%s<%s>" % (k.encode(), que[k].encode()) for k in que)
+        return pagina(bytes.fromhex(CIFRADO_CONT), enc, trailer=b"/Encrypt 5 0 R", xref=xref)
+    mira("cifrado, dueño sin contraseña", cifrado(CIFRADO, True), rojo)
+    mira("cifrado, sin tabla de referencias", cifrado(CIFRADO, False), rojo)
+    mira("cifrado con las dos contraseñas", cifrado({**CIFRADO, "O": "00" * 48}, True), None)
+    mira("cifrado con las dos contraseñas, sin tabla", cifrado({**CIFRADO, "O": "00" * 48}, False), None)
+    # un contenido que no se descomprime no dibuja nada, y se dice; un trozo roto no se lleva a los demás
+    z = zlib.compress(b"1 0 0 rg 0 0 40 40 re f")
+    mira("contenido entero", pagina((b"/Filter/FlateDecode", z)), rojo)
+    mira("contenido roto", pagina((b"/Filter/FlateDecode", b"\xb1\x59" + z[2:])), blanco, aviso=True)
+    mira("un trozo roto de dos", pagina((b"/Filter/FlateDecode", b"\xb1\x59" + z[2:]), (b"", b"1 0 0 rg 0 0 40 40 re f")).replace(
+        b"/Contents 4 0 R", b"/Contents[4 0 R 5 0 R]"), rojo, aviso=True)
+    mira("formulario roto", pagina(b"1 0 0 rg 0 0 40 40 re f /F Do", (b"/Subtype/Form/BBox[0 0 9 9]/Filter/FlateDecode", b"nada")
+                                   , rec=b"/XObject<</F 5 0 R>>"), rojo, aviso=True)
+    # la /SMask de una imagen sustituye a la del estado gráfico (aquí, una que lo tapa todo)
+
+    def imagen(mas):
+        return pagina(b"/G gs 40 0 0 40 0 0 cm /I Do", (b"/Subtype/Image/Width 1/Height 1/ColorSpace/DeviceRGB/BitsPerComponent 8"
+                      + mas, b"\xff\0\0"), (b"/Subtype/Image/Width 1/Height 1/ColorSpace/DeviceGray/BitsPerComponent 8", b"\xff"),
+                      (b"/Subtype/Form/BBox[0 0 40 40]/Group<</S/Transparency/CS/DeviceGray>>", b"q Q"),
+                      rec=b"/XObject<</I 5 0 R>>/ExtGState<</G<</SMask<</S/Luminosity/G 7 0 R>>>>>>")
+    mira("imagen con su /SMask", imagen(b"/SMask 6 0 R"), rojo)
+    mira("imagen sin /SMask", imagen(b""), blanco)
+    # CMYK: los tonos medios, como los dibuja PDFium (la rejilla va de cuarto en cuarto)
+    for cmyk, rgb in ((".75 0 0 0", (1, 189, 242)), (".25 0 0 0", (185, 229, 250)), ("0 0 0 .75", (99, 99, 102))):
+        mira("CMYK " + cmyk, pagina(cmyk.encode() + b" k 0 0 40 40 re f"), rgb, 6)
+    # lo que no tiene área no se ve, también en los caminos larguísimos que se reparten entre hilos
+    mira("rellenos sin área", pagina(b"5 0 0 40 re f 0 9 40 0 re f 3 3 m 30 3 l f 2 2 30 0 re 8 8 0 9 re f*"), blanco)
+    mira("rellenos sin área, muchos", pagina(b"\n".join(b"%d %d 0 30 re" % (i % 40, i % 7) for i in range(60000)) + b" f"), blanco)
+    # Brotli, y estropeado contra el binario con comprobaciones
+    b = base64.b64decode(BROTLI)
+    lado = 40
+
+    def brotli(d, w, h):
+        return pagina(b"40 0 0 %.9f 0 0 cm /I Do" % (40 * h / w), (b"/Subtype/Image/Width %d/Height %d/ColorSpace/DeviceGray"
+                      b"/BitsPerComponent 8/Filter/BrotliDecode" % (w, h), d), rec=b"/XObject<</I 5 0 R>>")
+    t = BROTLI_TEXTO
+    k = len(t) // lado
+    esp = np.full((40, 40, 3), 255)
+    esp[40 - k:] = np.frombuffer(t[:k * lado], np.uint8).reshape(k, lado)[:, :, None]
+    mira("Brotli", brotli(b, lado, k), esp, 0)
+    mira("Brotli de contenido", pagina((b"/Filter/BrotliDecode", b"p\x01\x10" + b"1 0 0 rg 0 0 40 40 re f " + b"\x03")), rojo)
+    for i in range(150):
+        d = bytearray(b)
+        for _ in range(r.choice((0, 1, 1, 2, 5))):
+            d[r.randrange(len(d) if i % 2 else 25)] = r.randrange(256)
+        d = d[:r.choice((len(d), len(d), r.randrange(len(d))))]
+        open(ruta, "wb").write(brotli(bytes(d), lado, k))
+        n += 1
+        try:
+            rc = dibuja(ruta, 40, UB, "lectura", 25)[0]
+        except subprocess.TimeoutExpired:
+            rc = "cuelgue"
+        if rc not in (0, 1):
+            mal += 1
+            print("MAL Brotli estropeado", i, rc)
+            open(os.path.join(AQUI, "salida", f"cae_brotli_{sem}_{i}.pdf"), "wb").write(open(ruta, "rb").read())
+    return n, mal, 0
+
+
 def dentro(q, L, S, par):
     """Qué muestras (S x S por píxel, página de L x L) caen dentro del polígono q (en píxeles, con y hacia arriba)."""
     c = (np.arange(L * S) + 0.5) / S
@@ -1049,7 +1166,7 @@ if __name__ == "__main__":
             if os.path.exists(os.path.join(reales, r + ".pdf")):
                 CONFORMES += [sin_comprimir(open(os.path.join(reales, r + ".pdf"), "rb").read())] * 8
     lotes = range(base, base + (6 if que in ("funciones", "bucles", "roto", "jbig2") else 1))
-    with ThreadPoolExecutor(6) as ex:
+    with ThreadPoolExecutor(int(os.environ.get("HILOS", 6))) as ex:
         res = list(ex.map(f, lotes))
     n, mal, salt = map(sum, zip(*res))
     print(f"{que}: {n} pruebas, {mal} mal" + (f" ({salt} programas descartados por desbordar enteros o dividir por 0)" if salt else ""))
