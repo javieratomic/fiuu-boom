@@ -82,7 +82,7 @@ end-proc;
 
 // Los object streams que se estan abriendo. Abrir uno puede pedir un objeto (su /N, su /Length...) que este en otro; pero
 // no en el mismo, ni en una cadena que no se acaba
-dcl-c MAXABRE 6;
+dcl-c MAXABRE 32;
 dcl-s abStm   int(20) dim(MAXABRE);
 dcl-s abHay   int(10);
 

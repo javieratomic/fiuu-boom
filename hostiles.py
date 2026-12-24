@@ -3,7 +3,8 @@
 corpus  Los casos y el fuzzing de hostil.py de la arena, con el binario normal y con el de comprobaciones, y los limites de
         medir/estabilidad.py: 45 s y 24 GB. Cada PDF acaba en aguanta, cierre, cuelgue o memoria. Sin --semilla, el corpus
         de siempre; con ella, el de esa ronda (--n cambia cuantos ficheros de fuzzing).
-propios Lo mismo con otras bombas, hechas aqui: muchas pequenas, anidadas o apiladas.
+propios Lo mismo con otras bombas, hechas aqui: muchas pequenas, anidadas o apiladas. Y, como fuzzing, unos miles de PDF de
+        nada con ciclos, cuentas que no caben y numeros enormes en cada clave.
 mutar   PDF sanos (los de --de, ficheros o carpetas) con bytes, numeros o trozos cambiados, a lado 200 y con el binario de
         comprobaciones (--exe para otro). Tambien cambia por dentro los streams Flate y los vuelve a comprimir, para llegar
         a los operadores. Guarda los que fallan en salida/malos.
@@ -161,12 +162,288 @@ def propios(out):
     guarda("curvas_a_guiones", o)
 
 
+GRANDES = [b"1000000000000000", b"-1000000000000000", b"2147483648", b"-2147483649", b"4294967297", b"1099511627776",
+           b"0", b"-1", b"0.0000001", b"65536", b"1" + b"0" * 400]
+GLIFO_CFF = b"\x8b\x8b\x15\xf7\x5c\x06\xf7\x5c\x07\x0e"
+
+
+def cff(top=b"", glifo=GLIFO_CFF, locales=(), globales=(), privado=b""):
+    """Una fuente CFF de dos glifos; top, mas operadores para su DICT (con los numeros que se quiera)"""
+    def indice(xs):
+        if not xs:
+            return b"\0\0"
+        o, r = 1, b"\1"
+        for x in xs:
+            o += len(x)
+            r += bytes([o]) if o < 256 else b""
+        if o < 256:
+            return len(xs).to_bytes(2, "big") + b"\1" + r + b"".join(xs)
+        o, r = 1, (1).to_bytes(4, "big")
+        for x in xs:
+            o += len(x)
+            r += o.to_bytes(4, "big")
+        return len(xs).to_bytes(2, "big") + b"\4" + r + b"".join(xs)
+    ent = lambda v: b"\x1d" + v.to_bytes(4, "big", signed=True)
+    cab, nom, cad, glo = b"\1\0\4\1", indice([b"F"]), indice([]), indice(globales)
+    sub = indice(locales) if locales else b""
+    priv = privado + (ent(len(privado) + 6) + b"\x13" if locales else b"")
+    chs = indice([b"\x0e", glifo])
+    largo = len(indice([b"\0" * (len(top) + 17 + 6)]))
+    base = len(cab + nom) + largo + len(cad + glo)
+    dic = ent(base) + b"\x0f" + ent(base + 3) + b"\x11" + ent(len(priv)) + ent(base + 3 + len(chs)) + b"\x12" + top
+    dic += b"\x8b\x0c\x03" * ((len(top) + 23 - len(dic)) // 3)
+    dic += b"\x8b" * (len(top) + 23 - len(dic))
+    return cab + nom + indice([dic]) + cad + glo + b"\0\0\x22" + chs + priv + sub
+
+
+def pequenos():
+    """Muchos PDF de nada: cosas que se contienen a si mismas, cuentas que pasan de cualquier sitio fijo y numeros enormes.
+    Pares (nombre, objetos)"""
+    import hostil as h
+    fj, sale = h.flujo, []
+
+    def pon(nombre, cont, rec=b"", pag=b"", **otros):
+        o = h.pagina_simple(cont, rec, pag)
+        o.update({int(k[1:]): v for k, v in otros.items()})
+        sale.append((nombre, o))
+    todo = b"0 0 500 500 re f "
+    imagen = b"q 500 0 0 500 0 0 cm /I Do Q "
+    xi = b"/XObject << /I 5 0 R >>"
+    im = b"/Type /XObject /Subtype /Image /Width 8 /Height 8 "
+    fn2 = b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0] /C1 [1 1 1] /N 1 >>"
+    form = b"/Type /XObject /Subtype /Form /BBox [0 0 500 500] "
+    # --- espacios de color
+    for i, (e, mas) in enumerate((
+            (b"[6 0 R]", {}), (b"[[[6 0 R]]]", {}), (b"[/Indexed 6 0 R 255 <00>]", {}), (b"[/Pattern 6 0 R]", {}),
+            (b"[/Separation /A 6 0 R 7 0 R]", {}), (b"[/DeviceN [/A /B] 6 0 R 7 0 R]", {}), (b"[/ICCBased 6 0 R]", {}),
+            (b"[/ICCBased 5 0 R]", {}), (b"[/Lab 6 0 R]", {}), (b"[/CalRGB 6 0 R]", {}), (b"/CS", {}), (b"[/CS]", {}),
+            (b"[" * 200000 + b"/DeviceRGB" + b"]" * 200000, {}), (b"[" * 200000, {}), (b"6 0 R", {}), (b"7 0 R", {"o7": b"6 0 R"}),
+            (b"[/Indexed [/Indexed 6 0 R 255 <00>] 255 <00>]", {}),
+            *((b"[/DeviceN [" + b"/A " * n + b"] /DeviceRGB 7 0 R]", {}) for n in (32, 33, 60, 5000)),
+            *((b"[/DeviceN [" + b"/A " * n + b"] /DeviceRGB << /FunctionType 4 /Length 9 >> stream\n{ pop 0 0 }\nendstream", {})
+              for n in (2, 32, 33)))):
+        mas = {"o7": fn2, **mas, "o6": e}
+        pon(f"espacio{i}_imagen", imagen, xi, o5=fj(b"\x80" * 6000, im + b"/BitsPerComponent 8 /ColorSpace 6 0 R "), **mas)
+        pon(f"espacio{i}_color", b"/CS cs /CS CS " + b".5 " * 40 + b"sc 1 0 0 SC " + todo + b"1 0 0 0 scn 0 0 m 9 9 l S",
+            b"/ColorSpace << /CS 6 0 R >>", o5=b"0", **mas)
+        pon(f"espacio{i}_sombra", b"/S sh /P cs /Q scn " + todo, b"/Shading << /S 5 0 R >> /ColorSpace << /P [/Pattern 6 0 R] >> "
+            b"/Pattern << /Q << /PatternType 2 /Shading 5 0 R >> >>",
+            o5=b"<< /ShadingType 2 /ColorSpace 6 0 R /Background [1 1 1] /Coords [0 0 500 0] /Function 7 0 R >>", **mas)
+        pon(f"espacio{i}_grupo", b"/G gs " + todo + b"/F Do", b"/ExtGState << /G << /SMask << /S /Luminosity /BC [1 0 0] /G 5 0 R >> >> >> "
+            b"/XObject << /F 5 0 R >>", o5=fj(todo, form + b"/Group << /S /Transparency /CS 6 0 R /I true >> "), **mas)
+    # --- funciones, en cada sitio donde se usan
+    ps = lambda t, d=b"[0 1]", r=b"[0 1 0 1 0 1]": fj(t, b"/FunctionType 4 /Domain " + d + b" /Range " + r + b" ")
+    ramas = lambda n: b"{ " + b"dup .5 gt { .01 sub " * n + b"} { .01 add } ifelse " * n + b"dup dup }"
+    f2 = lambda n: b"<< /FunctionType 2 /Domain [0 1] /C0 [" + b"0 " * n + b"] /C1 [" + b"1 " * n + b"] /N 1 >>"
+    f3 = b"<< /FunctionType 3 /Domain [0 1] /Bounds [%s] /Encode [%s] /Functions [%s] >>"
+    f0 = lambda n, sal, mas=b"": fj(b"\x55" * 5000, b"/FunctionType 0 /Domain [" + b"0 1 " * n + b"] /Range [" + b"0 1 " * sal
+                                    + b"] /Size [" + b"2 " * n + b"] /BitsPerSample 8 " + mas)
+    fs = [b"7 0 R", b"[7 0 R]", b"[" + b"[7 0 R] " * 3 + b"]", f3 % (b"", b"0 1", b"7 0 R"), f3 % (b".5", b"0 1 0 1", b"7 0 R 7 0 R"),
+          f3 % (b".01 " * 61, b"0 1 " * 62, fn2 * 62), f3 % (b".01 " * 62, b"0 1 " * 63, fn2 * 63), f3 % (b".01 " * 200, b"0 1 " * 201, fn2),
+          f3 % (b".5", b"0 1 0 1", f2(1) + f2(32)), f3 % (b".5", b"0 1 0 1", f2(32) + f2(33)),
+          *(b"[" + f2(1) * a + f2(b) + b"]" for a, b in ((31, 32), (32, 1), (40, 1), (0, 33), (31, 1), (1, 40), (31, 500))),
+          *(f2(n) for n in (0, 1, 2, 3, 31, 32, 33, 500)), b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0] /C1 [1] /N -9 >>",
+          *(f0(n, m) for n, m in ((1, 3), (1, 32), (1, 33), (1, 100), (6, 3), (7, 3), (32, 3), (33, 3), (2, 32))),
+          b"[" + f0(1, 32) + b"]",
+          *(ps(ramas(n)) for n in (1, 20, 64, 199, 200, 500)), ps(b"{ " + b"{ " * 100000), ps(b"{ " + b"1 " * 98 + b"}"),
+          ps(b"{ " + b"dup " * 200 + b"}"), ps(b"{ 1e15 cvi 1000000000000 1000000000000 roll }"), ps(b"{ 0 div dup dup }"),
+          ps(b"{ 0 div cvi dup 5 bitshift exch 99999999999 bitshift 0 }"), ps(b"{ 1e30 mul dup mul dup mul dup cvi exch dup }"),
+          ps(b"{ -1 ln dup dup }"), ps(b"{ 0 0 atan copy }"), ps(b"{ 0 div index }"), ps(b"{ 0 div 0 roll }"),
+          ps(b"{ dup dup }", r=b"[" + b"0 1 " * 32 + b"]"), ps(b"{ " + b"dup " * 32 + b"}", r=b"[" + b"0 1 " * 33 + b"]"),
+          ps(b"{ " + b"dup " * 99 + b"}", r=b"[" + b"0 1 " * 100 + b"]")]
+    for i, f in enumerate(fs):
+        f = f if f.endswith(b"stream") else f
+        d2 = f.replace(b"/Domain [0 1]", b"/Domain [0 1 0 1]")
+        pon(f"funcion{i}_ejes", b"/S sh /T sh", b"/Shading << /S 5 0 R /T 6 0 R >>", o7=f,
+            o5=b"<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 500 0] /Function 7 0 R >>",
+            o6=b"<< /ShadingType 3 /ColorSpace /DeviceRGB /Coords [9 9 0 99 99 500] /Extend [true true] /Function 7 0 R >>")
+        pon(f"funcion{i}_plano", b"/S sh", b"/Shading << /S << /ShadingType 1 /Domain [0 1 0 1] /Matrix [500 0 0 500 0 0] "
+            b"/ColorSpace /DeviceRGB /Function 7 0 R >> >>", o7=d2.replace(b"{ ", b"{ pop ", 1))
+        pon(f"funcion{i}_tinta", b"/C cs .3 scn " + todo + imagen, xi + b" /ColorSpace << /C 6 0 R >>", o7=f,
+            o6=b"[/Separation /A /DeviceRGB 7 0 R]", o5=fj(b"\x80" * 64, im + b"/BitsPerComponent 8 /ColorSpace 6 0 R "))
+        pon(f"funcion{i}_transfer", b"/G gs " + todo, b"/ExtGState << /G << /SMask << /S /Luminosity /TR 7 0 R /G 5 0 R >> >> >>", o7=f,
+            o5=fj(b".5 g " + todo, form + b"/Group << /S /Transparency /CS /DeviceGray >> "))
+        pon(f"funcion{i}_malla", b"/S sh", b"/Shading << /S 5 0 R >>", o7=f, o5=fj(bytes(range(256)) * 9, b"/ShadingType 4 "
+            b"/ColorSpace /DeviceRGB /BitsPerCoordinate 16 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 500 0 500 0 1] /Function 7 0 R "))
+    # --- cosas que se contienen a si mismas
+    grupo = b"/Group << /S /Transparency /I true >> "
+    yo = b"/Resources << /XObject << /I 5 0 R >> /Pattern << /P 6 0 R >> /ExtGState << /G 7 0 R >> /Font << /F 8 0 R >> >> "
+    rec = yo[11:-4]
+    dentro = [b"/I Do ", b"/Pattern cs /P scn " + todo, b"/G gs " + todo, b"BT /F 90 Tf 9 9 Td (AAA) Tj ET ",
+              b"/Pattern cs /P scn BT /F 90 Tf (A) Tj ET ", b"/Pattern CS /P SCN 0 0 m 99 99 l S ",
+              b"/Pattern cs /P scn 99 0 0 99 0 0 cm BI /W 8 /H 8 /IM true ID 12345678 EI "]
+    for i, a in enumerate(dentro):
+        for j, b in enumerate(dentro):
+            pon(f"yo{i}_{j}", a + b, rec, o5=fj(a + b, form + yo + grupo * (j % 2)),
+                o6=fj(b + a, b"/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 90 90] /XStep 80 /YStep 90 " + yo),
+                o7=b"<< /SMask << /S /Luminosity /G 5 0 R >> /Font [8 0 R 9] >>",
+                o8=b"<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1 1] /FontMatrix [1 0 0 1 0 0] /FirstChar 65 /LastChar 65 /Widths [1] "
+                   b"/Encoding << /Differences [65 /A] >> /CharProcs << /A 9 0 R >> " + yo + b">>",
+                o9=fj(b"1 0 d0 " + a.replace(b"500 500", b"1 1") + b))
+    for i, (r5, r6) in enumerate((
+            (b"/SMask 5 0 R", b"0"), (b"/Mask 5 0 R", b"0"), (b"/SMask 6 0 R", fj(b"\x80" * 64, im + b"/BitsPerComponent 8 "
+             b"/ColorSpace /DeviceGray /SMask 5 0 R ")), (b"/Filter 6 0 R", b"[6 0 R 6 0 R]"), (b"/Filter [/JBIG2Decode] /DecodeParms "
+             b"[<< /JBIG2Globals 5 0 R >>]", b"0"), (b"/OC 6 0 R", b"<< /Type /OCMD /OCGs 6 0 R >>"), (b"/OC 6 0 R", b"<< /Type /OCMD "
+             b"/OCGs [6 0 R 6 0 R] >>"), (b"/OC 6 0 R", b"<< /Type /OCMD /VE [/Not 6 0 R] >>"), (b"/OC << /Type /OCMD /VE 6 0 R >>",
+             b"[/Not 6 0 R]"), (b"/Decode 6 0 R", b"[6 0 R 6 0 R]"), (b"/Width 6 0 R", b"6 0 R"), (b"/Matte 6 0 R", b"[6 0 R]"))):
+        pon(f"imagen{i}_ciclo", imagen, xi, o5=fj(b"\x80" * 192, im + b"/BitsPerComponent 8 /ColorSpace /DeviceRGB " + r5 + b" "), o6=r6)
+    texto = b"BT /F 40 Tf 20 200 Td (ABAB) Tj <00010002> Tj ET"
+    cero = b"<< /Type /Font /Subtype /Type0 /BaseFont /A /Encoding %s /DescendantFonts [%s] /ToUnicode 5 0 R >>"
+    cid = b"<< /Type /Font /Subtype /CIDFontType2 /BaseFont /A /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> %s >>"
+    cmap = b"begincmap 1 begincodespacerange <0000> <ffff> endcodespacerange %s endcmap"
+    for i, (f5, f6) in enumerate((
+            (cero % (b"/Identity-H", b"5 0 R"), b"0"), (cero % (b"6 0 R", cid % b""), fj(cmap % b"", b"/Type /CMap /UseCMap 6 0 R ")),
+            (cero % (b"6 0 R", cid % b"/W 6 0 R /DW2 6 0 R /W2 6 0 R /CIDToGIDMap 6 0 R"), b"[6 0 R 6 0 R 6 0 R]"),
+            (b"<< /Type /Font /Subtype /Type1 /BaseFont /A /Encoding 6 0 R /Widths 6 0 R /FirstChar 0 /LastChar 255 >>", b"[6 0 R]"),
+            (b"<< /Type /Font /Subtype /TrueType /BaseFont /A /Encoding << /BaseEncoding 6 0 R /Differences 6 0 R >> >>", b"[0 /A 6 0 R]"))):
+        pon(f"fuente{i}_ciclo", texto, b"/Font << /F 5 0 R >>", o5=f5, o6=f6)
+    # --- fuentes con subrutinas que se llaman, y numeros imposibles en el DICT
+    real = lambda t: b"\x1e" + bytes.fromhex((t + "f" * (2 - len(t) % 2)))
+    ops = {17: b"\x11", 15: b"\x0f", 16: b"\x10", 18: b"\x12", 1236: b"\x0c\x24", 1237: b"\x0c\x25", 1207: b"\x0c\x07"}
+    cffs = [cff(), cff(glifo=b"\x20\x0a", locales=[b"\x20\x0a"]), cff(glifo=b"\x20\x1d", globales=[b"\x20\x1d"]),
+            cff(glifo=b"\x20\x0a", locales=[b"\x20\x1d"], globales=[b"\x20\x0a\x20\x0a"]),
+            cff(glifo=b"\x8b" * 300 + b"\x08\x0e"), cff(glifo=(b"\xff\x7f\xff\xff\xff" * 48 + b"\x08") * 50 + b"\x0e"),
+            cff(glifo=b"\x8b\x8b\xcc\xcc\x0e"), cff(glifo=b"\x8b" * 40 + b"\x12" + b"\x8b" * 40 + b"\x13")]
+    cffs += [cff(top=real(t) * v + op) for op in ops.values() for v in (1, 2, 6) for t in ("1b300", "e1b300", "1c300", "9" * 400, "")]
+    cffs += [cff(privado=real(t) + op) for op in (b"\x13", b"\x14", b"\x15") for t in ("1b300", "e1b300")]
+    for i, c in enumerate(cffs):
+        pon(f"cff{i}", texto, b"/Font << /F 5 0 R >>", o5=b"<< /Type /Font /Subtype /Type1 /BaseFont /A /FirstChar 65 /LastChar 66 "
+            b"/Widths [500 500] /FontDescriptor << /Type /FontDescriptor /FontName /A /Flags 4 /FontFile3 6 0 R >> >>",
+            o6=fj(c, b"/Subtype /Type1C "))
+    # --- numeros enormes en las claves
+    claves = [(n, im + e, d) for n, e, d in (
+        ("ancho", b"/Width @ /BitsPerComponent 8 /ColorSpace /DeviceRGB ", b""), ("alto", b"/Height @ /BitsPerComponent 8 /ColorSpace /DeviceRGB ", b""),
+        ("bits", b"/BitsPerComponent @ /ColorSpace /DeviceRGB ", b""), ("mascara_bits", b"/BitsPerComponent 8 /ColorSpace /DeviceRGB "
+         b"/SMask 7 0 R ", b"/BitsPerComponent @ /ColorSpace /DeviceGray "), ("decode", b"/BitsPerComponent 8 /ColorSpace /DeviceRGB "
+         b"/Decode [@ @ 0 @ 1 @] ", b""), ("decode_gris", b"/BitsPerComponent 1 /ColorSpace /DeviceGray /Decode [@ 0] ", b""),
+        ("clave", b"/BitsPerComponent 8 /ColorSpace /DeviceRGB /Mask [@ @ 0 1 0 @] ", b""),
+        ("matte", b"/BitsPerComponent 8 /ColorSpace /DeviceRGB /SMask 7 0 R ", b"/BitsPerComponent 8 /ColorSpace /DeviceGray /Matte [@ @ 1] "),
+        ("indice", b"/BitsPerComponent 8 /ColorSpace [/Indexed /DeviceRGB @ <00112233>] ", b""),
+        ("icc", b"/BitsPerComponent 8 /ColorSpace [/ICCBased << /N @ >>] ", b""),
+        ("lab", b"/BitsPerComponent 8 /ColorSpace [/Lab << /WhitePoint [@ 1 @] /Range [@ @ -100 @] >>] ", b""),
+        ("calrgb", b"/BitsPerComponent 8 /ColorSpace [/CalRGB << /WhitePoint [@ 1 @] /Gamma [@ @ 1] /Matrix [@ 0 0 0 @ 0 0 1 @] >>] ", b""),
+        ("predictor", b"/BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /FlateDecode /DecodeParms << /Predictor @ /Columns 8 >> ", b""),
+        ("columnas", b"/BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /FlateDecode /DecodeParms << /Predictor 15 /Columns @ >> ", b""),
+        ("colores", b"/BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /FlateDecode /DecodeParms << /Predictor 2 /Colors @ >> ", b""),
+        ("predictor_bits", b"/BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /FlateDecode /DecodeParms << /Predictor 12 /BitsPerComponent @ >> ", b""),
+        ("lzw", b"/BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /LZWDecode /DecodeParms << /EarlyChange @ >> ", b""),
+        ("fax", b"/BitsPerComponent 1 /ColorSpace /DeviceGray /Filter /CCITTFaxDecode /DecodeParms << /K @ /Columns @ /Rows @ >> ", b""),
+        ("fax_k", b"/BitsPerComponent 1 /ColorSpace /DeviceGray /Filter /CCITTFaxDecode /DecodeParms << /K @ /Columns 8 >> ", b""),
+        ("dct", b"/BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /DCTDecode /DecodeParms << /ColorTransform @ >> ", b""),
+        ("alfa", b"/BitsPerComponent 8 /ColorSpace /DeviceRGB /SMaskInData @ ", b""))]
+    for n, e, d in claves:
+        for k, v in enumerate(GRANDES):
+            datos = b"\x35\x92\x01" * 700
+            pon(f"num_{n}{k}", imagen, xi, o5=fj(zlib.compress(datos) if b"Flate" in e else datos, e.replace(b"@", v)),
+                o7=fj(datos, im + (d or b"/BitsPerComponent 8 /ColorSpace /DeviceGray ").replace(b"@", v)))
+    sombras = [b"/ShadingType @ /Coords [0 0 500 500] /Function 7 0 R", b"/ShadingType 2 /Coords [0 0 @ @] /Function 7 0 R",
+               b"/ShadingType 2 /Coords [@ 0 0 @] /Domain [@ 1] /Extend [true true] /Function 7 0 R",
+               b"/ShadingType 3 /Coords [0 0 @ @ 0 9] /Extend [true true] /Function 7 0 R",
+               b"/ShadingType 3 /Coords [0 0 9 0 0 @] /Domain [0 @] /BBox [@ 0 0 @] /Function 7 0 R",
+               b"/ShadingType 1 /Domain [0 @ @ 1] /Matrix [@ 0 0 1 0 @] /Function 8 0 R",
+               b"/ShadingType 1 /Domain [0 1 0 1] /Matrix [@ 0 0 @ @ 0] /Function 8 0 R"]
+    for i, e in enumerate(sombras):
+        for k, v in enumerate(GRANDES):
+            pon(f"num_sombra{i}_{k}", b"/S sh /Pattern cs /P scn " + todo, b"/Shading << /S 5 0 R >> /Pattern << /P << /PatternType 2 "
+                b"/Shading 5 0 R /Matrix [%s 0 0 1 0 %s] >> >>" % (v, v), o5=b"<< /ColorSpace /DeviceRGB " + e.replace(b"@", v) + b" >>", o7=fn2,
+                o8=ps(b"{ 3 mul cvi 2 mod exch 7 mul cvi exch dup }", b"[0 1 0 1]"))
+    for t in (4, 5, 6, 7):
+        for c, e in enumerate((b"/BitsPerCoordinate @", b"/BitsPerComponent @", b"/BitsPerFlag @", b"/VerticesPerRow @", b"/Decode [@ 1 0 @ 0 1 0 1 0 1]",
+                               b"/Decode [0 @ 0 @ @ @ 0 @ 0 1]", b"/Decode [0 500 0 500 @ @] /Function 7 0 R", b"")):
+            for k, v in enumerate(GRANDES if e else (b"0",)):
+                for n in (70, 40000):
+                    pon(f"num_malla{t}_{c}_{k}_{n}", b"/S sh", b"/Shading << /S 5 0 R >>", o7=fn2, o5=fj((bytes(range(251)) * 200)[:n],
+                        e.replace(b"@", v) + b" /ShadingType %d /ColorSpace /DeviceRGB /BitsPerCoordinate 16 /BitsPerComponent 8 /BitsPerFlag 8 "
+                        b"/VerticesPerRow 9 /Decode [0 500 0 500 0 1 0 1 0 1] " % t))
+    # --- y en el contenido: matrices que llegan a infinito o a cero, puntos sin sitio
+    cosas = [todo, b"0 0 m 100 100 200 @ 300 50 c 9 w S ", b"[3 @] 1 d 0 0 m 99 99 l 9 w S [] 0 d ", b"@ w 0 0 m 50 50 l @ J @ j @ M S ",
+             b"@ @ m 5 5 l 9 @ l f ", b"0 0 @ @ re W n " + todo, b"@ 0 0 @ 0 0 cm " + todo, b"0 @ m @ 0 l 3 w 1 J 1 j S ",
+             b"BT /F @ Tf @ Tc @ Tw @ Tz @ Ts (Hola) Tj @ TL T* (a) ' ET ", b"BT /F 20 Tf 1 0 0 1 @ @ Tm (Hola) Tj [(a) @ (b)] TJ ET ",
+             b"BT 1 Tr /F 9 Tf @ 0 0 @ 0 0 Tm (Hola) Tj ET ", b"q @ 0 0 @ 0 0 cm /I Do Q ", b"q 9 @ @ 9 0 0 cm /M Do Q ", b"q 1 0 0 1 @ @ cm /X Do Q ",
+             b"q @ 0 0 @ 0 0 cm /X Do Q ", b"/Pattern cs /P scn " + todo, b"1 0 0 1 @ @ cm /Pattern cs /P scn " + todo, b"/S sh ",
+             b"@ @ @ rg @ @ @ @ K " + todo, b"0 0 m 9 9 l 50 @ l h B ", b"1 J @ w 9 9 m 9 9 l S ", b"0 0 9 9 re 0 0 @ 1 re f* ",
+             b"99 0 0 99 0 0 cm BI /W @ /H @ /BPC @ /CS /G ID 123 EI "]
+    rec = (b"/Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> /XObject << /I 5 0 R /M 6 0 R /X 7 0 R >> /Pattern << /P 8 0 R >> "
+           b"/Shading << /S << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 500 500] /Function 9 0 R >> >>")
+    base = dict(o5=fj(b"\x80\x20\x55" * 64, im + b"/BitsPerComponent 8 /ColorSpace /DeviceRGB "), o6=fj(b"\x55" * 8, im + b"/ImageMask true "),
+                o7=fj(todo, form + grupo), o8=fj(b"0 0 5 5 re f", b"/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 9 9] /XStep 9 /YStep 9 "
+                      b"/Resources << >> "), o9=fn2)
+    sube = [b"", b"1000000000000000 0 0 1000000000000000 0 0 cm " * 25, b"1 0 0 1 1000000000000000 1000000000000000 cm "
+            b"1000000000000000 0 0 1000000000000000 0 0 cm " * 24, b".000000001 0 0 .000000001 0 0 cm " * 40,
+            b"1000000000000000 0 0 .000000000000001 0 0 cm " * 21]
+    for i, c in enumerate(cosas):
+        mil = 1500 if i < 8 or i > 17 else 150
+        for k, v in enumerate(GRANDES[:-1]):
+            pon(f"cont{i}_{k}", c.replace(b"@", v), rec, **base)
+            pon(f"cont{i}_{k}_mil", (b"q " + c.replace(b"@", v) + b"Q ") * mil, rec, **base)
+        for k, s in enumerate(sube):
+            pon(f"cont{i}_matriz{k}", s + c.replace(b"@", b"3"), rec, **base)
+            pon(f"cont{i}_matriz{k}_mil", s + (b"q " + c.replace(b"@", b"3") + b"Q ") * mil, rec, **base)
+    for k, v in enumerate(GRANDES):
+        for i, p in enumerate((b"/MediaBox [0 0 @ 500]", b"/MediaBox [@ 0 500 @]", b"/Rotate @", b"/UserUnit @", b"/CropBox [@ @ 9 9]")):
+            pon(f"num_pagina{i}_{k}", todo + cosas[1].replace(b"@", v), rec, p.replace(b"@", v) + b" ", **base)
+        for i, m in enumerate((b"/Matrix [@ 0 0 @ 0 0]", b"/BBox [0 0 @ @]", b"/BBox [@ @ 0 0]", b"/Matrix [1 0 0 1 @ @]")):
+            pon(f"num_form{i}_{k}", b"/I Do /I Do /G gs /I Do", xi + b" /ExtGState << /G << /SMask << /S /Alpha /G 5 0 R >> >> >>",
+                o5=fj(todo, m.replace(b"@", v) + b" " + form + grupo))
+        for i, m in enumerate((b"/XStep @", b"/YStep @ /XStep @", b"/BBox [0 0 @ @]", b"/Matrix [@ 0 0 @ 0 0]", b"/Matrix [1 0 0 1 @ @]",
+                               b"/PaintType @", b"/PatternType @")):
+            pon(f"num_patron{i}_{k}", b"/Pattern cs /P scn " + todo, b"/Pattern << /P 5 0 R >>", o5=fj(b"1 0 0 rg 0 0 5 5 re f", m.replace(b"@", v)
+                + b" /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 9 9] /XStep 9 /YStep 9 /Resources << >> "))
+        for i, m in enumerate((b"/FirstChar @ /Widths [@ 5 @]", b"/FirstChar 60 /Widths [@ @ @ @ @ @ @ @ @]", b"/Encoding << /Differences [@ /A /B] >>",
+                               b"/FontDescriptor << /MissingWidth @ /Flags @ /ItalicAngle @ /StemV @ >>")):
+            pon(f"num_fuente{i}_{k}", texto, b"/Font << /F 5 0 R >>", o5=b"<< /Type /Font /Subtype /TrueType /BaseFont /Arial "
+                + m.replace(b"@", v) + b" >>")
+        for i, m in enumerate((b"/DW @", b"/W [@ [@ 5] 1 @ @]", b"/W [0 65535 @ @ @ @]", b"/DW2 [@ @] /W2 [@ @ @ @ @ 1 [@ @ @]]")):
+            for j, enc in enumerate((b"/Identity-V", b"6 0 R")):
+                pon(f"num_cid{i}_{j}_{k}", texto, b"/Font << /F 5 0 R >>", o5=cero % (enc, cid % m.replace(b"@", v)),
+                    o6=fj(cmap % (b"2 begincidrange <0000> <ffff> %s <0001> <0002> %s endcidrange" % (v, v)), b"/WMode 1 "))
+        for i, m in enumerate((b"/LW @ /LC @ /LJ @ /ML @", b"/D [[@ @] @]", b"/ca @ /CA @", b"/Font [5 0 R @]")):
+            pon(f"num_gs{i}_{k}", b"/G gs 0 0 m 9 99 l 200 200 l S " * 3000 + todo, b"/ExtGState << /G << %s >> >>" % m.replace(b"@", v), o5=b"0")
+        pon(f"num_cifrado_{k}", todo)
+        sale[-1] = (sale[-1][0], sale[-1][1], b"/ID [<00> <00>] /Encrypt << /Filter /Standard /V %s /R %s /Length %s /P %s /O <%s> /U <%s> >> "
+                    % (v, v, v, v, b"00" * 32, b"00" * 32))
+    return [(s + (b"",))[:3] for s in sale]
+
+
+def objstm_encadenados(n, propio=False):
+    """n object streams: el /N de cada uno esta guardado en el siguiente (o en el primero, al final)"""
+    out, filas = bytearray(b"%PDF-1.5\n"), {}
+    for i in range(n):
+        dentro = [(1000 + i, b"5")] + ([(1, b"<< /Type /Catalog /Pages 2 0 R >>"), (2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
+                                        (3, b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] >>")] if i == 0 else [])
+        cab = cuerpo = b""
+        for k, (num, o) in enumerate(dentro):
+            cab += b"%d %d " % (num, len(cuerpo))
+            cuerpo += o + b" "
+            filas[num] = (2, 10000 + i, k)
+        filas[10000 + i] = (1, len(out), 0)
+        sig = b"%d 0 R" % (1000 + (i + 1) % n) if i < n - 1 or propio else b"1"
+        out += b"%d 0 obj\n<< /Type /ObjStm /N %s /First %d /Length %d >>\nstream\n%s\nendstream\nendobj\n" % (
+            10000 + i, sig, len(cab), len(cab + cuerpo), cab + cuerpo)
+    x = len(out)
+    filas[9999] = (1, x, 0)
+    tabla = b"".join(bytes([t]) + a.to_bytes(4, "big") + bytes([b]) for _, (t, a, b) in sorted(filas.items()))
+    idx = b" ".join(b"%d 1" % k for k in sorted(filas))
+    out += b"9999 0 obj\n<< /Type /XRef /Size 99999 /Root 1 0 R /W [1 4 1] /Index [%s] /Length %d >>\nstream\n%s\nendstream\nendobj\n" % (
+        idx, len(tabla), tabla)
+    return bytes(out + b"startxref\n%d\n%%%%EOF" % x)
+
+
 def corpus(a):
     out = os.path.join(AQUI, "salida", "propios" if a.orden == "propios" else
                        "hostil" + ("" if a.semilla is None else str(a.semilla)))
     if a.orden == "propios":
         propios(out)
-        os.makedirs(os.path.join(out, "fuzz"), exist_ok=True)
+        shutil.rmtree(os.path.join(out, "fuzz"), ignore_errors=True)
+        os.makedirs(os.path.join(out, "fuzz"))
+        import hostil as h
+        for nombre, o, extra in pequenos():
+            with open(os.path.join(out, "fuzz", nombre + ".pdf"), "wb") as f:
+                f.write(h.ensamblar(o, 1, extra))
+        for n in (1, 2, 5, 40, 3000):
+            for propio in (False, True):
+                with open(os.path.join(out, "fuzz", f"objstm{n}_{propio}.pdf"), "wb") as f:
+                    f.write(objstm_encadenados(n, propio))
     else:                                               # siempre de nuevo: el corpus de la arena crece
         shutil.rmtree(out, ignore_errors=True)
         subprocess.run([sys.executable, os.path.join(ARENA, "hostil.py"), "todos", "--out", out, "--n", str(a.n)]
@@ -215,6 +492,11 @@ def toca(m, r, veces=None):
             m[i] ^= 1 << r.randrange(8)
         elif modo < 0.4:
             m[i] = r.randrange(256)
+        elif modo < 0.47:                                  # una referencia, a otro objeto: salen ciclos y cosas de otro tipo
+            g = re.compile(rb"(?<!\d)(\d{1,6}) 0 R").search(m, i, i + 4000)
+            otros = re.compile(rb"(?<!\d)(\d{1,6}) 0 (?:R|obj)").search(m, r.randrange(len(m)))
+            if g and otros:
+                m[g.start(1):g.end(1)] = otros.group(1).rjust(len(g.group(1)), b"0")
         elif modo < 0.75:                                  # un numero cercano por otro extremo o parecido
             g = re.compile(rb"-?\d+(?:\.\d+)?").search(m, i, i + 4000)
             if g:

@@ -37,6 +37,9 @@ dcl-proc enLista;                // esta ese objeto en la lista?
   return enR(k);
 end-proc;
 
+dcl-c MAXOC 20000;               // grupos y expresiones que se miran, como mucho, para decidir si algo se ve
+dcl-s ocMirados int(10);
+
 dcl-proc seVe;
   dcl-pi *n ind;
     oc   int(20) value;
@@ -49,7 +52,11 @@ dcl-proc seVe;
   dcl-s i     int(10);
   dcl-s alguna ind inz(*off);
   dcl-s todas ind inz(*on);
-  if oc < 0 or prof > 20;
+  if prof = 0;
+    ocMirados = 0;
+  endif;
+  ocMirados += 1;
+  if oc < 0 or prof > 20 or ocMirados > MAXOC;     // con ciclos, se llega a lo mismo por muchisimos caminos
     return *on;
   endif;
   if esLista(oc);                // expresion /VE

@@ -187,7 +187,7 @@ dcl-proc fRachas;
   enddo;
 end-proc;
 
-dcl-proc fLzw;
+dcl-proc fLzw aparte;                   // con sus tablas en la pila, que quien la llama puede volver a entrar
   dcl-pi *n;
     e      pointer value;
     n      int(20) value;

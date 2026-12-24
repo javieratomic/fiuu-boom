@@ -514,7 +514,7 @@ dcl-proc rehace;
   dcl-s q    int(20);
   dcl-s fin  int(20);
   dcl-s nStm int(10) inz(0);
-  dcl-s stm  int(20) dim(20000);
+  dcl-s stm  int(20) dim(20000) static;
   rehecho = *on;
   if not vaciaTablas();
     falla('no hay memoria');
