@@ -304,6 +304,7 @@ dcl-proc curvaPuntos;
   dcl-s dy float(8);
   dcl-s t  float(8);
   dcl-s s  float(8);
+  dcl-s z  float(8);
   dcl-s n  int(10);
   dcl-s i  int(10);
   // cuanto se separa de una recta, en pixeles, da cuantos trozos hacen falta
@@ -317,11 +318,16 @@ dcl-proc curvaPuntos;
       n = 1;
     endif;
   endif;
+  // Una cuerda se queda del lado de dentro de la curva, y todas del mismo: el dibujo encogeria. Con los puntos de en medio
+  // algo mas afuera (un doceavo de la segunda derivada por el cuadrado del paso), lo que falta es lo que sobra.
+  z = 0.5 / n / n;
   for i = 1 to n - 1;
     t = i / n;
     s = 1 - t;
-    c(i * 2 - 1) = s * s * s * x0 + 3 * s * s * t * x1 + 3 * s * t * t * x2 + t * t * t * x3;
-    c(i * 2) = s * s * s * y0 + 3 * s * s * t * y1 + 3 * s * t * t * y2 + t * t * t * y3;
+    c(i * 2 - 1) = s * s * s * x0 + 3 * s * s * t * x1 + 3 * s * t * t * x2 + t * t * t * x3
+                   - z * (s * (x0 - 2 * x1 + x2) + t * (x1 - 2 * x2 + x3));
+    c(i * 2) = s * s * s * y0 + 3 * s * s * t * y1 + 3 * s * t * t * y2 + t * t * t * y3
+               - z * (s * (y0 - 2 * y1 + y2) + t * (y1 - 2 * y2 + y3));
   endfor;
   c(n * 2 - 1) = x3;
   c(n * 2) = y3;
