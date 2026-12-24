@@ -94,7 +94,8 @@ dcl-proc nodo;               // nodo canonico; 0 si no hay sitio
   if o = N_ADD and ndOp(a) = N_CTE and ndOp(b) = N_CTE;
     return nodo(N_CTE : 0 : 0 : 0 : ndV(a) + ndV(b));
   elseif o = N_SUB and ndOp(b) = N_CTE;
-    return nodo(N_ADD : a : nodo(N_CTE : 0 : 0 : 0 : -ndV(b)) : 0 : 0);
+    t = nodo(N_CTE : 0 : 0 : 0 : -ndV(b));
+    return %si(t = 0 : 0 : nodo(N_ADD : a : t : 0 : 0));
   elseif o = N_NEG and ndOp(a) = N_CTE;
     return nodo(N_CTE : 0 : 0 : 0 : -ndV(a));
   elseif o = N_NEG and ndOp(a) = N_SUB;
