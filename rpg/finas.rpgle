@@ -12,7 +12,7 @@
 // Mapa: por columna de pixeles, FI_BLOQ numeros de 64 bits: 16 filas de FI_SUBL lineas de FI_PAL numeros.
 
 dcl-c FI_SUBL  8;                // lineas que se marcan de cada fila: 4, 8 o 16
-dcl-c FI_LOG   8;                // de esto salen las cinco siguientes: 7, 8 o 9
+dcl-c FI_LOG   9;                // de esto salen las cinco siguientes: 7, 8 o 9
 dcl-c FI_PTS   %shl(1 : FI_LOG);        // puntos por pixel en cada linea
 dcl-c FI_PAL   %shl(1 : FI_LOG - 6);    // numeros de 64 bits por pixel y linea
 dcl-c FI_BITQ  (32 - FI_LOG);           // de la coma fija (2^32 por pixel) a puntos
@@ -24,6 +24,7 @@ dcl-c FI_BLOQ  (16 * FI_SUBL * FI_PAL);
 dcl-c FI_ANCHO (FI_BLOQ + 32);   // y, detras de los mapas, cuatro cuentas de 16 filas de int(10) por columna
 dcl-c FI_UNO   65536;            // una celda (1/64 de pixel), en la coma fija de fiResto; en lo demas es PASOX
 dcl-c FI_DEPRISA 2e16;           // avance por linea con el que las cuentas de fiTira podrian no caber
+dcl-c FI_TUMBA 1073741824;       // avance por linea de una tira casi horizontal: 4 pixeles por cada uno que baja
 dcl-c FI_LINEA 4294967296;       // una linea, en la coma fija de fiResto
 dcl-c FI_MEDIA 2147483648;       // y media
 dcl-c FI_NUNCA 4611686018427387904;
@@ -184,6 +185,7 @@ dcl-proc fiTira;
   dcl-s jf  int(10);
   dcl-s n   int(10);
   dcl-s s   int(10);
+  dcl-s plana ind;
   ya = xd + ka * dd;
   y = xd + (kb - 1) * dd;
   q1 = %max(ya : y);
@@ -194,10 +196,18 @@ dcl-proc fiTira;
     return;                      // toda a un lado
   endif;
   x = %max(ya : y);              // lo mas ancha que es
+  // casi horizontal: cada linea la corta a lo largo de muchos pixeles, pero de alto es fina y su area se sabe igual
+  l = %min(%abs(di) : %abs(dd));
+  plana = kb - ka > 1 and l > FI_TUMBA and x < %shr(l : 2);
+  if plana and (q0 < 0 or q1 >= %shl(fin - 1 : FI_BITQ) or x >= PASOX);
+    fiAncha(xi : di : xd : dd : ka : kb : fin : pB : pT : *off);
+    fiArea(xi : di : xd : dd : ka : kb : fin : pR);
+    return;
+  endif;
   // si se sale, o es ancha, o solo tiene una linea y el avance o la anchura son enormes, linea a linea
   if q0 < 0 or q1 >= %shl(fin - 1 : FI_BITQ) or x >= 4 * PASOX
      or kb - ka = 1 and (%abs(dd) >= %shl(fin : FI_BITQ) or %abs(dd - di) >= 2 * PASOX);
-    fiAncha(xi : di : xd : dd : ka : kb : fin : pB : pT);
+    fiAncha(xi : di : xd : dd : ka : kb : fin : pB : pT : *on);
     return;
   endif;
   if x >= PASOX;                 // de una celda a cuatro, en dos mitades: su area se apunta al pixel de su centro
@@ -224,6 +234,21 @@ dcl-proc fiTira;
     i = %shr(q0 + q1 : FI_LOG + 1) * 16 + %shr(l : 4) + 1;
     r(i) = r(i) - n * FI_PESO;
   endfor;
+  fiArea(xi : di : xd : dd : ka : kb : fin : pR);
+end-proc;
+
+// Apunta el area de una tira
+dcl-proc fiArea;
+  dcl-pi *n;
+    xi  int(20) value;
+    di  int(20) value;
+    xd  int(20) value;
+    dd  int(20) value;
+    ka  int(10) value;
+    kb  int(10) value;
+    fin int(20) value;
+    pR  pointer value;
+  end-pi;
   // con menos decimales, exacta en mitad de la banda
   xi = %shr(xi + 128 * di + 512 : 10);
   di = %shr(di + 512 : 10);
@@ -234,7 +259,8 @@ dcl-proc fiTira;
   fiResto(%shr(xi + xd : 1) : %shr(di + dd : 1) : xd - xi : dd - di : ka : kb : fin : pR);
 end-proc;
 
-// Una tira de cualquier anchura, linea a linea: marca las que tocan y apunta en pT lo que cuentan las otras
+// Una tira de cualquier anchura, linea a linea: marca las que tocan, y en pT apunta lo que cuentan las otras (todas), o
+// solo quita lo marcado, si su area va aparte
 dcl-proc fiAncha;
   dcl-pi *n;
     xi  int(20) value;
@@ -246,10 +272,12 @@ dcl-proc fiAncha;
     fin int(20) value;
     pB  pointer value;
     pT  pointer value;
+    todas ind value;
   end-pi;
   dcl-s q0 int(20);
   dcl-s q1 int(20);
   dcl-s l  int(10);
+  dcl-s v  int(10);
   for l = ka to kb - 1;
     q0 = %shr(xi + l * di + FI_MEDIO : FI_BITQ);
     q1 = %shr(xd + l * dd + FI_MEDIO : FI_BITQ);
@@ -259,8 +287,9 @@ dcl-proc fiAncha;
       if fiPri(l + 2) > fiPri(l + 1);
         fiMarca(pB : fiPri(l + 1) : q0 : q1);
       endif;
-      fiEscalon(pT : %shr(l : 4) : q0 : fiVale(l + 1));
-      fiEscalon(pT : %shr(l : 4) : q1 : -fiVale(l + 1));
+      v = fiVale(l + 1) - %si(todas : 0 : 1);
+      fiEscalon(pT : %shr(l : 4) : q0 : v);
+      fiEscalon(pT : %shr(l : 4) : q1 : -v);
     endif;
   endfor;
 end-proc;
@@ -319,7 +348,7 @@ dcl-proc fiResto;
     u *= 0.00000000023283064365386962890625;
     v = u * (fw + u * fdw);
     i = %max(0 : %min(p : tope)) * 16 + f + 1;
-    r(i) = r(i) + %int(v - van);
+    r(i) = r(i) + %si(p < -1 or p > tope + 1 : 0 : %int(v - van));
     van = v;
     p += %si(salta : s : 0);
     tb += %si(salta : cor : 0);
