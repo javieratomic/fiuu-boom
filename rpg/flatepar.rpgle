@@ -149,6 +149,8 @@ dcl-s fpMasa  ind;           // hay pinturas en masa sobre esta salida, y cuanta
 dcl-s fpMasas int(20);
 dcl-s fpTodo  pointer;       // la salida, con su hueco delante
 dcl-s fpHueco int(20);
+dcl-s fpMalos uns(20) dim(16);          // huellas de los ultimos que no salieron entre hilos: no se vuelven a intentar
+dcl-s fpSigMalo int(10);
 dcl-s fpIds   int(20) dim(FP_HILOS);
 dcl-s fpNum1  int(20) dim(FP_HILOS);  // el numero de cada hilo
 dcl-s fpLanzados int(10);
@@ -646,6 +648,22 @@ dcl-proc fpSuelta;
   endfor;
 end-proc;
 
+// Huella de una entrada (de 1 MB o mas). Si dos coinciden, la segunda se hace en serie, y ya esta
+dcl-proc fpHuella;
+  dcl-pi *n uns(20);
+    entrada pointer value;
+    n       int(20) value;
+  end-pi;
+  dcl-s h uns(20);
+  dcl-s i int(10);
+  h = n;
+  for i = 0 to 7;
+    h = %bitxor(h : fzLee8(entrada + %div(n - 8 : 7) * i)) * 11400714819323198485;
+    h = %bitxor(h : %shr(h : 32));
+  endfor;
+  return h;
+end-proc;
+
 // Empieza a descomprimir todo el stream (con su cabecera zlib, ya comprobada), dejando hueco1 bytes libres delante.
 // *off si no compensa. Solo puede haber uno a la vez, y hay que terminarlo con fpTermina.
 dcl-proc fpEmpieza;
@@ -657,6 +675,7 @@ dcl-proc fpEmpieza;
   end-pi;
   dcl-s i  int(20);
   dcl-s nh int(10);
+  dcl-s huella uns(20);
   if n < FP_MIN or numHilos < 2 or fpVivo;
     return *off;
   endif;
@@ -664,6 +683,12 @@ dcl-proc fpEmpieza;
   if not fzZlib(entrada : n);
     return *off;
   endif;
+  huella = fpHuella(entrada : n);
+  for i = 1 to 16;
+    if fpMalos(i) = huella;
+      return *off;
+    endif;
+  endfor;
   fpEnt = entrada;
   fpN = n;
   nh = %int(%min(numHilos : FP_HILOS));
@@ -772,6 +797,8 @@ dcl-proc fpTermina;
   libera(pFpT);
   fpVivo = *off;
   if fpMal;
+    fpSigMalo = %rem(fpSigMalo : 16) + 1;
+    fpMalos(fpSigMalo) = fpHuella(fpEnt : fpN);
     libera(fpTodo);
     return *null;
   endif;
