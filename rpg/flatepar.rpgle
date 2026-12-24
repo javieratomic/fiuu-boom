@@ -204,6 +204,8 @@ dcl-c FP_PIEZA  65536;       // lo que se trae de la entrada cuando ya se ha pas
 dcl-s fpEnt   pointer;
 dcl-s fpN     int(20);
 dcl-s fpSitio int(20);       // donde esta en el fichero, o -1: entonces se lee donde esta
+dcl-s fpNoEnt pointer;       // el ultimo que no ha salido: si se vuelve a pedir, directamente en serie
+dcl-s fpNoN   int(20);
 dcl-s fpNum   int(20);       // trozos
 dcl-s fpTrozo int(20);       // y lo que ocupan
 dcl-s fpToca  int(20);       // el siguiente que repartir
@@ -770,7 +772,7 @@ dcl-proc fpEmpieza;
   end-pi;
   dcl-s i  int(20);
   dcl-s nh int(10);
-  if n < FP_MIN or numHilos < 2 or fpVivo;
+  if n < FP_MIN or numHilos < 2 or fpVivo or (entrada = fpNoEnt and n = fpNoN);
     return *off;
   endif;
   fzPrepara();
@@ -892,6 +894,8 @@ dcl-proc fpTermina;
   libera(pFpT);
   fpVivo = *off;
   if fpMal;
+    fpNoEnt = fpEnt;
+    fpNoN = fpN;
     libera(fpTodo);
     return *null;
   endif;
