@@ -235,8 +235,8 @@ dcl-proc fiResto;
   dcl-s p   int(10);
   dcl-s s   int(10);
   dcl-s tope int(10);
-  dcl-s van int(10);
-  dcl-s v   int(10);
+  dcl-s van int(20);                 // en una tira muy tumbada, la anchura en la linea 0 puede ser enorme
+  dcl-s v   int(20);
   dcl-s i   int(20);
   dcl-s salta ind;
   dcl-s t   float(8);
@@ -265,15 +265,17 @@ dcl-proc fiResto;
     cor = 4194304.0 / %abs(dc);
     tb = ((p + %si(dc > 0 : 1 : 0)) * 4194304.0 - c) / dc;
   endif;
-  van = %int(t * (fw + t * fdw)) - (cu(%shr(ka : 6) + 1)
+  van = t * (fw + t * fdw);
+  van = van - (cu(%shr(ka : 6) + 1)
         + %bits(%bitand(h(%shr(ka : 6) + 1) : %shl(uno : %bitand(ka : 63)) - 1))) * 65536;
   dow t < tf;
     t = %min(%min(tr : tb) : tf);
     l = %int(t + 1);                     // las lineas que quedan antes
-    v = %int(t * (fw + t * fdw)) - (cu(%shr(l : 6) + 1)
+    v = t * (fw + t * fdw);
+    v = v - (cu(%shr(l : 6) + 1)
         + %bits(%bitand(h(%shr(l : 6) + 1) : %shl(uno : %bitand(l : 63)) - 1))) * 65536;
     i = %max(0 : %min(p : tope)) * 16 + f + 1;
-    r(i) = r(i) + v - van;
+    r(i) = r(i) + %int(v - van);
     van = v;
     salta = tb <= tr;
     p += %si(salta : s : 0);
