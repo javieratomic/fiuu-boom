@@ -618,11 +618,14 @@ dcl-proc descomprime;
     return p;                                // si no, en serie, que ademas aprovecha lo que haya antes de un error
   endif;
   tope = fzMaximo(n);
-  pE = fzNuevo(entrada : n : 16);
-  cap = %max(%max(65536 : %min(n * 8 : 268435456)) : %min(inEspera : 1073741824) + 2 * FZ_MARGEN);
+  pE = tomaBloque();                         // memoria ya estrenada: muchos streams son de unos pocos bytes
+  if pE <> *null;
+    fzEstrena(pE : entrada : n : 16);
+  endif;
+  cap = %max(%max(%min(n * 32 : 65536) : %min(n * 8 : 268435456)) : %min(inEspera : 1073741824)) + 2 * FZ_MARGEN;
   p = reserva(cap);
   if pE = *null or p = *null;
-    libera(pE);
+    dejaBloque(pE);
     libera(p);
     return *null;
   endif;
@@ -652,6 +655,6 @@ dcl-proc descomprime;
     libera(p);
     p = *null;
   endif;
-  libera(pE);
+  dejaBloque(pE);
   return p;
 end-proc;
