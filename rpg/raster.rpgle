@@ -1241,7 +1241,7 @@ dcl-proc raHilo;
     pSal = pRaCob + i * ancho * 4;
     if fiSigno <> 0 and n >= 1024 and n >= 8 * (xb - xa);
       if pBit = *null;
-        i = xb - xa;
+        i = xb - xa + 2;
         pBit = reservaCeros(i * FI_ANCHO : 8);
         pK = reserva(FI_TOPE * 4 + 64);
       endif;
