@@ -630,6 +630,7 @@ dcl-proc blAnaliza;
   dcl-s r    int(10) inz(1);            // linea por la que se va
   dcl-s u    int(10) inz(0);            // la que se esta troceando
   dcl-s j    int(10);
+  dcl-s puestos int(10) inz(0);         // pasos por los que ya ha pasado psPon
   nPlan = 0;
   if nOps < 200;
     return;
@@ -679,12 +680,17 @@ dcl-proc blAnaliza;
         lM(u) = m;
       endif;
     endif;
+    if i > puestos;
+      puestos = i + 63;
+      psPon(i : puestos + 1);
+    endif;
     if op(i) = O_LLAVE;
       i = %int(val(i)) + 1;
       iter;
     endif;
     if op(i) = O_IF or op(i) = O_IFELSE;
       // un trozo escrito igual que otro de los ultimos vale lo mismo
+      psPon(ini : i + 1);
       k = 1;
       dow k <= nVis and not blIgual(ini : vIni(%min(k : VISTOS)) : i + 1 - ini : vLon(%min(k : VISTOS)))
           or (k <= nVis and vHond(%min(k : VISTOS)) <> hond);
@@ -742,6 +748,7 @@ dcl-proc blAnaliza;
       iter;
     endif;
     blEntradas(tIni((k - 1) * 3 + 3));
+    psPon(tIni((k - 1) * 3 + 1) : tIni((k + mejorP - 2) * 3 + 2));
     bien = blRango(tIni((k - 1) * 3 + 1) : tIni((k + mejorP - 2) * 3 + 2) : 0);
     if bien and blN = tIni((k - 1) * 3 + 3);
       if blCodigo(nSeg + 1 : blN);
@@ -755,6 +762,8 @@ dcl-proc blAnaliza;
           dow n = 0 and p < k + %min(mejor : 64);
             j = tIni((p - 1) * 3 + 2) - tIni((p - 1) * 3 + 1);
             if i - j > %max(tIni((k - 2) * 3 + 1) : hecho);
+              psPon(i - j : i);
+              psPon(tIni((p - 1) * 3 + 1) : tIni((p - 1) * 3 + 1) + j);
               if blIgual(i - j : tIni((p - 1) * 3 + 1) : j : j);
                 n = j;
               endif;

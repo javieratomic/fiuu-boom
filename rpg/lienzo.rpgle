@@ -194,16 +194,32 @@ dcl-proc liOpaca;
     t   int(10) value;
     inv float(4) value;
   end-pi;
-  dcl-s p  pointer;
   dcl-s o  int(20);
-  dcl-s c  int(10);
-  dcl-s d  int(10);
   o = y;
   o = o * ancho;
-  p = liCapa + o * 16;
   if pS = *null;
     t = 0;
   endif;
+  liEnBytes(y : a : z : t : inv);
+  copia(pImagen + (o + a) * 3 : pB : aEnt64(z - a) * 3);
+  if t > 0;
+    copia(liSumas + o * 6 + aEnt64(a) * t * 2 : pS : aEnt64(z - a) * t * 2);
+  endif;
+end-proc;
+
+// Apunta que [a, z) de la fila y pasa a estar en bytes, y lo tapa todo: quien llama los escribe despues en pImagen
+dcl-proc liEnBytes;
+  dcl-pi *n;
+    y   int(10) value;
+    a   int(10) value;
+    z   int(10) value;
+    t   int(10) value;
+    inv float(4) value;
+  end-pi;
+  dcl-s p  pointer;
+  dcl-s c  int(10);
+  dcl-s d  int(10);
+  p = liCapa + aEnt64(y) * ancho * 16;
   c = a;
   d = z;
   if liD(y + 1) > liC(y + 1) and (a > liC(y + 1) or z < liD(y + 1));     // no tapa todo lo que habia en bytes
@@ -231,10 +247,23 @@ dcl-proc liOpaca;
   liD(y + 1) = d;
   liT(y + 1) = t;
   liInv(y + 1) = inv;
-  copia(pImagen + (o + a) * 3 : pB : aEnt64(z - a) * 3);
-  if t > 0;
-    copia(liSumas + o * 6 + aEnt64(a) * t * 2 : pS : aEnt64(z - a) * t * 2);
-  endif;
+end-proc;
+
+dcl-proc liPasa;             // n pixeles de una capa, opacos, a bytes
+  dcl-pi *n;
+    pD pointer value;
+    pO pointer value;
+    n  int(10) value;
+  end-pi;
+  dcl-s c float(4) dim(1) based(pO);
+  dcl-s d uns(3) dim(1) based(pD);
+  dcl-s m float(4) inz(0.5);
+  dcl-s i int(20);
+  for i = 0 to n - 1;
+    d(3 * i + 1) = %int(c(4 * i + 1) * 255 + m);
+    d(3 * i + 2) = %int(c(4 * i + 2) * 255 + m);
+    d(3 * i + 3) = %int(c(4 * i + 3) * 255 + m);
+  endfor;
 end-proc;
 
 dcl-proc liPorPasar;         // pixeles por fila, de media, que quedan por pasar a bytes

@@ -65,7 +65,7 @@ dcl-proc fnPostScript;
     if datos = *null;
       return 0;
     endif;
-    if not psCompila(datos : tam);
+    if not psCompila(datos : tam : *off);
       return 0;
     endif;
     libera(datos);

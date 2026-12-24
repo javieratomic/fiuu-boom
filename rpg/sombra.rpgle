@@ -409,6 +409,16 @@ dcl-proc ponTanda;
   dcl-s i      int(10);
   dcl-s j      int(10);
   dcl-s z      int(10);
+  if soBytes;
+    colorTanda(%addr(junto4) : pV : pIdx);
+    i = 0;
+    dow i < cuantos;                    // por trozos de fila
+      z = %min(cuantos : i + soAnc - %rem(base + i : soAnc));
+      liPasa(sitioByte(base + i) : %addr(junto4) + i * 16 : z - i);
+      i = z;
+    enddo;
+    return;
+  endif;
   if todos and soAnc = ancho;
     colorTanda(sitioPixel(base) : pV : pIdx);
     return;
@@ -425,6 +435,18 @@ dcl-proc ponTanda;
     endfor;
     i = z;
   enddo;
+end-proc;
+
+// Un sombreado opaco que lo tapa todo se deja ya en bytes: la capa, cinco veces mayor, ni se estrena (ver liEnBytes)
+dcl-s soBytes ind;
+
+dcl-proc sitioByte;                     // como sitioPixel, en los bytes de la pagina
+  dcl-pi *n pointer;
+    n int(20) value;
+  end-pi;
+  dcl-s y int(20);
+  y = soY0 + %div(n : soAnc);
+  return pImagen + (y * ancho + soX0 + %rem(n : soAnc)) * 3;
 end-proc;
 
 dcl-proc sitioPixel;                    // donde esta en la capa el pixel n del rectangulo que se pinta
@@ -477,6 +499,7 @@ dcl-s taHueco int(10);                  // el contador; 0 = no hay tabla
 dcl-s taMin   float(8);                 // su menor valor
 dcl-s taNum   int(10);
 dcl-s pTaCol  pointer;                  // r, g, b y alfa, en float(4), por valor
+dcl-s pTaByte pointer;                  // y en bytes, detras: r, g, b
 
 dcl-proc tablaAnaliza;                  // que hueco es ese contador, o 0
   dcl-pi *n int(10);
@@ -610,7 +633,8 @@ dcl-proc tablaPrepara;
       endif;
       taMin = v0 + lo;
       taNum = %int(hi - lo) + 1;
-      pTaCol = reserva((taNum + TANDA) * 16);
+      pTaCol = reserva((taNum + TANDA) * 19);
+      pTaByte = pTaCol + aEnt64(taNum + TANDA) * 16;
       if pTaCol = *null;
         bien = *off;
         leave;
@@ -627,6 +651,7 @@ dcl-proc tablaPrepara;
   enddo;
   dejaBloque(pV);
   if bien;
+    liPasa(pTaByte : pTaCol : taNum);
     taHueco = k;
   else;
     libera(pTaCol);
@@ -653,6 +678,9 @@ dcl-proc ponTabla;
   dcl-s j      int(10);
   dcl-s z      int(10);
   dcl-s pD     pointer;
+  dcl-s pB     pointer;
+  dcl-s by     uns(3) dim(1) based(pB);
+  dcl-s tb     uns(3) dim(1) based(pTaByte);
   tope = taNum - 1;
   for i = 1 to TANDA;
     p = a(i) - taMin;
@@ -664,6 +692,16 @@ dcl-proc ponTabla;
     return *off;
   endif;
   i = 0;
+  dow i < cuantos and soBytes;
+    pB = sitioByte(base + i) - i * 3;
+    z = %min(cuantos : i + soAnc - %rem(base + i : soAnc));
+    for j = i to z - 1;
+      by(3 * j + 1) = tb(3 * cual(j + 1) + 1);
+      by(3 * j + 2) = tb(3 * cual(j + 1) + 2);
+      by(3 * j + 3) = tb(3 * cual(j + 1) + 3);
+    endfor;
+    i = z;
+  enddo;
   dow i < cuantos;                      // por trozos de fila
     pD = sitioPixel(base + i) - i * 16;
     z = %min(cuantos : i + soAnc - %rem(base + i : soAnc));
@@ -824,13 +862,11 @@ end-proc;
 dcl-proc sombraHilos;
   dcl-pi *n ind;
   end-pi;
-  dcl-s ids   int(20) dim(MAXHILOS);
   dcl-s dom   float(8) dim(4);
   dcl-s datos pointer;
   dcl-s tam   int(20);
   dcl-s i     int(10);
   dcl-s n     int(10);
-  dcl-s hay   int(10) inz(0);
   if apuntando or shTipo <> 1 or shHayCaja or shHayFondo or (shEsp <> E_RGB and shEsp <> E_GRIS) or fuAlfa <> 1
      or g(G_FUSION) <> 0 or capaKo or oculto > 0 or pRecorte(nivel) <> *null or pSuave(nivel) <> *null;
     return *off;
@@ -853,7 +889,7 @@ dcl-proc sombraHilos;
     libera(datos);
     return *on;                         // no se ve nada
   endif;
-  if not psCompila(datos : tam);
+  if not psCompila(datos : tam : *on);
     return *off;
   endif;
   libera(datos);
@@ -864,11 +900,28 @@ dcl-proc sombraHilos;
   if nRondas < 8;
     blAnaliza(2);
   endif;
+  if nPlan = 0;                         // lo que va a leer psEjecuta
+    psPon(1 : nOps + 1);
+  endif;
+  for i = 1 to nPlan;
+    if plSeg(i) = 0;
+      psPon(plIni(i) : plFin(i));
+    endif;
+  endfor;
   soX0 = %int(g(G_REC + 1));
   soY0 = %int(g(G_REC + 2));
   soAnc = %int(cTecho(g(G_REC + 3))) - soX0;
+  soBytes = *off;
   if cubreRecorte();
-    liCubre();
+    soBytes = pCapa = liCapa;
+    if soBytes;
+      colaVuelca();
+      for i = soY0 to %int(g(G_REC + 4)) - 1;
+        liEnBytes(i : soX0 : soX0 + soAnc : 0 : 0.00392156862745098);
+      endfor;
+    else;
+      liCubre();
+    endif;
   else;
     liCaja();
   endif;
@@ -882,18 +935,12 @@ dcl-proc sombraHilos;
   if numPix / TANDA * nOps < 2000 * n;
     n = %int(numPix / TANDA * nOps / 2000) + 1;
   endif;
-  for i = 1 to %si(n > 1 : n : 0);
-    if hiloCrear(%addr(ids(i)) : *null : %paddr(pintor) : *null) <> 0;
-      leave;
-    endif;
-    hay += 1;
-  endfor;
-  if hay = 0;
+  if cuadrillaToma(%paddr(pintor) : *null : n - 1);        // los hilos que ya hay, y este
+    pintor(*null);
+    cuadrillaDeja();
+  else;
     pintor(*null);
   endif;
-  for i = 1 to hay;
-    hiloEsperar(ids(i) : *null);
-  endfor;
   if sigTanda < numPix;
     pintor(*null);
     if sigTanda < numPix;

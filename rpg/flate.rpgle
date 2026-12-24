@@ -635,7 +635,8 @@ dcl-proc descomprime;
         falla('datos comprimidos demasiado grandes');
         leave;
       endif;
-      cap = %min(cap * 2 : tope);
+      // casi todo lo que no cupo es muy repetitivo: se crece de golpe, para copiar menos veces (lo que no se usa no se estrena)
+      cap = %min(%max(cap * 2 : %min(cap * 16 : 67108864)) : tope);
       p = amplia(ep(FZ_SAL) : cap);
       if p = *null;
         falla('no hay memoria para descomprimir');

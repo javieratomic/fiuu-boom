@@ -469,7 +469,7 @@ dcl-proc sombraEntera;
       if datos = *null;
         return *off;
       endif;
-      if not psCompila(datos : tam);
+      if not psCompila(datos : tam : *off);
         return *off;
       endif;
       libera(datos);
