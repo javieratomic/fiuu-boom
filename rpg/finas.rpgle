@@ -198,7 +198,8 @@ dcl-proc fiTira;
   x = %max(ya : y);              // lo mas ancha que es
   // casi horizontal: cada linea la corta a lo largo de muchos pixeles, pero de alto es fina y su area se sabe igual
   l = %min(%abs(di) : %abs(dd));
-  plana = kb - ka > 1 and l > FI_TUMBA and x < %shr(l : 2);
+  plana = kb - ka > 1 and l > FI_TUMBA and x < %shr(l : 2)
+          and q0 > -%shl(fin : FI_BITQ) and q1 < %shl(2 * fin : FI_BITQ);    // sin pasear lejos de la pagina
   if plana and (q0 < 0 or q1 >= %shl(fin - 1 : FI_BITQ) or x >= PASOX);
     fiAncha(xi : di : xd : dd : ka : kb : fin : pB : pT : *off);
     fiArea(xi : di : xd : dd : ka : kb : fin : pR);
@@ -347,8 +348,10 @@ dcl-proc fiResto;
     u = t;
     u *= 0.00000000023283064365386962890625;
     v = u * (fw + u * fdw);
-    i = %max(0 : %min(p : tope)) * 16 + f + 1;
-    r(i) = r(i) + %si(p < -1 or p > tope + 1 : 0 : %int(v - van));
+    if p >= 0 and p <= tope;
+      i = p * 16 + f + 1;
+      r(i) = r(i) + %int(v - van);
+    endif;
     van = v;
     p += %si(salta : s : 0);
     tb += %si(salta : cor : 0);
