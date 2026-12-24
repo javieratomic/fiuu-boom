@@ -706,14 +706,14 @@ def prueba_forma(_):
                 mal += 1
                 print("MAL: zona de puntos", k, forma, None if e is None else ((e > 16).sum(), e.max(), e.mean()))
     # miles de grupos de puntos, cada uno de su color y repartido por toda la página: que no cueste una página cada uno
-    ops = ["1 J .1 w"]
+    ops = ["1 J .5 w"]
     for k in range(3000):
         ops.append("%.2f %.2f %.2f RG" % (r.random(), r.random(), r.random()))
         for i in range(40):
-            x, y = r.randrange(1, 39), i + r.random()
-            ops += [f"{x + .003 * j:.3f} {y:.3f} m {x + .003 * j:.3f} {y:.3f} l S" for j in range(8)]
+            x, y = r.randrange(5, 590), i * 15 + r.randrange(10)
+            ops += [f"{x + .05 * j:.2f} {y} m {x + .05 * j:.2f} {y} l S" for j in range(8)]
     ruta = os.path.join(TMP, "grupos_puntos.pdf")
-    open(ruta, "wb").write(varios({}, "\n".join(ops), "", "0 0 40 40"))
+    open(ruta, "wb").write(varios({}, "\n".join(ops), "", "0 0 600 600"))
     n += 1
     if dibuja(ruta, 1008)[2] is None:
         mal += 1
