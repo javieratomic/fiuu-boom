@@ -533,7 +533,7 @@ dcl-proc mosaico;
   v1 = cSuelo((v1 - %min(caja(2) : caja(4))) / py1);
   chica = u1 >= u0 and v1 >= v0;
   if chica;
-    chica = esCeldilla(%addr(m) : px1 : py1 : (u1 - u0 + 1) * (v1 - v0 + 1));
+    chica = esCeldilla(%addr(m) : px1 : py1 : %addr(caja) : (u1 - u0 + 1) * (v1 - v0 + 1));
   endif;
   if chica;
     u0 = 0;                        // las teselas se cuentan de otra manera
@@ -1966,6 +1966,7 @@ dcl-proc dibuja;
   endif;
   vaciaTexturas();
   vaciaLosas();
+  vaciaCeldillas();
   pCapa = liNueva();
   quN = 0;
   quNAri = 0;

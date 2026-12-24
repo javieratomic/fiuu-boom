@@ -1007,7 +1007,7 @@ def prueba_patrones(sem):
                 open(os.path.join(AQUI, "salida", f"mal_{sem}_{casos}.pdf"), "wb").write(d)
     for i in range(40):
         d, color, que = mosaico_azar(r)
-        mira(f"mosaico {i} {que}", d, color(x, y), 16)
+        mira(f"mosaico {i} {que}", d, color(x, y), 32 if que[3] == "Darken" else 16)
     for i in range(60):
         d, color, que = sombreado_azar(r)
         mira(f"sombreado {i} {que}", d, color(x, y), 40)           # los bordes van por el centro del píxel
