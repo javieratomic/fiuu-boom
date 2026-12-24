@@ -685,6 +685,7 @@ dcl-proc ttGlifo;
   if np > MAXPT;
     return;
   endif;
+  gPasos += %int(%div(np : 64));        // un compuesto de miles de piezas enormes: entre todas, unos 128.000 puntos
   pB = reservaCeros(np + 9 : 17);
   if pB = *null;
     return;
