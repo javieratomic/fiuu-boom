@@ -13,7 +13,7 @@
 
 dcl-c ME_MIN   1048576;      // bytes de contenido para que compense
 dcl-c ME_MAXT  512;          // trozos: que el ultimo no haga esperar, que hay nucleos lentos
-dcl-c ME_CAPAS 32;           // capas, como mucho
+dcl-c ME_CAPAS 24;           // capas, como mucho
 dcl-c ME_LARGO 262144;       // un camino mas largo que esto se pinta segun se lee
 dcl-c ME_NLAR  64;
 dcl-c ME_FU    32;           // fuentes
@@ -3403,26 +3403,55 @@ dcl-proc meEmpieza;
   return meCont <> *null;
 end-proc;
 
-// Parte el contenido desde pos en trozos, a partir del n
+// Parte el contenido desde pos en trozos, a partir del n. Buscar cada corte puede ser leer 64 KB: entre todos los hilos
+dcl-s mePaDe  int(20);              // desde donde, cada cuanto y cuantos
+dcl-s mePaso  int(20);
+dcl-s mePaN   int(20);
+dcl-s mePaQ   int(20) dim(513);     // los cortes y su operador
+dcl-s mePaOp  int(20) dim(513);
+dcl-proc meCortan;
+  dcl-pi *n pointer;
+    arg pointer value;
+  end-pi;
+  dcl-s k int(20);
+  dcl-s i int(20);
+  dow *on;
+    k = meCoge(1);
+    if k > mePaN;
+      leave;
+    endif;
+    i = 0;
+    mePaQ(k) = meCorta(mePaDe + mePaso * (k - 1) : i);
+    mePaOp(k) = i;
+  enddo;
+  return *null;
+end-proc;
+
 dcl-proc meParte;
   dcl-pi *n;
     pos int(20) value;
     n   int(10) value;
   end-pi;
-  dcl-s t int(20);
+  dcl-s cont int(20) dim(8) based(meCont);
   dcl-s q int(20);
-  dcl-s i int(20);
   dcl-s k int(10);
-  t = %min(%min(48 * numHilos : ME_MAXT) - n + 1 : %div(meTam - pos : 262144) + 1);
+  mePaN = %min(%min(48 * numHilos : ME_MAXT) - n + 1 : %div(meTam - pos : 262144) + 1);
+  mePaDe = pos;
+  mePaso = %div(meTam - pos : mePaN);
+  for k = 1 to %int(mePaN);
+    mePaQ(k) = -1;
+  endfor;
+  cont(1) = 2;
+  enHilos(%paddr(meCortan) : %int(%min(%min(numHilos : 64) : %div(mePaN : 8) + 1)) : meCont);
   meN = n;
   meIni(n) = pos;
-  for k = 2 to %int(t);
-    q = meCorta(pos + %div(meTam - pos : t) * (k - 1) : i);
+  for k = 2 to %int(mePaN);
+    q = mePaQ(k);
     if q > meIni(meN) + 65536 and q < meTam;
       meFin(meN) = q;
       meN += 1;
       meIni(meN) = q;
-      meTipo(meN) = i;
+      meTipo(meN) = mePaOp(k);
     endif;
   endfor;
   meFin(meN) = meTam;
