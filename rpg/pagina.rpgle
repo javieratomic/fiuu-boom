@@ -2200,6 +2200,7 @@ dcl-proc dibuja;
     imCabe = 0;
   endif;
   vaciaTexturas();
+  msGasto = 0;
   vaciaLosas();
   vaciaCeldillas();
   baN = 0;

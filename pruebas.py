@@ -705,6 +705,19 @@ def prueba_forma(_):
             if e is None or (e > 16).sum() > 8 or e.mean() > 1:
                 mal += 1
                 print("MAL: zona de puntos", k, forma, None if e is None else ((e > 16).sum(), e.max(), e.mean()))
+    # miles de grupos de puntos, cada uno de su color y repartido por toda la página: que no cueste una página cada uno
+    ops = ["1 J .1 w"]
+    for k in range(3000):
+        ops.append("%.2f %.2f %.2f RG" % (r.random(), r.random(), r.random()))
+        for i in range(40):
+            x, y = r.randrange(1, 39), i + r.random()
+            ops += [f"{x + .003 * j:.3f} {y:.3f} m {x + .003 * j:.3f} {y:.3f} l S" for j in range(8)]
+    ruta = os.path.join(TMP, "grupos_puntos.pdf")
+    open(ruta, "wb").write(varios({}, "\n".join(ops), "", "0 0 40 40"))
+    n += 1
+    if dibuja(ruta, 1008)[2] is None:
+        mal += 1
+        print("MAL: grupos de puntos de muchos colores")
     # una curva partida en rectas no encoge
     for radio in (3, 9, 18):
         c = 0.5522847498 * radio

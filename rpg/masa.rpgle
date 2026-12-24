@@ -41,7 +41,7 @@ dcl-s msLiAn   uns(20) dim(17);          // las de las lineas anteriores a cada 
 dcl-s msCo0    uns(20) dim(33);          // y las de las columnas anteriores: en un pixel, y en el siguiente a el
 dcl-s msCo1    uns(20) dim(33);
 dcl-s msGasto  int(20);        // pixeles compuestos de mas, por ser muchos para lo que habia pintado
-dcl-c MS_GASTO 2000000000;     // a partir de ahi ya no compensa
+dcl-c MS_GASTO 8;               // a partir de tantas veces la pagina ya no compensa
 dcl-s msPix    int(20);        // pixeles de msDejan de cada hilo
 dcl-s msHilos  int(10);        // hilos que caben en msDejan
 dcl-s msIni    int(20) dim(MS_TROZOS);
@@ -2114,7 +2114,7 @@ dcl-proc masa;
     msVe(1) = tam;
     msLee(1);
     sigue1 = msLlega(1) >= msFin(1);
-    if paso = 4096 and sigue1 and msFin(1) - pos >= paso and fuAlfa = 1 and msGasto < MS_GASTO;
+    if paso = 4096 and sigue1 and msFin(1) - pos >= paso and fuAlfa = 1 and msGasto < MS_GASTO * aEnt64(ancho) * alto;
       if msTupido(1);
         msUne = msReserva() and msPreparaMarcas();
       endif;
