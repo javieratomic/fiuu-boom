@@ -33,6 +33,12 @@ dcl-s tamMio   int(20) dim(MAXESTADO);      // bytes de esa mascara, para poder 
 dcl-s pSuave   pointer dim(MAXESTADO);      // mascara suave (float(4) por pixel) o *null
 dcl-s suaveMio ind dim(MAXESTADO);
 
+// Un recorte de rectangulos derechos que no caen justo en pixeles (la /BBox de un formulario, un «re W n») solo se nota en
+// las filas y columnas de los bordes. De cada nivel, ocho numeros: 1 si su mascara es asi; sus pixeles x0 y0 x1 y1; y lo que
+// dejan pasar (de 0 a 255) la columna de la izquierda, las de dentro y la de la derecha, de ocho en ocho bits, en la fila de
+// arriba, en las de dentro y en la de abajo.
+dcl-s czCaja   int(10) dim(524288);    // MAXESTADO * 8
+
 dcl-s ancho    int(10);
 dcl-s alto     int(10);
 dcl-s pCapa    pointer;      // capa activa: r g b a en float(4), con r g b multiplicados por a
@@ -51,6 +57,9 @@ dcl-proc apila;
   pG = %addr(estados) + (nivel - 1) * 512;
   pRecorte(nivel) = pRecorte(nivel - 1);
   pSuave(nivel) = pSuave(nivel - 1);
+  if pRecorte(nivel) <> *null;
+    copia(%addr(czCaja) + (nivel - 1) * 32 : %addr(czCaja) + (nivel - 2) * 32 : 32);
+  endif;
   esMio(nivel) = *off;
   suaveMio(nivel) = *off;
   return *on;
@@ -239,6 +248,9 @@ dcl-proc curva;
     x3 float(8) value;
     y3 float(8) value;
   end-pi;
+  dcl-s cx float(8) dim(1) based(pCx);
+  dcl-s cy float(8) dim(1) based(pCy);
+  dcl-s cm uns(3) dim(1) based(pCm);
   dcl-s x0 float(8);
   dcl-s y0 float(8);
   dcl-s cu float(8) dim(802) static;
@@ -251,9 +263,20 @@ dcl-proc curva;
   x0 = camX;
   y0 = camY;
   n = curvaPuntos(x0 : y0 : x1 : y1 : x2 : y2 : x3 : y3 : %addr(cu));
-  for i = 1 to n;
-    punto(cu(i * 2 - 1) : cu(i * 2) : 2);
+  if nCam + n > capCam;
+    for i = 1 to n;
+      punto(cu(i * 2 - 1) : cu(i * 2) : 2);
+    endfor;
+    return;
+  endif;
+  for i = 1 to n;                // hay sitio para todos
+    cx(nCam + i) = cu(i * 2 - 1);
+    cy(nCam + i) = cu(i * 2);
+    cm(nCam + i) = 2;
   endfor;
+  nCam += n;
+  camX = x3;
+  camY = y3;
 end-proc;
 
 // Los puntos de una curva detras del primero, en p, que ha de tener sitio para 401 (x, y). Devuelve cuantos son.
@@ -388,22 +411,111 @@ dcl-proc aristasRelleno;
   dcl-s cx  float(8) dim(1) based(pCx);
   dcl-s cy  float(8) dim(1) based(pCy);
   dcl-s cm  uns(3) dim(1) based(pCm);
+  dcl-s p   pointer;
   dcl-s i   int(20);
-  dcl-s ini int(20) inz(1);
+  dcl-s n   int(20) inz(0);
+  dcl-s m1  float(8);
+  dcl-s m2  float(8);
+  dcl-s m3  float(8);
+  dcl-s m4  float(8);
+  dcl-s m5  float(8);
+  dcl-s m6  float(8);
+  dcl-s x   float(8);
+  dcl-s y   float(8);
+  dcl-s px1 float(8);            // el punto anterior y el principio del subcamino, en pixeles
+  dcl-s py1 float(8);
+  dcl-s ix  float(8);
+  dcl-s iy  float(8);
+  dcl-s x0  float(8) inz(1e30);
+  dcl-s y0  float(8) inz(1e30);
+  dcl-s x1  float(8) inz(-1e30);
+  dcl-s y1  float(8) inz(-1e30);
+  dcl-s sx0 float(8);            // lo que ocupa el subcamino
+  dcl-s sy0 float(8);
+  dcl-s sx1 float(8);
+  dcl-s sy1 float(8);
   ariEmpieza();
-  for i = 1 to nCam;
-    if cm(i) = 1;
-      if i > 1;
-        arista(cx(i - 1) : cy(i - 1) : cx(ini) : cy(ini));
-      endif;
-      ini = i;
-    else;
-      arista(cx(i - 1) : cy(i - 1) : cx(i) : cy(i));
-    endif;
-  endfor;
-  if nCam > 1;
-    arista(cx(nCam) : cy(nCam) : cx(ini) : cy(ini));
+  if nCam < 2;
+    return;
   endif;
+  for i = 1 to nCam;
+    n += %si(cm(i) = 1 : 1 : 0);
+  endfor;
+  if nCam + n + 1 > capAri;
+    p = *null;
+    if nCam + n <= 200000000;
+      p = amplia(pAri : %max(%max(4096 : capAri * 2) : nCam + n + 1) * 40);
+    endif;
+    if p = *null;
+      falla('no hay memoria para las aristas');
+      return;
+    endif;
+    pAri = p;
+    capAri = %max(%max(4096 : capAri * 2) : nCam + n + 1);
+  endif;
+  m1 = g(1);
+  m2 = g(2);
+  m3 = g(3);
+  m4 = g(4);
+  m5 = g(5);
+  m6 = g(6);
+  n = 0;
+  px1 = entre(cx(1) * m1 + cy(1) * m3 + m5 : -1e9 : 1e9);
+  py1 = entre(cx(1) * m2 + cy(1) * m4 + m6 : -1e9 : 1e9);
+  ix = px1;
+  iy = py1;
+  sx0 = px1;
+  sx1 = px1;
+  sy0 = py1;
+  sy1 = py1;
+  for i = 1 to nCam;
+    x = entre(cx(i) * m1 + cy(i) * m3 + m5 : -1e9 : 1e9);
+    y = entre(cx(i) * m2 + cy(i) * m4 + m6 : -1e9 : 1e9);
+    if cm(i) = 1;                // se cierra el que habia
+      n += ariPon(pAri + n * 40 : px1 : py1 : ix : iy);
+      ix = x;
+      iy = y;
+      x0 = %min(x0 : sx0);
+      x1 = %max(x1 : sx1);
+      y0 = %min(y0 : sy0);
+      y1 = %max(y1 : sy1);
+      sx0 = x;
+      sx1 = x;
+      sy0 = y;
+      sy1 = y;
+    else;
+      sx0 = %min(sx0 : x);
+      sx1 = %max(sx1 : x);
+      sy0 = %min(sy0 : y);
+      sy1 = %max(sy1 : y);
+      n += ariPon(pAri + n * 40 : px1 : py1 : x : y);
+    endif;
+    px1 = x;
+    py1 = y;
+  endfor;
+  n += ariPon(pAri + n * 40 : px1 : py1 : ix : iy);
+  nAri = n;
+  ariX0 = %min(x0 : sx0);
+  ariX1 = %max(x1 : sx1);
+  ariY0 = %min(y0 : sy0);
+  ariY1 = %max(y1 : sy1);
+end-proc;
+
+dcl-proc ariPon;             // una arista, con sitio de sobra; devuelve cuantas: ninguna, si es horizontal
+  dcl-pi *n int(10);
+    p  pointer value;
+    x0 float(8) value;
+    y0 float(8) value;
+    x1 float(8) value;
+    y1 float(8) value;
+  end-pi;
+  dcl-s a float(8) dim(5) based(p);
+  a(1) = %si(y0 < y1 : x0 : x1);
+  a(2) = %min(y0 : y1);
+  a(3) = %si(y0 < y1 : x1 : x0);
+  a(4) = %max(y0 : y1);
+  a(5) = %si(y0 < y1 : 1 : -1);
+  return %si(y0 <> y1 : 1 : 0);
 end-proc;
 
 // ------------------------------------------------------------------ trazo
@@ -831,6 +943,7 @@ dcl-proc recorta;
   dcl-s y0  float(8);
   dcl-s x1  float(8);
   dcl-s y1  float(8);
+  dcl-s caja ind;
   if apuntando;
     noApto = *on;
     return;
@@ -849,6 +962,10 @@ dcl-proc recorta;
     return;
   endif;
   pReDe = pRecorte(nivel);
+  caja = esCaja();
+  if caja and pReDe <> *null;
+    caja = czCaja(nivel * 8 - 7) = 1;
+  endif;
   if not esMio(nivel);
     n = ancho;
     n = n * alto;
@@ -868,6 +985,33 @@ dcl-proc recorta;
   endif;
   encoge(cSuelo(x0) : cSuelo(y0) : cTecho(x1) : cTecho(y1));
   rasteriza(parImpar : 2);
+  czApunta(caja);
+end-proc;
+
+dcl-proc czApunta;           // la mascara del nivel acaba de hacerse
+  dcl-pi *n;
+    caja ind value;
+  end-pi;
+  dcl-s pV  pointer;
+  dcl-s v   int(10) dim(8) based(pV);
+  dcl-s pR  pointer;
+  dcl-s r   uns(3) dim(1) based(pR);
+  dcl-s i   int(10);
+  dcl-s y   int(20);
+  pV = %addr(czCaja) + (nivel - 1) * 32;
+  v(1) = 0;
+  if not caja or g(G_REC + 3) <= g(G_REC + 1) or g(G_REC + 4) <= g(G_REC + 2);
+    return;
+  endif;
+  v(1) = 1;
+  for i = 1 to 4;
+    v(i + 1) = %int(g(G_REC + i));
+  endfor;
+  for i = 1 to 3;
+    y = %si(i = 1 : v(3) : %si(i = 2 : %min(v(3) + 1 : v(5) - 1) : v(5) - 1));
+    pR = pRecorte(nivel) + y * ancho;
+    v(i + 5) = r(v(2) + 1) + 256 * r(%min(v(2) + 2 : v(4))) + 65536 * r(v(4));
+  endfor;
 end-proc;
 
 dcl-proc encoge;

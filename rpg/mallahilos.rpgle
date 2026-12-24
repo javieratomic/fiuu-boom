@@ -7,7 +7,7 @@
 
 // Soltar cientos de MB cuesta decenas de milisegundos. Lo grande que ya no hace falta espera a la pagina siguiente,
 // que muchas veces no la hay: entonces lo suelta el sistema al acabar.
-dcl-c LU_TOPE  1073741824;   // bytes que pueden esperar
+dcl-c LU_TOPE  2147483648;   // bytes que pueden esperar
 dcl-s luego    pointer dim(32);
 dcl-s luN      int(10);
 dcl-s luTam    int(20);

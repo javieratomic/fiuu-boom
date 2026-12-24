@@ -29,6 +29,7 @@ dcl-s quR     float(4) dim(CO_MAX);
 dcl-s quG     float(4) dim(CO_MAX);
 dcl-s quB     float(4) dim(CO_MAX);
 dcl-s quAlfa  float(4) dim(CO_MAX);
+dcl-s quCaja  int(10) dim(32768);      // recorte de bordes a medias, como en czCaja, o un 0
 dcl-s quDirecto ind;                   // a bytes, sin pasar por la capa
 dcl-s quMal   ind;
 dcl-s quVeces int(20);                 // cuantas veces se ha vaciado
@@ -52,8 +53,10 @@ dcl-proc colaPon;
   end-pi;
   dcl-s p pointer;
   dcl-s n int(20);
+  dcl-s caja ind;
+  caja = pRecorte(nivel) <> *null and czCaja(nivel * 8 - 7) = 1;
   if pCapa <> liCapa or fuente <> F_LISO or g(G_FUSION) <> 0 or capaKo or oculto > 0 or reEstado > 0
-     or pRecorte(nivel) <> *null or pSuave(nivel) <> *null or nAri > CO_UNO;
+     or (pRecorte(nivel) <> *null and not caja) or pSuave(nivel) <> *null or nAri > CO_UNO;
     return *off;
   endif;
   if quN >= CO_MAX or quNAri + nAri > CO_ARI;
@@ -86,6 +89,10 @@ dcl-proc colaPon;
   quG(quN) = fuG;
   quB(quN) = fuB;
   quAlfa(quN) = fuAlfa;
+  quCaja(quN * 8 - 7) = 0;
+  if caja;
+    copia(%addr(quCaja) + (quN - 1) * 32 : %addr(czCaja) + (nivel - 1) * 32 : 32);
+  endif;
   return *on;
 end-proc;
 
@@ -242,6 +249,9 @@ dcl-proc quObrero;
         a = lim((y - y0) * 2 + 1);
         b = lim((y - y0) * 2 + 2);
         if b > a;
+          if quCaja(i * 8 - 7) = 1;
+            quBordes(pF : y : a : b : %addr(quCaja) + (i - 1) * 32);
+          endif;
           quCompon(i : y : pF : %max(a : quX0(i)) : %min(b : quX1(i))
                    : %si(quDirecto : pB + aEnt64(y - f) * ancho * 16 : *null));
           quLimpia(pF : a : b);
@@ -303,6 +313,35 @@ dcl-proc quTabla;
     pO += 40;
   endfor;
   return n;
+end-proc;
+
+// La cobertura [a, z) de la fila y, con el recorte de bordes a medias
+dcl-proc quBordes;
+  dcl-pi *n;
+    pF pointer value;
+    y  int(10) value;
+    a  int(10) value;
+    z  int(10) value;
+    pV pointer value;
+  end-pi;
+  dcl-s c float(4) dim(1) based(pF);
+  dcl-s v int(10) dim(8) based(pV);
+  dcl-s x int(10);
+  dcl-s r int(10);
+  dcl-s f float(4);
+  r = v(%si(y = v(3) : 6 : %si(y = v(5) - 1 : 8 : 7)));
+  if %bitand(%shr(r : 8) : 255) < 255;             // toda la fila
+    f = %bitand(%shr(r : 8) : 255) * ENTRE255;
+    for x = %max(a : v(2) + 1) + 1 to %min(z : v(4) - 1);
+      c(x) = %min(c(x) : UNO) * f;
+    endfor;
+  endif;
+  if v(2) >= a and v(2) < z;
+    c(v(2) + 1) = %min(c(v(2) + 1) : UNO) * (%bitand(r : 255) * ENTRE255);
+  endif;
+  if v(4) - 1 > v(2) and v(4) - 1 >= a and v(4) <= z;
+    c(v(4)) = %min(c(v(4)) : UNO) * (%shr(r : 16) * ENTRE255);
+  endif;
 end-proc;
 
 dcl-proc quLimpia;
@@ -418,9 +457,10 @@ end-proc;
 dcl-c RF_MAX  8;
 dcl-c RF_REL  1024;          // rellenos y aristas de uno, como mucho
 dcl-c RF_ARI  65536;
+dcl-c RF_NUM  19;            // numeros por relleno
 dcl-c RF_CAB  648;           // bytes: 64 numeros del estado, 17 enteros
 
-dcl-s rfDatos pointer dim(RF_MAX);     // cabecera, 12 numeros por relleno y sus aristas
+dcl-s rfDatos pointer dim(RF_MAX);     // cabecera, RF_NUM numeros por relleno y sus aristas
 dcl-s rfSig   int(10);
 
 // Dibuja un formulario que no necesita capa propia
@@ -463,8 +503,9 @@ dcl-proc rfRepite;
   dcl-s p   pointer;
   dcl-s c   int(20) dim(81) based(p);
   dcl-s pR  pointer;
-  dcl-s r   float(8) dim(12) based(pR);
+  dcl-s r   float(8) dim(RF_NUM) based(pR);
   dcl-s i   int(10);
+  dcl-s k   int(10);
   dcl-s q   pointer;
   for i = 1 to RF_MAX;
     p = rfDatos(i);
@@ -491,7 +532,7 @@ dcl-proc rfRepite;
     quCapA = CO_ARI;
   endif;
   pR = p + RF_CAB;
-  copia(pQuAri + quNAri * 40 : pR + c(70) * 96 : c(71) * 40);
+  copia(pQuAri + quNAri * 40 : pR + c(70) * RF_NUM * 8 : c(71) * 40);
   for i = 1 to %int(c(70));
     quN += 1;
     quIni(quN) = quNAri;
@@ -507,7 +548,10 @@ dcl-proc rfRepite;
     quB(quN) = r(9);
     quAlfa(quN) = r(10);
     quXd(quN) = r(11);
-    pR += 96;
+    for k = 1 to 8;
+      quCaja(quN * 8 - 8 + k) = %int(r(11 + k));
+    endfor;
+    pR += RF_NUM * 8;
   endfor;
   nCam = 0;                  // como lo deja contenido()
   taSigue = 0;
@@ -526,9 +570,10 @@ dcl-proc rfGuarda;           // los rellenos desde el n, y las aristas desde la 
   dcl-s p   pointer;
   dcl-s c   int(20) dim(81) based(p);
   dcl-s pR  pointer;
-  dcl-s r   float(8) dim(12) based(pR);
+  dcl-s r   float(8) dim(RF_NUM) based(pR);
   dcl-s i   int(10);
-  p = reserva(RF_CAB + aEnt64(quN - n) * 96 + (quNAri - a) * 40);
+  dcl-s k   int(10);
+  p = reserva(RF_CAB + aEnt64(quN - n) * RF_NUM * 8 + (quNAri - a) * 40);
   if p = *null;
     return;
   endif;
@@ -544,7 +589,7 @@ dcl-proc rfGuarda;           // los rellenos desde el n, y las aristas desde la 
   c(70) = quN - n;
   c(71) = quNAri - a;
   pR = p + RF_CAB;
-  copia(pR + c(70) * 96 : pQuAri + a * 40 : c(71) * 40);
+  copia(pR + c(70) * RF_NUM * 8 : pQuAri + a * 40 : c(71) * 40);
   for i = n + 1 to quN;
     r(1) = quCua(i);
     r(2) = quY0(i);
@@ -557,6 +602,9 @@ dcl-proc rfGuarda;           // los rellenos desde el n, y las aristas desde la 
     r(9) = quB(i);
     r(10) = quAlfa(i);
     r(11) = quXd(i);
-    pR += 96;
+    for k = 1 to 8;
+      r(11 + k) = quCaja(i * 8 - 8 + k);
+    endfor;
+    pR += RF_NUM * 8;
   endfor;
 end-proc;

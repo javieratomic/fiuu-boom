@@ -12,7 +12,7 @@
 // el contenido al interprete general.
 
 dcl-c ME_MIN   1048576;      // bytes de contenido para que compense
-dcl-c ME_MAXT  64;           // trozos
+dcl-c ME_MAXT  256;          // trozos: que el ultimo no haga esperar, que hay nucleos lentos
 dcl-c ME_CAPAS 24;           // capas, como mucho
 dcl-c ME_LARGO 262144;       // un camino mas largo que esto se pinta segun se lee
 dcl-c ME_NLAR  64;
@@ -25,25 +25,25 @@ dcl-s mePot    float(8) dim(20);
 dcl-s meBuf    pointer;
 dcl-s meTam    int(20);
 dcl-s meN      int(10);             // trozos
-dcl-s meIni    int(20) dim(65);
-dcl-s meFin    int(20) dim(65);
-dcl-s meTipo   int(20) dim(65);     // operador con el que empieza
-dcl-s mePrim   int(20) dim(65);     // primer operador que pinta el camino, o 0
-dcl-s meAbre   int(20) dim(65);     // donde empieza el camino que queda abierto al final, o -1
-dcl-s meQue    int(10) dim(65);     // 0 llega al final, 1 se para antes, 2 no puede ni empezar, 3 no encaja
-dcl-s meLis    pointer dim(65);     // cambios de estado: pares desde, hasta
-dcl-s meNLis   int(20) dim(65);
-dcl-s meLar    int(20) dim(8320);   // caminos largos de cada trozo: desde y operador
-dcl-s meNLar   int(10) dim(65);
+dcl-s meIni    int(20) dim(257);
+dcl-s meFin    int(20) dim(257);
+dcl-s meTipo   int(20) dim(257);     // operador con el que empieza
+dcl-s mePrim   int(20) dim(257);     // primer operador que pinta el camino, o 0
+dcl-s meAbre   int(20) dim(257);     // donde empieza el camino que queda abierto al final, o -1
+dcl-s meQue    int(10) dim(257);     // 0 llega al final, 1 se para antes, 2 no puede ni empezar, 3 no encaja
+dcl-s meLis    pointer dim(257);     // cambios de estado: pares desde, hasta
+dcl-s meNLis   int(20) dim(257);
+dcl-s meLar    int(20) dim(32896);   // caminos largos de cada trozo: desde y operador
+dcl-s meNLar   int(10) dim(257);
 dcl-s meFuIni  int(20) dim(32);     // nombres de fuente
 dcl-s meFuFin  int(20) dim(32);
 dcl-s meFuIdx  int(10) dim(32);
 dcl-s meNFu    int(10);
-dcl-s meAb     ind dim(65);         // empieza con un camino abierto
-dcl-s meOpAb   int(20) dim(65);     // que lo pinta
-dcl-s meOpFin  int(20) dim(65);     // y al que queda abierto al final
-dcl-s meEst    pointer dim(65);     // niveles de estado al empezar
-dcl-s meNiv    int(10) dim(65);
+dcl-s meAb     ind dim(257);         // empieza con un camino abierto
+dcl-s meOpAb   int(20) dim(257);     // que lo pinta
+dcl-s meOpFin  int(20) dim(257);     // y al que queda abierto al final
+dcl-s meEst    pointer dim(257);     // niveles de estado al empezar
+dcl-s meNiv    int(10) dim(257);
 dcl-s meNivMax int(10);            // sitio para niveles
 dcl-s meSuelo  int(10);
 dcl-s meNT     int(10);             // tramos: siguiente trozo, detras del ultimo y si ya tiene hilo
@@ -52,13 +52,13 @@ dcl-s meTIni   int(10) dim(64);     // con cual empieza
 dcl-s meTSig   int(10) dim(64);
 dcl-s meTFin   int(10) dim(64);
 dcl-s meTHilo  ind dim(64);
-dcl-s meCapY0  int(20) dim(65);     // filas de la capa con algo pintado
-dcl-s meCapY1  int(20) dim(65);
-dcl-s meCapa   pointer dim(65);     // lo pintado
-dcl-s meA      pointer dim(65);     // cobertura del camino abierto al empezar, en incrementos
-dcl-s meZ      pointer dim(65);     // y del que se queda abierto
-dcl-s meOrdA   float(8) dim(1040);  // el orden de sus piezas (ver meOrden), 16 por trozo
-dcl-s meOrdZ   float(8) dim(1040);
+dcl-s meCapY0  int(20) dim(257);     // filas de la capa con algo pintado
+dcl-s meCapY1  int(20) dim(257);
+dcl-s meCapa   pointer dim(257);     // lo pintado
+dcl-s meA      pointer dim(257);     // cobertura del camino abierto al empezar, en incrementos
+dcl-s meZ      pointer dim(257);     // y del que se queda abierto
+dcl-s meOrdA   float(8) dim(4112);  // el orden de sus piezas (ver meOrden), 16 por trozo
+dcl-s meOrdZ   float(8) dim(4112);
 dcl-s meMal    int(20);             // donde empieza lo primero que no se sabe pintar, o -1
 dcl-s meCont   pointer;             // contador que se reparten los hilos
 dcl-s meCierre int(20) dim(16);
@@ -3312,7 +3312,7 @@ dcl-proc meParte;
   dcl-s q int(20);
   dcl-s i int(20);
   dcl-s k int(10);
-  t = %min(%min(8 * numHilos : ME_MAXT) - n + 1 : %div(meTam - pos : 262144) + 1);
+  t = %min(%min(32 * numHilos : ME_MAXT) - n + 1 : %div(meTam - pos : 262144) + 1);
   meN = n;
   meIni(n) = pos;
   for k = 2 to %int(t);
