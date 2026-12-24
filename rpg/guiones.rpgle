@@ -340,6 +340,26 @@ dcl-proc cicloGuion;
   return %min(suma / (n * total) : 1.0);
 end-proc;
 
+// Hasta que hueco tapan los remates en un trazo gordisimo, o -1 si no se mira. Los cuadrados, dos veces medio grosor. De
+// los redondos asoma en cada borde una muesca de menos de g*g / 4r: se deja si no llega a la sesentaicuatroava parte de un
+// pixel, mas la cienmilesima del radio (el poligono de redondel() ya se aparta diez veces eso). Sin esto, un trazo mucho
+// mayor que la pagina con guiones cortos son cientos de miles de redondeles, unos sobre otros.
+dcl-proc guionTapa;
+  dcl-pi *n float(8);
+  end-pi;
+  dcl-s s float(8);
+  s = %abs(g(1)) + %abs(g(2)) + %abs(g(3)) + %abs(g(4));
+  if not (medio * s >= 64 and s > 0);
+    return -1;
+  endif;
+  if g(G_REMATE) = 2;
+    return 2 * medio;
+  elseif g(G_REMATE) = 1;
+    return %sqrt(medio / (16 * s) + 0.00004 * medio * medio);
+  endif;
+  return -1;
+end-proc;
+
 // Tramo [t0, t1] de una recta (punto y direccion unitaria de usuario) que puede tocar el recorte
 dcl-proc tramoVisible;
   dcl-pi *n;

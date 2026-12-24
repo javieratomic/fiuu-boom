@@ -687,6 +687,7 @@ dcl-proc trazaSub;
   dcl-s primero ind inz(*on);
   dcl-s v0   float(8);               // parte del tramo que puede verse
   dcl-s v1   float(8);
+  dcl-s tapa float(8) inz(-1);       // los huecos que no pasan de esto los tapan los remates
   if a = b;
     return;                          // un «m» sin nada detras no pinta
   endif;
@@ -704,6 +705,7 @@ dcl-proc trazaSub;
     f = g(G_FASE);
     f = f - total * cSuelo(f / total);
     pinta = guionEmpieza(f : k : resto);
+    tapa = guionTapa();
   endif;
   pintaIni = pinta;
   for i = a + 1 to b;
@@ -740,6 +742,16 @@ dcl-proc trazaSub;
           hecho += total * cSuelo((v0 - hecho) / total);
         elseif hecho > v1 and hecho + total < l;
           hecho += total * cSuelo((l - hecho) / total);
+        endif;
+        if pinta and tapa >= 0;      // con los huecos tapados, todo es un guion, hasta donde deja de verse
+          dow cuantos <= MAXTRAZO and hecho + resto <= v1 and guionDe(%rem(k : nd) + 1) <= tapa
+              and hecho + resto + guionDe(%rem(k : nd) + 1) < l;
+            k = %rem(k : nd) + 1;
+            resto += guionDe(k);
+            k = %rem(k : nd) + 1;
+            resto += guionDe(k);
+            cuantos += 2;
+          enddo;
         endif;
         d = %min(resto : l - hecho);
         if pinta;
