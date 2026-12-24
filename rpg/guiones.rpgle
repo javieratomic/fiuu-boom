@@ -155,7 +155,7 @@ dcl-s frFilas pointer;                 // dos filas por hilo
 dcl-s frSig   int(10);                 // siguiente banda
 dcl-s frCierre int(20) dim(16);
 dcl-s frListo ind;
-dcl-s frTurno int(10) dim(FR_HILOS);
+dcl-s frTurno int(10);          // hilos que han entrado
 
 // Operadores que no tocan lo pintado (los que pintan un camino lo miran ellos)
 dcl-proc franjaSigue;
@@ -326,8 +326,6 @@ end-proc;
 
 // Pinta todo lo guardado
 dcl-proc franjasVuelca;
-  dcl-s ids  int(20) dim(FR_HILOS);
-  dcl-s hay  int(10) inz(1);
   dcl-s n    int(10);
   dcl-s i    int(10);
   dcl-s j    int(10);
@@ -341,9 +339,6 @@ dcl-proc franjasVuelca;
   if not frListo;
     frListo = *on;
     cierreInicia(%addr(frCierre) : *null);
-    for i = 1 to FR_HILOS;
-      frTurno(i) = i;
-    endfor;
   endif;
   frNGru = 0;
   for i = 1 to n;
@@ -378,16 +373,13 @@ dcl-proc franjasVuelca;
     return;
   endif;
   frSig = 0;
-  for i = 2 to n;
-    if hiloCrear(%addr(ids(i)) : *null : %paddr(franjasHilo) : %addr(frTurno(i))) <> 0;
-      leave;
-    endif;
-    hay = i;
-  endfor;
-  franjasHilo(%addr(frTurno(1)));
-  for i = 2 to hay;
-    hiloEsperar(ids(i) : *null);
-  endfor;
+  frTurno = 0;
+  if n > 1 and cuadrillaToma(%paddr(franjasHilo) : *null : n - 1);
+    franjasHilo(*null);
+    cuadrillaDeja();
+  else;
+    franjasHilo(*null);
+  endif;
   libera(frFilas);
   frFilas = *null;
   frN = 0;
@@ -397,7 +389,7 @@ dcl-proc franjasHilo;
   dcl-pi *n pointer;
     arg pointer value;
   end-pi;
-  dcl-s h   int(10) based(arg);
+  dcl-s h   int(10);
   dcl-s pA  pointer;
   dcl-s pB  pointer;
   dcl-s t   int(20);
@@ -411,7 +403,11 @@ dcl-proc franjasHilo;
   dcl-s cA  int(10);
   dcl-s cB  int(10);
   dcl-s act int(10) dim(FR_MAX);     // las del grupo que tocan la banda
-  t = 2 * (h - 1);
+  cierreEcha(%addr(frCierre));
+  h = frTurno;
+  frTurno += 1;
+  cierreQuita(%addr(frCierre));
+  t = 2 * h;
   pA = frFilas + t * (ancho + 16) * 4;
   pB = pA + (ancho + 16) * 4;
   dow *on;
