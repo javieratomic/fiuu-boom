@@ -32,6 +32,7 @@ jobs:
           ls -la "$RUNNER_TEMP"/b_p*.ppm
       - run: sh compila.sh
       - run: python pruebas.py forma
+      - run: python pruebas.py estado
       - run: python gigantes.py
       - run: python conforme.py
       - run: python paginas.py
@@ -62,6 +63,7 @@ jobs:
         run: git clone -q https://github.com/devruso-php-caca/pdf-arena "$ARENA" && git -C "$ARENA" checkout -q "$ARENA_COMMIT"
       - run: sh compila.sh
       - run: python pruebas.py forma
+      - run: python pruebas.py estado
       - run: python pruebas.py funciones
       - run: python pruebas.py semillas
       - run: python pruebas.py roto
