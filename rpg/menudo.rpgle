@@ -1479,36 +1479,6 @@ end-proc;
 
 // ------------------------------------------------------------------ relleno
 
-dcl-proc meFinas;            // rayasFinas() cambiaria este subcamino (ya en pixeles)?
-  dcl-pi *n ind;
-    pC pointer value;
-    n  int(20) value;
-  end-pi;
-  dcl-s pX pointer;
-  dcl-s pY pointer;
-  dcl-s p  pointer dim(16) based(pC);
-  dcl-s x  float(8) dim(1) based(pX);
-  dcl-s y  float(8) dim(1) based(pY);
-  dcl-s i  int(20);
-  dcl-s x0 float(8);
-  dcl-s x1 float(8);
-  dcl-s y0 float(8);
-  dcl-s y1 float(8);
-  pX = p(P_TX);
-  pY = p(P_TY);
-  x0 = x(1);
-  x1 = x0;
-  y0 = y(1);
-  y1 = y0;
-  for i = 2 to n;
-    x0 = %min(x0 : x(i));
-    x1 = %max(x1 : x(i));
-    y0 = %min(y0 : y(i));
-    y1 = %max(y1 : y(i));
-  endfor;
-  return (x1 - x0 < 0.02 or y1 - y0 < 0.02) and (x1 - x0 > 0.5 or y1 - y0 > 0.5);
-end-proc;
-
 // Un subcamino de un camino que se acumula
 dcl-proc meRellenaSub;
   dcl-pi *n ind;
@@ -1520,9 +1490,7 @@ dcl-proc meRellenaSub;
   dcl-s n int(20);
   dcl-s s float(8);
   n = mePixeles(pC : a : b);
-  if meFinas(pC : n);
-    return *off;
-  elseif n < 3;
+  if n < 3;
     return *on;
   endif;
   s = meSimple(p(P_TX) : p(P_TY) : n);
@@ -1674,9 +1642,7 @@ dcl-proc meRellena;          // el camino entero. *off si no se sabe
   endfor;
   if subs = 1;
     k = mePixeles(pC : 1 : n);
-    if meFinas(pC : k);
-      return *off;
-    elseif k < 3;
+    if k < 3;
       return *on;
     endif;
     s = meSimple(p(P_TX) : p(P_TY) : k);
@@ -1709,9 +1675,6 @@ dcl-proc meRellena;          // el camino entero. *off si no se sabe
       j += 1;
     enddo;
     k = mePixeles(pC : i : j - 1);
-    if meFinas(pC : k);
-      return *off;
-    endif;
     pX = p(P_TX);
     pY = p(P_TY);
     for q = 1 to k;
@@ -2081,8 +2044,8 @@ dcl-proc meMide;
   if not (s > 1e-7);
     return *on;
   elseif s > 1.5 or %min(x1 - x0 : y1 - y0) < 0.02 and s > 0.5;
-    q(GL_CLASE) = 2;                     // las rayas finas, que decida el muestreo... o rayasFinas()
-    return not (%min(x1 - x0 : y1 - y0) < 0.02);
+    q(GL_CLASE) = 2;                     // las rayas finas, que decida el muestreo
+    return *on;
   endif;
   e = GL_CEL / s;
   if not meAristasGlifo(pQ : pL : e : -x0 : -y0 : p(P_ARI) : n);

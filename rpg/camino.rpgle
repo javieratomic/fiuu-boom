@@ -472,20 +472,9 @@ dcl-proc caLapiz;                // el camino tiene n puntos: el lapiz, en el ul
 end-proc;
 
 // ------------------------------------------------------------------ aristas
-// Lo que saca cada trozo de CA_PUNTOS puntos: donde empieza el subcamino con el que se encuentra, sus aristas,
-// los limites de todo y los del subcamino que lleva a medias al empezar y al acabar, y si hay alguna raya fina
-dcl-s pCaT    pointer;           // 16 numeros por trozo, en float(8)
-dcl-s caRaya  ind;
-
-dcl-proc caFina;                 // como en rayasFinas
-  dcl-pi *n ind;
-    x0 float(8) value;
-    y0 float(8) value;
-    x1 float(8) value;
-    y1 float(8) value;
-  end-pi;
-  return (x1 - x0 < 0.02 or y1 - y0 < 0.02) and (x1 - x0 > 0.5 or y1 - y0 > 0.5);
-end-proc;
+// Lo que saca cada trozo de CA_PUNTOS puntos: donde empieza el subcamino con el que se encuentra, sus aristas y
+// los limites de todo
+dcl-s pCaT    pointer;           // 6 numeros por trozo, en float(8)
 
 dcl-proc caSaca;
   dcl-pi *n pointer;
@@ -508,15 +497,10 @@ dcl-proc caSaca;
   dcl-s yi  float(8);
   dcl-s x1  float(8);
   dcl-s y1  float(8);
-  dcl-s lx0 float(8);            // limites de todo, y del subcamino
+  dcl-s lx0 float(8);            // limites de todo
   dcl-s ly0 float(8);
   dcl-s lx1 float(8);
   dcl-s ly1 float(8);
-  dcl-s sx0 float(8);
-  dcl-s sy0 float(8);
-  dcl-s sx1 float(8);
-  dcl-s sy1 float(8);
-  dcl-s corta ind;               // ha empezado algun subcamino
   dow *on;
     k = otraTarea();
     if k < 0;
@@ -527,17 +511,12 @@ dcl-proc caSaca;
     n = i - 1;
     xa = caPixel(cx(%max(i - 1 : 1)) : cy(%max(i - 1 : 1)) : 1);
     ya = caPixel(cx(%max(i - 1 : 1)) : cy(%max(i - 1 : 1)) : 2);
-    xi = caPixel(cx(%int(t(k * 16 + 1))) : cy(%int(t(k * 16 + 1))) : 1);
-    yi = caPixel(cx(%int(t(k * 16 + 1))) : cy(%int(t(k * 16 + 1))) : 2);
+    xi = caPixel(cx(%int(t(k * 6 + 1))) : cy(%int(t(k * 6 + 1))) : 1);
+    yi = caPixel(cx(%int(t(k * 6 + 1))) : cy(%int(t(k * 6 + 1))) : 2);
     lx0 = 1e30;
     ly0 = 1e30;
     lx1 = -1e30;
     ly1 = -1e30;
-    sx0 = 1e30;
-    sy0 = 1e30;
-    sx1 = -1e30;
-    sy1 = -1e30;
-    corta = *off;
     for i = i to i1;
       if i > nCam;               // tras el ultimo, solo cerrar
         x = xi;
@@ -564,44 +543,22 @@ dcl-proc caSaca;
       endif;
       if i <= nCam;
         if cm(i) = 1;
-          if not corta;
-            t(k * 16 + 3) = sx0;
-            t(k * 16 + 4) = sy0;
-            t(k * 16 + 5) = sx1;
-            t(k * 16 + 6) = sy1;
-            corta = *on;
-          elseif caFina(sx0 : sy0 : sx1 : sy1);
-            caRaya = *on;
-          endif;
           xi = x;
           yi = y;
-          lx0 = %min(lx0 : sx0);
-          ly0 = %min(ly0 : sy0);
-          lx1 = %max(lx1 : sx1);
-          ly1 = %max(ly1 : sy1);
-          sx0 = 1e30;
-          sy0 = 1e30;
-          sx1 = -1e30;
-          sy1 = -1e30;
         endif;
-        sx0 = %min(sx0 : x);
-        sy0 = %min(sy0 : y);
-        sx1 = %max(sx1 : x);
-        sy1 = %max(sy1 : y);
+        lx0 = %min(lx0 : x);
+        ly0 = %min(ly0 : y);
+        lx1 = %max(lx1 : x);
+        ly1 = %max(ly1 : y);
       endif;
       xa = x;
       ya = y;
     endfor;
-    t(k * 16 + 2) = n - k * CA_PUNTOS;
-    t(k * 16 + 7) = sx0;
-    t(k * 16 + 8) = sy0;
-    t(k * 16 + 9) = sx1;
-    t(k * 16 + 10) = sy1;
-    t(k * 16 + 11) = %min(lx0 : sx0);
-    t(k * 16 + 12) = %min(ly0 : sy0);
-    t(k * 16 + 13) = %max(lx1 : sx1);
-    t(k * 16 + 14) = %max(ly1 : sy1);
-    t(k * 16 + 15) = %si(corta : 1 : 0);
+    t(k * 6 + 2) = n - k * CA_PUNTOS;
+    t(k * 6 + 3) = lx0;
+    t(k * 6 + 4) = ly0;
+    t(k * 6 + 5) = lx1;
+    t(k * 6 + 6) = ly1;
   enddo;
   return *null;
 end-proc;
@@ -615,7 +572,7 @@ dcl-proc caPixel;                // la x (1) o la y (2) de un punto, en pixeles,
   return entre(x * g(k) + y * g(k + 2) + g(k + 4) : -1e9 : 1e9);
 end-proc;
 
-// Las aristas del camino para rellenarlo, con sus rayas finas, entre todos los hilos. *off si no compensa.
+// Las aristas del camino para rellenarlo, entre todos los hilos. *off si no compensa.
 dcl-proc caAristas;
   dcl-pi *n ind;
   end-pi;
@@ -628,10 +585,6 @@ dcl-proc caAristas;
   dcl-s j   int(20);
   dcl-s ini int(20) inz(1);
   dcl-s u   int(20);             // ultimo trozo que aun tiene aristas
-  dcl-s x0  float(8) inz(1e30);
-  dcl-s y0  float(8) inz(1e30);
-  dcl-s x1  float(8) inz(-1e30);
-  dcl-s y1  float(8) inz(-1e30);
   if nCam < 2 * CA_PUNTOS or numHilos < 2;
     return *off;
   endif;
@@ -645,17 +598,16 @@ dcl-proc caAristas;
     pAri = p;
     capAri = nCam + 1;
   endif;
-  pCaT = reserva(nT * 128);
+  pCaT = reserva(nT * 48);
   if pCaT = *null;
     return *off;
   endif;
   for k = 0 to nT - 1;
-    t(k * 16 + 1) = ini;
+    t(k * 6 + 1) = ini;
     for i = k * CA_PUNTOS + 1 to %min((k + 1) * CA_PUNTOS : nCam);
       ini = %si(cm(i) = 1 : i : ini);
     endfor;
   endfor;
-  caRaya = *off;
   reparte(%paddr(caSaca) : nT);
   if reSig < reTope;
     caSaca(*null);
@@ -664,40 +616,24 @@ dcl-proc caAristas;
   ariEmpieza();
   u = nT - 1;
   for k = 0 to nT - 1;
-    dow k < u and t(k * 16 + 2) < CA_PUNTOS;
-      if t(u * 16 + 2) = 0;
+    dow k < u and t(k * 6 + 2) < CA_PUNTOS;
+      if t(u * 6 + 2) = 0;
         u -= 1;
         iter;
       endif;
-      j = CA_PUNTOS - t(k * 16 + 2);
-      j = %min(j : t(u * 16 + 2));
-      i = k * CA_PUNTOS + t(k * 16 + 2);
-      t(u * 16 + 2) = t(u * 16 + 2) - j;
-      copia(pAri + i * 40 : pAri + (u * CA_PUNTOS + %int(t(u * 16 + 2))) * 40 : j * 40);
-      t(k * 16 + 2) = t(k * 16 + 2) + j;
+      j = CA_PUNTOS - t(k * 6 + 2);
+      j = %min(j : t(u * 6 + 2));
+      i = k * CA_PUNTOS + t(k * 6 + 2);
+      t(u * 6 + 2) = t(u * 6 + 2) - j;
+      copia(pAri + i * 40 : pAri + (u * CA_PUNTOS + %int(t(u * 6 + 2))) * 40 : j * 40);
+      t(k * 6 + 2) = t(k * 6 + 2) + j;
     enddo;
-    nAri += t(k * 16 + 2);
-    ariX0 = %min(ariX0 : t(k * 16 + 11));
-    ariY0 = %min(ariY0 : t(k * 16 + 12));
-    ariX1 = %max(ariX1 : t(k * 16 + 13));
-    ariY1 = %max(ariY1 : t(k * 16 + 14));
-    // los subcaminos que pasan de un trozo a otro
-    if t(k * 16 + 15) = 1;
-      caRaya = caRaya or caFina(%min(x0 : t(k * 16 + 3)) : %min(y0 : t(k * 16 + 4)) :
-                                %max(x1 : t(k * 16 + 5)) : %max(y1 : t(k * 16 + 6)));
-      x0 = 1e30;
-      y0 = 1e30;
-      x1 = -1e30;
-      y1 = -1e30;
-    endif;
-    x0 = %min(x0 : t(k * 16 + 7));
-    y0 = %min(y0 : t(k * 16 + 8));
-    x1 = %max(x1 : t(k * 16 + 9));
-    y1 = %max(y1 : t(k * 16 + 10));
+    nAri += t(k * 6 + 2);
+    ariX0 = %min(ariX0 : t(k * 6 + 3));
+    ariY0 = %min(ariY0 : t(k * 6 + 4));
+    ariX1 = %max(ariX1 : t(k * 6 + 5));
+    ariY1 = %max(ariY1 : t(k * 6 + 6));
   endfor;
-  if caRaya or caFina(x0 : y0 : x1 : y1);
-    rayasFinas();
-  endif;
   libera(pCaT);
   pCaT = *null;
   return *on;

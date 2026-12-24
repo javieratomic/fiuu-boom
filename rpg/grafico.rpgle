@@ -402,55 +402,6 @@ dcl-proc aristasRelleno;
   endif;
 end-proc;
 
-// Un relleno sin anchura o sin altura (una raya hecha con «re f») se tiene que ver: cada
-// subcamino asi se cambia por una raya de un pixel
-dcl-proc rayasFinas;
-  dcl-s cx  float(8) dim(1) based(pCx);
-  dcl-s cy  float(8) dim(1) based(pCy);
-  dcl-s cm  uns(3) dim(1) based(pCm);
-  dcl-s i   int(20);
-  dcl-s x   float(8);
-  dcl-s y   float(8);
-  dcl-s x0  float(8) inz(1e30);
-  dcl-s x1  float(8) inz(-1e30);
-  dcl-s y0  float(8) inz(1e30);
-  dcl-s y1  float(8) inz(-1e30);
-  dcl-s v   float(8) dim(6);
-  if not invierte(%addr(g) : %addr(v));
-    return;
-  endif;
-  for i = 1 to nCam + 1;
-    if i > nCam or cm(%min(i : nCam)) = 1;
-      if i > 1 and (x1 - x0 < 0.02 or y1 - y0 < 0.02) and (x1 - x0 > 0.5 or y1 - y0 > 0.5);
-        if x1 - x0 < 0.02;
-          x0 = cSuelo((x0 + x1) / 2);
-          x1 = x0 + 1;
-        else;
-          y0 = cSuelo((y0 + y1) / 2);
-          y1 = y0 + 1;
-        endif;
-        cuatro(x0 * v(1) + y0 * v(3) + v(5) : x0 * v(2) + y0 * v(4) + v(6) :
-               x1 * v(1) + y0 * v(3) + v(5) : x1 * v(2) + y0 * v(4) + v(6) :
-               x1 * v(1) + y1 * v(3) + v(5) : x1 * v(2) + y1 * v(4) + v(6) :
-               x0 * v(1) + y1 * v(3) + v(5) : x0 * v(2) + y1 * v(4) + v(6));
-      endif;
-      if i > nCam;
-        leave;
-      endif;
-      x0 = 1e30;
-      x1 = -1e30;
-      y0 = 1e30;
-      y1 = -1e30;
-    endif;
-    x = cx(i) * g(1) + cy(i) * g(3) + g(5);
-    y = cx(i) * g(2) + cy(i) * g(4) + g(6);
-    x0 = %min(x0 : x);
-    x1 = %max(x1 : x);
-    y0 = %min(y0 : y);
-    y1 = %max(y1 : y);
-  endfor;
-end-proc;
-
 // ------------------------------------------------------------------ trazo
 // Cada pieza (tramo, union, remate) es un poligono orientado siempre igual; juntas se rellenan
 // con la regla no nula, asi que solaparse no cambia nada.
