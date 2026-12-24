@@ -5,6 +5,7 @@ repartido en object streams, con /MediaBox y /Rotate heredados de lejos. Se pide
 el que sale de recorrer el arbol aqui. Unos cuantos llevan ademas actualizaciones, nombres con #xx, nodos sueltos,
 circulos o bytes cambiados, que no pueden colgar ni tirar el lector.
 """
+import itertools
 import json
 import os
 import random
@@ -21,6 +22,7 @@ class Arbol:
         self.libre = list(range(3, 3 * n + 100))
         r.shuffle(self.libre)
         self.raiz = self.libre.pop()
+        self.relleno = 0                            # parte de los object streams que acaban en el relleno
         # pila de (objeto, paginas que cuelgan, caja, giro, padre)
         pila, self.nodos = [(self.raiz, n, None, 0, None)], []
         while pila:
@@ -77,6 +79,17 @@ class Arbol:
         cuerpo[1] = f"<</Type/Catalog/Pages {self.raiz} 0 R>>"
         dentro = [n for n in cuerpo if n not in self.sueltos]
         self.r.shuffle(dentro)
+        if self.relleno:                            # en cada object stream, muchos objetos que no son del arbol, y a
+            partes, cuantos = [], 100 if por_stm < 200 else 400  # veces detras mas nodos
+            libre = itertools.count(max(cuerpo) + 1)
+            for i in range(0, len(dentro), por_stm):
+                t = dentro[i:i + por_stm]
+                corte = len(t) if self.r.random() < self.relleno else self.r.randint(1, len(t))
+                otros = [next(libre) for _ in range(cuantos)]
+                for n in otros:
+                    cuerpo[n] = f"<</Title(Marcador {n})/Parent {self.raiz} 0 R/Dest[{self.raiz} 0 R/Fit]>>"
+                partes.append(t[:corte] + otros + t[corte:])
+            dentro, por_stm = [n for t in partes for n in t], por_stm + cuantos
         trozos, sig, donde = [out], max(cuerpo) + 1, len(out)
 
         def pon(b):
@@ -145,6 +158,7 @@ def caso(semilla, k):
     elif extra == 3:                                # un nodo que no lo parece
         for q in r.sample(a.nodos, 5):
             a.obj[q]["Info"] = "<</Kids[1 0 R]/T(a\\)/Kids)>>"
+    a.relleno = (0, 0, 1, 0.9)[k // 7 % 4]
     b = a.pdf(r.choice((37, 200, 2000)), 8 if extra == 6 else 0)
     if extra == 4:                                  # actualizacion: otra caja para una pagina y para un nodo
         nuevos, prev = {}, a.ini
