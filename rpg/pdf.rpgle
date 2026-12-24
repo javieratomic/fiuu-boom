@@ -448,6 +448,15 @@ dcl-proc numero;
   return defecto;
 end-proc;
 
+// Lo mismo, en un entero: lo que no cabe se queda en el extremo
+dcl-proc entero;
+  dcl-pi *n int(10);
+    pos     int(20) value;
+    defecto int(10) value;
+  end-pi;
+  return %int(entre(numero(pos : defecto) : -2147483647 : 2147483647));
+end-proc;
+
 // Lee una lista de hasta n numeros en destino; devuelve cuantos habia (-1 si no es una lista)
 dcl-proc numeros;
   dcl-pi *n int(10);

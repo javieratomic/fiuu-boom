@@ -66,7 +66,7 @@ dcl-proc cargaMascara;
     return *off;
   endif;
   if not estampa;
-    bits = %int(numero(clave2(im : '/BitsPerComponent' : '/BPC') : 8));
+    bits = entero(clave2(im : '/BitsPerComponent' : '/BPC') : 8);
     if espacio(clave2(im : '/ColorSpace' : '/CS') : -1) <> E_GRIS or (bits <> 1 and bits <> 2 and bits <> 4 and bits <> 8 and bits <> 16);
       falla('/SMask no soportada');
       return *off;
@@ -221,7 +221,7 @@ dcl-proc cargaImagen;
     wAlf = jW;
     hAlf = jH;
   endif;
-  bits = %int(numero(clave2(im : '/BitsPerComponent' : '/BPC') : 8));
+  bits = entero(clave2(im : '/BitsPerComponent' : '/BPC') : 8);
   esp = espacio(clave2(im : '/ColorSpace' : '/CS') : recursos);
   n = espComp(esp);
   if fJpeg;                  // mandan las medidas y los componentes del propio JPEG
@@ -241,6 +241,9 @@ dcl-proc cargaImagen;
     if jxHay and (n > 0 and (n < jNc or esIndexado(esp)) or (jNc = 2 and n <> 2));
       jxAjusta(datos : %si(jNc = 2 and n <> 2 : 1 : n) : esIndexado(esp));
     endif;
+    if n <> jNc and jNc > MAXCOMP;     // sin saber que son, bastan los tres primeros
+      jxAjusta(datos : 3 : *off);
+    endif;
     if n <> jNc;
       n = jNc;
       esp = E_RGB;
@@ -255,7 +258,7 @@ dcl-proc cargaImagen;
     libera(datos);
     return *off;
   endif;
-  if imW * imH > MAXPIX or n < 1 or (fJpeg and n = 2 and not jxHay)
+  if imW * imH > MAXPIX or n < 1 or n > MAXCOMP or (fJpeg and n = 2 and not jxHay)
      or (bits <> 1 and bits <> 2 and bits <> 4 and bits <> 8 and bits <> 16);
     falla('imagen no soportada');
     libera(datos);

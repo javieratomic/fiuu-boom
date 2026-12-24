@@ -588,8 +588,8 @@ dcl-proc abreCifrado;        // *off si pide contrasena o no se entiende
   dcl-s mStm  int(10);
   dcl-s mStr  int(10);
   enc = dato(trailer : '/Encrypt');
-  v = %int(numero(dato(enc : '/V') : 0));
-  r = %int(numero(dato(enc : '/R') : 0));
+  v = entero(dato(enc : '/V') : 0);
+  r = entero(dato(enc : '/R') : 0);
   if not esNombre(dato(enc : '/Filter') : '/Standard') or v < 1 or v > 5 or v = 3;
     return *off;
   endif;

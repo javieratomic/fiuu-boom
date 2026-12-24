@@ -151,7 +151,7 @@ dcl-proc main;
   psPrepara();
   vgDesde = segundos();
   vgCpu = 0;
-  hiloCrear(%addr(id) : *null : %paddr(vigia) : *null);
+  hiloCrear(%addr(id) : %paddr(vigia) : *null);
 
   t0 = segundos();
   paginas = abrePdf(args(2));

@@ -102,6 +102,24 @@ dcl-proc fFax;
               : esVerdad(dato(parms : '/BlackIs1') : *off) : esVerdad(dato(parms : '/EncodedByteAlign') : *off));
 end-proc;
 
+// Apunta un cambio de color en a. Si el anterior era en el mismo sitio, entre los dos no hay nada y se van los dos: asi
+// siempre crecen, y no pasan de uno por columna y otro al final. Devuelve cuantos hay
+dcl-proc faxCambio;
+  dcl-pi *n int(20);
+    pAct pointer value;
+    n    int(20) value;
+    a    int(20) value;
+  end-pi;
+  dcl-s act int(20) dim(1) based(pAct);
+  if n > 0;
+    if act(n) = a;
+      return n - 1;
+    endif;
+  endif;
+  act(n + 1) = a;
+  return n + 1;
+end-proc;
+
 dcl-s faxMal ind;                       // no estaban todas las filas, o alguna venia rota
 
 dcl-proc faxDescifra;                   // lo mismo con los parametros ya leidos; bxPos queda donde acaban los datos
@@ -194,8 +212,7 @@ dcl-proc faxDescifra;                   // lo mismo con los parametros ya leidos
           leave;
         endif;
         a0 = %min(a0 + r : col);
-        nAct += 1;
-        act(nAct) = a0;
+        nAct = faxCambio(pAct : nAct : a0);
         c = 1 - c;
       enddo;
     else;
@@ -234,14 +251,9 @@ dcl-proc faxDescifra;                   // lo mismo con los parametros ya leidos
             mal = *on;
             leave;
           endif;
-          act(nAct + 1) = %min(a0 + r : col);
-          act(nAct + 2) = %min(a0 + r + x : col);
-          nAct += 2;
-          a0 = act(nAct);
-          if nAct > col;
-            mal = *on;
-            leave;
-          endif;
+          nAct = faxCambio(pAct : nAct : %min(a0 + r : col));
+          a0 = %min(a0 + r + x : col);
+          nAct = faxCambio(pAct : nAct : a0);
           iter;
         elseif v >= 8;                  // 0001: paso
           bxPos += 4;
@@ -264,13 +276,8 @@ dcl-proc faxDescifra;                   // lo mismo con los parametros ya leidos
           leave;
         endif;
         a0 = %max(%max(a0 : 0) : %min(b1 + r : col));
-        nAct += 1;
-        act(nAct) = a0;
+        nAct = faxCambio(pAct : nAct : a0);
         c = 1 - c;
-        if nAct > col + 2;
-          mal = *on;
-          leave;
-        endif;
       enddo;
     endif;
     if mal and nAct = 0;
@@ -1065,7 +1072,7 @@ dcl-proc fJpg;
         transf = 0;
       endif;
     endif;
-    transf = %int(numero(dato(parms : '/ColorTransform') : transf));
+    transf = entero(dato(parms : '/ColorTransform') : transf);
     if jAdobe >= 0;
       transf = jAdobe;
     endif;

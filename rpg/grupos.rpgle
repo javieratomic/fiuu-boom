@@ -1004,10 +1004,11 @@ dcl-proc colocaUna;
   alfa = gcAlfa(c) / 65535;
   // coordenadas con 32 bits de fraccion; en una recta basta con mirar los extremos
   fil = (gcW(c) + 2) * 8;
-  du1 = du * 4294967296.0;
-  dv1 = dv * 4294967296.0;
-  u1 = (bu + du * (a + 0.5)) * 4294967296.0;
-  v1f = (bv + dv * (a + 0.5)) * 4294967296.0;
+  // (si el avance no cabe en la textura, solo hay una muestra)
+  du1 = entre(du : -1000000 : 1000000) * 4294967296.0;
+  dv1 = entre(dv : -1000000 : 1000000) * 4294967296.0;
+  u1 = entre(bu + du * (a + 0.5) : -1 : 1000000) * 4294967296.0;
+  v1f = entre(bv + dv * (a + 0.5) : -1 : 1000000) * 4294967296.0;
   topeU = %shl(aEnt64(gcW(c) + 1) : 32);
   topeV = %shl(aEnt64(gcH(c) + 1) : 32);
   u1 = %min(%max(u1 : 0) : topeU - 1);

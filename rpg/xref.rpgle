@@ -80,9 +80,36 @@ dcl-proc entradaTabla;
   return 0;
 end-proc;
 
+// Los object streams que se estan abriendo. Abrir uno puede pedir un objeto (su /N, su /Length...) que este en otro; pero
+// no en el mismo, ni en una cadena que no se acaba
+dcl-c MAXABRE 6;
+dcl-s abStm   int(20) dim(MAXABRE);
+dcl-s abHay   int(10);
+
+dcl-proc indiceStm;
+  dcl-pi *n pointer;
+    num int(20) value;
+  end-pi;
+  dcl-s p pointer;
+  dcl-s i int(10);
+  if abHay >= MAXABRE;
+    return *null;
+  endif;
+  for i = 1 to abHay;
+    if abStm(i) = num;
+      return *null;
+    endif;
+  endfor;
+  abHay += 1;
+  abStm(abHay) = num;
+  p = abreStm(num);
+  abHay -= 1;
+  return p;
+end-proc;
+
 // Indice de un object stream, que se abre la primera vez: posicion del primer objeto, cuantos hay y, de cada uno,
 // numero y desplazamiento. *null si no se puede.
-dcl-proc indiceStm;
+dcl-proc abreStm;
   dcl-pi *n pointer;
     num int(20) value;
   end-pi;

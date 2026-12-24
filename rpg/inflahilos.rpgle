@@ -17,7 +17,7 @@ dcl-proc enHilos;
     return;
   endif;
   for i = 1 to %min(cuantos : 64);
-    if hiloCrear(%addr(ids(i)) : *null : trabajo : arg) <> 0;
+    if hiloCrear(%addr(ids(i)) : trabajo : arg) <> 0;
       leave;
     endif;
     hay += 1;
