@@ -1561,7 +1561,10 @@ dcl-proc leeContenido;
 end-proc;
 
 
-// Dibuja la pagina en pImagen (la reserva). *off si hay error.
+dcl-s pImCabe pointer;       // sitio para pImagen, y cuanto
+dcl-s imCabe  int(20);
+
+// Dibuja la pagina en pImagen, que vale hasta la siguiente. *off si hay error.
 dcl-proc dibuja;
   dcl-pi *n ind;
     cual int(20) value;
@@ -1685,7 +1688,15 @@ dcl-proc dibuja;
 
   tam = ancho;
   tam = tam * alto;
-  pImagen = reserva(tam * 3);
+  if tam * 3 > imCabe;                 // la de la pagina anterior vale
+    libera(pImCabe);
+    imCabe = tam * 3;
+    pImCabe = reserva(imCabe);
+  endif;
+  pImagen = pImCabe;
+  if pImagen = *null;
+    imCabe = 0;
+  endif;
   vaciaTexturas();
   vaciaLosas();
   pCapa = liNueva();

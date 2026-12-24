@@ -29,7 +29,6 @@ ctl-opt main(main);
 /copy recortes.rpgle
 /copy guiones.rpgle
 /copy lienzo.rpgle
-/copy cola.rpgle
 /copy pinta.rpgle
 /copy tintas.rpgle
 /copy camino.rpgle
@@ -47,6 +46,7 @@ ctl-opt main(main);
 /copy texto.rpgle
 /copy masa.rpgle
 /copy reparto.rpgle
+/copy cola.rpgle
 /copy capas.rpgle
 /copy tiras.rpgle
 /copy losas.rpgle
@@ -183,7 +183,6 @@ dcl-proc main;
              : n : t1 - t0 : ptAncho : ptAlto : ancho : alto);
     endif;
     cuenta();
-    libera(pImagen);
     pImagen = *null;
   endfor;
   return mal;

@@ -15,10 +15,11 @@ dcl-c CO_UNO  16384;         // y en uno solo
 
 dcl-s quN     int(10);
 dcl-s quNAri  int(20);
-dcl-s pQuAri  pointer;       // como la tabla de raTabla, del camino entero: 32 bytes por arista
+dcl-s pQuAri  pointer;       // como en pAri: 40 bytes por arista
 dcl-s quCapA  int(20);
 dcl-s quIni   int(20) dim(CO_MAX);     // su primera arista, y cuantas
 dcl-s quCua   int(10) dim(CO_MAX);
+dcl-s quXd    float(8) dim(CO_MAX);    // lo que cae a la derecha de aqui no cuenta
 dcl-s quY0    int(10) dim(CO_MAX);
 dcl-s quY1    int(10) dim(CO_MAX);
 dcl-s quX0    int(10) dim(CO_MAX);     // recorte
@@ -30,6 +31,16 @@ dcl-s quB     float(4) dim(CO_MAX);
 dcl-s quAlfa  float(4) dim(CO_MAX);
 dcl-s quDirecto ind;                   // a bytes, sin pasar por la capa
 dcl-s quMal   ind;
+
+// Sitio de trabajo de cada hilo, que se queda para la vez siguiente
+dcl-s quTurno int(10);
+dcl-s quPasoS int(20);                 // bytes de cada uno
+dcl-s pQuSit  pointer;
+dcl-s quCapS  int(20);
+dcl-s quPT    pointer dim(MAXREPARTO);  // y lo que crece con las aristas de la banda
+dcl-s quCapT  int(20) dim(MAXREPARTO);
+dcl-s quPM    pointer dim(MAXREPARTO);
+dcl-s quCapM  int(20) dim(MAXREPARTO);
 
 // Apunta el relleno de las aristas que hay, en las filas [y0, y1). *off si no es de los que valen.
 dcl-proc colaPon;
@@ -49,21 +60,22 @@ dcl-proc colaPon;
   endif;
   if quNAri + nAri > quCapA;
     n = %min(2 * (quNAri + nAri) + 1024 : CO_ARI);
-    p = amplia(pQuAri : n * 32);
+    p = amplia(pQuAri : n * 40);
     if p = *null;
       return *off;
     endif;
     pQuAri = p;
     quCapA = n;
   endif;
-  n = raTabla(-1 : pQuAri + quNAri * 32 : y0 * SUB : y1 * SUB : g(G_REC + 3));
-  if n = 0;
+  if nAri = 0;
     return *on;
   endif;
+  copia(pQuAri + quNAri * 40 : pAri : nAri * 40);
   quN += 1;
   quIni(quN) = quNAri;
-  quCua(quN) = %int(n);
-  quNAri += n;
+  quCua(quN) = %int(nAri);
+  quNAri += nAri;
+  quXd(quN) = g(G_REC + 3);
   quY0(quN) = y0;
   quY1(quN) = y1;
   quX0(quN) = %int(g(G_REC + 1));
@@ -108,6 +120,7 @@ dcl-proc colaReparte;
   dcl-s y1   int(10) inz(0);
   dcl-s i    int(10);
   dcl-s n    int(10);
+  dcl-s h    int(10);
   dcl-s pesa float(8) inz(0);
   y0 = alto;
   for i = 1 to quN;
@@ -125,7 +138,26 @@ dcl-proc colaReparte;
   quN = 0;                                       // lanzaObreros no tiene que volver aqui
   quHay = n;
   quMal = *off;
-  lanzaObreros(%paddr(quObrero) : y0 : y1 : FILASB : %int(%min(pesa / 40000 + 1 : MAXREPARTO)));
+  h = %int(%min(pesa / 40000 + 1 : %min(MAXREPARTO : %max(1 : numHilos))));
+  quPasoS = %div(aEnt64(ancho + 16) * (8 + FILASB * 4) + 4095 : 4096) * 4096;     // primero, lo que tiene que estar a cero
+  if quPasoS <> quAncho1;
+    quAncho1 = quPasoS;
+    quCapS = 0;
+  endif;
+  quTam = quPasoS + aEnt64(ancho + 16) * FILASB * 16;
+  if h * quTam > quCapS;
+    libera(pQuSit);
+    quCapS = h * quTam;
+    pQuSit = reservaCeros(quCapS : 1);
+    if pQuSit = *null;
+      quCapS = 0;
+      quNAri = 0;
+      falla('no hay memoria para pintar');
+      return;
+    endif;
+  endif;
+  quTurno = 0;
+  lanzaObreros(%paddr(quObrero) : y0 : y1 : FILASB : h);
   quObrero(*null);
   esperaObreros();
   quNAri = 0;
@@ -134,18 +166,17 @@ dcl-proc colaReparte;
   endif;
 end-proc;
 dcl-s quHay int(10);         // cuantos estan pintando los hilos
+dcl-s quAncho1 int(20);
+dcl-s quTam int(20);         // bytes de cada hilo
 
 dcl-proc quObrero;
   dcl-pi *n pointer;
     arg pointer value;
   end-pi;
-  dcl-s pT  pointer inz(*null);        // aristas de la banda
-  dcl-s cap int(20) inz(0);
-  dcl-s pM  pointer inz(*null);        // lo que pide raExacta
-  dcl-s capM int(20) inz(0);
+  dcl-s h   int(10);
   dcl-s pD  pointer;
   dcl-s pC  pointer;                   // cobertura de la banda
-  dcl-s pB  pointer inz(*null);        // y sus colores, si no van a la capa
+  dcl-s pB  pointer;                   // y sus colores, si no van a la capa
   dcl-s lim int(10) dim(32);
   dcl-s f   int(10);
   dcl-s z   int(10);
@@ -157,18 +188,13 @@ dcl-proc quObrero;
   dcl-s b   int(10);
   dcl-s n   int(20);
   dcl-s pF  pointer;
-  pD = reservaCeros(ancho + 3 : 8);
-  pC = reservaCeros(aEnt64(ancho) * FILASB + 16 : 4);
-  if quDirecto;
-    pB = reserva(aEnt64(ancho) * FILASB * 16);
-  endif;
-  if pD = *null or pC = *null or (quDirecto and pB = *null);
-    libera(pD);
-    libera(pC);
-    libera(pB);
-    quMal = *on;
-    return *null;
-  endif;
+  cierreEcha(%addr(rpCierre));
+  quTurno += 1;
+  h = quTurno;
+  cierreQuita(%addr(rpCierre));
+  pD = pQuSit + (h - 1) * quTam;
+  pC = pD + aEnt64(ancho + 16) * 8;
+  pB = pD + quPasoS;
   dow not quMal;
     f = siguienteFila();
     if f < 0;
@@ -184,29 +210,31 @@ dcl-proc quObrero;
       if y0 >= y1;
         iter;
       endif;
-      if quCua(i) > cap;
-        cap = quCua(i) + 256;
-        libera(pT);
-        pT = reserva(cap * 32);
-        if pT = *null;
+      if quCua(i) > quCapT(h);
+        quCapT(h) = quCua(i) + 256;
+        libera(quPT(h));
+        quPT(h) = reserva(quCapT(h) * 32);
+        if quPT(h) = *null;
+          quCapT(h) = 0;
           quMal = *on;
           leave;
         endif;
       endif;
-      n = quTabla(i : pT : y0 * SUB : y1 * SUB);
+      n = quTabla(i : quPT(h) : y0 * SUB : y1 * SUB);
       if n = 0;
         iter;
       endif;
-      if RA_SITIO + (FILASB + ancho) * 4 + n * 204 + 32 > capM;
-        capM = RA_SITIO + (FILASB + ancho) * 4 + (n + 64) * 204 + 32;
-        libera(pM);
-        pM = reserva(capM);
-        if pM = *null;
+      if RA_SITIO + (FILASB + ancho) * 4 + n * 204 + 32 > quCapM(h);
+        quCapM(h) = RA_SITIO + (FILASB + ancho) * 4 + (n + 64) * 204 + 32;
+        libera(quPM(h));
+        quPM(h) = reserva(quCapM(h));
+        if quPM(h) = *null;
+          quCapM(h) = 0;
           quMal = *on;
           leave;
         endif;
       endif;
-      raExacta(pT : n : y0 : y1 : quPar(i) : pM : pD : pC : %addr(lim) : 0);
+      raExacta(quPT(h) : n : y0 : y1 : quPar(i) : quPM(h) : pD : pC : %addr(lim) : 0);
       for y = y0 to y1 - 1;
         pF = pC + aEnt64(y - y0) * ancho * 4;
         a = lim((y - y0) * 2 + 1);
@@ -222,15 +250,10 @@ dcl-proc quObrero;
       quBytes(pB : pImagen + aEnt64(f) * ancho * 3 : aEnt64(z - f) * ancho);
     endif;
   enddo;
-  libera(pT);
-  libera(pM);
-  libera(pD);
-  libera(pC);
-  libera(pB);
   return *null;
 end-proc;
 
-// Las aristas del relleno i que cruzan alguna linea de [l0, l1), para raExacta. Devuelve cuantas.
+// Las aristas del relleno i que cruzan alguna linea de [l0, l1), para raExacta, como raTabla. Devuelve cuantas.
 dcl-proc quTabla;
   dcl-pi *n int(20);
     i  int(10) value;
@@ -239,28 +262,43 @@ dcl-proc quTabla;
     l1 int(10) value;
   end-pi;
   dcl-s pO pointer;
-  dcl-s o  float(8) dim(4) based(pO);
-  dcl-s oe int(10) dim(8) based(pO);
+  dcl-s a  float(8) dim(5) based(pO);
   dcl-s t  float(8) dim(4) based(pT);
   dcl-s e  int(10) dim(8) based(pT);
   dcl-s k  int(10);
-  dcl-s k0 int(10);
-  dcl-s k1 int(10);
+  dcl-s ya float(8);
+  dcl-s yb float(8);
+  dcl-s k0 float(8);
+  dcl-s k1 float(8);
+  dcl-s dx float(8);
+  dcl-s xd float(8);
   dcl-s n  int(20) inz(0);
-  pO = pQuAri + quIni(i) * 32;
+  ya = (l0 + 0.5) * INVSUB;
+  yb = (l1 - 0.5) * INVSUB;
+  xd = quXd(i);
+  pO = pQuAri + quIni(i) * 40;
   for k = 1 to quCua(i);
-    k0 = %max(oe(5) : l0);
-    k1 = %min(oe(6) : l1);
-    if k0 < k1;
-      t(1) = o(1) + (k0 - oe(5)) * o(2);
-      t(2) = o(2);
-      e(5) = k0;
-      e(6) = k1;
-      e(7) = oe(7);
-      pT += 32;
-      n += 1;
+    if a(2) <= yb and a(4) > ya and (a(1) < xd or a(3) < xd);
+      k0 = l0;
+      if a(2) > ya;
+        k0 = cTecho(a(2) * SUB - 0.5);
+      endif;
+      k1 = l1;
+      if a(4) <= yb;
+        k1 = cTecho(a(4) * SUB - 0.5);
+      endif;
+      if k0 < k1;
+        dx = (a(3) - a(1)) / (a(4) - a(2));
+        t(1) = a(1) + ((k0 + 0.5) * INVSUB - a(2)) * dx;
+        t(2) = %max(-TOPEDX : %min(TOPEDX : dx * INVSUB));
+        e(5) = %int(k0);
+        e(6) = %int(k1);
+        e(7) = %int(a(5));
+        pT += 32;
+        n += 1;
+      endif;
     endif;
-    pO += 32;
+    pO += 40;
   endfor;
   return n;
 end-proc;
