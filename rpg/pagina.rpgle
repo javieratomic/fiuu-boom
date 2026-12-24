@@ -488,6 +488,11 @@ end-proc;
 dcl-c MAXTESELAS 20000;
 dcl-c MAXLOSAS   400000;       // si se pueden copiar unas de otras
 
+// Los mosaicos que se estan dibujando: uno dentro de si mismo no pinta nada, y una cadena de ellos no puede ser muy larga
+dcl-c MAXMOSAICO 12;
+dcl-s moPat int(20) dim(MAXMOSAICO);
+dcl-s moHay int(10);
+
 // Dibuja en una capa nueva todas las teselas que toca el recorte. *null si no se puede.
 dcl-proc mosaico;
   dcl-pi *n pointer;
@@ -530,6 +535,11 @@ dcl-proc mosaico;
   dcl-s gn    int(20);
   dcl-s gc    int(20);
   dcl-s chica ind;
+  for i = 1 to moHay;
+    if moPat(i) = pat;
+      return *null;
+    endif;
+  endfor;
   m(1) = 1;
   m(4) = 1;
   numeros(dato(pat : '/Matrix') : %addr(m) : 6);
@@ -540,7 +550,7 @@ dcl-proc mosaico;
   px1 = %abs(numero(dato(pat : '/XStep') : 0));
   py1 = %abs(numero(dato(pat : '/YStep') : 0));
   if numeros(dato(pat : '/BBox') : %addr(caja) : 4) <> 4 or not (px1 > 0) or not (py1 > 0)
-     or not invierte(%addr(m) : %addr(inv)) or prof > 12;
+     or not invierte(%addr(m) : %addr(inv)) or prof > 12 or moHay >= MAXMOSAICO;
     falla('patron de mosaico no soportado');
     return *null;
   endif;
@@ -615,6 +625,8 @@ dcl-proc mosaico;
   pCapa = capa;
   capaKo = *off;
   sinColor = *off;
+  moHay += 1;
+  moPat(moHay) = pat;
   if apilaLimpio(*off);
     if numero(dato(pat : '/PaintType') : 1) = 2;
       for i = 1 to 3;
@@ -630,6 +642,7 @@ dcl-proc mosaico;
     endif;
     desapila();
   endif;
+  moHay -= 1;
   libera(datos);
   libera(pCx);
   libera(pCy);

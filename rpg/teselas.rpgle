@@ -33,6 +33,7 @@ dcl-s noApto    ind;
 
 dcl-s nNodo    int(10);
 dcl-s noPat    int(20) dim(MAXNODO);
+dcl-s noAbierto ind dim(MAXNODO);          // prepara() va por el: si vuelve a salir, se contiene a si mismo
 dcl-s noPieza  int(10) dim(MAXNODO);      // primera pieza y cuantas
 dcl-s noCuantas int(10) dim(MAXNODO);
 dcl-s noLado   int(10) dim(MAXNODO);      // primera arista y cuantas
@@ -237,6 +238,7 @@ dcl-proc nodoDe;
   nNodo += 1;
   n = nNodo;
   noPat(n) = pat;
+  noAbierto(n) = *off;
   noX0(n) = caja(1);
   noY0(n) = caja(2);
   noX1(n) = caja(3);
@@ -1083,7 +1085,7 @@ dcl-proc prepara;
   dcl-s i int(10);
   dcl-s k int(10);
   teVisitas += 1;
-  if teVisitas > 20000 or prof > 100;
+  if teVisitas > 20000 or prof > 100 or noAbierto(n);
     return *off;
   endif;
   if s >= noVisto0(n) and s <= noVisto1(n);
@@ -1102,6 +1104,7 @@ dcl-proc prepara;
       return *off;
     endif;
   endif;
+  noAbierto(n) = *on;
   for i = 1 to noCuantas(n);
     k = noPieza(n) + i - 1;
     if pzHijo(k) >= 0;
@@ -1113,6 +1116,7 @@ dcl-proc prepara;
       endif;
     endif;
   endfor;
+  noAbierto(n) = *off;
   return *on;
 end-proc;
 
