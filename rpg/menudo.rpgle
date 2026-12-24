@@ -3606,7 +3606,8 @@ dcl-proc menudoVale;
   end-pi;
   dcl-s k int(10);
   if meFallos > 3 or numHilos < 2 or oculto > 0 or sinColor or enTipo3 > 0 or capaKo
-     or g(G_FUSION) <> 0 or g(G_RELL + C_PAT) >= 0 or g(G_TRAZ + C_PAT) >= 0;
+     or g(G_FUSION) <> 0 or g(G_RELL + C_PAT) >= 0 or g(G_TRAZ + C_PAT) >= 0
+     or nivel > 512;                       // cada trozo copia todos los niveles
     return *off;
   endif;
   for k = suelo to nivel;

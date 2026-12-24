@@ -1,6 +1,260 @@
 **FREE
 // Fiuu-Boom: guiones mas finos que el muestreo y guiones fuera de la pagina.
 
+// ------------------------------------------------------------------ patrones largos
+// Hasta 16 numeros van en el estado. Los mas largos, aqui, y en el estado solo el sitio: un «q» no los copia. Dos
+// iguales comparten sitio, asi que comparar dos estados sigue valiendo, y no se sueltan: hay formularios guardados
+// de una pagina para otra.
+dcl-c GU_CORTO 16;
+dcl-c GU_CASAS 4096;
+dcl-s pGu    pointer;                  // de cada uno: suma, sus numeros, y lo que suman los de delante de cada numero
+dcl-s nGu    int(20);
+dcl-s capGu  int(20);
+dcl-s guDe   int(20) dim(GU_CASAS);    // por la huella: su sitio, mas uno, y cuantos numeros son
+dcl-s guNum  int(20) dim(GU_CASAS);
+dcl-s guGsPos int(20) inz(-1);         // el ultimo largo de un estado grafico: su lista, su sitio y cuantos son
+dcl-s guGsDe  int(20);
+dcl-s guGsN   int(10);
+
+dcl-proc guionDe;                      // el numero k del patron puesto
+  dcl-pi *n float(8);
+    k int(10) value;
+  end-pi;
+  dcl-s p float(8) dim(1) based(pGu);
+  if g(G_NGUION) > GU_CORTO;
+    return p(%int(g(G_GUION + 1)) + k + 1);
+  endif;
+  return g(G_GUION + k);
+end-proc;
+
+dcl-proc guionSuma;
+  dcl-pi *n float(8);
+  end-pi;
+  dcl-s p float(8) dim(1) based(pGu);
+  dcl-s i int(10);
+  dcl-s t float(8) inz(0);
+  if g(G_NGUION) > GU_CORTO;
+    return p(%int(g(G_GUION + 1)) + 1);
+  endif;
+  for i = 1 to %int(g(G_NGUION));
+    t += g(G_GUION + i);
+  endfor;
+  return t;
+end-proc;
+
+// Por donde empieza el patron en una fase f, menor que su suma (o que dos, si es impar): el numero k y lo que le
+// queda. *off si toca hueco. Uno de longitud cero que cae justo en la fase se ve.
+dcl-proc guionEmpieza;
+  dcl-pi *n ind;
+    f     float(8) value;
+    k     int(10);
+    resto float(8);
+  end-pi;
+  dcl-s pC pointer;
+  dcl-s c  float(8) dim(1) based(pC);
+  dcl-s pinta ind inz(*on);
+  dcl-s nd int(10);
+  dcl-s n  int(10) inz(0);
+  dcl-s a  int(10);
+  dcl-s z  int(10);
+  dcl-s m  int(10);
+  nd = %int(g(G_NGUION));
+  k = 1;
+  if nd > GU_CORTO;
+    if f >= guionSuma();
+      f -= guionSuma();
+      pinta = %rem(nd : 2) = 0;
+    endif;
+    pC = pGu + (%int(g(G_GUION + 1)) + 1 + %int(g(G_NGUION))) * 8;
+    a = 1;                               // el primero que no empieza antes de f
+    z = nd + 1;
+    dow a < z;
+      m = %div(a + z : 2);
+      if c(m) >= f;
+        z = m;
+      else;
+        a = m + 1;
+      endif;
+    enddo;
+    if a > nd;
+      a = nd;
+    elseif c(a) > f and a > 1;
+      a -= 1;
+    endif;
+    k = a;
+    resto = %max(guionDe(k) - (f - c(k)) : 0.0);
+    return pinta = (%rem(k : 2) = 1);
+  endif;
+  dow f > guionDe(k) or (f = guionDe(k) and f > 0);
+    f -= guionDe(k);
+    pinta = not pinta;
+    k = %rem(k : nd) + 1;
+    n += 1;
+    if n > 2 * nd + 2;
+      leave;
+    endif;
+  enddo;
+  resto = guionDe(k) - f;
+  return pinta;
+end-proc;
+
+dcl-proc ponGuion;
+  dcl-pi *n;
+    lista pointer value;         // float(8)
+    n     int(10) value;
+    fase  float(8) value;
+  end-pi;
+  dcl-s d float(8) dim(1) based(lista);
+  dcl-s p float(8) dim(1) based(pGu);
+  dcl-s q pointer;
+  dcl-s i int(10);
+  dcl-s j int(10);
+  dcl-s h uns(20) inz(0);
+  dcl-s tam int(20);
+  dcl-s total float(8) inz(0);
+  g(G_FASE) = fase;
+  g(G_NGUION) = 0;
+  for i = 1 to n;
+    if not (d(i) >= 0);
+      return;
+    endif;
+    total += d(i);
+    h = (h + %int(%min(d(i) : 1e6) * 1000)) * 1000003;
+  endfor;
+  if not (total > 0);
+    return;
+  endif;
+  if n <= GU_CORTO;
+    for i = 1 to n;
+      g(G_GUION + i) = d(i);
+    endfor;
+    g(G_NGUION) = n;
+    return;
+  endif;
+  tam = n;
+  tam *= 8;
+  i = %int(%bitand(%shr(h : 20) : GU_CASAS - 1)) + 1;
+  if guDe(i) = 0 or guNum(i) <> n or compara(pGu + guDe(i) * 8 : lista : tam) <> 0;
+    if nGu + 2 * n + 1 > capGu;
+      capGu = 2 * (nGu + 2 * n + 1);
+      q = amplia(pGu : capGu * 8);
+      if q = *null;
+        capGu = nGu;
+        falla('no hay memoria para los guiones');
+        return;
+      endif;
+      pGu = q;
+    endif;
+    p(nGu + 1) = total;
+    copia(pGu + (nGu + 1) * 8 : lista : tam);
+    guDe(i) = nGu + 1;
+    guNum(i) = n;
+    nGu += n + 1;
+    total = 0;
+    for j = 1 to n;
+      p(nGu + j) = total;
+      total += d(j);
+    endfor;
+    nGu += n;
+  endif;
+  guionLargo(guDe(i) - 1 : n);
+end-proc;
+
+dcl-proc guionLargo;
+  dcl-pi *n;
+    sitio int(20) value;
+    n     int(10) value;
+  end-pi;
+  dcl-s i int(10);
+  g(G_GUION + 1) = sitio;
+  for i = 2 to GU_CORTO;
+    g(G_GUION + i) = 0;
+  endfor;
+  g(G_NGUION) = n;
+end-proc;
+
+// Un patron con mas numeros de los que guarda contenido(): de pos, detras del [, al ]
+dcl-proc guionLee;
+  dcl-pi *n;
+    pBuf pointer value;
+    fin  int(20) value;
+    pos  int(20) value;
+    fase float(8) value;
+  end-pi;
+  dcl-s pT  pointer;
+  dcl-s t   float(8) dim(1) based(pT);
+  dcl-s q   pointer;
+  dcl-s n   int(10) inz(0);
+  dcl-s cap int(20) inz(0);
+  dcl-s c   int(10);
+  pT = *null;
+  dow *on;
+    c = pieza(pBuf : fin : pos);
+    if c <> T_NUMERO or n >= 100000000;
+      leave;
+    endif;
+    if n >= cap;
+      cap = 2 * cap + 256;
+      q = amplia(pT : cap * 8);
+      if q = *null;
+        falla('no hay memoria para los guiones');
+        leave;
+      endif;
+      pT = q;
+    endif;
+    n += 1;
+    t(n) = tkNum;
+  enddo;
+  ponGuion(pT : n : fase);
+  libera(pT);
+end-proc;
+
+// El de un estado grafico: lista es un objeto del PDF
+dcl-proc guionGs;
+  dcl-pi *n;
+    lista int(20) value;
+    fase  float(8) value;
+  end-pi;
+  dcl-s d   float(8) dim(GU_CORTO);
+  dcl-s pT  pointer;
+  dcl-s n   int(10);
+  dcl-s cap int(20) inz(1024);
+  if lista >= 0 and lista = guGsPos;
+    g(G_FASE) = fase;
+    guionLargo(guGsDe : guGsN);
+    return;
+  endif;
+  n = numeros(lista : %addr(d) : GU_CORTO);
+  if n <= GU_CORTO;
+    if n >= 0;
+      ponGuion(%addr(d) : n : fase);
+    endif;
+    return;
+  endif;
+  dow cap < 100000000;
+    pT = reserva(cap * 8);
+    if pT = *null;
+      falla('no hay memoria para los guiones');
+      return;
+    endif;
+    n = numeros(lista : pT : %int(cap));
+    if n <= cap;
+      if n >= 0;
+        ponGuion(pT : n : fase);
+        if g(G_NGUION) = n;
+          guGsPos = lista;
+          guGsDe = g(G_GUION + 1);
+          guGsN = n;
+        endif;
+      endif;
+      libera(pT);
+      return;
+    endif;
+    libera(pT);
+    cap *= 8;
+  enddo;
+end-proc;
+
 dcl-s ciclo float(8) inz(1);   // parte del trazo que tapan los guiones, si van promediados
 
 // Si el periodo de los guiones, ya en pixeles, no llega a la distancia entre dos lineas de muestreo,
@@ -31,9 +285,7 @@ dcl-proc cicloGuion;
   if nd = 0;
     return -1;
   endif;
-  for i = 1 to nd;
-    total += g(G_GUION + i);
-  endfor;
+  total = guionSuma();
   if %rem(nd : 2) = 1;
     total *= 2;                      // con un numero impar, guiones y huecos se turnan
   endif;
@@ -59,7 +311,7 @@ dcl-proc cicloGuion;
     m = 0.5 / %sqrt(det);
   endif;
   if g(G_REMATE) = 1;
-    n = 64;                          // solo con el redondo cambia de una distancia a otra
+    n = %si(nd > GU_CORTO : 8 : 64); // solo con el redondo cambia de una distancia a otra
   endif;
   for j = 1 to n;
     t = 0;
@@ -72,9 +324,9 @@ dcl-proc cicloGuion;
     for i = 1 to nd * (1 + %rem(nd : 2));
       k = %rem(i - 1 : nd) + 1;
       if %rem(i : 2) = 1;
-        suma += g(G_GUION + k);
+        suma += guionDe(k);
       else;
-        suma += %min(t : g(G_GUION + k));
+        suma += %min(t : guionDe(k));
       endif;
     endfor;
   endfor;
