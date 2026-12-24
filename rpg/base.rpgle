@@ -1,11 +1,18 @@
 **FREE
 // Fiuu-Boom: lo que se le pide al sistema (biblioteca de C e hilos POSIX).
 
-dcl-pr hiloCrear int(10) extproc('pthread_create');
+dcl-pr creaHilo int(10) extproc('pthread_create');
   id     pointer value;
   atrib  pointer value;
   proc   pointer value;
   arg    pointer value;
+end-pr;
+dcl-pr atribInicia int(10) extproc('pthread_attr_init');
+  atrib  pointer value;
+end-pr;
+dcl-pr atribPila int(10) extproc('pthread_attr_setstacksize');
+  atrib  pointer value;
+  bytes  int(20) value;
 end-pr;
 dcl-pr hiloEsperar int(10) extproc('pthread_join');
   id     int(20) value;
@@ -121,6 +128,24 @@ end-pr;
 dcl-pr cLogaritmo float(8) extproc('log');
   x float(8) value;
 end-pr;
+
+// Un hilo nuevo. En macOS les tocan 512 KB de pila, y el que pinta un sombreado gasta medio de entrada: se piden
+// PILAHILO (0 = la que de el sistema). Solo es sitio reservado, no memoria.
+dcl-proc hiloCrear;
+  dcl-pi *n int(10);
+    id     pointer value;
+    proc   pointer value;
+    arg    pointer value;
+  end-pi;
+  dcl-s atrib int(20) dim(16);
+  if PILAHILO = 0;
+    return creaHilo(id : *null : proc : arg);
+  endif;
+  if atribInicia(%addr(atrib)) <> 0 or atribPila(%addr(atrib) : PILAHILO) <> 0;
+    return creaHilo(id : *null : proc : arg);
+  endif;
+  return creaHilo(id : %addr(atrib) : proc : arg);
+end-proc;
 
 // Primer error encontrado: se queda el primero, que es el que explica el resto.
 dcl-s pError pointer;

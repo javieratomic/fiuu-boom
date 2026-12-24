@@ -104,7 +104,7 @@ dcl-proc cuadrillaToma;
   rpObrero = trabajo;
   rpArg = arg;
   dow rpHilos < n;
-    if hiloCrear(%addr(id) : *null : %paddr(cuadrilla) : *null) <> 0;
+    if hiloCrear(%addr(id) : %paddr(cuadrilla) : *null) <> 0;
       leave;
     endif;
     rpHilos += 1;

@@ -386,7 +386,7 @@ dcl-proc losas;
       endif;
       tx = m(5) + i * px1 * m(1) + j * py1 * m(3);
       ty = m(6) + i * px1 * m(2) + j * py1 * m(4);
-      if tx + x1 <= r(1) or tx + x0 >= r(3) or ty + y1 <= r(2) or ty + y0 >= r(4);
+      if not (tx + x1 > r(1) and tx + x0 < r(3) and ty + y1 > r(2) and ty + y0 < r(4));     // tampoco si es NaN
         iter;
       endif;
       if not guarda;

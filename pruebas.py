@@ -709,7 +709,66 @@ def prueba_forma(_):
         print("MAL: guiones que vienen de fuera")
     da_error("vacío", b"")
     da_error("no es PDF", b"hola" * 500)
-    return n, mal, 0
+    n2, mal2 = hondos(da_error)
+    return n + n2, mal + mal2, 0
+
+
+def hondos(da_error):
+    """Cosas que se contienen, o que pasan de lo que cabe: las que valen salen bien, y las demás dan error"""
+    sys.path.insert(0, ARENA)
+    import hostil as h
+    from hostiles import objstm_encadenados
+    n = mal = 0
+
+    def comprueba(nombre, datos, esp, tol=1):
+        nonlocal n, mal
+        n += 1
+        ruta = os.path.join(TMP, "forma.pdf")
+        open(ruta, "wb").write(datos)
+        rc, sal, img = dibuja(ruta, 40, nombre="forma")
+        if img is None or img.shape != esp.shape or np.abs(img - esp).max() > tol:
+            mal += 1
+            print("MAL", nombre, sal[-150:])
+    c = (np.arange(40) + .5) / 40
+    x, y = np.tile(c, (40, 1)), np.tile(c[::-1, None], (1, 40))
+    for k in (1, 64, 150, 199):                      # if e ifelse dentro de otros, que dependen del píxel
+        pasa = sum(x > .8 * i / k for i in range(1, k + 1))
+        v = y * .99 ** pasa * np.where(pasa < k, .5, 1)
+        prog = ("{ 40 div exch 40 div exch " + "".join("1 index %.9f gt { .99 mul " % (.8 * i / k) for i in range(1, k + 1))
+                + "} { .5 mul } ifelse " * k + "dup }")
+        comprueba(f"{k} if anidados", pdf(prog), np.stack([x, v, v], 2) * 255)
+    da_error("demasiadas llaves", pdf("{ " + "dup 9 gt { " * 300 + "} if " * 300 + "dup }"))
+    # CCITT: delante de los tramos de verdad, muchos de largo cero, que no cambian nada
+    bl, ne = {0: "00110101", 3: "1000", 8: "10011"}, {0: "0000110111", 5: "0011"}
+    for ceros in (0, 1, 3, 4, 5, 500):
+        for k in (0, -1):
+            bits = ((bl[0] + ne[0]) * ceros + bl[3] + ne[5] + bl[8] if k == 0 else
+                    ("001" + bl[0] + ne[0]) * ceros + "001" + bl[3] + ne[5] + "0001" + "1")
+            bits += "0" * (-len(bits) % 8)
+            o = h.pagina_simple(b"40 0 0 40 0 0 cm /I Do", b"/XObject << /I 5 0 R >>")
+            o[3] = o[3].replace(b"500 500", b"40 40")
+            o[5] = h.flujo(int(bits, 2).to_bytes(len(bits) // 8, "big"), b"/Subtype /Image /Width 8 /Height 2 /BitsPerComponent 1 "
+                           b"/ColorSpace /DeviceGray /Filter /CCITTFaxDecode /DecodeParms << /K %d /Columns 8 /Rows 2 >> " % k)
+            esp = np.full((40, 40, 3), 255.0)
+            esp[:20, 15:] = 0
+            comprueba(f"CCITT con {ceros} tramos vacíos, /K {k}", h.ensamblar(o, 1), esp)
+    comprueba("/N de un object stream, dentro de otro", objstm_encadenados(5), np.full((40, 40, 3), 255.0))
+    da_error("/N de un object stream, dentro de él", objstm_encadenados(1, True))
+    f1 = b"<< /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >> "
+    lista = lambda f: h.ensamblar({**h.pagina_simple(b"/S sh", b"/Shading << /S << /ShadingType 2 /ColorSpace /DeviceRGB "
+                                                     b"/Coords [0 0 40 0] /Function [" + f + b"] >> >>"),
+                                   2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>"}, 1).replace(b"500 500]", b"40 40]  ")
+    comprueba("lista de tres funciones", lista(f1 * 3), np.stack([x] * 3, 2) * 255)
+    da_error("lista de funciones con una de 32 salidas", lista(f1 * 31 + f1.replace(b"[0] ", b"[" + b"0 " * 32 + b"]")
+                                                               .replace(b"[1] ", b"[" + b"1 " * 32 + b"]")))
+    for e in (b"[6 0 R]", b"[/Indexed 6 0 R 1 <00>]", b"[" * 5000 + b"/DeviceRGB" + b"]" * 5000):
+        o = h.pagina_simple(b"/C cs 1 scn 0 0 9 9 re f", b"/ColorSpace << /C 6 0 R >>")
+        o[6] = e
+        da_error("espacio de color que no acaba", h.ensamblar(o, 1))
+    # 40 componentes sin espacio: bastan los tres primeros
+    datos = h.jpx_componentes(40)
+    comprueba("JPEG 2000 de 40 componentes", datos, np.full((40, 40, 3), 128.0), 1)
+    return n, mal
 
 
 def dentro(q, L, S, par):

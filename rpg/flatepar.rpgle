@@ -658,7 +658,7 @@ dcl-proc fpEmpieza;
   fpLanzados = 0;
   for i = 2 to nh;
     fpNum1(i) = i;
-    if hiloCrear(%addr(fpIds(fpLanzados + 1)) : *null : %paddr(fpHilo) : %addr(fpNum1(i))) <> 0;
+    if hiloCrear(%addr(fpIds(fpLanzados + 1)) : %paddr(fpHilo) : %addr(fpNum1(i))) <> 0;
       leave;
     endif;
     fpLanzados += 1;

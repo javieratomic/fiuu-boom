@@ -80,7 +80,7 @@ dcl-proc reparte;
     return;
   endif;
   for i = 1 to h;
-    if hiloCrear(%addr(ids(i)) : *null : proc : *null) <> 0;
+    if hiloCrear(%addr(ids(i)) : proc : *null) <> 0;
       leave;
     endif;
     hay += 1;

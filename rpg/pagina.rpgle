@@ -37,6 +37,9 @@ dcl-proc enLista;                // esta ese objeto en la lista?
   return enR(k);
 end-proc;
 
+dcl-c MAXOC 20000;               // grupos y expresiones que se miran, como mucho, para decidir si algo se ve
+dcl-s ocMirados int(10);
+
 dcl-proc seVe;
   dcl-pi *n ind;
     oc   int(20) value;
@@ -49,7 +52,11 @@ dcl-proc seVe;
   dcl-s i     int(10);
   dcl-s alguna ind inz(*off);
   dcl-s todas ind inz(*on);
-  if oc < 0 or prof > 20;
+  if prof = 0;
+    ocMirados = 0;
+  endif;
+  ocMirados += 1;
+  if oc < 0 or prof > 20 or ocMirados > MAXOC;     // con ciclos, se llega a lo mismo por muchisimos caminos
     return *on;
   endif;
   if esLista(oc);                // expresion /VE
@@ -241,7 +248,7 @@ dcl-proc aplicaGs;
     return;                      // no esta en el PDF: no cambia nada
   endif;
   g(G_GROSOR) = numero(dato(gs : '/LW') : g(G_GROSOR));
-  g(G_REMATE) = numero(dato(gs : '/LC') : g(G_REMATE));
+  g(G_REMATE) = entre(numero(dato(gs : '/LC') : g(G_REMATE)) : 0 : 3);
   g(G_UNION) = numero(dato(gs : '/LJ') : g(G_UNION));
   g(G_INGLETE) = numero(dato(gs : '/ML') : g(G_INGLETE));
   v = dato(gs : '/D');
@@ -418,7 +425,7 @@ dcl-proc mascaraSuave;
     for i = 1 to TANDA;
       t(i) = (i - 1) / 1023.0;
     endfor;
-    if fnEvalua(tr : pT : pT + BYTESV : 0) >= 1;
+    if fnEvalua(tr : pT : pT + BYTESV : MAXCOMP : 0) >= 1;
       for y = den(2) to den(4) - 1;
         n = y;
         n = n * ancho;
@@ -530,7 +537,8 @@ dcl-proc mosaico;
   u1 = cSuelo((u1 - %min(caja(1) : caja(3))) / px1);
   v0 = cTecho((v0 - %max(caja(2) : caja(4))) / py1);
   v1 = cSuelo((v1 - %min(caja(2) : caja(4))) / py1);
-  if not ((u1 - u0 + 1) * (v1 - v0 + 1) <= MAXLOSAS) or %abs(u0) > 1e8 or %abs(v0) > 1e8;
+  if not ((u1 - u0 + 1) * (v1 - v0 + 1) <= MAXLOSAS) or not (%abs(u0) <= 1e8 and %abs(v0) <= 1e8)
+     or not (%abs(u1) <= 1e9 and %abs(v1) <= 1e9);
     falla('patron con demasiadas teselas: todavia no soportado');
     return *null;
   endif;
@@ -1379,7 +1387,7 @@ dcl-proc contenido;
     elseif cl = c_w and nNum >= 1;
       g(G_GROSOR) = %abs(num(nNum));
     elseif cl = c_Jmay and nNum >= 1;
-      g(G_REMATE) = num(nNum);
+      g(G_REMATE) = entre(num(nNum) : 0 : 3);
     elseif cl = c_j and nNum >= 1;
       g(G_UNION) = num(nNum);
     elseif cl = c_Mmay and nNum >= 1;

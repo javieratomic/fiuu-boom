@@ -588,8 +588,8 @@ dcl-proc abreCifrado;        // *off si pide contrasena o no se entiende
   dcl-s mStm  int(10);
   dcl-s mStr  int(10);
   enc = dato(trailer : '/Encrypt');
-  v = %int(numero(dato(enc : '/V') : 0));
-  r = %int(numero(dato(enc : '/R') : 0));
+  v = entero(dato(enc : '/V') : 0);
+  r = entero(dato(enc : '/R') : 0);
   if not esNombre(dato(enc : '/Filter') : '/Standard') or v < 1 or v > 5 or v = 3;
     return *off;
   endif;
@@ -668,7 +668,9 @@ dcl-proc abreCifrado;        // *off si pide contrasena o no se entiende
       rc4(%addr(ciClave) : n : %addr(h) : 32);
       k = 32;
     else;
-      copia(%addr(b) + 32 : pX : %max(nX : 0));
+      if pX <> *null;
+        copia(%addr(b) + 32 : pX : nX);
+      endif;
       md5(%addr(b) : 32 + %max(nX : 0) : %addr(b) + 1024);
       copia(%addr(h) : pU : 16);
       for i = 19 downto 0;

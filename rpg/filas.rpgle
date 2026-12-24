@@ -41,7 +41,7 @@ dcl-proc fiReparte;
   cierreInicia(%addr(fiCierre) : *null);
   cuantos = %int(%min(%min(numHilos : FI_HILOS) : %div(pesa : 250000) + 1)) - 1;
   for i = 1 to cuantos;
-    if hiloCrear(%addr(ids(i)) : *null : %paddr(fiObrero) : *null) <> 0;
+    if hiloCrear(%addr(ids(i)) : %paddr(fiObrero) : *null) <> 0;
       leave;
     endif;
     hay += 1;

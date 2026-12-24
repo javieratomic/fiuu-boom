@@ -1530,7 +1530,7 @@ dcl-proc reAplica;
   nReW = nReC;
   nReA = 0;
   nReC = 0;
-  if hiloCrear(%addr(reHilo) : *null : %paddr(reCapataz) : *null) = 0;
+  if hiloCrear(%addr(reHilo) : %paddr(reCapataz) : *null) = 0;
     reAndando = *on;
   else;
     reCapataz(*null);

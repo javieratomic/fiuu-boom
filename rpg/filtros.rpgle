@@ -187,7 +187,7 @@ dcl-proc fRachas;
   enddo;
 end-proc;
 
-dcl-proc fLzw;
+dcl-proc fLzw aparte;                   // con sus tablas en la pila, que quien la llama puede volver a entrar
   dcl-pi *n;
     e      pointer value;
     n      int(20) value;
@@ -298,7 +298,7 @@ dcl-proc fPredice;
   dcl-s pa    int(10);
   dcl-s pb    int(10);
   dcl-s pc    int(10);
-  pred = numero(dato(parms : '/Predictor') : 1);
+  pred = entero(dato(parms : '/Predictor') : 1);
   if pred < 2;
     return n;
   endif;
@@ -452,7 +452,7 @@ dcl-proc aplica;
     fSal = descomprime(p : n : tam);
     fTam = tam;
   elseif esNombre(nombre : '/LZWDecode') or esNombre(nombre : '/LZW');
-    fLzw(p : n : numero(dato(parms : '/EarlyChange') : 1));
+    fLzw(p : n : entero(dato(parms : '/EarlyChange') : 1));
   elseif esNombre(nombre : '/ASCIIHexDecode') or esNombre(nombre : '/AHx');
     fHexa(p : n);
   elseif esNombre(nombre : '/ASCII85Decode') or esNombre(nombre : '/A85');

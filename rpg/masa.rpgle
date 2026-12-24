@@ -1478,7 +1478,7 @@ dcl-proc msLanza;
   msSig = desde;
   msTope = hasta;
   for i = 2 to %min(msHilos : hasta - desde + 1);
-    if hiloCrear(%addr(ids(i)) : *null : trabajo : %addr(msTurno(i))) <> 0;
+    if hiloCrear(%addr(ids(i)) : trabajo : %addr(msTurno(i))) <> 0;
       leave;
     endif;
     hay = i;

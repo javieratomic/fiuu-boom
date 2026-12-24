@@ -207,3 +207,4 @@ end-proc;
 
 dcl-c ES_ARM 1;              // elige entre dos formas de escribir la misma cuenta (primo16, orbita)
 dcl-c RELOJ_CPU 12;          // CLOCK_PROCESS_CPUTIME_ID
+dcl-c PILAHILO 8388608;      // pila de cada hilo

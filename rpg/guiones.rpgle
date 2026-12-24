@@ -379,7 +379,7 @@ dcl-proc franjasVuelca;
   endif;
   frSig = 0;
   for i = 2 to n;
-    if hiloCrear(%addr(ids(i)) : *null : %paddr(franjasHilo) : %addr(frTurno(i))) <> 0;
+    if hiloCrear(%addr(ids(i)) : %paddr(franjasHilo) : %addr(frTurno(i))) <> 0;
       leave;
     endif;
     hay = i;
