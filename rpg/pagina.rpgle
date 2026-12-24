@@ -329,6 +329,7 @@ dcl-proc mascaraSuave;
   dcl-s antes pointer;
   dcl-s koAnt ind;
   dcl-s ocAnt int(10);
+  dcl-s scAnt ind;
   dcl-s form  int(20);
   dcl-s tr    int(20);
   dcl-s fondo float(8) dim(3);
@@ -364,7 +365,9 @@ dcl-proc mascaraSuave;
   antes = pCapa;
   koAnt = capaKo;
   ocAnt = oculto;
+  scAnt = sinColor;
   oculto = 0;
+  sinColor = *off;               // aunque se ponga desde un patron o una letra sin color propio, la mascara lleva el suyo
   capaKo = *off;
   for k = 1 to 4;                // el recorte de este nivel solo puede encoger: fuera no se mira nunca
     vis(k) = %int(g(G_REC + k));
@@ -415,6 +418,7 @@ dcl-proc mascaraSuave;
   endif;
   capaKo = koAnt;
   oculto = ocAnt;
+  sinColor = scAnt;
   den(1) = vis(1);                 // fuera de la /BBox, la mascara vale lo mismo en todas partes
   den(2) = vis(2);
   den(3) = vis(3);

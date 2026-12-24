@@ -920,6 +920,14 @@ def prueba_estado(sem):
             flujo(mos + "/BBox[0 0 400 1000]/XStep 400/YStep 1000/Resources<<>>", "1 0 0 rg 0 0 200 1000 re f 0 0 1 rg 200 0 200 1000 re f"))
     iguales("patrón de una letra Type3 en una celda", celda(""), celda("0 0 40 40 re W n "))
 
+    # una máscara de luminosidad puesta dentro de un mosaico sin color: sus colores sí cuentan
+    def sin_color(tipo, antes, dentro):
+        return antes + " /P scn 0 0 200 200 re f", "/ColorSpace<</C[/Pattern/DeviceRGB]>>/Pattern<</P 5 0 R>>", (
+            flujo(f"/Type/Pattern/PatternType 1/PaintType {tipo}/TilingType 1/BBox[0 0 100 100]/XStep 100/YStep 100"
+                  "/Resources<</ExtGState<</M<</SMask<</S/Luminosity/G 6 0 R>>>>>>>>", dentro + "/M gs 0 0 100 100 re f"),
+            flujo("/Type/XObject/Subtype/Form/BBox[0 0 100 100]/Group<</S/Transparency/CS/DeviceGray>>", "1 g 20 20 40 60 re f"))
+    iguales("máscara en un mosaico sin color", sin_color(2, "/C cs .9 .2 .1", ""), sin_color(1, "/Pattern cs", ".9 .2 .1 rg "))
+
     # muchos q
     for k in (511, 512, 3000, 60000):
         iguales(f"{k} q", ("20 w " + "q " * k + "1 0 0 RG 5 w 20 20 m 180 180 l S " + "Q " * k + "20 180 m 180 20 l S",),
