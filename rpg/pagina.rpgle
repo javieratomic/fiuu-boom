@@ -1167,6 +1167,11 @@ dcl-proc enLinea;
     libera(pT);
     return;
   endif;
+  if i - pos + fin - ini > 2000000000;       // los largos de aqui abajo son de 32 bits
+    falla('imagen en linea demasiado grande');
+    libera(pT);
+    return;
+  endif;
   // con el diccionario y los datos juntos ya es un stream normal (con los nombres cortos)
   t = compon(pT : '<</Length %lld ' : i - pos);
   copia(pT + t : pBuf + ini : fin - ini);
