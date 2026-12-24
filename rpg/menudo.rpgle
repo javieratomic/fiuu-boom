@@ -1309,12 +1309,14 @@ dcl-proc meCurva;
   return mePunto(pC : x3 : y3 : 2);
 end-proc;
 
-// Suma un poligono en pixeles (P_TX, P_TY) de sentido s a la cobertura de la pagina
+// Suma un poligono en pixeles (P_TX, P_TY) de sentido s a la cobertura de la pagina. *off si no puede, o si es de un
+// relleno y es una raya: la engorda rayasFinas()
 dcl-proc meAcumula;
   dcl-pi *n ind;
     pC pointer value;
     n  int(20) value;
     s  float(8) value;
+    relleno ind value;
   end-pi;
   dcl-s pI pointer;
   dcl-s pX pointer;
@@ -1343,6 +1345,9 @@ dcl-proc meAcumula;
     y0 = %min(y0 : y(i));
     y1 = %max(y1 : y(i));
   endfor;
+  if relleno and esRaya(x0 : y0 : x1 : y1);
+    return *off;
+  endif;
   if x1 <= 0 or y1 <= 0 or x0 >= ancho or y0 >= alto;
     return *on;
   endif;
@@ -1537,7 +1542,7 @@ dcl-proc meRellenaSub;
   if s = 0;
     return *off;
   endif;
-  return meOrdena(pC : a : b : 0) and meAcumula(pC : n : s);
+  return meOrdena(pC : a : b : 0) and meAcumula(pC : n : s : *on);
 end-proc;
 
 // Un poligono suelto, ya en pixeles
@@ -1581,7 +1586,7 @@ dcl-proc mePoligono;
     return *on;
   endif;
   if not (x0 >= 0 and y0 >= 0 and x1 < ancho and y1 < alto and x1 - x0 <= ME_LADO - 1 and y1 - y0 <= ME_LADO - 1);
-    if not meAcumula(pC : n : s);
+    if not meAcumula(pC : n : s : *off);
       return *off;
     endif;
     mePintaAcum(pC : G_RELL);
@@ -1903,7 +1908,7 @@ dcl-proc meTrazaSub;
     endfor;
   endfor;
   s = %si(e(1) * e(4) - e(2) * e(3) >= 0 : 1.0 : -1.0);
-  if not meAcumula(pC : n : s);
+  if not meAcumula(pC : n : s : *off);
     return *off;
   endif;
   if x1 - x0 > 2 * r and y1 - y0 > 2 * r;
@@ -1913,7 +1918,7 @@ dcl-proc meTrazaSub;
       u(i + 1) = entre(px1 * e(1) + py1 * e(3) + e(5) : -1e9 : 1e9);
       v(i + 1) = entre(px1 * e(2) + py1 * e(4) + e(6) : -1e9 : 1e9);
     endfor;
-    return meAcumula(pC : 4 : -s);
+    return meAcumula(pC : 4 : -s : *off);
   endif;
   return *on;
 end-proc;
