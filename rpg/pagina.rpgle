@@ -2024,6 +2024,18 @@ dcl-proc leeContenido;
     if parte = *null;
       return *null;
     endif;
+    if tam = 0 and n >= 1048576;   // el primero, si es grande, se queda donde esta, con sitio para los demas
+      libera(todo);
+      cap = (n + 1) * 2;
+      todo = amplia(parte : cap);
+      if todo = *null;
+        falla('no hay memoria para el contenido');
+        return *null;
+      endif;
+      tam = n + 1;
+      b(tam) = 10;
+      iter;
+    endif;
     if tam + n + 1 > cap;          // al doble, para no copiarlo todo con cada trozo
       cap = (tam + n + 1) * 2;
       p = amplia(todo : cap);

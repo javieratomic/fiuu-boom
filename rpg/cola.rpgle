@@ -196,6 +196,7 @@ dcl-proc quObrero;
   dcl-s a   int(10);
   dcl-s b   int(10);
   dcl-s n   int(20);
+  dcl-s pri int(10);
   dcl-s pF  pointer;
   cierreEcha(%addr(rpCierre));
   quTurno += 1;
@@ -210,10 +211,16 @@ dcl-proc quObrero;
       leave;
     endif;
     z = %min(f + FILASB : rpFin);
+    pri = 1;
     if quDirecto;
-      liBlanco(pB : 0 : (z - f) * ancho);
+      pri = quFondo(f : z) + 1;
+      if pri > 1;                      // lo de debajo no se ve, ni el blanco
+        quTinta(pB : (z - f) * ancho : quR(pri - 1) : quG(pri - 1) : quB(pri - 1));
+      else;
+        liBlanco(pB : 0 : (z - f) * ancho);
+      endif;
     endif;
-    for i = 1 to quHay;
+    for i = pri to quHay;
       y0 = %max(f : quY0(i));
       y1 = %min(z : quY1(i));
       if y0 >= y1;
@@ -263,6 +270,48 @@ dcl-proc quObrero;
     endif;
   enddo;
   return *null;
+end-proc;
+
+// El ultimo relleno que tapa enteras las filas [f, z), sin transparencia, o 0: dos lados verticales, uno a cada lado de la
+// pagina, que pasan de largo por arriba y por abajo (el fondo de color de una pagina).
+dcl-proc quFondo;
+  dcl-pi *n int(10);
+    f int(10) value;
+    z int(10) value;
+  end-pi;
+  dcl-s pO pointer;
+  dcl-s a  float(8) dim(10) based(pO);
+  dcl-s i  int(10);
+  for i = quHay downto 1;
+    if quCua(i) = 2 and quY0(i) <= f and quY1(i) >= z and quX0(i) <= 0 and quX1(i) >= ancho and quAlfa(i) = UNO
+       and quCaja(i * 8 - 7) = 0;
+      pO = pQuAri + quIni(i) * 40;
+      if a(1) = a(3) and a(6) = a(8) and %max(a(2) : a(7)) <= f and %min(a(4) : a(9)) >= z
+         and %min(a(1) : a(6)) <= 0 and %max(a(1) : a(6)) >= ancho;
+        return i;
+      endif;
+    endif;
+  endfor;
+  return 0;
+end-proc;
+
+dcl-proc quTinta;                      // n pixeles de un color
+  dcl-pi *n;
+    pO pointer value;
+    n  int(20) value;
+    r1 float(4) value;
+    g1 float(4) value;
+    b1 float(4) value;
+  end-pi;
+  dcl-s d float(4) dim(1) based(pO);
+  dcl-s u float(4) inz(1);
+  dcl-s i int(20);
+  for i = 0 to n - 1;
+    d(4 * i + 1) = r1;
+    d(4 * i + 2) = g1;
+    d(4 * i + 3) = b1;
+    d(4 * i + 4) = u;
+  endfor;
 end-proc;
 
 // Las aristas del relleno i que cruzan alguna linea de [l0, l1), para raExacta, como raTabla. Devuelve cuantas.

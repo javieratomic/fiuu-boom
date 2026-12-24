@@ -1155,7 +1155,8 @@ def prueba_recortes(sem):
                 print("MAL", sem, i, os.path.basename(exe), f"{dif:.2f}", hex(rc & 0xffffffff), sal[-90:].strip())
                 open(os.path.join(AQUI, "salida", f"recortes_{sem}_{i}.pdf"), "wb").write(open(ruta, "rb").read())
     c, m = cajas_a_medias(sem)
-    return n + c, mal + m, 0
+    d, k = fondos(sem)
+    return n + c + d, mal + m + k, 0
 
 
 def cajas_a_medias(sem):
@@ -1219,6 +1220,93 @@ def cajas_a_medias(sem):
         if any(a is None for a in ims) or max(np.abs(a - ims[2]).max() for a in ims[:2]) > 1 or ims[2].std() < 5:
             mal += 1
             print("MAL: formulario repetido", sem, i, [a if a is None else np.abs(a - ims[2]).max() for a in ims])
+    return n, mal
+
+
+def fondos(sem):
+    """Rectángulos que tapan la página entera, o casi: igual que con un vértice de más en los lados verticales, que obliga
+    a rasterizarlos. Los primeros quedan debajo de otros, algunos se transparentan, y la última banda no siempre se llena."""
+    n = mal = 0
+    ruta = os.path.join(TMP, f"fondos{sem}.pdf")
+    rec = "/ExtGState<</A<</ca .5>>/B<</ca 1>>>>"
+    for i in range(60):
+        r = random.Random(f"fondos:{sem}:{i}")
+        W, H = r.choice(((40, 40), (40, 37.3), (33.7, 40), (40, 3), (1, 40)))
+        t = [], []
+        for _ in range(r.choice((1, 2, 6))):
+            x, y = r.choice((0, 0, 0, -5, 0.01, 0.4)), r.choice((0, 0, 0, -5, 0.01, 0.4))
+            w = r.choice((W, W, W + 9, W - 0.02, W / 2)) - min(x, 0)
+            h = r.choice((H, H, H + 9, H - 0.02, H / 2)) - min(y, 0)
+            pre = "q " + r.choice(("", "", "", "/A gs ", "/B gs ", f"0 0 {W} {H / 2:.3f} re W n ", f"0.3 0 {W} {H} re W n "))
+            pre += "%.3f %.3f %.3f rg " % (tuple(r.random() for _ in range(3)) if r.random() < 0.8 else (1, 1, 1))
+            op = r.choice((" f Q", " f* Q"))
+            a, b, c, d = x, y, x + w, y + h
+            if r.random() < 0.4:                      # en el otro sentido
+                a, c = c, a
+            t[0].append(pre + f"{a:.4f} {b:.4f} m {c:.4f} {b:.4f} l {c:.4f} {d:.4f} l {a:.4f} {d:.4f} l h" + op)
+            t[1].append(pre + f"{a:.4f} {b:.4f} m {c:.4f} {b:.4f} l {c:.4f} {(b + d) / 2:.4f} l {c:.4f} {d:.4f} l {a:.4f} {d:.4f} l "
+                              f"{a:.4f} {(b + d) / 2:.4f} l h" + op)
+            for _ in range(r.choice((0, 1, 4))):
+                p = [f"{r.uniform(-5, W + 5):.3f} {r.uniform(-5, H + 5):.3f}" for _ in range(3)]
+                o = "%.3f %.3f %.3f rg " % tuple(r.random() for _ in range(3)) + p[0] + " m " + " l ".join(p[1:]) + " l f"
+                t[0].append(o)
+                t[1].append(o)
+        lado, ims = r.choice((40, 100, 333)), []
+        for exe, o in ((EXE, t[0]), (UB, t[0]), (EXE, t[1])):
+            open(ruta, "wb").write(varios({}, "\n".join(o), rec, f"0 0 {W} {H}"))
+            ims.append(dibuja(ruta, lado, exe, f"fondos{sem}")[2])
+        n += 1
+        if any(a is None for a in ims) or max(np.abs(a - ims[2]).max() for a in ims[:2]) > 1:
+            mal += 1
+            print("MAL: fondos", sem, i, [None if a is None or ims[2] is None else np.abs(a - ims[2]).max() for a in ims])
+    return n, mal
+
+
+def menudos(sem):
+    """Contenidos de más de 1 MB de rectángulos trazados, polígonos y letras diminutos. Con y sin miles de blancos seguidos,
+    y en uno o en dos streams, tienen que salir igual; y, de media, parecido a como los pinta un solo hilo."""
+    n = mal = 0
+    L = 100
+    ruta, pre = os.path.join(TMP, f"menudos{sem}.pdf"), os.path.join(TMP, f"menudos_uno{sem}")
+    rec, caja = "/Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>", "0 0 100 100"
+    for i in range(6):
+        r = random.Random(f"menudos:{sem}:{i}")
+        t = ["1 J 1 j 0.05 w 0.96 0.95 0.9 rg 0 0 100 100 re f"]
+        for k in range(20000):
+            x, y = k % 200 / 2, k // 200 + 0.1
+            a = [(x + 0.2 + 0.15 * math.cos(z), y + 0.2 + 0.15 * math.sin(z)) for z in np.arange(8) * math.pi / 4]
+            if r.random() < 0.5:
+                a.reverse()
+            t.append("%.3f %.3f %.3f rg " % tuple(r.random() for _ in range(3)) + " ".join(
+                f"{u:.4f} {v:.4f} {'l' if j else 'm'}" for j, (u, v) in enumerate(a)) + " h f")
+            z = r.random()                            # vértices repetidos, en mitad de un lado y cerrado dos veces
+            t.append(f"{x:.4f} {y:.4f} .4 .4 re S" if z < 0.4 else
+                     f"{x:.4f} {y:.4f} m {x + .4:.4f} {y:.4f} l {x + .4:.4f} {y + .4:.4f} l {x:.4f} {y + .4:.4f} l h S" if z < 0.6 else
+                     f"{x + .2:.4f} {y:.4f} m {x + .4:.4f} {y:.4f} l {x + .4:.4f} {y + .4:.4f} l {x:.4f} {y + .4:.4f} l "
+                     f"{x:.4f} {y:.4f} l {x + .2:.4f} {y:.4f} l h S" if z < 0.8 else
+                     f"{x:.4f} {y:.4f} m {x:.4f} {y + .1:.4f} l {x:.4f} {y + .4:.4f} l {x + .4:.4f} {y + .4:.4f} l "
+                     f"{x + .4:.4f} {y:.4f} l {x + .4:.4f} {y:.4f} l h S")
+            t.append(f"BT /F .1 Tf {r.choice((0, .02))} Tc {r.choice((0, .3))} Tw {x:.4f} {y:.4f} Td (Z{k}-a b) Tj [(uno) -200 (dos)] TJ ET")
+        largo = "\n".join(z + (r.choice((" ", "\n", "\r\n", "\0", " \n")) * r.choice((7, 8, 9, 15, 16, 17, 5000))
+                               if r.random() < 0.02 else "") for z in t)
+        t = "\n".join(t)
+        q = t.index("\n", len(t) * 2 // 3)
+        # el segundo stream, pequeño o grande: el primero se queda en su sitio y se le añade
+        ims = []
+        for exe, d in ((EXE, varios({}, t, rec, caja)), (EXE, varios({}, largo, rec, caja)), (UB, varios({}, largo, rec, caja)),
+                       (EXE, varios({3: f"<</Type/Page/Parent 2 0 R/Contents[5 0 R 6 0 R 7 0 R]/Resources<<{rec}>>>>",
+                                     5: ("", t[:q]), 6: ("", t[q:]), 7: ("", " ")}, "", rec, caja))):
+            open(ruta, "wb").write(d)
+            ims.append(dibuja(ruta, L, exe, f"menudos{sem}", 120)[2])
+        if os.path.exists(pre + "_p1.ppm"):
+            os.remove(pre + "_p1.ppm")
+        p = un_hilo([EXE, ruta, str(L), pre, "1"])
+        uno = ims[0] if p is None else ppm(pre + "_p1.ppm") if os.path.exists(pre + "_p1.ppm") else None
+        n += 1
+        if uno is None or any(a is None for a in ims) or max(np.abs(a - ims[0]).max() for a in ims) > 2 or np.abs(ims[0] - uno).mean() > 3:
+            mal += 1
+            print("MAL: menudos", sem, i, [None if any(b is None for b in (a, ims[0], uno)) else
+                                           (np.abs(a - ims[0]).max(), np.abs(a - uno).mean()) for a in ims])
     return n, mal
 
 
@@ -1532,7 +1620,8 @@ def prueba_largos(sem):
             if dif > 7 or im is not None and any((dibuja(ruta, L, exe, f"largo{sem}")[2] != im).any() for _ in range(3)):
                 mal += 1
                 print("MAL agujas", sem, i, os.path.basename(exe), f"{dif:.2f}", hex(rc & 0xffffffff), sal[-90:].strip())
-    return n, mal, 0
+    c, m = menudos(sem)
+    return n + c, mal + m, 0
 
 
 def sin_comprimir(d):

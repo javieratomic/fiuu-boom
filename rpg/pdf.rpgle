@@ -95,6 +95,26 @@ dcl-proc piCifras;
   return k;
 end-proc;
 
+// Pasa de ocho en ocho los bytes iguales al que hay en i, sin llegar mas alla de n
+dcl-proc saltaIguales;
+  dcl-pi *n int(20);
+    pBuf pointer value;
+    i    int(20) value;
+    n    int(20) value;
+  end-pi;
+  dcl-s b uns(3) dim(1) based(pBuf);
+  dcl-s v uns(20);
+  v = b(i + 1);
+  v = v * ME_UNOS;
+  dow i + 8 <= n;
+    if fzLee8(pBuf + i) <> v;
+      leave;
+    endif;
+    i += 8;
+  enddo;
+  return i;
+end-proc;
+
 // Lee la pieza que empieza en pos (base 0) y deja pos detras.
 dcl-proc pieza;
   dcl-pi *n int(10);
@@ -114,9 +134,15 @@ dcl-proc pieza;
   dcl-s ente  int(20);
   dcl-s decim int(10);
   dcl-s cola1 int(20);
+  dcl-s mucho int(20);
   i = pos;
+  mucho = i + 16;
   dow i < n and piTipo(b(i + 1) + 1) = 1;
     i += 1;
+    if i = mucho;                     // quiza sean miles
+      ente = saltaIguales(pBuf : i - 1 : n);
+      i = %max(i : ente);
+    endif;
   enddo;
   // lo mas corriente: un numero con siete cifras como mucho antes del punto y otras tantas detras, y un blanco
   if i + 20 <= n and piTipo(b(i + 1) + 1) >= 3;
