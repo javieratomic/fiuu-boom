@@ -40,6 +40,19 @@ end-proc;
 dcl-c MAXOC 20000;               // grupos y expresiones que se miran, como mucho, para decidir si algo se ve
 dcl-s ocMirados int(10);
 
+dcl-proc conView;            // esta /View entre las categorias?
+  dcl-pi *n ind;
+    lista int(20) value;
+  end-pi;
+  dcl-s i int(10);
+  for i = 1 to 8;
+    if esNombre(elemento(lista : i) : '/View');
+      return *on;
+    endif;
+  endfor;
+  return *off;
+end-proc;
+
 dcl-proc seVe;
   dcl-pi *n ind;
     oc   int(20) value;
@@ -91,20 +104,27 @@ dcl-proc seVe;
       alguna = seVe(lista : prof + 1);
       todas = alguna;
     else;
-      i = 1;
+      i = 0;
+      pieza(pPdf : nPdf : lista);
       dow *on;
-        v = elemento(lista : i);
-        if v < 0;
+        v = lista;
+        if pieza(pPdf : nPdf : v) = T_CIERRAL;
           leave;
         endif;
-        if seVe(v : prof + 1);
-          alguna = *on;
-        else;
-          todas = *off;
+        v = valor(lista);
+        if v >= 0 and not esNulo(v);       // las que son null no cuentan
+          i += 1;
+          if seVe(v : prof + 1);
+            alguna = *on;
+          else;
+            todas = *off;
+          endif;
         endif;
-        i += 1;
+        if not saltaValor(lista);
+          leave;
+        endif;
       enddo;
-      if i = 1;
+      if i = 0;
         return *on;
       endif;
     endif;
@@ -118,6 +138,22 @@ dcl-proc seVe;
     return alguna;
   endif;
   conf = dato(dato(pRaiz : '/OCProperties') : '/D');
+  // /AS: al abrir para ver, manda el /ViewState de las capas que nombra
+  lista = dato(conf : '/AS');
+  if lista >= 0 and dato(oc : '/Usage') >= 0;
+    for i = 1 to 100;
+      v = elemento(lista : i);
+      if v < 0;
+        leave;
+      endif;
+      if esNombre(dato(v : '/Event') : '/View') and enLista(dato(v : '/OCGs') : oc);
+        p = dato(dato(dato(oc : '/Usage') : '/View') : '/ViewState');
+        if p >= 0 and conView(dato(v : '/Category'));
+          return not esNombre(p : '/OFF');
+        endif;
+      endif;
+    endfor;
+  endif;
   if esNombre(dato(conf : '/BaseState') : '/OFF');
     return enLista(dato(conf : '/ON') : oc);
   endif;
@@ -967,7 +1003,7 @@ dcl-proc formulario;
   fonP = fondoPara;
   fon = pFondo;
   propio = *off;
-  if not solo and not ko and not capaKo;
+  if not solo and not capaKo;
     if usaFusion(xo : 0);
       pFondo = fondoDeGrupo(propio);
       fondoPara = capa;
@@ -1248,6 +1284,7 @@ dcl-proc contenido;
   dcl-s pinta  int(10) inz(0);
   dcl-s lim    int(20) inz(TUB_SIN);  // hasta donde se puede leer sin mirar si ya se ha descomprimido
   dcl-s antes  int(20);
+  dcl-s deEsp  int(20);               // el espacio, como lo dicen los recursos
   hoja = hoToca;
   hoToca = *off;
   suelo = nivel;
@@ -1435,10 +1472,18 @@ dcl-proc contenido;
       endif;
       if not sinColor;
         v = espacioNombre(pBuf : nomIni : nomFin);
+        deEsp = -1;
         if v = E_NADA;
-          v = espacio(recurso(recursos : '/ColorSpace' : pBuf : nomIni : nomFin) : -1);
+          deEsp = recurso(recursos : '/ColorSpace' : pBuf : nomIni : nomFin);
+          v = espacio(deEsp : -1);
         endif;
         ponEspacio(base : v);
+        if v = E_CMYK and esNombre(elemento(deEsp : 1) : '/ICCBased');   // empieza sin tinta, no en negro
+          for i = 1 to 4;
+            num(i) = 0;
+          endfor;
+          ponColor(base : %addr(num) : 4);
+        endif;
       endif;
     elseif cl = c_sc or cl = c_scn or cl = c_SmayCmay or cl = c_SmayCmayNmay;
       base = G_RELL;
@@ -1486,6 +1531,8 @@ dcl-proc contenido;
         nNum = 0;                // no esta en el PDF: no hay nada que dibujar
       elseif esNombre(dato(v : '/Subtype') : '/Form');
         formulario(v : recursos : prof);
+      elseif esNombre(dato(v : '/Subtype') : '/PS');
+        nNum = 0;                // solo para imprimir en PostScript
       elseif not esNombre(dato(v : '/Subtype') : '/Image');
         falla('XObject no soportado');
       elseif oculto = 0 and seVe(dato(v : '/OC') : 0);
@@ -1568,7 +1615,10 @@ dcl-proc contenido;
     elseif cl = c_d0;
       nNum = 0;
     elseif cl = c_d1;
-      sinColor = sinColor or enTipo3 > 0;   // el color es el del texto
+      if enTipo3 > 0 and not sinColor;      // el color es el del texto, tambien el de los trazos
+        copia(pG + G_TRAZ * 8 : pG + G_RELL * 8 : 48);
+        sinColor = *on;
+      endif;
     endif;                       // lo que no es un operador se salta, como hacen todos
     if pinta > 0;
       hoGuarda(pinta = 2);
@@ -1620,6 +1670,7 @@ dcl-proc contenido;
 end-proc;
 
 // ------------------------------------------------------------------ anotaciones
+dcl-s pgVuelta int(10);      // /Rotate de la pagina, de 0 a 270
 dcl-proc anotaciones;
   dcl-pi *n;
     lista int(20) value;
@@ -1638,11 +1689,25 @@ dcl-proc anotaciones;
   dcl-s u     float(8);
   dcl-s v     float(8);
   dcl-s q     int(20);
-  dow pError = *null;
+  dcl-s sig   int(20);
+  dcl-s r     float(8) dim(6);
+  if not esLista(lista);
+    return;
+  endif;
+  sig = lista;
+  pieza(pPdf : nPdf : sig);
+  dow pError = *null and i < 1000000;
     i += 1;
-    an = elemento(lista : i);
-    if an < 0;
+    q = sig;
+    if pieza(pPdf : nPdf : q) = T_CIERRAL;
       leave;
+    endif;
+    an = valor(sig);
+    if not saltaValor(sig);
+      leave;
+    endif;
+    if an < 0;
+      iter;                      // una que ya no esta en el fichero: las demas, si
     endif;
     marcas = %int(aInt(numero(dato(an : '/F') : 0)));
     if %bitand(marcas : 34) <> 0 or esNombre(dato(an : '/Subtype') : '/Popup')
@@ -1691,6 +1756,17 @@ dcl-proc anotaciones;
     m(3) = 0;
     m(5) = %min(rec1(1) : rec1(3)) - c(1) * m(1);
     m(6) = %min(rec1(2) : rec1(4)) - c(2) * m(4);
+    if %bitand(marcas : 16) <> 0 and pgVuelta <> 0;    // NoRotate: derecha en pantalla, sin mover su esquina de arriba
+      x = %min(rec1(1) : rec1(3));
+      y = %max(rec1(2) : rec1(4));
+      r(1) = %si(pgVuelta = 180 : -1 : 0);
+      r(2) = %si(pgVuelta = 90 : 1 : %si(pgVuelta = 270 : -1 : 0));
+      r(3) = -r(2);
+      r(4) = r(1);
+      r(5) = x - x * r(1) - y * r(3);
+      r(6) = y - x * r(2) - y * r(4);
+      multiplica(%addr(m) : %addr(r) : %addr(m));
+    endif;
     if apila();
       multiplica(%addr(m) : %addr(g) : %addr(g));
       formulario(ap : -1 : 0);
@@ -1884,10 +1960,8 @@ dcl-proc dibuja;
   if giro < 0;
     giro += 360;
   endif;
-  if %rem(giro : 90) <> 0;
-    falla('/Rotate no soportado');
-    return *off;
-  endif;
+  giro -= %rem(giro : 90);             // tiene que ser multiplo de 90
+  pgVuelta = giro;
   ptAncho = caja(3) - caja(1);
   ptAlto = caja(4) - caja(2);
   if giro = 90 or giro = 270;

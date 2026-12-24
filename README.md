@@ -5,7 +5,7 @@ Lector de PDF escrito en **RPG IV**, el lenguaje de los AS/400, para [PDF Arena]
 **Estado: en construcción.**
 
 - **Conformidad: 68 de 68.**
-- **PDF reales: 795 de 816** de los que juzga la arena, comparando solo con PDFium (la arena usa cuatro jueces).
+- **PDF reales: 796 de 816** de los que juzga la arena, comparando solo con PDFium (la arena usa cuatro jueces).
 - **Monstruos: los 13**, y las páginas sueltas del infinito y de babel. Todos pasan los testigos de la arena que tienen.
 - Lo que sabe que no sabe dibujar da error, nunca una página a medias. La excepción: un contenido tan roto que no se
   descomprime ni un byte no dibuja nada, y la salida lleva un `"aviso"`.
@@ -55,6 +55,7 @@ el RPG de IBM i:
 | `rpg/recortes.rpgle`, `rpg/tandas.rpgle` | Recortes encadenados, sin repintar, y su lectura entre todos los hilos |
 | `rpg/camino.rpgle` | Caminos de muchísimos puntos: lectura y aristas entre todos los hilos |
 | `rpg/color.rpgle` | Funciones de tipo 0, 2 y 3, y espacios de color |
+| `rpg/icc.rpgle` | Perfiles ICC: grises, matriz con curvas y tablas de 3 o 4 componentes; los que son como sRGB no cuestan nada |
 | `rpg/tintas.rpgle` | CMYK a pantalla y los últimos colores puestos |
 | `rpg/sombra.rpgle` | Sombreados de función, axiales y radiales; los de función PostScript, repartidos entre hilos |
 | `rpg/malla.rpgle` | Mallas de triángulos y de parches (sombreados 4 a 7) |
@@ -95,6 +96,8 @@ python paginas.py                   # las páginas corrientes de la arena
 python hostiles.py corpus           # los PDF malintencionados de la arena
 python arbol.py                    # árboles de páginas raros, hondos o rotos
 python hostiles.py                  # los PDF malintencionados de la arena; también: propios y mutar --de CARPETA
+python sencillos.py 1 8             # PDF pequeños y válidos sorteados, 40 temas, contra PDFium (pide pypdfium2, fontTools, Pillow y cryptography)
+python sencillos.py propios         # un caso por fallo corregido, con la respuesta calculada
 python reales.py                    # los PDF reales de pdf.js, contra PDFium (pide pypdfium2)
 python medir.py 5 12345 "Fiuu-Boom=bin/fiuuboom"
 ```

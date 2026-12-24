@@ -1149,6 +1149,7 @@ dcl-proc pintaFila;
   dcl-s modo int(10);
   dcl-s pB   pointer;                // lo que hay debajo de un grupo no aislado
   dcl-s deb  float(4) dim(1) based(pB);
+  dcl-s r3   float(8) dim(3);
   if oculto > 0;
     return;
   endif;
@@ -1191,7 +1192,7 @@ dcl-proc pintaFila;
     colorFila(y : a : z);
   endif;
   pB = *null;
-  if fondoPara = pCapa and pFondo <> *null and not capaKo;
+  if fondoPara = pCapa and pFondo <> *null;
     pB = pFondo + t * 16;            // grupo no aislado (grupos.rpgle)
   elseif pintaRapida(pD : pR : pM : a : z : modo);
     return;
@@ -1220,6 +1221,24 @@ dcl-proc pintaFila;
       if fuente = F_CAPA or fuente = F_SOMBRA or fuente = F_ESTAMPA;   // la forma del objeto es donde hay algo
         f = f * fil(i + 4);
         al = al / %max(fil(i + 4) : 1e-9);
+      endif;
+      if pB <> *null and modo > 0;     // se funde con lo de debajo del grupo, no con lo que haya ya en el
+        ab = deb(i + 4);
+        if ab > 0;
+          for k = 1 to 3;
+            b(k) = deb(i + k) / ab;
+            c(k) = s(k);
+          endfor;
+          fundeTres(modo : %addr(b) : %addr(c) : %addr(r3));
+          for k = 1 to 3;
+            c(k) = (1 - ab) * c(k) + ab * r3(k);
+          endfor;
+          for k = 1 to 3;
+            d(i + k) = d(i + k) * (1 - f) + c(k) * al * f;
+          endfor;
+          d(i + 4) = d(i + 4) * (1 - f) + al * f;
+          iter;
+        endif;
       endif;
       for k = 1 to 3;
         d(i + k) = d(i + k) * (1 - f) + s(k) * al * f;

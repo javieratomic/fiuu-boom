@@ -310,10 +310,16 @@ dcl-proc fPredice;
     return -1;
   endif;
   fila = %div(col * comp * bits + 7 : 8);
-  bpp = %max(1 : %div(comp * bits : 8));
+  bpp = %div(comp * bits + 7 : 8);     // hacia arriba: en 3 x 4 bits, 2
   if pred = 2;
     if bits <> 8;
-      return -1;
+      if bits <> 1 and bits <> 2 and bits <> 4 and bits <> 16;
+        return -1;
+      endif;
+      for r = 0 to %div(n : fila) - 1;
+        fSumaIzq(p + r * fila : col * comp : %int(comp) : %int(bits));
+      endfor;
+      return n;
     endif;
     for r = 0 to %div(n : fila) - 1;
       for i = bpp + 1 to fila;
@@ -382,6 +388,44 @@ dcl-proc fPredice;
     de += m;
   enddo;
   return o;
+end-proc;
+
+// Predictor 2 en una fila de muestras que no son de 8 bits: cada una se suma a la de la izquierda de su color
+dcl-proc fSumaIzq;
+  dcl-pi *n;
+    p    pointer value;
+    n    int(20) value;      // muestras de la fila
+    comp int(10) value;
+    bits int(10) value;
+  end-pi;
+  dcl-s d    uns(3) dim(1) based(p);
+  dcl-s ant  int(10) dim(64);
+  dcl-s i    int(20);
+  dcl-s o    int(20);
+  dcl-s c    int(10) inz(1);
+  dcl-s v    int(10);
+  dcl-s s    int(10);
+  for i = 1 to comp;
+    ant(i) = 0;
+  endfor;
+  for i = 0 to n - 1;
+    if bits = 16;
+      v = %bitand(ant(c) + d(2 * i + 1) * 256 + d(2 * i + 2) : 65535);
+      d(2 * i + 1) = %shr(v : 8);
+      d(2 * i + 2) = %bitand(v : 255);
+    else;
+      o = %div(i * bits : 8) + 1;
+      s = 8 - bits - %rem(i * bits : 8);
+      v = d(o);
+      v = %bitand(ant(c) + %shr(v : s) : %shl(1 : bits) - 1);
+      d(o) = %bitand(d(o) : 255 - %shl(%shl(1 : bits) - 1 : s)) + %shl(v : s);
+    endif;
+    ant(c) = v;
+    c += 1;
+    if c > comp;
+      c = 1;
+    endif;
+  endfor;
 end-proc;
 
 // Por donde iba elemento(): recorrer una lista en orden no la vuelve a leer desde el principio
@@ -556,6 +600,27 @@ dcl-proc sitioStream;
   return ini;
 end-proc;
 
+// Un stream que se deja sin cifrar en un PDF cifrado: su primer filtro es /Crypt con /Name /Identity (lo de fabrica)
+dcl-proc sinCifrar;
+  dcl-pi *n ind;
+    dic int(20) value;
+  end-pi;
+  dcl-s f int(20);
+  dcl-s p int(20);
+  f = dato(dic : '/Filter');
+  p = dato(dic : '/DecodeParms');
+  if esLista(f);
+    f = elemento(f : 1);
+  endif;
+  if esLista(p);
+    p = elemento(p : 1);
+  endif;
+  if not esNombre(f : '/Crypt');
+    return *off;
+  endif;
+  return dato(p : '/Name') < 0 or esNombre(dato(p : '/Name') : '/Identity');
+end-proc;
+
 // Datos de un stream, ya sin filtros. Hay que liberarlos. *null si falla.
 dcl-proc leeStream;
   dcl-pi *n pointer;
@@ -595,7 +660,7 @@ dcl-proc leeStream;
     endif;
     propio = *on;
   endif;
-  if ciStm <> CI_NADA and not esNombre(dato(dic : '/Type') : '/XRef');
+  if ciStm <> CI_NADA and not esNombre(dato(dic : '/Type') : '/XRef') and not sinCifrar(dic);
     tam = descifraDe(dic : p : tam : ciStm);
   endif;
   fJpeg = *off;

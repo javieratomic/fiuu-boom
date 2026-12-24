@@ -362,6 +362,23 @@ dcl-proc saltaValor;
   return *off;
 end-proc;
 
+dcl-proc esNulo;             // hay un null en pos?
+  dcl-pi *n ind;
+    pos int(20) value;
+  end-pi;
+  dcl-s b uns(3) dim(1) based(pPdf);
+  if pos < 0;
+    return *off;
+  endif;
+  dow pos < nPdf and b(pos + 1) <= 32;
+    pos += 1;
+  enddo;
+  if pos + 4 > nPdf or b(pos + 1) <> 110;
+    return *off;
+  endif;
+  return pieza(pPdf : nPdf : pos) = T_PALABRA and esTexto(pPdf : tkIni : tkFin : 'null');
+end-proc;
+
 // Valor (ya resuelto) de una clave de un diccionario, o -1
 dcl-proc dato;
   dcl-pi *n int(20);
@@ -378,7 +395,11 @@ dcl-proc dato;
   endif;
   dow pieza(pPdf : nPdf : q) = T_NOMBRE;
     if esTexto(pPdf : tkIni : tkFin : clave);
-      return valor(q);
+      q = valor(q);
+      if esNulo(q);
+        return -1;                     // vale lo mismo que no ponerla
+      endif;
+      return q;
     endif;
     if not saltaValor(q);
       return -1;

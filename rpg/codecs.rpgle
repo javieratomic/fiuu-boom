@@ -90,12 +90,14 @@ dcl-proc faxCarrera;                    // carrera entera de un color (0 blanco,
   return -1;
 end-proc;
 
+dcl-s faxEol ind;                       // /EndOfLine true: puede haber relleno delante de cada EOL
 dcl-proc fFax;
   dcl-pi *n;
     e     pointer value;
     n     int(20) value;
     parms int(20) value;
   end-pi;
+  faxEol = esVerdad(dato(parms : '/EndOfLine') : *off);
   faxDescifra(e : n : %int(entre(numero(dato(parms : '/K') : 0) : -1 : 1))
               : %int(entre(numero(dato(parms : '/Columns') : 1728) : 1 : 1000000))
               : %int(entre(numero(dato(parms : '/Rows') : 0) : 0 : 1000000))
@@ -172,7 +174,7 @@ dcl-proc faxDescifra;                   // lo mismo con los parametros ya leidos
   mal = pRef = *null or pAct = *null;
   dow not mal and fSal <> *null and (filas = 0 or y < filas) and bxPos < bxN;
     // finales de linea: seis seguidos (dos en grupo 4) acaban la imagen
-    if alinea;
+    if alinea and bxMira(12) <> 1 and not (faxEol and bxMira(11) = 0);   // si lo que viene es el EOL, no
       bxPos = %div(bxPos + 7 : 8) * 8;
     endif;
     nEol = 0;

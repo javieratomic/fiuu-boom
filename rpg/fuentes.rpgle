@@ -213,6 +213,7 @@ dcl-s foDw    float(8) dim(MAXFU);
 dcl-s foVert  ind dim(MAXFU);
 dcl-s foVy    float(8) dim(MAXFU);      // /DW2
 dcl-s foW1    float(8) dim(MAXFU);
+dcl-s foVer   pointer dim(MAXFU);          // /W2: w1, vx y vy de cada CID, sobre lo que tendria sin ella; o *null
 dcl-s foMapa  pointer dim(MAXFU);       // /CIDToGIDMap
 dcl-s foMapaN int(20) dim(MAXFU);
 dcl-s foCmap  pointer dim(MAXFU);       // tramos del CMap: tipo, bytes, desde, hasta, cid
