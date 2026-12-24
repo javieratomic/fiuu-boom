@@ -13,9 +13,10 @@ dcl-s nGu    int(20);
 dcl-s capGu  int(20);
 dcl-s guDe   int(20) dim(GU_CASAS);    // por la huella: su sitio, mas uno, y cuantos numeros son
 dcl-s guNum  int(20) dim(GU_CASAS);
-dcl-s guGsPos int(20) inz(-1);         // el ultimo largo de un estado grafico: su lista, su sitio y cuantos son
-dcl-s guGsDe  int(20);
-dcl-s guGsN   int(10);
+dcl-c GU_GS   256;
+dcl-s guGsPos int(20) dim(GU_GS);      // los ultimos largos de un estado grafico: su lista (mas 1), su sitio y cuantos son
+dcl-s guGsDe  int(20) dim(GU_GS);
+dcl-s guGsN   int(10) dim(GU_GS);
 
 dcl-proc guionDe;                      // el numero k del patron puesto
   dcl-pi *n float(8);
@@ -226,9 +227,16 @@ dcl-proc guionGs;
   dcl-s pT  pointer;
   dcl-s n   int(10);
   dcl-s cap int(20) inz(1024);
-  if lista >= 0 and lista = guGsPos;
+  dcl-s u   uns(20);
+  dcl-s s   int(10);
+  if lista < 0;
+    return;
+  endif;
+  u = lista;
+  s = %int(%shr(u * 11400714819323198485 : 56)) + 1;       // los 8 bits de arriba: GU_GS sitios
+  if guGsPos(s) = lista + 1;
     g(G_FASE) = fase;
-    guionLargo(guGsDe : guGsN);
+    guionLargo(guGsDe(s) : guGsN(s));
     return;
   endif;
   n = numeros(lista : %addr(d) : GU_CORTO);
@@ -249,9 +257,9 @@ dcl-proc guionGs;
       if n >= 0;
         ponGuion(pT : n : fase);
         if g(G_NGUION) = n;
-          guGsPos = lista;
-          guGsDe = g(G_GUION + 1);
-          guGsN = n;
+          guGsPos(s) = lista + 1;
+          guGsDe(s) = g(G_GUION + 1);
+          guGsN(s) = n;
         endif;
       endif;
       libera(pT);
