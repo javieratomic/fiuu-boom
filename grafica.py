@@ -113,13 +113,13 @@ if __name__ == "__main__":
                  "va lenta": (exe, {"FG_LENTA": "100", "FG_FRENA": "5"})}
     mal = 0
     encargos = dict.fromkeys(casos, 0)
-    for s in range(7000, 7000 + 2 * semillas):
-        if s % 2:
+    for s in range(7000, 7000 + 4 * semillas):
+        if s % 4:
             pdf = os.path.join(SAL, "mezcla.pdf")
             with open(pdf, "wb") as f:
                 f.write(p.pdf(mezcla(random.Random(s)), dom=(0, 1000, 0, 1000), caja="0 0 1000 1000"))
         for vez in range(4):                # el generador apunta las semillas en un fichero, y tropieza si hay otro a la vez
-            if s % 2:
+            if s % 4:
                 break
             try:
                 pdf = p.genera(s, rondas + s % 7)
@@ -127,7 +127,7 @@ if __name__ == "__main__":
             except subprocess.CalledProcessError:
                 if vez == 3:
                     raise
-        for lado in (992, 1008) if s % 4 == 0 else (992 + s % 3 * 8,):
+        for lado in (992, 1008) if s % 16 == 0 else (992 + s % 3 * 8,):
             bien, _ = dibuja(sin, pdf, lado)
             assert isinstance(bien, bytes), bien
             for n, (exe, ent) in casos.items():
@@ -139,5 +139,5 @@ if __name__ == "__main__":
                 if r != bien:
                     mal += 1
                     print("MAL", n, "semilla", s, lado, "px:", r if isinstance(r, str) else "otro dibujo", flush=True)
-    print(f"grafica: {semillas} semillas de {rondas} rondas y otras tantas mezclas, {mal} mal; encargos hechos por ella: {encargos}")
+    print(f"grafica: {semillas} semillas de {rondas} rondas y el triple de mezclas, {mal} mal; encargos hechos por ella: {encargos}")
     sys.exit(mal > 0)

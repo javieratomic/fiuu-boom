@@ -23,6 +23,6 @@ jobs:
       - run: sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize; sw_vers
       - run: git clone -q https://github.com/devruso-php-caca/pdf-arena "$ARENA"
       - run: sh compila.sh
-      - run: python grafica.py 24 4000
-      - run: python grafica.py 2 100000
+      - run: python grafica.py 12 4000
+      - run: python grafica.py 1 100000
       - run: python medir.py 7 $RANDOM "Fiuu-Boom=bin/fiuuboom" "sin grafica=salida/grafica/sin/f.exe"
