@@ -17,12 +17,13 @@ if __name__ == "__main__":
     semilla = sys.argv[1] if len(sys.argv) > 1 else "4242"
     out = os.path.join(p.TMP, "corrientes")
 
-    class Pocos(cf.ProcessPoolExecutor):
-        def __init__(self, *a, **k):
-            super().__init__(max_workers=int(os.environ.get("PROCESOS", 3)))
-    corrientes.ProcessPoolExecutor = Pocos
+    # Pocos procesos y que se renuevan: cada pagina pide bastante memoria
+    corrientes.ProcessPoolExecutor = lambda n: cf.ProcessPoolExecutor(int(os.environ.get("PROCESOS", 3)), max_tasks_per_child=4)
     sys.argv = ["corrientes.py", "--semilla", semilla, "--out", out]
+    rel = os.path.relpath         # en Windows no sabe ir de un disco a otro, y solo es para el mensaje
+    os.path.relpath = lambda a, *b: a
     corrientes.main()
+    os.path.relpath = rel
     plan = corrientes.plan()
 
     def una(i):
