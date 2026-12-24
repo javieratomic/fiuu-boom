@@ -160,6 +160,7 @@ dcl-proc main;
   hiloCrear(%addr(id) : %paddr(vigia) : *null);
 
   t0 = segundos();
+  cuadrillaCrea(%min(numHilos : MAXREPARTO) - 1);      // cuenta en el tiempo de abrir
   paginas = abrePdf(args(2));
   t1 = segundos();
   if pError <> *null or paginas < 1;

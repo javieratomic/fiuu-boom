@@ -403,11 +403,11 @@ dcl-s frNGru  int(10);
 dcl-s frOrd   int(10) dim(FR_MAX);
 dcl-s frDis   float(8) dim(FR_MAX);    // distancia al centro de la primera del grupo
 dcl-s frMed   float(8) dim(FR_MAX);    // medio grosor, en pixeles
-dcl-s frFilas pointer;                 // dos filas por hilo
+dcl-s frFilas pointer;                 // por hilo, dos filas de cobertura y una de color
 dcl-s frSig   int(10);                 // siguiente banda
 dcl-s frCierre int(20) dim(16);
 dcl-s frListo ind;
-dcl-s frTurno int(10) dim(FR_HILOS);
+dcl-s frTurno int(10);          // hilos que han entrado
 
 // Operadores que no tocan lo pintado (los que pintan un camino lo miran ellos)
 dcl-proc franjaSigue;
@@ -578,8 +578,6 @@ end-proc;
 
 // Pinta todo lo guardado
 dcl-proc franjasVuelca;
-  dcl-s ids  int(20) dim(FR_HILOS);
-  dcl-s hay  int(10) inz(1);
   dcl-s n    int(10);
   dcl-s i    int(10);
   dcl-s j    int(10);
@@ -593,9 +591,6 @@ dcl-proc franjasVuelca;
   if not frListo;
     frListo = *on;
     cierreInicia(%addr(frCierre) : *null);
-    for i = 1 to FR_HILOS;
-      frTurno(i) = i;
-    endfor;
   endif;
   frNGru = 0;
   for i = 1 to n;
@@ -623,23 +618,20 @@ dcl-proc franjasVuelca;
     n = %max(1 : %min(%min(numHilos : FR_HILOS) : %div(alto + FR_BAN - 1 : FR_BAN)));
   endif;
   i = ancho + 16;
-  frFilas = reservaCeros(2 * n * i : 4);
+  frFilas = reservaCeros(6 * n * i : 4);
   if frFilas = *null;
     falla('no hay memoria para los trazos');
     frN = 0;
     return;
   endif;
   frSig = 0;
-  for i = 2 to n;
-    if hiloCrear(%addr(ids(i)) : %paddr(franjasHilo) : %addr(frTurno(i))) <> 0;
-      leave;
-    endif;
-    hay = i;
-  endfor;
-  franjasHilo(%addr(frTurno(1)));
-  for i = 2 to hay;
-    hiloEsperar(ids(i) : *null);
-  endfor;
+  frTurno = 0;
+  if n > 1 and cuadrillaToma(%paddr(franjasHilo) : *null : n - 1);
+    franjasHilo(*null);
+    cuadrillaDeja();
+  else;
+    franjasHilo(*null);
+  endif;
   libera(frFilas);
   frFilas = *null;
   frN = 0;
@@ -649,7 +641,7 @@ dcl-proc franjasHilo;
   dcl-pi *n pointer;
     arg pointer value;
   end-pi;
-  dcl-s h   int(10) based(arg);
+  dcl-s h   int(10);
   dcl-s pA  pointer;
   dcl-s pB  pointer;
   dcl-s t   int(20);
@@ -662,10 +654,20 @@ dcl-proc franjasHilo;
   dcl-s r   int(10);
   dcl-s cA  int(10);
   dcl-s cB  int(10);
-  dcl-s act int(10) dim(FR_MAX);     // las del grupo que tocan la banda
-  t = 2 * (h - 1);
+  dcl-s act int(10) dim(FR_MAX);     // las que tocan la banda, grupo a grupo
+  dcl-s ini int(10) dim(4097);       // la primera de cada grupo
+  dcl-s pL  pointer;                 // la fila de color
+  dcl-s aqui ind;                    // esta fila no pasa por la capa
+  dcl-s a   int(10);
+  dcl-s z   int(10);
+  cierreEcha(%addr(frCierre));
+  h = frTurno;
+  frTurno += 1;
+  cierreQuita(%addr(frCierre));
+  t = 6 * h;
   pA = frFilas + t * (ancho + 16) * 4;
   pB = pA + (ancho + 16) * 4;
+  pL = pB + (ancho + 16) * 4;
   dow *on;
     cierreEcha(%addr(frCierre));
     y0 = frSig;
@@ -675,26 +677,46 @@ dcl-proc franjasHilo;
       return *null;
     endif;
     y1 = %min(y0 + FR_BAN : alto);
+    n = 0;
     for i = 1 to frNGru;
-      n = 0;
+      ini(i) = n + 1;
       for j = frGru(i) to frGru(i + 1) - 1;
         if frAlto0(j) < y1 and frAlto1(j) > y0;
           n += 1;
           act(n) = j;
         endif;
       endfor;
-      if n = 0;
-        iter;
+    endfor;
+    ini(frNGru + 1) = n + 1;
+    for y = y0 to y1 - 1;
+      // en una fila de la pagina que sigue en blanco se compone aparte, y se deja ya en bytes (ver liEnBytes)
+      aqui = frCapa = liCapa and liB(y + 1) <= liA(y + 1);
+      if aqui;
+        liBlanco(pL : 0 : ancho);
       endif;
-      r = 4 * frGru(i) - 4;
-      for y = %max(y0 : frRec(r + 2)) to %min(y1 : frRec(r + 4)) - 1;
+      a = ancho;
+      z = 0;
+      for i = 1 to frNGru;
+        r = 4 * frGru(i) - 4;
+        if ini(i) = ini(i + 1) or y < frRec(r + 2) or y >= frRec(r + 4);
+          iter;
+        endif;
         cA = ancho;
         cB = 0;
-        for j = 1 to n;
+        for j = ini(i) to ini(i + 1) - 1;
           franjaFila(act(j) : y : %si(frSuma(i) : pA : pB) : frSuma(i) : pA : cA : cB);
         endfor;
-        franjaCompon(frGru(i) : y : pA : cA : cB);
+        if not aqui;
+          liVale(frCapa : y : cA : cB);
+        endif;
+        franjaCompon(frGru(i) : %si(aqui : pL : frCapa + aEnt64(y) * ancho * 16) : pA : cA : cB);
+        a = %min(a : cA);
+        z = %max(z : cB);
       endfor;
+      if aqui and z > a;
+        liEnBytes(y : a : z : 0 : 0.00392156862745098);
+        liPasa(pImagen + (aEnt64(y) * ancho + a) * 3 : pL + a * 16 : z - a);
+      endif;
     endfor;
   enddo;
 end-proc;
@@ -803,11 +825,11 @@ dcl-proc franjaFila;
   endif;
 end-proc;
 
-// Compone en la capa la fila y de un grupo, con el color de la franja i, y la deja a cero
+// Compone en pO, una fila de la capa, la de un grupo, con el color de la franja i, y la deja a cero
 dcl-proc franjaCompon;
   dcl-pi *n;
     i  int(10) value;
-    y  int(20) value;
+    pO pointer value;
     pA pointer value;
     cA int(10) value;
     cB int(10) value;
@@ -823,8 +845,7 @@ dcl-proc franjaCompon;
   r = frTinta(3 * i - 2);
   g1 = frTinta(3 * i - 1);
   b = frTinta(3 * i);
-  liVale(frCapa : %int(y) : cA : cB);
-  pD = frCapa + (y * ancho + cA) * 16;
+  pD = pO + cA * 16;
   for x = cA + 1 to cB;
     f = %min(%max(a(x) : 0) : 1);
     a(x) = 0;

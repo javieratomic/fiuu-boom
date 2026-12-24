@@ -222,7 +222,7 @@ end-proc;
 
 // Una funcion larga suele ser unas pocas lineas repetidas miles de veces. Las ultimas lineas distintas que empiezan
 // y acaban fuera de toda llave se guardan, y si el texto que sigue es otra vez una de ellas, se copian sus pasos.
-dcl-c MAXLIN  16;
+dcl-c MAXLIN  64;
 dcl-s lnTexto int(20) dim(MAXLIN);      // donde empieza, cuanto mide, su primer paso y cuantos son
 dcl-s lnLargo int(20) dim(MAXLIN);
 dcl-s lnPaso  int(10) dim(MAXLIN);
@@ -237,6 +237,10 @@ dcl-s reNum   int(10) dim(MAXREN);
 dcl-s rePaso  int(10) dim(MAXREN);
 dcl-s rePasos int(10) dim(MAXREN);
 dcl-s nRen    int(10);
+// Los pasos de una linea repetida no se copian hasta que alguien los vaya a leer (psPon): si se reconoce el bucle, casi
+// ninguno hace falta
+dcl-s reDe    int(10) dim(MAXREN);      // paso del que se copian, o 0 si ya estan puestos
+dcl-s rePend  int(10);                  // cuantas lineas estan sin poner
 
 dcl-pr buscaLetra pointer extproc('memchr');
   p     pointer value;
@@ -255,7 +259,58 @@ dcl-proc apuntaLinea;
     reNum(nRen) = num;
     rePaso(nRen) = paso;
     rePasos(nRen) = pasos;
+    reDe(nRen) = 0;
   endif;
+end-proc;
+
+// Copia los n pasos que empiezan en o a partir de d
+dcl-proc psCopia;
+  dcl-pi *n;
+    o int(10) value;
+    d int(10) value;
+    n int(10) value;
+  end-pi;
+  dcl-s op   int(10) dim(1) based(pOp);
+  dcl-s val  float(8) dim(1) based(pVal);
+  dcl-s i    int(10);
+  for i = 0 to n - 1;
+    op(d + i) = op(o + i);
+    val(d + i) = %si(op(o + i) = O_LLAVE : val(o + i) + (d - o) : val(o + i));
+  endfor;
+end-proc;
+
+// Que los pasos [a, b) esten puestos
+dcl-proc psPon;
+  dcl-pi *n;
+    a int(10) value;
+    b int(10) value;
+  end-pi;
+  dcl-s i  int(10) inz(1);
+  dcl-s z  int(10);
+  dcl-s k  int(10);
+  if rePend = 0;
+    return;
+  endif;
+  z = nRen + 1;                         // la primera linea que acaba despues de a
+  dow i < z;
+    k = %div(i + z : 2);
+    if rePaso(k) + rePasos(k) <= a;
+      i = k + 1;
+    else;
+      z = k;
+    endif;
+  enddo;
+  dow i <= nRen;
+    if rePaso(i) >= b;
+      leave;
+    endif;
+    if reDe(i) > 0;
+      psCopia(reDe(i) : rePaso(i) : rePasos(i));
+      reDe(i) = 0;
+      rePend -= 1;
+    endif;
+    i += 1;
+  enddo;
 end-proc;
 
 // La linea que empieza en pos, y las que la siguen, mientras sean de las guardadas. Mueve pos y apunta sus pasos.
@@ -264,13 +319,9 @@ dcl-proc psRepite;
     pBuf pointer value;
     n    int(20) value;
     pPos int(20);
+    dejar ind value;                    // copiar los pasos se deja para psPon
   end-pi;
-  dcl-s op   int(10) dim(1) based(pOp);
-  dcl-s val  float(8) dim(1) based(pVal);
-  dcl-s i    int(10);
   dcl-s k    int(10) inz(1);
-  dcl-s d    int(10);
-  dcl-s o    int(10);
   dcl-s q    int(10);
   dcl-s pFin pointer inz(*null);
   dcl-s largo int(20);
@@ -290,15 +341,15 @@ dcl-proc psRepite;
       k += 1;
       iter;
     endif;
-    o = lnPaso(k);
     q = nOps;
-    d = q + 1 - o;
-    for i = 0 to lnPasos(k) - 1;
-      op(q + 1 + i) = op(o + i);
-      val(q + 1 + i) = %si(op(o + i) = O_LLAVE : val(o + i) + d : val(o + i));
-    endfor;
     nOps = q + lnPasos(k);
     apuntaLinea(lnNum(k) : q + 1 : lnPasos(k));
+    if dejar and lnPasos(k) > 0 and rePaso(nRen) = q + 1;      // si no cabia en la lista, se copian ya
+      reDe(nRen) = lnPaso(k);
+      rePend += 1;
+    else;
+      psCopia(lnPaso(k) : q + 1 : lnPasos(k));
+    endif;
     pPos = pPos + lnLargo(k);
     k = 1;
   enddo;
@@ -411,6 +462,7 @@ dcl-proc psCompila;
   dcl-pi *n ind;
     pBuf pointer value;
     n    int(20) value;
+    dejar ind value;                    // quien llama se ocupa de psPon antes de leer cada paso
   end-pi;
   dcl-s b      uns(3) dim(1) based(pBuf);
   dcl-s op     int(10) dim(1) based(pOp);
@@ -442,6 +494,7 @@ dcl-proc psCompila;
   lnHay = 0;
   lnTotal = 0;
   nRen = 0;
+  rePend = 0;
   lnToca = 1;
   linea0 = -1;
   dow *on;
@@ -459,7 +512,7 @@ dcl-proc psCompila;
         lnHay = %max(lnHay : lnToca);
         lnToca = %rem(lnToca : MAXLIN) + 1;
       endif;
-      psRepite(pBuf : n : pos);
+      psRepite(pBuf : n : pos : dejar);
       linea0 = pos;
       paso0 = nOps + 1;
       iter;
@@ -923,6 +976,7 @@ dcl-proc psRondas;
   dcl-s limpio  ind;
   dcl-s buenas  int(10) inz(0);
   dcl-s bytes   int(20);
+  dcl-s puestos int(10) inz(0);         // pasos por los que ya ha pasado psPon
   nRondas = 0;
   psIni = 0;
   psFin = 0;
@@ -943,6 +997,10 @@ dcl-proc psRondas;
     sMax(i) = dom(2 * i);
   endfor;
   for i = 1 to nOps;
+    if i > puestos;
+      puestos = i + 4095;
+      psPon(i : puestos + 1);
+    endif;
     if not sPaso(op(i) : val(i));
       leave;
     endif;
