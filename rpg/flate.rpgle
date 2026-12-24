@@ -36,6 +36,7 @@ dcl-s fzUno  uns(20) inz(1);
 dcl-s fzLong uns(10) dim(29);  // longitud * 16 + bits extra
 dcl-s fzDist uns(10) dim(30);  // distancia * 256 + bits extra * 16
 dcl-s fzOrden int(10) dim(19);
+dcl-s fzHueco uns(5) dim(4096); // lo que ocupan cuatro codigos de longitudes de 3 bits, en 128 partes
 dcl-s fzMasca uns(20) dim(7);  // para copiar de menos de ocho mas atras: que bytes se repiten,
 dcl-s fzVeces uns(20) dim(7);  // por cuanto se multiplican para llenar los ocho,
 dcl-s fzPaso  int(20) dim(7);  // y cuanto se avanza cada vez
@@ -67,6 +68,15 @@ dcl-proc fzPrepara;
       fzVeces(i) += %shl(fzUno : 8 * x);
     endfor;
     fzPaso(i) = i * %div(8 : i);
+  endfor;
+  for i = 0 to 4095;
+    x = 0;
+    for b = 0 to 9 by 3;
+      if %bitand(%shr(i : b) : 7) > 0;
+        x += %shr(128 : %bitand(%shr(i : b) : 7));
+      endif;
+    endfor;
+    fzHueco(i + 1) = x;
   endfor;
   fzOrden(2) = 17;
   fzOrden(3) = 18;

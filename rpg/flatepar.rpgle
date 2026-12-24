@@ -46,41 +46,53 @@ dcl-proc fzBusca;
     desde int(20) value;
     hasta int(20) value;
   end-pi;
-  dcl-s e   int(20) dim(64) based(pE);
-  dcl-s ep  pointer dim(64) based(pE);
-  dcl-s pI  pointer;
-  dcl-s bit int(20);
-  dcl-s v   uns(20);
-  dcl-s w   uns(20);
-  dcl-s i   int(10);
-  dcl-s l   int(10);
-  dcl-s suma int(10);
+  dcl-s e    int(20) dim(64) based(pE);
+  dcl-s ep   pointer dim(64) based(pE);
+  dcl-s pI   pointer;
+  dcl-s bit  int(20);
+  dcl-s q    int(20);
+  dcl-s v    uns(20);
+  dcl-s w    uns(20);
+  dcl-s c    uns(20);
+  dcl-s x    uns(20);
   pI = ep(FZ_ENT);
   hasta = %min(hasta : (e(FZ_N) - 32) * 8);
-  for bit = desde to hasta - 1;
-    v = %shr(fzLee8(pI + %shr(bit : 3)) : %bitand(bit : 7));
-    if %bitand(v : 7) <> 4 or %bitand(v : 240) = 240 or %bitand(v : 7680) = 7680;
-      iter;                  // ni es dinamico, o tiene 287 codigos o mas, o 31 distancias o mas
+  for q = %bitand(desde : -8) to hasta - 1 by 48;
+    // De 48 en 48: en c, un 1 en cada bit donde pone 0, 0, 1 (no es el ultimo, y dinamico), y detras no hay 287 codigos
+    // o mas ni 31 distancias o mas
+    v = fzLee8(pI + %shr(q : 3));
+    x = %bitand(v : %shr(v : 1));
+    x = %bitand(x : %shr(x : 2));            // cuatro unos seguidos desde cada bit
+    c = %bitand(%shr(v : 2) : %bitnot(%bitor(%bitor(v : %shr(v : 1)) : %bitor(%shr(x : 4) : %shr(x : 9)))));
+    c = %bitand(c : %shl(fzUno : 48) - 1);
+    if q < desde;
+      c = %bitand(c : %bitnot(%shl(fzUno : desde - q) - 1));
     endif;
-    // hasta 19 longitudes de 3 bits que tienen que dar un codigo completo
-    w = %shr(fzLee8(pI + %shr(bit + 17 : 3)) : %bitand(bit + 17 : 7));
-    suma = 0;
-    for i = 1 to %int(%bitand(%shr(v : 13) : 15)) + 4;
-      l = %bitand(w : 7);
-      w = %shr(w : 3);
-      if l > 0;
-        suma += %shr(128 : l);
+    dow c <> 0;
+      bit = q + %ceros(c);
+      c = %bitand(c : c - 1);
+      if bit >= hasta;
+        return -1;
       endif;
-    endfor;
-    if suma <> 128;
-      iter;
-    endif;
-    fzPonBit(pE : bit);
-    e(FZ_EST) = 5;
-    fzCabecera(pE);
-    if e(FZ_EST) = 1;
-      return bit;
-    endif;
+      // hasta 19 longitudes de 3 bits que tienen que dar un codigo completo: de cuatro en cuatro, por tabla
+      v = %shr(fzLee8(pI + %shr(bit + 13 : 3)) : %bitand(bit + 13 : 7));
+      w = %bitand(%shr(v : 4) : %shl(fzUno : 3 * %bitand(v : 15) + 12) - 1);
+      if %bitand(v : 15) > 12;               // no han cabido todos los bits en la lectura
+        w = %shr(fzLee8(pI + %shr(bit + 17 : 3)) : %bitand(bit + 17 : 7));
+        w = %bitand(w : %shl(fzUno : 3 * %bitand(v : 15) + 12) - 1);
+      endif;
+      if fzHueco(%bitand(w : 4095) + 1) + fzHueco(%bitand(%shr(w : 12) : 4095) + 1)
+         + fzHueco(%bitand(%shr(w : 24) : 4095) + 1) + fzHueco(%bitand(%shr(w : 36) : 4095) + 1)
+         + fzHueco(%shr(w : 48) + 1) <> 128;
+        iter;
+      endif;
+      fzPonBit(pE : bit);
+      e(FZ_EST) = 5;
+      fzCabecera(pE);
+      if e(FZ_EST) = 1;
+        return bit;
+      endif;
+    enddo;
   endfor;
   return -1;
 end-proc;
