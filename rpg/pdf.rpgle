@@ -43,6 +43,57 @@ dcl-proc esDelim;
   return c = 40 or c = 41 or c = 60 or c = 62 or c = 91 or c = 93 or c = 123 or c = 125 or c = 47 or c = 37;
 end-proc;
 
+dcl-s piPot  float(8) dim(16);         // potencias de 10
+dcl-s piEnt  int(20) dim(16);
+dcl-s piTipo uns(3) dim(256);          // 1 blanco, 2 delimitador, 3 cifra, 4 signo o punto, 0 lo demas
+dcl-s piCeros uns(20);                 // ocho cifras 0 seguidas
+dcl-s piSube  uns(20);                 // lo que sumado a una cifra (0-9) se queda justo sin pasar de 127, ocho veces
+dcl-s piAlto  uns(20);                 // el bit de mas peso, ocho veces
+dcl-proc piPrepara;
+  dcl-s i int(10);
+  piCeros = 0;
+  piSube = 0;
+  piAlto = 0;
+  for i = 1 to 8;
+    piCeros = piCeros * 256 + 48;
+    piSube = piSube * 256 + 118;
+    piAlto = piAlto * 256 + 128;
+  endfor;
+  for i = 0 to 255;
+    piTipo(i + 1) = %si(esBlanco(i) : 1 : %si(esDelim(i) : 2 : %si(i >= 48 and i <= 57 : 3 :
+                    %si(i = 43 or i = 45 or i = 46 : 4 : 0))));
+  endfor;
+  piEnt(1) = 1;
+  piPot(1) = 1;
+  for i = 2 to 16;
+    piPot(i) = piPot(i - 1) * 10;
+    piEnt(i) = piEnt(i - 1) * 10;
+  endfor;
+end-proc;
+
+// Las cifras seguidas que hay en p, siete como mucho, de una vez: cuantas son (8 si hay mas) y, en val, lo que valen. Mira 8 bytes.
+dcl-proc piCifras;
+  dcl-pi *n int(10);
+    p   pointer value;
+    val int(20);
+  end-pi;
+  dcl-s v uns(20);
+  dcl-s m uns(20);
+  dcl-s k int(10);
+  copia(%addr(v) : p : 8);
+  v = %bitxor(v : piCeros);
+  m = %bitand(%bitor(v + piSube : v) : piAlto);      // marcado lo que no es cifra; detras de lo primero, da igual
+  if m = 0;
+    return 8;
+  endif;
+  k = %shr(%ceros(m) : 3);
+  v = %shl(%shl(v : 56 - 8 * k) : 8);                // las de delante, ceros
+  v = v * 10 + %shr(v : 8);                          // de dos en dos, y todas
+  v = %bitand(v : 1095216660735) * 4294967296000100 + %bitand(%shr(v : 16) : 1095216660735) * 42949672960001;
+  val = %shr(v : 32);
+  return k;
+end-proc;
+
 // Lee la pieza que empieza en pos (base 0) y deja pos detras.
 dcl-proc pieza;
   dcl-pi *n int(10);
@@ -59,7 +110,39 @@ dcl-proc pieza;
   dcl-s esc   float(8);
   dcl-s punto ind;
   dcl-s cifras int(10);
+  dcl-s ente  int(20);
+  dcl-s decim int(10);
+  dcl-s cola1 int(20);
   i = pos;
+  dow i < n and piTipo(b(i + 1) + 1) = 1;
+    i += 1;
+  enddo;
+  // lo mas corriente: un numero con siete cifras como mucho antes del punto y otras tantas detras, y un blanco
+  if i + 20 <= n and piTipo(b(i + 1) + 1) >= 3;
+    tkIni = i;
+    c = b(i + 1);
+    i += %si(c = 45 or c = 43 : 1 : 0);
+    signo = %si(c = 45 : -1 : 1);
+    cifras = piCifras(pBuf + i : ente);
+    i += cifras;
+    decim = 0;
+    cola1 = 0;
+    punto = b(i + 1) = 46;
+    if punto and cifras < 8;
+      i += 1;
+      decim = piCifras(pBuf + i : cola1);
+      i += decim;
+    endif;
+    if cifras < 8 and decim < 8 and cifras + decim > 0 and piTipo(b(i + 1) + 1) = 1;
+      tkNum = signo * ((ente * piEnt(decim + 1) + cola1) / piPot(decim + 1));
+      tkReal = tkNum;
+      tkEnt = not punto;
+      tkFin = i;
+      pos = i;
+      return T_NUMERO;
+    endif;
+    i = tkIni;
+  endif;
   dow i < n;
     c = b(i + 1);
     if c = 37;                        // % comentario
@@ -94,6 +177,23 @@ dcl-proc pieza;
     else;
       i -= 1;
     endif;
+    ente = 0;                         // hasta 15 cifras caben justas en un float(8): con enteros
+    decim = 0;
+    dow i < n and cifras < 15;
+      c = b(i + 1);
+      if c >= 48 and c <= 57;
+        cifras += 1;
+        ente = ente * 10 + c - 48;
+        decim += %si(punto : 1 : 0);
+      elseif c = 46 and not punto;
+        punto = *on;
+      else;
+        leave;
+      endif;
+      i += 1;
+    enddo;
+    val = ente;
+    esc = piPot(decim + 1);
     dow i < n;
       c = b(i + 1);
       if c >= 48 and c <= 57;
