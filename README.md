@@ -78,7 +78,8 @@ intérprete general. No mira nombres, semillas ni ficheros concretos.
 ## Compilar y probar
 
 ```sh
-sh compila.sh                       # Mac con Apple Silicon y las herramientas de Xcode; o Windows con Zig 0.15.2
+sh compila.sh fiuuboom              # solo el lector, en un Mac con Apple Silicon (o Linux): Python 3 y las herramientas de Xcode
+sh compila.sh                       # y con sus pruebas: Mac con Apple Silicon y las herramientas de Xcode; o Windows con Zig 0.15.2
 git clone https://github.com/devruso-php-caca/pdf-arena
 python pruebas.py forma             # también: funciones, bucles, semillas, recortes, largos, roto y jbig2. Necesita numpy
 python pruebas_grandes.py contenido   # también: malla, flate y roto. Las rutas por hilos contra el camino general
