@@ -1213,7 +1213,7 @@ def fondos(sem):
         n += 1
         if any(a is None for a in ims) or max(np.abs(a - ims[2]).max() for a in ims[:2]) > 1:
             mal += 1
-            print("MAL: fondos", sem, i, [a if a is None else np.abs(a - ims[2]).max() for a in ims])
+            print("MAL: fondos", sem, i, [None if a is None or ims[2] is None else np.abs(a - ims[2]).max() for a in ims])
     return n, mal
 
 
@@ -1253,12 +1253,15 @@ def menudos(sem):
                                      5: ("", t[:q]), 6: ("", t[q:]), 7: ("", " ")}, "", rec, caja))):
             open(ruta, "wb").write(d)
             ims.append(dibuja(ruta, L, exe, f"menudos{sem}", 120)[2])
+        if os.path.exists(pre + "_p1.ppm"):
+            os.remove(pre + "_p1.ppm")
         p = un_hilo([EXE, ruta, str(L), pre, "1"])
-        uno = ppm(pre + "_p1.ppm") if p is not None else ims[0]
+        uno = ims[0] if p is None else ppm(pre + "_p1.ppm") if os.path.exists(pre + "_p1.ppm") else None
         n += 1
-        if any(a is None for a in ims) or max(np.abs(a - ims[0]).max() for a in ims) > 2 or np.abs(ims[0] - uno).mean() > 3:
+        if uno is None or any(a is None for a in ims) or max(np.abs(a - ims[0]).max() for a in ims) > 2 or np.abs(ims[0] - uno).mean() > 3:
             mal += 1
-            print("MAL: menudos", sem, i, [a if a is None else (np.abs(a - ims[0]).max(), np.abs(a - uno).mean()) for a in ims])
+            print("MAL: menudos", sem, i, [None if any(b is None for b in (a, ims[0], uno)) else
+                                           (np.abs(a - ims[0]).max(), np.abs(a - uno).mean()) for a in ims])
     return n, mal
 
 
