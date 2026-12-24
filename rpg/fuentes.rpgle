@@ -402,6 +402,27 @@ dcl-proc ttTabla;
   return 0;
 end-proc;
 
+dcl-s ttEstilo int(10) inz(-1);         // cual se quiere de una coleccion: 1 negrita, 2 cursiva, 3 las dos; -1 la primera
+
+dcl-proc ttCara;                        // donde empieza esa fuente de la coleccion; si no esta, la primera
+  dcl-pi *n int(20);
+  end-pi;
+  dcl-s i int(20);
+  dcl-s d int(20);
+  dcl-s t int(20);
+  dcl-s l int(20);
+  if ttEstilo >= 0;
+    for i = 0 to %min(fl(8) : 64) - 1;
+      d = fl(12 + 4 * i);
+      t = ttTabla(d : clave('head') : l);
+      if t > 0 and %bitand(fw(t + 44) : 3) = ttEstilo;     // macStyle
+        return d;
+      endif;
+    endfor;
+  endif;
+  return fl(12);
+end-proc;
+
 dcl-s ttCmUni int(20);                  // cmap de Unicode de la ultima OpenType con CFF, en el fichero entero
 dcl-proc ttAbre;
   dcl-pi *n ind;
@@ -415,7 +436,7 @@ dcl-proc ttAbre;
   dcl-s lc  int(20);
   dcl-s upm float(8);
   if fl(0) = clave('ttcf');
-    dir = fl(12);
+    dir = ttCara();
   endif;
   t = ttTabla(dir : clave('head') : l);
   upm = 1000;
