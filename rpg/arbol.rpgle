@@ -496,7 +496,6 @@ dcl-proc arAbre;
   pI = reserva(capI * 48 + 48);          // detras del indice, los nodos
   dow pT <> *null and pS <> *null and pI <> *null;
     if arg = *null;
-      ihValores(pT);
       arg = pT;
     endif;
     k = arTurno();
