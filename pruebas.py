@@ -3,11 +3,13 @@
 Necesitan numpy y un clon de https://github.com/devruso-php-caca/pdf-arena en la carpeta ARENA (variable de entorno;
 por defecto, ./pdf-arena), de donde salen el generador y las respuestas calculadas.
 """
+import atexit
 import math
 import glob
 import os
 import re
 import random
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -24,6 +26,7 @@ SUF = ".exe" if os.name == "nt" else ""
 EXE = os.path.join(AQUI, "bin", "fiuuboom" + SUF)
 UB = os.path.join(AQUI, "bin", "fiuuboom_ub" + SUF)
 TMP = tempfile.mkdtemp(prefix="fiuu_")
+atexit.register(shutil.rmtree, TMP, ignore_errors=True)          # cada pasada deja cientos de MB
 
 
 def ppm(ruta):
