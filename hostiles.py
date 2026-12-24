@@ -402,6 +402,13 @@ def pequenos():
         pon(f"num_cifrado_{k}", todo)
         sale[-1] = (sale[-1][0], sale[-1][1], b"/ID [<00> <00>] /Encrypt << /Filter /Standard /V %s /R %s /Length %s /P %s /O <%s> /U <%s> >> "
                     % (v, v, v, v, b"00" * 32, b"00" * 32))
+    # tiras de millones de pixeles por linea, cuyos lados solo coinciden en una: a lado 1000, una unidad es un pixel
+    y, e = 1000 - 1701.5 / 16, 6e-11
+    pon("tiras_tumbadas", b"0.5 0 0 0.5 0 0 cm " + b"".join(b"%d 0 m %d 0 l %d 1000 l %d 1000 l h " % (x, x + 20, x + 20, x)
+                                                           for x in range(100, 750, 50))
+        + b"".join(b"%.2f %.12f m %.2f %.12f l %.2f %.12f l %.2f %.12f l h " % (
+            i / 100 - 4e6, y + 1 / 16 + e, i / 100 + 4e6, y - 1 / 16 + e, i / 100 + 4e6, y - 1 / 16 - e, i / 100 - 4e6, y + 1 / 16 - e)
+            for i in range(50000, 56000)) + b"f")
     return [(s + (b"",))[:3] for s in sale]
 
 

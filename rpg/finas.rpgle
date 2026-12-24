@@ -180,7 +180,8 @@ dcl-proc fiTira;
   x = xd + ka * dd;
   y = xd + (kb - 1) * dd;
   dentro = %min(x : y) >= 0 and %max(x : y) < (fin - 1) * FI_UNO;
-  if dentro;
+  // si solo tiene una linea, el avance o la anchura pueden ser enormes: un resto de un punto no vale millones de vueltas
+  if dentro and (kb - ka > 1 or %abs(dd) < fin * FI_UNO and %abs(dd - di) < 2 * FI_UNO);
     fiResto(%shr(xi + xd : 1) + 65536 : %shr(di + dd : 1) : xd - xi : dd - di : ka : kb : fin : pMs : pR);
   endif;
   for f = 0 to 3;
