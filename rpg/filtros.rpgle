@@ -502,7 +502,7 @@ dcl-proc aplica;
     return *null;
   endif;
   if fSal = *null;
-    fRoto = *on;
+    fRoto = pError = *null;           // si no, es que no cabian: eso no se perdona
     falla('datos comprimidos corruptos');
     return *null;
   endif;
