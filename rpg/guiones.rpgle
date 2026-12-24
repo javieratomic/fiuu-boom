@@ -3,11 +3,11 @@
 
 // ------------------------------------------------------------------ patrones largos
 // Hasta 16 numeros van en el estado. Los mas largos, aqui, y en el estado solo el sitio: un «q» no los copia. Dos
-// iguales comparten sitio, asi que comparar dos estados sigue valiendo, y no se sueltan: hay formularios guardados
-// de una pagina para otra.
+// iguales comparten sitio, asi que comparar dos estados sigue valiendo. Entre paginas se sueltan si ya son muchos.
 dcl-c GU_CORTO 16;
 dcl-c GU_CASAS 4096;
 dcl-c GU_TODOS 33554432;               // numeros guardados en una pagina, como mucho: 256 MB
+dcl-c GU_QUEDAN 1048576;               // y los que pueden quedar para la siguiente
 dcl-s pGu    pointer;                  // de cada uno: suma, sus numeros, y lo que suman los de delante de cada numero
 dcl-s nGu    int(20);
 dcl-s capGu  int(20);
@@ -17,6 +17,33 @@ dcl-c GU_GS   256;
 dcl-s guGsPos int(20) dim(GU_GS);      // los ultimos largos de un estado grafico: su lista (mas 1), su sitio y cuantos son
 dcl-s guGsDe  int(20) dim(GU_GS);
 dcl-s guGsN   int(10) dim(GU_GS);
+
+dcl-proc vaciaGuiones;                 // entre paginas
+  dcl-s i int(10);
+  dcl-s p pointer;
+  dcl-s e float(8) dim(NE) based(p);
+  if nGu <= GU_QUEDAN;
+    return;
+  endif;
+  libera(pGu);
+  pGu = *null;
+  nGu = 0;
+  capGu = 0;
+  for i = 1 to GU_CASAS;
+    guDe(i) = 0;
+  endfor;
+  for i = 1 to GU_GS;
+    guGsPos(i) = 0;
+  endfor;
+  for i = 1 to RF_MAX;                 // los formularios guardados (cola.rpgle) llevan el sitio en su estado
+    p = rfDatos(i);
+    if p <> *null;
+      if e(G_NGUION) > GU_CORTO;
+        e(1) = 1e300;                  // ya no se parece a ninguno
+      endif;
+    endif;
+  endfor;
+end-proc;
 
 dcl-proc guionDe;                      // el numero k del patron puesto
   dcl-pi *n float(8);

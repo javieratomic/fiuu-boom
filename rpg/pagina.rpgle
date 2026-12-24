@@ -2202,6 +2202,7 @@ dcl-proc dibuja;
   vaciaTexturas();
   vaciaLosas();
   vaciaCeldillas();
+  vaciaGuiones();
   baN = 0;
   pCapa = liNueva();
   quN = 0;
