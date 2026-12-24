@@ -452,8 +452,13 @@ dcl-proc pintaImagen;
     im       int(20) value;
     recursos int(20) value;
   end-pi;
+  dcl-s sua pointer;
   if not invierte(%addr(g) : %addr(imInv));
     return;                  // aplastada: no se ve
+  endif;
+  sua = pSuave(nivel);
+  if dato(im : '/SMask') >= 0 or numero(dato(im : '/SMaskInData') : 0) >= 1;
+    pSuave(nivel) = *null;   // la mascara de la imagen sustituye a la del estado grafico (ISO 32000-2, tabla 87)
   endif;
   pGz = *null;
   imPxW = %sqrt(g(1) * g(1) + g(2) * g(2));
@@ -490,6 +495,7 @@ dcl-proc pintaImagen;
   if pGz = *null;
     imGuarda(im : recursos);
   endif;
+  pSuave(nivel) = sua;
   diQuiere = *off;                     // puede ir dentro del patron de otra
   libera(pImRgb);
   libera(pImA);
