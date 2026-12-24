@@ -13,6 +13,17 @@ dcl-proc cuantosNucleos;
   return sysconf(84);   // _SC_NPROCESSORS_ONLN en Linux
 end-proc;
 
+// Devuelve al sistema lo que sobra detras de los n primeros bytes de p, que salio de reserva()
+dcl-proc sueltaSobra;
+  dcl-pi *n pointer;
+    p pointer value;
+    n int(20) value;
+  end-pi;
+  dcl-s q pointer;
+  q = amplia(p : n);
+  return %si(q = *null : p : q);
+end-proc;
+
 // Fuente del sistema (Liberation, con las medidas de Arial, Times y Courier) para una familia (1 Arial,
 // 2 Times, 3 Courier) y un estilo (0, 1 negrita, 2 cursiva, 3 las dos)
 dcl-proc rutaFuente;

@@ -287,16 +287,32 @@ end-proc;
 
 dcl-proc liCaja;             // que valga todo lo que deja el recorte rectangular
   dcl-s y int(10);
-  if pCapa = liCapa;
-    colaVuelca();
+  dcl-s z int(10);
+  dcl-s a int(10);
+  dcl-s b int(10);
+  if pCapa <> liCapa;
+    return;
   endif;
-  if pCapa = liCapa and numHilos > 1 and (g(G_REC + 3) - g(G_REC + 1)) * (g(G_REC + 4) - g(G_REC + 2)) > 200000;
-    obra(OB_BLANCO : %int(g(G_REC + 2)) : %int(g(G_REC + 4)) : %int(g(G_REC + 3) - g(G_REC + 1)) : 16);
-  elseif pCapa = liCapa;
-    for y = %int(g(G_REC + 2)) to %int(g(G_REC + 4)) - 1;
-      liFila(y : %int(g(G_REC + 1)) : %int(g(G_REC + 3)));
-    endfor;
+  colaVuelca();
+  y = %int(g(G_REC + 2));
+  z = %int(g(G_REC + 4));
+  a = %int(g(G_REC + 1));
+  b = %int(g(G_REC + 3));
+  // las filas que ya valen: casi siempre todas, si ya se ha pasado por aqui
+  dow y < z;
+    if a < b and (liA(y + 1) > a or liB(y + 1) < b or (a < liD(y + 1) and b > liC(y + 1)));
+      leave;
+    endif;
+    y += 1;
+  enddo;
+  if y < z and numHilos > 1 and (b - a) * (z - y) > 200000;
+    obra(OB_BLANCO : y : z : b - a : 16);
+    return;
   endif;
+  dow y < z;
+    liFila(y : a : b);
+    y += 1;
+  enddo;
 end-proc;
 
 // Lo mismo, para quien va a escribir todos los pixeles del recorte: no hace falta blanquear antes
