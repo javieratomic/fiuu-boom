@@ -324,6 +324,7 @@ dcl-proc texturaDe;
   if gcN > 0;
     gcVuelca();                  // lo que espere aqui, antes de cambiar de capa
   endif;
+  colaVuelca();                  // y los rellenos de la pagina, antes de cambiar de medidas
   n = w;
   n = (n + 2) * (h + 2);
   if nTex >= TOPETEX or txTotal + n > MAXTEXTOT or not invierte(pMf : %addr(m));

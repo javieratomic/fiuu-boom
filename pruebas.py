@@ -899,6 +899,15 @@ def prueba_estado(sem):
         iguales(f"formulario con {alfas}", (fondo + "/G gs /X Do", f"/ExtGState<</G<<{alfas}>>>>/XObject<</X 5 0 R>>", xo("")),
                 (fondo + "/G gs" + dib, f"/ExtGState<</G<<{alfas}>>>>"))
 
+    # grupos que se repiten mucho (van por texturas de otro tamaño), detrás de un relleno que aún no se ha pintado; en la
+    # otra página ese relleno lleva Multiply, que sobre blanco da lo mismo y se pinta en el acto
+    ais = "/Type/XObject/Subtype/Form/BBox[0 0 200 200]/Group<</S/Transparency/I true>>"
+    nido = [flujo(ais + f"/Resources<</XObject<</X {k} 0 R>>>>", "/X Do " * 11) for k in (6, 7, 8)] + [flujo(ais, ".9 .2 .1 rg 60 60 80 80 re f")]
+    for lado in (200, 20):               # la textura, mayor que la página o menor
+        mat = f"q {lado / 200} 0 0 {lado / 200} 90 90 cm " if lado < 200 else "q "
+        xob = "/XObject<</X 5 0 R>>/ExtGState<</M<</BM/Multiply>>/N<</BM/Normal>>>>"
+        iguales(f"relleno y grupos repetidos de {lado}", (fondo + mat + "/X Do Q", xob, nido), ("/M gs " + fondo + "/N gs " + mat + "/X Do Q", xob, nido))
+
     # muchos q
     for k in (511, 512, 3000, 60000):
         iguales(f"{k} q", ("20 w " + "q " * k + "1 0 0 RG 5 w 20 20 m 180 180 l S " + "Q " * k + "20 180 m 180 20 l S",),
