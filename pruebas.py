@@ -796,7 +796,72 @@ def prueba_recortes(sem):
                 mal += 1
                 print("MAL", sem, i, os.path.basename(exe), f"{dif:.2f}", hex(rc & 0xffffffff), sal[-90:].strip())
                 open(os.path.join(AQUI, "salida", f"recortes_{sem}_{i}.pdf"), "wb").write(open(ruta, "rb").read())
-    return n, mal, 0
+    c, m = cajas_a_medias(sem)
+    return n + c, mal + m, 0
+
+
+def cajas_a_medias(sem):
+    """Recortes rectangulares que no caen en píxeles, uno dentro de otro: igual que con un vértice de más, que obliga a ir
+    por la máscara. Y un formulario con una /BBox así, que en la segunda página sale de lo guardado de la primera."""
+    n = mal = 0
+    ruta = os.path.join(TMP, f"cajas{sem}.pdf")
+    for i in range(40):
+        r = random.Random(f"cajas:{sem}:{i}")
+        t, hondo = ([], []), 0
+        for _ in range(r.choice((3, 12, 60))):
+            x = r.random()
+            if x < 0.35 and hondo < 5:
+                u, v = r.uniform(-3, 20), r.uniform(-3, 20)
+                w, h = r.choice((r.uniform(5, 45), r.uniform(0.05, 2.5))), r.uniform(5, 45)
+                if r.random() < 0.3:
+                    u, w = round(u), round(w)
+                hondo += 1
+                t[0].append(f"q {u:.3f} {v:.3f} {w:.3f} {h:.3f} re W n")
+                t[1].append(f"q {u:.3f} {v:.3f} m {u + w:.3f} {v:.3f} l {u + w:.3f} {v + h / 2:.3f} l {u + w:.3f} {v + h:.3f} l "
+                            f"{u:.3f} {v + h:.3f} l h W n")
+                continue
+            if x < 0.5 and hondo:
+                hondo -= 1
+                o = "Q"
+            else:
+                p = [f"{r.uniform(-5, 45):.3f} {r.uniform(-5, 45):.3f}" for _ in range(r.choice((3, 4, 9)))]
+                o = "%.3f %.3f %.3f rg " % tuple(r.random() for _ in range(3)) + p[0] + " m " + " l ".join(p[1:]) + " l f"
+            t[0].append(o)
+            t[1].append(o)
+        ims = []
+        for exe, o in ((EXE, t[0]), (UB, t[0]), (EXE, t[1])):
+            open(ruta, "wb").write(pdf("{0 0 0}", cont="\n".join(o)))
+            ims.append(dibuja(ruta, 40, exe, f"cajas{sem}")[2])
+        n += 1
+        if any(a is None for a in ims) or max(np.abs(a - ims[2]).max() for a in ims[:2]) > 1:
+            mal += 1
+            print("MAL: cajas a medias", sem, i, [a if a is None else np.abs(a - ims[2]).max() for a in ims])
+        flor = "\n".join("%.2f .4 .7 rg %.2f %.2f m " % (r.random(), r.uniform(0, 40), r.uniform(0, 40)) + " ".join(
+            " ".join(f"{r.uniform(-9, 49):.2f}" for _ in range(6)) + " c" for _ in range(5)) + " f" for _ in range(9))
+        caja = [r.uniform(-3, 9), r.uniform(-3, 9), r.uniform(20, 43), r.uniform(20, 43)]
+        d = pdf("{0 0 0}")
+        d = d[:d.index(b"xref\n0 7")]
+        d = d.replace(b"/Kids[3 0 R]/Count 1", b"/Kids[7 0 R 8 0 R]/Count 2")
+        for k in (7, 8):
+            d += b"%d 0 obj<</Type/Page/Parent 2 0 R/Contents %d 0 R/Resources<</XObject<</F 11 0 R>>>>>>endobj\n" % (k, k + 2)
+            c = b"%f 1 .8 rg 0 0 40 40 re f /F Do 0 %d 20 5 re f" % (k / 9, k)
+            d += b"%d 0 obj<</Length %d>>stream\n%s\nendstream endobj\n" % (k + 2, len(c), c)
+        d += b"11 0 obj<</Type/XObject/Subtype/Form/BBox[%f %f %f %f]/Length %d>>stream\n%s\nendstream endobj\n" % (
+            *caja, len(flor), flor.encode())
+        open(ruta, "wb").write(d + b"trailer<</Size 12/Root 1 0 R>>\n%%EOF")
+        ims = []
+        for exe, pags in ((EXE, "12"), (UB, "12"), (EXE, "2")):
+            pre = os.path.join(TMP, f"cajasf{sem}")
+            subprocess.run([exe, ruta, "40", pre, *pags], capture_output=True, timeout=60)
+            ims.append(ppm(pre + "_p2.ppm") if os.path.exists(pre + "_p2.ppm") else None)
+            for x in pags:
+                if os.path.exists(f"{pre}_p{x}.ppm"):
+                    os.remove(f"{pre}_p{x}.ppm")
+        n += 1
+        if any(a is None for a in ims) or max(np.abs(a - ims[2]).max() for a in ims[:2]) > 1 or ims[2].std() < 5:
+            mal += 1
+            print("MAL: formulario repetido", sem, i, [a if a is None else np.abs(a - ims[2]).max() for a in ims])
+    return n, mal
 
 
 def un_hilo(orden):

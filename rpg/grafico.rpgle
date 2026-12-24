@@ -31,6 +31,12 @@ dcl-s tamMio   int(20) dim(MAXESTADO);      // bytes de esa mascara, para poder 
 dcl-s pSuave   pointer dim(MAXESTADO);      // mascara suave (float(4) por pixel) o *null
 dcl-s suaveMio ind dim(MAXESTADO);
 
+// Un recorte de rectangulos derechos que no caen justo en pixeles (la /BBox de un formulario, un «re W n») solo se nota en
+// las filas y columnas de los bordes. De cada nivel, ocho numeros: 1 si su mascara es asi; sus pixeles x0 y0 x1 y1; y lo que
+// dejan pasar (de 0 a 255) la columna de la izquierda, las de dentro y la de la derecha, de ocho en ocho bits, en la fila de
+// arriba, en las de dentro y en la de abajo.
+dcl-s czCaja   int(10) dim(4096);
+
 dcl-s ancho    int(10);
 dcl-s alto     int(10);
 dcl-s pCapa    pointer;      // capa activa: r g b a en float(4), con r g b multiplicados por a
@@ -49,6 +55,9 @@ dcl-proc apila;
   pG = %addr(estados) + (nivel - 1) * 512;
   pRecorte(nivel) = pRecorte(nivel - 1);
   pSuave(nivel) = pSuave(nivel - 1);
+  if pRecorte(nivel) <> *null;
+    copia(%addr(czCaja) + (nivel - 1) * 32 : %addr(czCaja) + (nivel - 2) * 32 : 32);
+  endif;
   esMio(nivel) = *off;
   suaveMio(nivel) = *off;
   return *on;
@@ -872,6 +881,7 @@ dcl-proc recorta;
   dcl-s y0  float(8);
   dcl-s x1  float(8);
   dcl-s y1  float(8);
+  dcl-s caja ind;
   if apuntando;
     noApto = *on;
     return;
@@ -890,6 +900,10 @@ dcl-proc recorta;
     return;
   endif;
   pReDe = pRecorte(nivel);
+  caja = esCaja();
+  if caja and pReDe <> *null;
+    caja = czCaja(nivel * 8 - 7) = 1;
+  endif;
   if not esMio(nivel);
     n = ancho;
     n = n * alto;
@@ -904,6 +918,33 @@ dcl-proc recorta;
   endif;
   encoge(cSuelo(x0) : cSuelo(y0) : cTecho(x1) : cTecho(y1));
   rasteriza(parImpar : 2);
+  czApunta(caja);
+end-proc;
+
+dcl-proc czApunta;           // la mascara del nivel acaba de hacerse
+  dcl-pi *n;
+    caja ind value;
+  end-pi;
+  dcl-s pV  pointer;
+  dcl-s v   int(10) dim(8) based(pV);
+  dcl-s pR  pointer;
+  dcl-s r   uns(3) dim(1) based(pR);
+  dcl-s i   int(10);
+  dcl-s y   int(20);
+  pV = %addr(czCaja) + (nivel - 1) * 32;
+  v(1) = 0;
+  if not caja or g(G_REC + 3) <= g(G_REC + 1) or g(G_REC + 4) <= g(G_REC + 2);
+    return;
+  endif;
+  v(1) = 1;
+  for i = 1 to 4;
+    v(i + 1) = %int(g(G_REC + i));
+  endfor;
+  for i = 1 to 3;
+    y = %si(i = 1 : v(3) : %si(i = 2 : %min(v(3) + 1 : v(5) - 1) : v(5) - 1));
+    pR = pRecorte(nivel) + y * ancho;
+    v(i + 5) = r(v(2) + 1) + 256 * r(%min(v(2) + 2 : v(4))) + 65536 * r(v(4));
+  endfor;
 end-proc;
 
 dcl-proc encoge;
