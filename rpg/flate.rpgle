@@ -19,7 +19,9 @@ dcl-c FZ_TOPE 8;              // parar al pasar de aqui; tiene que haber sitio p
 dcl-c FZ_EST  9;              // 0 toca una cabecera, 1 en un bloque, 2 en uno sin comprimir, 3 fin, 4 roto
 dcl-c FZ_ULT  10;             // es el ultimo bloque
 dcl-c FZ_CRUDO 11;            // lo que queda del bloque sin comprimir
-dcl-c FZ_VISTO 12;            // bytes de entrada a mano: FZ_N, salvo que se vaya trayendo por trozos (gzTrae)
+dcl-c FZ_VISTO 12;            // bytes de entrada a mano: FZ_N, salvo que se vaya trayendo por trozos (fzTrae):
+dcl-c FZ_MEM   13;            // a que memoria,
+dcl-c FZ_DESDE 14;            // y que byte del stream hay al principio de ella
 
 dcl-c FZ_MARGEN 640;            // dos copias de 258 en una vuelta del bucle, y lo que se escribe de mas
 dcl-c FZ_LT   10;             // bits de las tablas

@@ -102,6 +102,7 @@ dcl-proc mapaAbre;
 end-proc;
 
 // Copia n bytes del fichero mapeado en p, desde donde (en macOS y Linux los lee aparte: ver mapa_posix)
+dcl-c MAPA_LEE 0;             // aqui es solo una copia: lo que se descomprime se lee del mapa (flatepar)
 dcl-proc mapaLee;
   dcl-pi *n;
     p     pointer value;

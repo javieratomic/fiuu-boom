@@ -425,70 +425,7 @@ dcl-proc gzDesliza;
   e(FZ_TAM) = n;
 end-proc;
 
-// La entrada de cada hilo no se lee del mapa del fichero, sino que se trae a un trozo de memoria suyo, siempre el mismo:
-// FZ_ENT apunta a donde estaria el byte 0. Asi no hay que estrenar una pagina de memoria cada 16 KB (ver mapaLee).
-dcl-c GZPIEZA  262144;       // bytes de cada vez
-dcl-c GZHOLGURA 4096;        // los que tiene que haber por delante: cabe la cabecera de un bloque
-dcl-c GZ_MEM   13;           // en el estado del descompresor: la memoria,
-dcl-c GZ_DESDE 14;           // y el byte del stream que hay al principio
-
-// Que haya entrada por delante de donde va el descompresor
-dcl-proc gzTrae;
-  dcl-pi *n;
-    pE pointer value;
-  end-pi;
-  dcl-s e    int(20) dim(64) based(pE);
-  dcl-s ep   pointer dim(64) based(pE);
-  dcl-s de   int(20);
-  dcl-s hay  int(20) inz(0);
-  dcl-s n    int(20);
-  if (e(FZ_POS) >= e(GZ_DESDE) + 16 or e(GZ_DESDE) = 0) and (e(FZ_VISTO) - e(FZ_POS) >= GZHOLGURA or e(FZ_VISTO) = e(FZ_N))
-     and e(FZ_POS) <= e(FZ_VISTO);
-    return;
-  endif;
-  de = %max(e(FZ_POS) - 64 : 0);             // los bits que quedan en el deposito se pueden volver a leer
-  if de >= e(GZ_DESDE) and de < e(FZ_VISTO);
-    hay = e(FZ_VISTO) - de;
-    if hay > GZHOLGURA + 64;
-      hay = 0;
-    else;
-      copia(ep(GZ_MEM) : ep(GZ_MEM) + de - e(GZ_DESDE) : hay);
-    endif;
-  endif;
-  n = %min(GZPIEZA : e(FZ_N) - de - hay);
-  if n > 0;
-    mapaLee(pPdf : gzSitio + de + hay : ep(GZ_MEM) + hay : n);
-  endif;
-  e(GZ_DESDE) = de;
-  e(FZ_VISTO) = de + hay + n;
-  ep(FZ_ENT) = ep(GZ_MEM) - de;
-end-proc;
-
-// fzBusca, trayendo la entrada que haga falta
-dcl-proc gzBusca;
-  dcl-pi *n int(20);
-    pE    pointer value;
-    desde int(20) value;
-    hasta int(20) value;
-  end-pi;
-  dcl-s e    int(20) dim(64) based(pE);
-  dcl-s bit  int(20);
-  dcl-s tope int(20);
-  dow desde < hasta;
-    fzPonBit(pE : desde);
-    gzTrae(pE);
-    tope = hasta;
-    if e(FZ_VISTO) < e(FZ_N);
-      tope = %min(hasta : (e(FZ_VISTO) - %shr(GZHOLGURA : 1)) * 8);
-    endif;
-    bit = fzBusca(pE : desde : tope);
-    if bit >= 0;
-      return bit;
-    endif;
-    desde = tope;
-  enddo;
-  return -1;
-end-proc;
+dcl-c GZPIEZA  262144;       // bytes de entrada que se traen de cada vez (ver fzTrae)
 
 // Busca un punto de partida para el tramo nodo. Deja en pE un descompresor de 8 bits a punto, con las primeras
 // filas ya en la salida; devuelve donde empieza la primera fila (desde el principio de la salida), o -1.
@@ -530,7 +467,7 @@ dcl-proc gzArranca;
       fin = gzIni(gzSig(nodo));
     endif;
     cierreQuita(%addr(gzCierre));
-    bit = gzBusca(pE : bit : fin);
+    bit = fzBuscaTrae(pE : bit : fin : gzSitio : GZPIEZA);
     if bit < 0;
       return -1;
     endif;
@@ -547,7 +484,7 @@ dcl-proc gzArranca;
         return -1;
       endif;
       antes = e(FZ_TAM);
-      gzTrae(pE);
+      fzTrae(pE : gzSitio : GZPIEZA);
       if e(FZ_EST) = 0;
         fzCabecera(pE);
       endif;
@@ -604,7 +541,7 @@ dcl-proc gzArranca;
   dow fase = -2 and vistas < GZPRUEBA;
     e(FZ_TOPE) = FZ_VENTANA + (vistas + GZPRUEBA1 + 1) * gzPaso;
     dow e(FZ_EST) < 3 and e(FZ_TAM) <= e(FZ_TOPE);
-      gzTrae(pE);
+      fzTrae(pE : gzSitio : GZPIEZA);
       fzSigue(pE);
     enddo;
     fase = -1;
@@ -808,7 +745,7 @@ dcl-proc gzTramo;
         hasta -= guarda;
       endif;
     endif;
-    gzTrae(pE);
+    fzTrae(pE : gzSitio : GZPIEZA);
     fzSigue(pE);
   enddo;
   gzVuelca(pB);
@@ -930,12 +867,12 @@ dcl-proc gzHilo;
   pS8 = reserva(cap);
   pFil = reserva(2 * gzPaso + 512 + gzVals * 2);
   pB = reserva(64 + gzVals * 8);
-  pM = reserva(GZPIEZA + GZHOLGURA + 128);
+  pM = reserva(GZPIEZA + FZ_HOLGURA + 128);
   if pE = *null or pM = *null or pS8 = *null or pFil = *null or pB = *null;
     gzMal(*off);
     nodo = 0;
   else;
-    ep(GZ_MEM) = pM;
+    ep(FZ_MEM) = pM;
     e(FZ_VISTO) = 0;
     va(1) = -1;
     gzVuelca(pB);            // la pone a cero
