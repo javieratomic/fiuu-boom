@@ -124,13 +124,16 @@ end-proc;
 // Mientras se descomprime se puede ir usando lo que ya esta (fpAsoma, fpEspera): quien lo usa hace de hilo mientras
 // espera, y las pinturas en masa (masa.rpgle) las hacen estos mismos hilos, con preferencia sobre adivinar mas.
 dcl-c FP_MIN    1048576;     // desde cuantos bytes compensa lanzar los hilos
-dcl-c FP_TROZO  131072;       // bytes de entrada por trozo: que lo que sale, con marcas, quepa en la cache
+dcl-c FP_TROZO1 131072;      // bytes de entrada por trozo: que lo que sale, con marcas, quepa en la cache. Los primeros 32 KB
+dcl-c FP_TROZO2 262144;      // de cada uno van con marcas y luego se pasan: si nadie los usa hasta el final y hay
+dcl-c FP_GRANDE 33554432;    // muchos trozos (el stream ocupa esto), mejor mas largos
 dcl-c FP_MAXSIM 33554432;    // simbolos que caben sin saber lo de antes: lo que crece mas se hace directamente
 dcl-c FP_HILOS  64;
 
 dcl-s fpEnt   pointer;
 dcl-s fpN     int(20);
 dcl-s fpNum   int(20);       // trozos
+dcl-s fpTrozo int(20);       // y lo que ocupan
 dcl-s fpToca  int(20);       // el siguiente que repartir
 dcl-s fpFrente int(20);      // el primero que no esta en su sitio
 dcl-s fpAvanza ind;          // un hilo se ocupa del frente
@@ -256,7 +259,7 @@ dcl-proc fpAdivina;
   dcl-s mirado int(20);
   pT = pFpT + (k - 1) * FP_CAMPOS * 8;
   if fpP16(z) = *null;
-    fpC16(z) = FP_TROZO * 8;
+    fpC16(z) = fpTrozo * 8;
     fpP16(z) = reserva(fpC16(z) * 2);
     if fpP16(z) = *null;
       return *off;
@@ -267,8 +270,8 @@ dcl-proc fpAdivina;
     endfor;
   endif;
   ep(FZ_SAL) = fpP16(z);
-  bit = (k - 1) * FP_TROZO * 8;
-  fin = bit + FP_TROZO * 8;
+  bit = (k - 1) * fpTrozo * 8;
+  fin = bit + fpTrozo * 8;
   dow *on;
     bit = fzBusca(pE16 : bit : fin);
     if bit < 0;
@@ -319,7 +322,7 @@ dcl-proc fpAdivina;
     return *on;
   endif;
   if fpP8(z) = *null;
-    fpC8(z) = FP_TROZO * 8;
+    fpC8(z) = fpTrozo * 8;
     fpP8(z) = reserva(fpC8(z));
     if fpP8(z) = *null;
       return *off;
@@ -389,7 +392,7 @@ dcl-proc fpColoca;
   e8(FZ_TOPE) = fpCap - FZ_MARGEN;
   e8(FZ_EST) = 0;
   fzPonBit(pE8 : fpBit);
-  dow e8(FZ_EST) < 3 and not (e8(FZ_EST) = 0 and fzBit(pE8) >= k * FP_TROZO * 8);
+  dow e8(FZ_EST) < 3 and not (e8(FZ_EST) = 0 and fzBit(pE8) >= k * fpTrozo * 8);
     fzSigue(pE8);
     if e8(FZ_TAM) > e8(FZ_TOPE);
       return FP_NOSALE;                      // no cabe
@@ -609,6 +612,7 @@ dcl-proc fpEmpieza;
     entrada pointer value;
     n       int(20) value;
     hueco1  int(20) value;
+    trozo   int(20) value;
   end-pi;
   dcl-s i  int(20);
   dcl-s nh int(10);
@@ -622,7 +626,8 @@ dcl-proc fpEmpieza;
   fpEnt = entrada;
   fpN = n;
   nh = %int(%min(numHilos : FP_HILOS));
-  fpNum = %div(n + FP_TROZO - 1 : FP_TROZO);
+  fpTrozo = trozo;
+  fpNum = %div(n + fpTrozo - 1 : fpTrozo);
   nh = %int(%min(nh : fpNum));
   fpToca = 1;
   fpFrente = 1;
@@ -747,7 +752,7 @@ dcl-proc descomprimeHilos;
     tam     int(20);
     hueco1  int(20) value;
   end-pi;
-  if not fpEmpieza(entrada : n : hueco1);
+  if not fpEmpieza(entrada : n : hueco1 : %si(n >= FP_GRANDE : FP_TROZO2 : FP_TROZO1));
     return *null;
   endif;
   return fpTermina(tam);
