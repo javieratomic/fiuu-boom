@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   ARENA: ${{ github.workspace }}/pdf-arena
-  ARENA_COMMIT: 4e845fda7279f08ae24602505f4da1f1ba9fe0ca
+  ARENA_COMMIT: 3edd24f605158e1fb04f81119d9d02a69960e6c0
 jobs:
   # Como lo hara la arena: clonar y "sh compila.sh RUTA" en un Mac. Basta con que un Mac tenga hueco.
   pruebas:
@@ -37,6 +37,7 @@ jobs:
       - run: python pruebas.py patrones
       - run: python gigantes.py
       - run: python conforme.py
+      - run: python grafica.py 4 4000
       - run: python paginas.py
       - run: python semillas.py $((RANDOM * 30)) 5
       - run: python hostiles.py corpus

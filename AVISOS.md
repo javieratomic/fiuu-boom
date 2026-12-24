@@ -1,7 +1,7 @@
 # Avisos de terceros
 
 `rpg/nombres.rpgle` contiene la Adobe Glyph List y los nombres estándar de las fuentes CFF, tomados de
-[fontTools](https://github.com/fonttools/fonttools) (MIT). La Adobe Glyph List se distribuye con esta licencia:
+[fontTools](https://github.com/fonttools/fonttools) (MIT, texto en [licencias/fontTools.txt](licencias/fontTools.txt)). La Adobe Glyph List se distribuye con esta licencia:
 
 > Copyright 2002-2019 Adobe (http://www.adobe.com/).
 >
@@ -28,7 +28,7 @@
 `rpg/cmaps.rpgle` contiene los CMaps predefinidos de la norma (los de Adobe-GB1, Adobe-CNS1, Adobe-Japan1 y Adobe-Korea1),
 de [cmap-resources](https://github.com/adobe-type-tools/cmap-resources) (BSD-3-Clause, las mismas condiciones de arriba;
 Copyright 1990-2019 Adobe. All rights reserved.), y las codificaciones de Symbol y ZapfDingbats, datos de Adobe tomados
-de [pdf.js](https://github.com/mozilla/pdf.js) (Apache-2.0).
+de [pdf.js](https://github.com/mozilla/pdf.js) (Apache-2.0, texto en [licencias/Apache-2.0.txt](licencias/Apache-2.0.txt)).
 
 `rpg/brotlidic.rpgle` contiene el diccionario y las transformaciones de Brotli, que son datos de la norma (RFC 7932,
 apéndices A y B); los publica también [google/brotli](https://github.com/google/brotli) (MIT, Copyright 2009, 2010,
