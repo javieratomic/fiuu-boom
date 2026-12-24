@@ -25,6 +25,15 @@ dcl-pr mpSuelta int(10) extproc('munmap');
   bytes int(20) value;
 end-pr;
 
+dcl-pr mpLee int(20) extproc('pread');
+  fd    int(10) value;
+  a     pointer value;
+  bytes int(20) value;
+  donde int(20) value;
+end-pr;
+dcl-s mpFich int(10) inz(-1); // el primer fichero mapeado sigue abierto, para mapaLee
+dcl-s pMpDe  pointer;         // y donde esta
+
 // El fichero en memoria, con hueco detras para lo que se le anada (hasta MAPAEXTRA). *null si no se puede.
 // Solo se mapean trozos enteros de 64 KB, de solo lectura; el resto se copia al hueco.
 dcl-proc mapaAbre;
@@ -65,11 +74,30 @@ dcl-proc mapaAbre;
       endif;
     endif;
   endif;
-  mpCierra(fd);
+  if bien and pMpDe = *null;
+    mpFich = fd;
+    pMpDe = p;
+  else;
+    mpCierra(fd);
+  endif;
   if bien;
     return p;
   endif;
   return *null;
+end-proc;
+
+// Copia n bytes del fichero mapeado en p, desde donde. Lo que se lee de corrido una sola vez sale mejor asi que tocando
+// el mapa: cada pagina nueva es una parada en el sistema, y con todos los hilos a la vez se estorban.
+dcl-proc mapaLee;
+  dcl-pi *n;
+    p     pointer value;
+    donde int(20) value;
+    a     pointer value;
+    n     int(20) value;
+  end-pi;
+  if p <> pMpDe or p = *null or mpLee(mpFich : a : n : donde) <> n;
+    copia(a : p + donde : n);
+  endif;
 end-proc;
 
 // Sitio hasta el byte cap: ya esta reservado, y el sistema lo da segun se usa

@@ -13,6 +13,16 @@ dcl-proc cuantosNucleos;
   return sysconf(58);   // _SC_NPROCESSORS_ONLN en macOS
 end-proc;
 
+// Devuelve al sistema lo que sobra detras de los n primeros bytes de p, que salio de reserva(). En macOS no se hace nada: lo que no
+// se ha tocado no ocupa, y realloc puede copiarlo todo a otro sitio
+dcl-proc sueltaSobra;
+  dcl-pi *n pointer;
+    p pointer value;
+    n int(20) value;
+  end-pi;
+  return p;
+end-proc;
+
 // Fuente del sistema para una familia (1 Arial, 2 Times, 3 Courier) y un estilo (0, 1 negrita, 2 cursiva, 3 las dos)
 dcl-proc rutaFuente;
   dcl-pi *n pointer;

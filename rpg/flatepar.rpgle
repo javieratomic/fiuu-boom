@@ -122,7 +122,9 @@ end-proc;
 //
 // Adivinar un trozo y luego pasarlo cuesta el doble que hacerlo cuando le toca, asi que solo compensa si no hay nada mejor.
 // Mientras se descomprime se puede ir usando lo que ya esta (fpAsoma, fpEspera): quien lo usa hace de hilo mientras
-// espera, y las pinturas en masa (masa.rpgle) las hacen estos mismos hilos, con preferencia sobre adivinar mas.
+// espera, y las pinturas en masa (masa.rpgle) las hacen estos mismos hilos, con preferencia sobre adivinar mas. Mientras
+// duran, los trozos colocados no se pasan a la salida: se leen de una memoria de cada hilo, que ya esta en la cache, y la
+// salida, que puede ocupar gigabytes, ni se estrena (msTanda). Alli solo quedan los ultimos 32 KB de cada trozo.
 dcl-c FP_MIN    1048576;     // desde cuantos bytes compensa lanzar los hilos
 dcl-c FP_TROZO  131072;       // bytes de entrada por trozo: que lo que sale, con marcas, quepa en la cache
 dcl-c FP_MAXSIM 33554432;    // simbolos que caben sin saber lo de antes: lo que crece mas se hace directamente
@@ -156,8 +158,9 @@ dcl-s fpCierre int(20) dim(16);
 dcl-s fpAviso  int(20) dim(16);
 
 // Por trozo: estado, bits en los que empieza y acaba, si es el ultimo del stream, simbolos con marcas, bytes detras, sitio
-// en la salida, y sitio de trabajo que ocupa (0 si ninguno)
-dcl-c FP_CAMPOS 8;
+// en la salida, y sitio de trabajo que ocupa (0 si ninguno). Para masa.rpgle: de donde a donde hay que leer, contando el
+// hueco, y numero y cuenta de sus trozos de lectura
+dcl-c FP_CAMPOS 12;
 dcl-c FP_NADA   0;
 dcl-c FP_LISTO  1;           // descomprimido, a falta de saber lo de antes
 dcl-c FP_NOSALE 2;           // hay que hacerlo directamente
@@ -165,6 +168,8 @@ dcl-c FP_PUESTO 3;           // se sabe donde va: falta pasarlo
 dcl-c FP_HECHO  4;
 dcl-c FP_PASANDO 5;
 dcl-c FP_COGIDO 6;           // alguien lo esta adivinando
+dcl-c FP_LEYENDO 7;          // las pinturas en masa lo estan leyendo sin pasarlo,
+dcl-c FP_LEIDO  8;           // o ya lo han leido, y se guarda hasta saber si vale
 dcl-c FP_LEJOS  3;           // con otra cosa que hacer, se adivina a estos trozos del frente, para que no lo alcance
 dcl-s pFpT    pointer;
 
@@ -405,21 +410,21 @@ dcl-proc fpColoca;
   return FP_HECHO;
 end-proc;
 
-// Pasa a la salida lo que falta de un trozo ya colocado: todo menos sus ultimos 32 KB
+// Pasa a pD los n primeros bytes de un trozo ya colocado. A la salida le falta todo menos sus ultimos 32 KB
 dcl-proc fpPasa;
   dcl-pi *n;
     k    int(20) value;
     pTab pointer value;
+    pD   pointer value;      // donde: la salida, u otro sitio
+    n    int(20) value;      // cuanto
   end-pi;
   dcl-s pT pointer;
   dcl-s t  int(20) dim(FP_CAMPOS) based(pT);
-  dcl-s n  int(20);
   pT = pFpT + (k - 1) * FP_CAMPOS * 8;
   copia(pTab + FZ_MARCA : fpSal + t(7) - FZ_VENTANA : FZ_VENTANA);
-  n = t(5) + t(6) - FZ_VENTANA;
-  fpResuelve(fpP16(t(8)) + FZ_VENTANA * 2 : fpSal + t(7) : %min(n : t(5)) : pTab);
+  fpResuelve(fpP16(t(8)) + FZ_VENTANA * 2 : pD : %min(n : t(5)) : pTab);
   if n > t(5);
-    copia(fpSal + t(7) + t(5) : fpP8(t(8)) + FZ_VENTANA : n - t(5));
+    copia(pD + t(5) : fpP8(t(8)) + FZ_VENTANA : n - t(5));
   endif;
 end-proc;
 
@@ -457,6 +462,8 @@ dcl-proc fpTrabaja;
   dcl-s r    int(10);
   dcl-s bien ind;
   dcl-s adivina ind;
+  dcl-s pL   pointer inz(*null);  // para msTanda
+  dcl-s capL int(20) inz(0);
   pTab = reserva(65536);
   pE16 = fzNuevo(fpEnt : fpN : 16);
   pE8 = fzNuevo(fpEnt : fpN : 16);
@@ -502,6 +509,7 @@ dcl-proc fpTrabaja;
         t(1) = est;
         if est = FP_HECHO and t(8) > 0;
           fpUsa(t(8)) = *off;
+          t(8) = 0;
         endif;
         fpFrente = k + 1;
         fpAvanzaHay();
@@ -511,20 +519,32 @@ dcl-proc fpTrabaja;
     endif;
     // 2: usar lo que ya hay
     if fpMasa;
+      msEncola();
       cual = fpMasas;
       cierreQuita(%addr(fpCierre));
       r = msHaz(h : *off);
       cierreEcha(%addr(fpCierre));
       if r <> 0;
-        if r < 0 and cual = fpMasas;
+        if r < 0 and cual = fpMasas and fpMasa;
+          msRemata();
           fpMasa = *off;
         endif;
         fpAvisa();
         iter;
       endif;
     endif;
+    if fpMasa;
+      msSuelta();
+      if msCogeTanda(k);
+        cierreQuita(%addr(fpCierre));
+        msTanda(h : k : pTab : pL : capL);
+        cierreEcha(%addr(fpCierre));
+        fpAvisa();
+        iter;
+      endif;
+    endif;
     // 3: pasar lo que ya tiene sitio
-    k = fpPend;
+    k = %si(fpMasa : fpFrente : fpPend);
     dow k < fpFrente;
       pT = pFpT + (k - 1) * FP_CAMPOS * 8;
       if t(1) = FP_PUESTO;
@@ -532,11 +552,13 @@ dcl-proc fpTrabaja;
       endif;
       k += 1;
     enddo;
-    fpPend = k;
+    if not fpMasa;
+      fpPend = k;
+    endif;
     if k < fpFrente;
       t(1) = FP_PASANDO;
       cierreQuita(%addr(fpCierre));
-      fpPasa(k : pTab);
+      fpPasa(k : pTab : fpSal + t(7) : t(5) + t(6) - FZ_VENTANA);
       cierreEcha(%addr(fpCierre));
       t(1) = FP_HECHO;
       fpUsa(t(8)) = *off;
@@ -576,6 +598,7 @@ dcl-proc fpTrabaja;
   cierreQuita(%addr(fpCierre));
   libera(pE16);
   libera(pE8);
+  libera(pL);
   libera(pTab);
 end-proc;
 
@@ -709,6 +732,7 @@ dcl-proc fpPintaMasa;
   endif;
   fpMasa = *on;
   fpMasas += 1;
+  msEstrenaTandas();
   fpAvisa();
   cierreQuita(%addr(fpCierre));
   fpTrabaja(1 : -1);
@@ -735,7 +759,6 @@ dcl-proc fpTermina;
     tam int(20);
   end-pi;
   dcl-s i int(20);
-  dcl-s p pointer;
   fpTrabaja(1 : 0);
   for i = 1 to fpLanzados;
     hiloEsperar(fpIds(i) : *null);
@@ -748,8 +771,7 @@ dcl-proc fpTermina;
     return *null;
   endif;
   tam = fpSuma;
-  p = amplia(fpTodo : fpHueco + tam + 1);    // devuelve lo que sobra
-  return %si(p = *null : fpTodo : p);
+  return sueltaSobra(fpTodo : fpHueco + tam + 1);
 end-proc;
 
 // Todo el stream de una vez. *null si no compensa o no sale: hay que hacerlo en serie.

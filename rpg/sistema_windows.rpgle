@@ -101,6 +101,17 @@ dcl-proc mapaAbre;
   return p;
 end-proc;
 
+// Copia n bytes del fichero mapeado en p, desde donde (en macOS y Linux los lee aparte: ver mapa_posix)
+dcl-proc mapaLee;
+  dcl-pi *n;
+    p     pointer value;
+    donde int(20) value;
+    a     pointer value;
+    n     int(20) value;
+  end-pi;
+  copia(a : p + donde : n);
+end-proc;
+
 // Sitio hasta el byte cap
 dcl-proc mapaCrece;
   dcl-pi *n ind;
@@ -113,6 +124,17 @@ end-proc;
 
 dcl-pr cuantosNucleos int(10) extproc('pthread_num_processors_np');
 end-pr;
+
+// Devuelve al sistema lo que sobra detras de los n primeros bytes de p, que salio de reserva()
+dcl-proc sueltaSobra;
+  dcl-pi *n pointer;
+    p pointer value;
+    n int(20) value;
+  end-pi;
+  dcl-s q pointer;
+  q = amplia(p : n);
+  return %si(q = *null : p : q);
+end-proc;
 
 // Fuente del sistema para una familia (1 Arial, 2 Times, 3 Courier) y un estilo (0, 1 negrita, 2 cursiva, 3 las dos)
 dcl-proc rutaFuente;
