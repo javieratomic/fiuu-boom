@@ -2486,6 +2486,19 @@ def propios():
         return f"/Pattern cs /{d.res('Pattern', franjas_p(d, paso))} scn "
     hereda = "/Matrix[1 0 0 1 7 3]"
 
+    def rayas(como, cero):
+        """Rellenos sin ancho o sin alto: a 2 pixeles por punto, cada uno tapa el pixel entero por el que pasa."""
+        s = "0 .3 .6 rg "
+        cajas = [(5, y + .1, 80, 0) for y in range(4, 86, 6)] + [(x + .1, 5, 0, 80) for x in range(6, 86, 8)]
+        if como in ("sueltas", "f*"):
+            cajas = cajas[::5]
+        for k in range(300 if como == "menudas" else 3 if como == "en masa" else 1):
+            for x, y, w, h in cajas:
+                if not cero:             # el pixel, escrito a mano
+                    x, y, w, h = (x, y - .1, w, .5) if h == 0 else (x - .1, y, .5, h)
+                s += f"{ns(x, y, w, h)} re " + ("" if como in ("juntas", "f*") else "f " if como != "menudas" else f"f {ns(0, .3, .6)} rg ")
+        return s + ("f" if como == "juntas" else ("f*" if cero else "f") if como == "f*" else "")
+
     def letra(d, prog, rec):
         q = d.obj(f"<</Type/Font/Subtype/Type3/FontBBox[0 0 1 1]/FontMatrix[1 0 0 1 0 0]/CharProcs<</a {d.flujo('', prog)}>>/Resources<<{rec}>>"
                   "/Encoding<</Differences[97/a]>>/FirstChar 97/LastChar 97/Widths[1]>>")
@@ -2500,6 +2513,9 @@ def propios():
         *((f"fusion en una celda de {q}", lambda d, q=q: "0 1 1 rg 0 0 90 90 re f /Pattern cs /" + d.res("Pattern", d.flujo(
             f"/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 {q} {q}]/XStep {q}/YStep {q}/Resources<</ExtGState<</G<</BM/Multiply>>>>>>",
             f"/G gs 1 1 0 rg 0 0 {q} {q} re f")) + " scn 0 0 90 90 re f", (0, 255, 0)) for q in (200, 60)),
+        *((f"rayas sin ancho, {q}", lambda d, q=q: rayas(q, True), lambda d, q=q: rayas(q, False)) for q in ("sueltas", "en masa", "menudas", "juntas", "f*")),
+        # dentro de otro con cuerpo no hacen un hueco, y una letra no las lleva
+        ("raya dentro de una caja", lambda d: "0 .5 0 rg 5 5 80 80 re 10 45.1 70 0 re f", lambda d: "0 .5 0 rg 5 5 80 80 re f"),
         ("patron de un glifo d0", lambda d: letra(d, "1 0 d0 /Pattern cs /Q scn 0 0 1 1 re f", f"/Pattern<</Q {franjas_p(d, .5)}>>"),
          lambda d: d.do(d.form("/Pattern cs /Q scn 0 0 1 1 re f", "0 0 1 1", "/Matrix[60 0 0 60 7 3]", {"Pattern": {"Q": franjas_p(d, .5)}}))),
     ]

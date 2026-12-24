@@ -1479,6 +1479,46 @@ end-proc;
 
 // ------------------------------------------------------------------ relleno
 
+// Los n puntos en pixeles son una raya sin ancho o sin alto? Si lo son, deja en su sitio las cuatro esquinas de la de un pixel,
+// en el sentido positivo.
+dcl-proc meRaya;
+  dcl-pi *n ind;
+    pC pointer value;
+    n  int(20) value;
+  end-pi;
+  dcl-s pX pointer;
+  dcl-s pY pointer;
+  dcl-s p  pointer dim(16) based(pC);
+  dcl-s x  float(8) dim(1) based(pX);
+  dcl-s y  float(8) dim(1) based(pY);
+  dcl-s i  int(20);
+  dcl-s x0 float(8) inz(1e30);
+  dcl-s x1 float(8) inz(-1e30);
+  dcl-s y0 float(8) inz(1e30);
+  dcl-s y1 float(8) inz(-1e30);
+  pX = p(P_TX);
+  pY = p(P_TY);
+  for i = 1 to n;
+    x0 = %min(x0 : x(i));
+    x1 = %max(x1 : x(i));
+    y0 = %min(y0 : y(i));
+    y1 = %max(y1 : y(i));
+  endfor;
+  if not esRaya(x0 : y0 : x1 : y1);
+    return *off;
+  endif;
+  rayaEngorda(x0 : y0 : x1 : y1);
+  x(1) = x0;
+  y(1) = y0;
+  x(2) = x1;
+  y(2) = y0;
+  x(3) = x1;
+  y(3) = y1;
+  x(4) = x0;
+  y(4) = y1;
+  return *on;
+end-proc;
+
 // Un subcamino de un camino que se acumula
 dcl-proc meRellenaSub;
   dcl-pi *n ind;
@@ -1491,7 +1531,7 @@ dcl-proc meRellenaSub;
   dcl-s s float(8);
   n = mePixeles(pC : a : b);
   if n < 3;
-    return *on;
+    return not meRaya(pC : n);           // junto a otros subcaminos, que lo haga rayasFinas()
   endif;
   s = meSimple(p(P_TX) : p(P_TY) : n);
   if s = 0;
@@ -1534,6 +1574,9 @@ dcl-proc mePoligono;
     y0 = %min(y0 : y(i));
     y1 = %max(y1 : y(i));
   endfor;
+  if esRaya(x0 : y0 : x1 : y1);          // casi sin ancho: la de un pixel, que ya no lo es
+    return meRaya(pC : n) and mePoligono(pC : 4 : 1);
+  endif;
   if x1 <= 0 or y1 <= 0 or x0 >= ancho or y0 >= alto;
     return *on;
   endif;
@@ -1642,11 +1685,17 @@ dcl-proc meRellena;          // el camino entero. *off si no se sabe
   endfor;
   if subs = 1;
     k = mePixeles(pC : 1 : n);
-    if k < 3;
-      return *on;
+    s = 0;
+    if k >= 3;
+      s = meSimple(p(P_TX) : p(P_TY) : k);
     endif;
-    s = meSimple(p(P_TX) : p(P_TY) : k);
-    if s <> 0;
+    if s = 0;
+      if meRaya(pC : k);
+        return mePoligono(pC : 4 : 1);
+      elseif k < 3;
+        return *on;
+      endif;
+    else;
       return mePoligono(pC : k : s);
     endif;
   else;
@@ -1675,6 +1724,9 @@ dcl-proc meRellena;          // el camino entero. *off si no se sabe
       j += 1;
     enddo;
     k = mePixeles(pC : i : j - 1);
+    if meRaya(pC : k);
+      return *off;
+    endif;
     pX = p(P_TX);
     pY = p(P_TY);
     for q = 1 to k;

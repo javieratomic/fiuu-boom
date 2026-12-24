@@ -837,13 +837,14 @@ end-proc;
 
 dcl-proc pintaCamino;
   dcl-pi *n;
-    rellena  int(10) value;      // 0 no, 1 no nula, 2 par-impar
+    rellena  int(10) value;      // 0 no, 1 no nula, 2 par-impar, 3 no nula y es de letras: sin rayas de un pixel
     traza    ind value;
     recursos int(20) value;
     prof     int(10) value;
   end-pi;
   dcl-s rec4 float(8) dim(4);
   dcl-s hay  ind;
+  dcl-s par  ind;
   if oculto > 0 or nCam = 0;
     return;
   endif;
@@ -876,8 +877,14 @@ dcl-proc pintaCamino;
       if not caAristas();
         aristasRelleno();
       endif;
+      par = rellena = 2;
+      if ariRaya and rellena <> 3;
+        if rayasFinas();
+          par = *off;                // si no, donde se cruzan dos quedaria un hueco
+        endif;
+      endif;
       empiezaFilas();
-      rasteriza(rellena = 2 : 1);
+      rasteriza(par : 1);
       acabaFilas();
     endif;
     quitaFuente();

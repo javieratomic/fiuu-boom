@@ -344,9 +344,11 @@ dcl-s ariX0  float(8);
 dcl-s ariX1  float(8);
 dcl-s ariY0  float(8);
 dcl-s ariY1  float(8);
+dcl-s ariRaya ind;           // algun subcamino del relleno no tiene ancho o no tiene alto
 
 dcl-proc ariEmpieza;
   nAri = 0;
+  ariRaya = *off;
   ariX0 = 1e30;
   ariY0 = 1e30;
   ariX1 = -1e30;
@@ -473,6 +475,7 @@ dcl-proc aristasRelleno;
     y = entre(cx(i) * m2 + cy(i) * m4 + m6 : -1e9 : 1e9);
     if cm(i) = 1;                // se cierra el que habia
       n += ariPon(pAri + n * 40 : px1 : py1 : ix : iy);
+      ariRaya = ariRaya or esRaya(sx0 : sy0 : sx1 : sy1);
       ix = x;
       iy = y;
       x0 = %min(x0 : sx0);
@@ -494,6 +497,7 @@ dcl-proc aristasRelleno;
     py1 = y;
   endfor;
   n += ariPon(pAri + n * 40 : px1 : py1 : ix : iy);
+  ariRaya = ariRaya or esRaya(sx0 : sy0 : sx1 : sy1);
   nAri = n;
   ariX0 = %min(x0 : sx0);
   ariX1 = %max(x1 : sx1);
@@ -516,6 +520,109 @@ dcl-proc ariPon;             // una arista, con sitio de sobra; devuelve cuantas
   a(4) = %max(y0 : y1);
   a(5) = %si(y0 < y1 : 1 : -1);
   return %si(y0 <> y1 : 1 : 0);
+end-proc;
+
+// Un relleno pinta todos los pixeles que toca, aunque no tenga ancho o no tenga alto (ISO 32000, 10.6.4 y 8.5.3.3): una
+// raya hecha con «re f» se ve como una de un pixel. Solo las que miden cero, salvo el redondeo.
+dcl-c RAYA 0.0001;
+
+dcl-proc esRaya inline;      // lo es un subcamino que ocupa eso, en pixeles?
+  dcl-pi *n ind;
+    x0 float(8) value;
+    y0 float(8) value;
+    x1 float(8) value;
+    y1 float(8) value;
+  end-pi;
+  return (x1 - x0 < RAYA or y1 - y0 < RAYA) and (x1 - x0 > 0.5 or y1 - y0 > 0.5);
+end-proc;
+
+dcl-proc rayaEngorda;        // y el pixel que le toca a lo ancho
+  dcl-pi *n;
+    x0 float(8);
+    y0 float(8);
+    x1 float(8);
+    y1 float(8);
+  end-pi;
+  if x1 - x0 < y1 - y0;
+    x0 = cSuelo((x0 + x1) / 2);
+    x1 = x0 + 1;
+  else;
+    y0 = cSuelo((y0 + y1) / 2);
+    y1 = y0 + 1;
+  endif;
+end-proc;
+
+// Anade a las aristas del relleno las de sus rayas, todas en el mismo sentido. Las que caen donde ya hay otro subcamino con
+// cuerpo se dejan: le harian un hueco. *on si en el camino no habia nada mas que rayas.
+dcl-proc rayasFinas;
+  dcl-pi *n ind;
+  end-pi;
+  dcl-s cx  float(8) dim(1) based(pCx);
+  dcl-s cy  float(8) dim(1) based(pCy);
+  dcl-s cm  uns(3) dim(1) based(pCm);
+  dcl-s p   pointer;
+  dcl-s vez int(10);
+  dcl-s i   int(20);
+  dcl-s x   float(8);
+  dcl-s y   float(8);
+  dcl-s x0  float(8);
+  dcl-s x1  float(8);
+  dcl-s y0  float(8);
+  dcl-s y1  float(8);
+  dcl-s cu0 float(8) inz(1e30);  // lo que ocupan los que tienen cuerpo
+  dcl-s cu1 float(8) inz(-1e30);
+  dcl-s cv0 float(8) inz(1e30);
+  dcl-s cv1 float(8) inz(-1e30);
+  for vez = 1 to 2;
+    for i = 1 to nCam + 1;
+      if i > nCam or cm(%min(i : nCam)) = 1;
+        if i > 1 and vez = 1;
+          if x1 - x0 >= RAYA and y1 - y0 >= RAYA;
+            cu0 = %min(cu0 : x0);
+            cu1 = %max(cu1 : x1);
+            cv0 = %min(cv0 : y0);
+            cv1 = %max(cv1 : y1);
+          endif;
+        elseif i > 1 and esRaya(x0 : y0 : x1 : y1);
+          rayaEngorda(x0 : y0 : x1 : y1);
+          if x1 <= cu0 or x0 >= cu1 or y1 <= cv0 or y0 >= cv1;
+            if nAri + 2 > capAri;
+              p = *null;
+              if nAri <= 100000000;
+                p = amplia(pAri : (nAri * 2 + 4096) * 40);
+              endif;
+              if p = *null;
+                falla('no hay memoria para las aristas');
+                return *off;
+              endif;
+              pAri = p;
+              capAri = nAri * 2 + 4096;
+            endif;
+            nAri += ariPon(pAri + nAri * 40 : x0 : y0 : x0 : y1);
+            nAri += ariPon(pAri + nAri * 40 : x1 : y1 : x1 : y0);
+            ariX0 = %min(ariX0 : x0);
+            ariX1 = %max(ariX1 : x1);
+            ariY0 = %min(ariY0 : y0);
+            ariY1 = %max(ariY1 : y1);
+          endif;
+        endif;
+        if i > nCam;
+          leave;
+        endif;
+        x0 = 1e30;
+        x1 = -1e30;
+        y0 = 1e30;
+        y1 = -1e30;
+      endif;
+      x = entre(cx(i) * g(1) + cy(i) * g(3) + g(5) : -1e9 : 1e9);      // como arista()
+      y = entre(cx(i) * g(2) + cy(i) * g(4) + g(6) : -1e9 : 1e9);
+      x0 = %min(x0 : x);
+      x1 = %max(x1 : x);
+      y0 = %min(y0 : y);
+      y1 = %max(y1 : y);
+    endfor;
+  endfor;
+  return cu0 > cu1;
 end-proc;
 
 // ------------------------------------------------------------------ trazo
