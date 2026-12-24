@@ -31,6 +31,7 @@ dcl-s quB     float(4) dim(CO_MAX);
 dcl-s quAlfa  float(4) dim(CO_MAX);
 dcl-s quDirecto ind;                   // a bytes, sin pasar por la capa
 dcl-s quMal   ind;
+dcl-s quVeces int(20);                 // cuantas veces se ha vaciado
 
 // Sitio de trabajo de cada hilo, que se queda para la vez siguiente
 dcl-s quTurno int(10);
@@ -134,6 +135,7 @@ dcl-proc colaReparte;
     pesa += alto * (ancho / 2.0);
   endif;
   y0 = %div(y0 : FILASB) * FILASB;               // las bandas, siempre las mismas
+  quVeces += 1;
   n = quN;
   quN = 0;                                       // lanzaObreros no tiene que volver aqui
   quHay = n;
@@ -406,5 +408,155 @@ dcl-proc quBytes;
     d(3 * i + 1) = %int(c(4 * i + 1) * 255 + m);
     d(3 * i + 2) = %int(c(4 * i + 2) * 255 + m);
     d(3 * i + 3) = %int(c(4 * i + 3) * 255 + m);
+  endfor;
+end-proc;
+
+// ------------------------------------------------------------------ formularios que se repiten
+// Un membrete o una cenefa salen igual en todas las paginas. Si de un formulario solo han salido rellenos en espera, se
+// guardan, y la proxima vez que se dibuje con el mismo estado grafico (los NE numeros, con su matriz) y en una pagina del mismo
+// tamano se apuntan otra vez sin leerlo.
+dcl-c RF_MAX  8;
+dcl-c RF_REL  1024;          // rellenos y aristas de uno, como mucho
+dcl-c RF_ARI  65536;
+dcl-c RF_CAB  648;           // bytes: 64 numeros del estado, 17 enteros
+
+dcl-s rfDatos pointer dim(RF_MAX);     // cabecera, 12 numeros por relleno y sus aristas
+dcl-s rfSig   int(10);
+
+// Dibuja un formulario que no necesita capa propia
+dcl-proc formDirecto;
+  dcl-pi *n;
+    xo       int(20) value;
+    recursos int(20) value;
+    prof     int(10) value;
+  end-pi;
+  dcl-s est  float(8) dim(NE);         // el estado al entrar
+  dcl-s n    int(10);
+  dcl-s a    int(20);
+  dcl-s v    int(20);
+  dcl-s vale ind;
+  if quN = 0 or frN > 0 or pCapa <> liCapa or apuntando or capaKo or reEstado > 0 or sinColor or enTipo3 > 0
+     or pRecorte(nivel) <> *null or pSuave(nivel) <> *null;
+    interpretaForm(xo : recursos : prof);
+    return;
+  endif;
+  if rfRepite(xo : recursos : prof);
+    return;
+  endif;
+  copia(%addr(est) : pG : NE * 8);
+  n = quN;
+  a = quNAri;
+  v = quVeces;
+  interpretaForm(xo : recursos : prof);
+  vale = pError = *null and v = quVeces and frN = 0 and reEstado = 0;
+  if vale and quN > n and quN - n <= RF_REL and quNAri - a <= RF_ARI;
+    rfGuarda(xo : recursos : prof : %addr(est) : n : a);
+  endif;
+end-proc;
+
+dcl-proc rfRepite;
+  dcl-pi *n ind;
+    xo       int(20) value;
+    recursos int(20) value;
+    prof     int(10) value;
+  end-pi;
+  dcl-s p   pointer;
+  dcl-s c   int(20) dim(81) based(p);
+  dcl-s pR  pointer;
+  dcl-s r   float(8) dim(12) based(pR);
+  dcl-s i   int(10);
+  dcl-s q   pointer;
+  for i = 1 to RF_MAX;
+    p = rfDatos(i);
+    if p = *null;
+      leave;
+    endif;
+    if c(65) = xo and c(66) = recursos and c(67) = prof and c(68) = ancho and c(69) = alto and compara(p : pG : NE * 8) = 0;
+      leave;
+    endif;
+    p = *null;
+  endfor;
+  if p = *null;
+    return *off;
+  endif;
+  if quN + c(70) > CO_MAX or quNAri + c(71) > CO_ARI;
+    colaVuelca();
+  endif;
+  if quNAri + c(71) > quCapA;
+    q = amplia(pQuAri : CO_ARI * 40);
+    if q = *null;
+      return *off;
+    endif;
+    pQuAri = q;
+    quCapA = CO_ARI;
+  endif;
+  pR = p + RF_CAB;
+  copia(pQuAri + quNAri * 40 : pR + c(70) * 96 : c(71) * 40);
+  for i = 1 to %int(c(70));
+    quN += 1;
+    quIni(quN) = quNAri;
+    quCua(quN) = %int(r(1));
+    quNAri += quCua(quN);
+    quY0(quN) = %int(r(2));
+    quY1(quN) = %int(r(3));
+    quX0(quN) = %int(r(4));
+    quX1(quN) = %int(r(5));
+    quPar(quN) = r(6) > 0;
+    quR(quN) = r(7);
+    quG(quN) = r(8);
+    quB(quN) = r(9);
+    quAlfa(quN) = r(10);
+    quXd(quN) = r(11);
+    pR += 96;
+  endfor;
+  nCam = 0;                  // como lo deja contenido()
+  taSigue = 0;
+  return *on;
+end-proc;
+
+dcl-proc rfGuarda;           // los rellenos desde el n, y las aristas desde la a
+  dcl-pi *n;
+    xo       int(20) value;
+    recursos int(20) value;
+    prof     int(10) value;
+    pEst     pointer value;
+    n        int(10) value;
+    a        int(20) value;
+  end-pi;
+  dcl-s p   pointer;
+  dcl-s c   int(20) dim(81) based(p);
+  dcl-s pR  pointer;
+  dcl-s r   float(8) dim(12) based(pR);
+  dcl-s i   int(10);
+  p = reserva(RF_CAB + aEnt64(quN - n) * 96 + (quNAri - a) * 40);
+  if p = *null;
+    return;
+  endif;
+  rfSig = %rem(rfSig : RF_MAX) + 1;
+  libera(rfDatos(rfSig));
+  rfDatos(rfSig) = p;
+  copia(p : pEst : NE * 8);
+  c(65) = xo;
+  c(66) = recursos;
+  c(67) = prof;
+  c(68) = ancho;
+  c(69) = alto;
+  c(70) = quN - n;
+  c(71) = quNAri - a;
+  pR = p + RF_CAB;
+  copia(pR + c(70) * 96 : pQuAri + a * 40 : c(71) * 40);
+  for i = n + 1 to quN;
+    r(1) = quCua(i);
+    r(2) = quY0(i);
+    r(3) = quY1(i);
+    r(4) = quX0(i);
+    r(5) = quX1(i);
+    r(6) = %si(quPar(i) : 1 : 0);
+    r(7) = quR(i);
+    r(8) = quG(i);
+    r(9) = quB(i);
+    r(10) = quAlfa(i);
+    r(11) = quXd(i);
+    pR += 96;
   endfor;
 end-proc;

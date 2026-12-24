@@ -892,14 +892,14 @@ dcl-proc formulario;
   endif;
   gr = dato(xo : '/Group');
   if not esNombre(dato(gr : '/S') : '/Transparency');
-    interpretaForm(xo : recursos : prof);
+    formDirecto(xo : recursos : prof);
     return;
   endif;
   ko = esVerdad(dato(gr : '/K') : *off);
   solo = esVerdad(dato(gr : '/I') : *off);
   if not solo and not ko and not capaKo and g(G_FUSION) = 0 and pSuave(nivel) = *null
      and g(G_RELL + C_ALFA) = 1;
-    interpretaForm(xo : recursos : prof);     // es lo mismo que dibujarlo aqui
+    formDirecto(xo : recursos : prof);        // es lo mismo que dibujarlo aqui
     return;
   endif;
   gAnt = guardando;
