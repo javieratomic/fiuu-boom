@@ -2581,6 +2581,7 @@ dcl-proc meTramo;
   dcl-s espac float(8);
   dcl-s base int(10);
   dcl-s j    int(10);
+  dcl-s q    int(20);
   dcl-s bien ind inz(*on);
   pI = pC + 128;
   pF = pC + 384;
@@ -2680,7 +2681,18 @@ dcl-proc meTramo;
       endif;
       iter;
     endif;
-    cl = mePalabra(i);
+    j = 0;
+    if i + 1 < meTam;
+      j = %bitand(meCl(b(i + 2) + 1) : 5);
+    endif;
+    if j <> 0;
+      cl = c;                            // lo normal: una letra
+      i += 1;
+    else;
+      q = i;                             // por referencia va q: asi i puede estar siempre en un registro
+      cl = mePalabra(q);
+      i = q;
+    endif;
     if cl = c_l and n >= 2;
       if cerrado;
         bien = mePunto(pC : x0 : y0 : 1);
