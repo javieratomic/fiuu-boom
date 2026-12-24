@@ -24,6 +24,7 @@ ctl-opt main(main);
 /copy pliegue.rpgle
 /copy bucle.rpgle
 /copy orbita.rpgle
+/copy ciclos.rpgle
 /copy operadores.rpgle
 /copy grafico.rpgle
 /copy raster.rpgle

@@ -104,6 +104,8 @@ def evalua(prog, x, y):
         while i < len(p):
             t = p[i]
             i += 1
+            if t == "\n":
+                continue
             if isinstance(t, list):
                 if p[i] == "if":
                     i += 1
@@ -315,6 +317,8 @@ def evalua_np(prog, x, y):
         while i < len(p):
             t = p[i]
             i += 1
+            if t == "\n":
+                continue
             if isinstance(t, list):
                 otra, i = ([], i + 1) if p[i] == "if" else (p[i], i + 2)
                 c, antes = st.pop(), None
@@ -430,6 +434,34 @@ def bucles(r):
     return p + frac + ["exch"] + frac + ["exch", 3, -1, "roll", 0.013, "mul"] + frac + [5, -2, "roll", "pop", "pop"]
 
 
+def mapas(r):
+    """Un mapa cuadratico muchas vueltas, con su guarda y a veces una trampa, y una vuelta por renglon; la salida lee el
+    estado entero o solo el contador. Es lo que hace ciclos.rpgle, y tambien lo que se le parece y no le vale."""
+    k = r.choice([2, 2, 1.9, 2.08, round(r.uniform(0.3, 3), 2)])
+    p = r.choice([[2, "copy", "mul", k, "mul"], [2, "copy", "mul", k, "mul", "abs"], [2, "copy", "abs", "mul", k, "mul"],
+                  [2, "copy", "exch", "abs", "mul", k, "mul"], [2, "copy", "abs", "exch", "abs", "mul", k, "mul"]])
+    q = r.choice([["exch", "sub"], ["exch", "sub", "abs"]])
+    dentro = p + [3, 1, "roll", "dup", "mul", "exch", "dup", "mul"] + q + [4, "index", "add", "exch", 3, "index", "add",
+                                                                          3, -1, "roll", r.choice([1, 1, 2, -1]), "add", 3, 1, "roll"]
+    lim = r.choice([4, 4, 4, 9, 100, 3.2, 1])
+    paso = [2, "copy", "dup", "mul", "exch", "dup", "mul", "add", lim] + r.choice([["lt", dentro, "if"], ["le", dentro, "if"],
+                                                                               ["gt", [], dentro, "ifelse"]])
+    g = r.randint(50, 30000)
+    trampa = [2, "copy", g, "mul", "sin", "exch", r.choice([g, g // 2]), "mul", "sin", "mul"]
+    trampa += r.choice([[r.choice([.85, .3]), "gt"], [-.7, "lt"]]) + [["exch", "pop", r.choice([100, 100, 0.125]), "exch"], "if"]
+    prog = [0, r.choice([0, 0.1]), r.choice([0, 0, 0.2])]
+    for con in r.choice([[0], [0], [0, 1], [1], [0, 2]]):
+        una = [paso, paso + trampa, trampa + paso][con]
+        formas = [una] + [otra_forma(r, una) for _ in range(r.choice([0, 3, 7]))]
+        for _ in range(r.choice([r.randint(16, 80), r.randint(81, 500), r.randint(500, 2500)])):
+            prog += r.choice(formas) + ["\n"]
+    if r.random() < .5:
+        frac = ["abs", "dup", "floor", "sub"]
+        return prog + frac + ["exch"] + frac + ["exch", 3, -1, "roll", 0.013, "mul"] + frac + [5, -2, "roll", "pop", "pop"]
+    color = [r.uniform(5, 50), "mul", "sin", 1, "add", 2, "div"]
+    return prog + ["pop", "pop", 3, 1, "roll", "pop", "pop", "abs", "sqrt", "dup"] + color + ["exch", "dup"] + color + ["exch"] + color
+
+
 def rondas_largas(r):
     """Rondas modulo un numero de 12 bits (casi siempre impar, a menudo primo) en rachas largas, a veces partidas por
     otro modulo, y rondas binarias detras."""
@@ -468,7 +500,7 @@ def prueba_bucles(sem):
     r = random.Random(sem)
     casos = mal = saltadas = 0
     for i in range(40):
-        prog = bucles(r)
+        prog = mapas(r) if i % 4 == 1 else bucles(r)
         dom = r.choice([(-2, 1, -1.5, 1.5), (-0.8, 0.4, -0.6, 0.6), (-1.7, 0.9, 0.1, 2.3)])
         L = r.choice([40, 72, 100])
         if i % 8 == 7:

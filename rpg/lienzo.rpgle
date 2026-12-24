@@ -138,6 +138,26 @@ dcl-proc liCaja;             // que valga todo lo que deja el recorte rectangula
   endif;
 end-proc;
 
+// Lo mismo, para quien va a escribir todos los pixeles del recorte: no hace falta blanquear antes
+dcl-proc liCubre;
+  dcl-s y int(10);
+  dcl-s a int(10);
+  dcl-s z int(10);
+  if pCapa <> liCapa;
+    return;
+  endif;
+  a = %int(g(G_REC + 1));
+  z = %int(g(G_REC + 3));
+  for y = %int(g(G_REC + 2)) to %int(g(G_REC + 4)) - 1;
+    if liB(y + 1) <= liA(y + 1) and z > a;
+      liA(y + 1) = a;
+      liB(y + 1) = z;
+    else;
+      liFila(y : a : z);
+    endif;
+  endfor;
+end-proc;
+
 // La fila y de la pagina, en bytes
 dcl-proc liBytes;
   dcl-pi *n;
