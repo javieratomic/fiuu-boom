@@ -2551,6 +2551,8 @@ def propios():
         *((f"fusion en una celda de {q}", lambda d, q=q: "0 1 1 rg 0 0 90 90 re f /Pattern cs /" + d.res("Pattern", d.flujo(
             f"/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 {q} {q}]/XStep {q}/YStep {q}/Resources<</ExtGState<</G<</BM/Multiply>>>>>>",
             f"/G gs 1 1 0 rg 0 0 {q} {q} re f")) + " scn 0 0 90 90 re f", (0, 255, 0)) for q in (200, 60)),
+        # guiones que no se distinguen, en tramos que no llegan a acabar el primero: el trazo entero, y no su media
+        ("tramos mas cortos que un guion", lambda d: "0 1 0 RG 90 w [.02 .01] 0 d " + "".join(f"{i * .015:.3f} 45 m {(i + 1) * .015:.3f} 45 l " for i in range(6000)) + "S", (0, 255, 0)),
         *((f"grupo que multiplica, {q}", lambda d, q=q: multiplica(d, q), (0, 255, 0)) for q in ("con recursos heredados", "en el XObject 60", "en un mosaico")),
         *((f"rayas sin ancho, {q}", lambda d, q=q: rayas(q, True), lambda d, q=q: rayas(q, False)) for q in ("sueltas", "en masa", "menudas", "juntas", "f*")),
         # la celda pinta algo y encima un mosaico con huecos: por ellos se ve lo de la celda, y no la pagina

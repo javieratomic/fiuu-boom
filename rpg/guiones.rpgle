@@ -274,7 +274,11 @@ dcl-s ciclo float(8) inz(1);   // parte del trazo que tapan los guiones, si van 
 
 // Si el periodo de los guiones, ya en pixeles, no llega a la distancia entre dos lineas de muestreo,
 // dibujarlos uno a uno no aporta nada: el trazo entero con la cobertura media exacta es lo mismo.
-// Devuelve esa cobertura, o -1 si hay que dibujar los guiones.
+// Devuelve esa cobertura, o -1 si hay que dibujar los guiones. En cada subcamino el patron vuelve a empezar: la media solo
+// vale en los que tienen muchos guiones, y uno mas corto que el primero va entero.
+dcl-c GU_PERIODO 64;             // periodos que tiene un subcamino para no contar como corto
+dcl-c GU_POCOS   100000;         // si hay cortos, periodos que se dibujan siempre,
+dcl-c GU_MUCHOS  1000000;        // y si son mas de una parte de cada 256
 dcl-proc cicloGuion;
   dcl-pi *n float(8);
   end-pi;
@@ -296,6 +300,8 @@ dcl-proc cicloGuion;
   dcl-s t     float(8);
   dcl-s dx    float(8);
   dcl-s dy    float(8);
+  dcl-s l     float(8) inz(0);       // lo que lleva el subcamino, y lo que suman los cortos
+  dcl-s cortos float(8) inz(0);
   nd = %int(g(G_NGUION));
   if nd = 0;
     return -1;
@@ -311,14 +317,26 @@ dcl-proc cicloGuion;
     return -1;
   endif;
   for i = 2 to nCam;
-    if cm(i) <> 1;
+    if cm(i) = 1;
+      largo += l;
+      cortos += %si(l < GU_PERIODO * total : l : 0.0);
+      l = 0;
+    else;
       dx = cx(i) - cx(i - 1);
       dy = cy(i) - cy(i - 1);
-      largo += %sqrt(dx * dx + dy * dy);
+      l += %sqrt(dx * dx + dy * dy);
     endif;
   endfor;
-  if largo < 64 * total;             // cuatro guiones: importa donde caen
+  largo += l;
+  cortos += %si(l < GU_PERIODO * total : l : 0.0);
+  if largo < GU_PERIODO * total;     // cuatro guiones: importa donde caen
     return -1;
+  endif;
+  if cortos > 0;
+    l = largo / total * %si(g(G_REMATE) = 1 : 16 : 1);   // un remate redondo son muchos lados
+    if l <= GU_POCOS or (l <= GU_MUCHOS and cortos * 256 > largo);
+      return -1;
+    endif;
   endif;
   // Los remates alargan cada guion: el cuadrado, medio grosor por punta; el redondo, segun la distancia al eje
   m = g(G_GROSOR) / 2;
