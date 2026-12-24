@@ -2496,6 +2496,10 @@ def propios():
         ("patron heredado por un grupo", lambda d: elige(d) + d.do(d.form("0 0 60 60 re f", mas=hereda + "/Group<</S/Transparency/I true>>")), derecho),
         ("patron de trazo heredado", lambda d: elige(d).replace("cs", "CS").replace("scn", "SCN") + d.do(d.form("60 w 0 30 m 60 30 l S", mas=hereda)), derecho),
         ("patron del texto en un glifo d1", lambda d: elige(d) + letra(d, "1 0 0 0 1 1 d1 0 0 1 1 re f", f"/Pattern<</Q {franjas_p(d, .5)}>>"), derecho),
+        # amarillo multiplicado por el cian de debajo: verde. Una celda sola, y cuatro a la vista
+        *((f"fusion en una celda de {q}", lambda d, q=q: "0 1 1 rg 0 0 90 90 re f /Pattern cs /" + d.res("Pattern", d.flujo(
+            f"/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 {q} {q}]/XStep {q}/YStep {q}/Resources<</ExtGState<</G<</BM/Multiply>>>>>>",
+            f"/G gs 1 1 0 rg 0 0 {q} {q} re f")) + " scn 0 0 90 90 re f", (0, 255, 0)) for q in (200, 60)),
         ("patron de un glifo d0", lambda d: letra(d, "1 0 d0 /Pattern cs /Q scn 0 0 1 1 re f", f"/Pattern<</Q {franjas_p(d, .5)}>>"),
          lambda d: d.do(d.form("/Pattern cs /Q scn 0 0 1 1 re f", "0 0 1 1", "/Matrix[60 0 0 60 7 3]", {"Pattern": {"Q": franjas_p(d, .5)}}))),
     ]
