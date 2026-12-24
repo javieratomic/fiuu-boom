@@ -229,6 +229,7 @@ dcl-proc msApunta;
   dcl-s x1   float(8);
   dcl-s y0   float(8);
   dcl-s y1   float(8);
+  dcl-s raya ind;
   dcl-s k    int(10);
   dcl-s n    int(10);
   if nF >= MS_FIGS or nPun + 8 > MS_PUNTOS;
@@ -303,7 +304,11 @@ dcl-proc msApunta;
     return *off;
   endif;
   nF += 1;
-  if nv = 4 and ((qx(1) = qx(2) and qy(2) = qy(3) and qx(3) = qx(4) and qy(4) = qy(1))
+  raya = esRaya(x0 : y0 : x1 : y1);
+  if raya;
+    rayaEngorda(x0 : y0 : x1 : y1);
+  endif;
+  if raya or nv = 4 and ((qx(1) = qx(2) and qy(2) = qy(3) and qx(3) = qx(4) and qy(4) = qy(1))
                  or (qy(1) = qy(2) and qx(2) = qx(3) and qy(3) = qy(4) and qx(4) = qx(1)));
     fig(nF) = MF_CAJA;
     p(n + 1) = x0;

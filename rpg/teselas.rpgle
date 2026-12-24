@@ -82,6 +82,7 @@ dcl-s nLad     int(10);
 dcl-s capLad   int(10);
 dcl-s esLad    float(8);     // escala con que se apunta
 dcl-s teVisitas int(10);
+dcl-s teBase   int(10);      // la matriz de la celda que se apunta, como la da baseApunta
 
 // ------------------------------------------------------------------ apuntar un patron
 
@@ -127,14 +128,12 @@ dcl-proc apuntaPieza;
   if g(base + C_ESP) = E_PATRON and g(base + C_PAT) < 0;
     return;                      // sin patron elegido no pinta
   endif;
-  // un patron que no va en el espacio de la celda (el de un glifo Type3): la pieza no guarda su matriz
-  if g(base + C_PAT) >= 0 and (matBase(1) <> esLad or matBase(4) <> esLad or matBase(2) <> 0 or matBase(3) <> 0
-                               or matBase(5) <> 0 or matBase(6) <> 0);
+  if g(base + C_ALFA) <> 1 or nPza >= MAXPIEZA or noCuantas(nNodo) >= PIEZAS or nLad + nAri > MAXLADO;
     noApto = *on;
     return;
   endif;
-  if g(base + C_ALFA) <> 1 or nPza >= MAXPIEZA or noCuantas(nNodo) >= PIEZAS or nLad + nAri > MAXLADO;
-    noApto = *on;
+  if g(base + C_PAT) >= 0 and g(base) <> teBase;
+    noApto = *on;                // elegido en un formulario con otra matriz: el de dentro no va en el espacio de la celda
     return;
   endif;
   if nLad + nAri > capLad;
@@ -316,6 +315,7 @@ dcl-proc nodoDe;
     g(1) = esLad;
     g(4) = esLad;
     copia(%addr(matBase) : %addr(g) : 48);
+    teBase = baseApunta();
     contenido(datos : tam : dato(pat : '/Resources') : prof + 1);
     desapila();
   endif;

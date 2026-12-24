@@ -1029,9 +1029,13 @@ def prueba_lectura(sem):
     # CMYK: los tonos medios, como los dibuja PDFium (la rejilla va de cuarto en cuarto)
     for cmyk, rgb in ((".75 0 0 0", (1, 189, 242)), (".25 0 0 0", (185, 229, 250)), ("0 0 0 .75", (99, 99, 102))):
         mira("CMYK " + cmyk, pagina(cmyk.encode() + b" k 0 0 40 40 re f"), rgb, 6)
-    # lo que no tiene área no se ve, también en los caminos larguísimos que se reparten entre hilos
-    mira("rellenos sin área", pagina(b"5 0 0 40 re f 0 9 40 0 re f 3 3 m 30 3 l f 2 2 30 0 re 8 8 0 9 re f*"), blanco)
-    mira("rellenos sin área, muchos", pagina(b"\n".join(b"%d %d 0 30 re" % (i % 40, i % 7) for i in range(60000)) + b" f"), blanco)
+    # lo que no tiene ancho o alto tapa los píxeles que toca, también en los caminos larguísimos que se reparten entre hilos
+    raya = np.full((40, 40, 3), 255.)
+    raya[:, 5] = raya[31] = raya[37, 3:30] = raya[38, 2:32] = raya[23:32, 8] = 0
+    mira("rellenos sin área", pagina(b"5 0 0 40 re f 0 9 40 0 re f 3 3 m 30 3 l f 2 2 30 0 re 8 8 0 9 re f*"), raya)
+    raya = np.full((40, 40, 3), 255.)
+    raya[4:] = 0
+    mira("rellenos sin área, muchos", pagina(b"\n".join(b"%d %d 0 30 re" % (i % 40, i % 7) for i in range(60000)) + b" f"), raya)
     # Brotli, y estropeado contra el binario con comprobaciones
     b = base64.b64decode(BROTLI)
     lado = 40

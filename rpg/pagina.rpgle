@@ -8,6 +8,39 @@ dcl-s pImagen  pointer;
 dcl-s matBase  float(8) dim(6);  // matriz con la que empieza el contenido (para los patrones)
 dcl-s sinColor ind;              // patron sin color propio: se ignoran los cambios de color
 
+// Un patron va con la matriz del contenido donde se elige (scn), que no siempre es donde se pinta: un formulario o una
+// letra pueden heredarlo. El estado guarda, en g(G_RELL) y g(G_TRAZ), cual de estas es; 0, la que haya al pintar.
+dcl-s pBases  pointer;           // 6 numeros cada una
+dcl-s baN     int(10);
+dcl-s baCap   int(10);
+
+dcl-proc baseApunta;             // el numero de matBase; la apunta si no es de las ultimas
+  dcl-pi *n int(10);
+  end-pi;
+  dcl-s i int(10);
+  dcl-s p pointer;
+  for i = baN downto %max(baN - 15 : 1);
+    if compara(pBases + aEnt64(i - 1) * 48 : %addr(matBase) : 48) = 0;
+      return i;
+    endif;
+  endfor;
+  if baN >= baCap;
+    p = *null;
+    if baCap < 100000000;
+      p = amplia(pBases : (aEnt64(baCap) * 2 + 64) * 48);
+    endif;
+    if p = *null;
+      falla('no hay memoria para un patron');
+      return 0;
+    endif;
+    pBases = p;
+    baCap = baCap * 2 + 64;
+  endif;
+  copia(pBases + aEnt64(baN) * 48 : %addr(matBase) : 48);
+  baN += 1;
+  return baN;
+end-proc;
+
 // ------------------------------------------------------------------ contenido opcional
 dcl-s enL int(20) dim(1024);       // lo ya mirado: lista, objeto y respuesta
 dcl-s enP int(20) dim(1024);
@@ -539,6 +572,9 @@ dcl-proc mosaico;
   dcl-s gn    int(20);
   dcl-s gc    int(20);
   dcl-s chica ind;
+  dcl-s fonP  pointer;
+  dcl-s fon   pointer;
+  dcl-s propio ind inz(*off);
   for i = 1 to moHay;
     if moPat(i) = pat;
       return *null;
@@ -626,6 +662,12 @@ dcl-proc mosaico;
   copia(%addr(col) : %addr(g) + base * 8 : 24);
   franjasVuelca();               // lo que espera, antes de cambiar de capa y de medidas
   colaVuelca();
+  fonP = fondoPara;
+  fon = pFondo;
+  if not chica and not capaKo and usaFusion(pat : 0);   // la celda es un grupo no aislado; las diminutas van por su media
+    pFondo = fondoDeGrupo(propio);
+    fondoPara = capa;
+  endif;
   pCapa = capa;
   capaKo = *off;
   sinColor = *off;
@@ -647,6 +689,11 @@ dcl-proc mosaico;
     desapila();
   endif;
   moHay -= 1;
+  if propio;
+    libera(pFondo);
+  endif;
+  fondoPara = fonP;
+  pFondo = fon;
   libera(datos);
   libera(pCx);
   libera(pCy);
@@ -665,6 +712,26 @@ end-proc;
 
 // Elige con que se pinta: color, patron de mosaico o sombreado
 dcl-proc ponFuente;
+  dcl-pi *n ind;
+    base     int(10) value;
+    recursos int(20) value;
+    prof     int(10) value;
+  end-pi;
+  dcl-s bAn float(8) dim(6);
+  dcl-s i   int(10);
+  dcl-s hay ind;
+  i = %int(g(base));
+  if g(base + C_PAT) < 0 or i < 1 or i > baN;
+    return eligeFuente(base : recursos : prof);
+  endif;
+  copia(%addr(bAn) : %addr(matBase) : 48);
+  copia(%addr(matBase) : pBases + aEnt64(i - 1) * 48 : 48);
+  hay = eligeFuente(base : recursos : prof);
+  copia(%addr(matBase) : %addr(bAn) : 48);
+  return hay;
+end-proc;
+
+dcl-proc eligeFuente;
   dcl-pi *n ind;
     base     int(10) value;
     recursos int(20) value;
@@ -775,13 +842,14 @@ end-proc;
 
 dcl-proc pintaCamino;
   dcl-pi *n;
-    rellena  int(10) value;      // 0 no, 1 no nula, 2 par-impar
+    rellena  int(10) value;      // 0 no, 1 no nula, 2 par-impar, 3 no nula y es de letras: sin rayas de un pixel
     traza    ind value;
     recursos int(20) value;
     prof     int(10) value;
   end-pi;
   dcl-s rec4 float(8) dim(4);
   dcl-s hay  ind;
+  dcl-s par  ind;
   if oculto > 0 or nCam = 0;
     return;
   endif;
@@ -814,8 +882,14 @@ dcl-proc pintaCamino;
       if not caAristas();
         aristasRelleno();
       endif;
+      par = rellena = 2;
+      if ariRaya and rellena <> 3;
+        if rayasFinas();
+          par = *off;                // si no, donde se cruzan dos quedaria un hueco
+        endif;
+      endif;
       empiezaFilas();
-      rasteriza(rellena = 2 : 1);
+      rasteriza(par : 1);
       acabaFilas();
     endif;
     quitaFuente();
@@ -1551,6 +1625,7 @@ dcl-proc contenido;
           g(base + C_ESP) = v;
         endif;
         g(base + C_PAT) = recurso(recursos : '/Pattern' : pBuf : nomIni : nomFin);
+        g(base) = baseApunta();
         if g(base + C_PAT) < 0;
           falla('no encuentro un patron');
         endif;
@@ -1667,8 +1742,7 @@ dcl-proc contenido;
       nNum = 0;
     elseif cl = c_d1;
       if enTipo3 > 0 and not sinColor;      // el color es el del texto, tambien el de los trazos
-        copia(pG + G_TRAZ * 8 : pG + G_RELL * 8 : 48);
-        copia(%addr(matBase) : %addr(t3Base) : 48);      // y su patron, que va donde el texto
+        copia(pG + G_TRAZ * 8 - 8 : pG + G_RELL * 8 - 8 : 56);      // con la matriz de su patron
         sinColor = *on;
       endif;
     endif;                       // lo que no es un operador se salta, como hacen todos
@@ -2116,6 +2190,7 @@ dcl-proc dibuja;
   vaciaTexturas();
   vaciaLosas();
   vaciaCeldillas();
+  baN = 0;
   pCapa = liNueva();
   quN = 0;
   quNAri = 0;

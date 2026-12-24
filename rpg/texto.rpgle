@@ -14,7 +14,6 @@ dcl-s mTm    float(8) dim(6);
 dcl-s mTlm   float(8) dim(6);
 dcl-s foEsc  pointer dim(MAXFU);    // sustitutas: cuanto se estira cada letra
 dcl-s enTipo3 int(10);       // dentro de un glifo Type3
-dcl-s t3Base float(8) dim(6);   // matBase de fuera del glifo: la del patron con que se pinta el texto
 
 // Camino que reunen los modos de recorte entre BT y ET
 dcl-s rCx    pointer;
@@ -353,6 +352,30 @@ dcl-proc gidNumero;
   return %int(v);
 end-proc;
 
+// Un nombre que la fuente incrustada (CFF o Type 1) no tiene se dibuja con su .notdef; el espacio, con nada. -1 si no hay
+dcl-proc gidNotdef;
+  dcl-pi *n int(10);
+    c   int(10) value;
+    nom pointer value;
+  end-pi;
+  dcl-s u int(10);
+  if nom = *null;
+    return -1;
+  endif;
+  nombresListos();
+  if (c < 32 or c = 127) and nom = nombreEn(3 : c);
+    return -1;                                   // la tabla de MacRoman nombra los de control, y en un PDF no tienen nombre
+  endif;
+  u = aUnicode(nom);
+  if u = 32 or u = 160;
+    return -1;
+  endif;
+  if foTipo(fA) = FU_CFF;
+    return %si(ft(X_ROS) = 0 : 0 : -1);          // en una CFF por CID no hay nombres
+  endif;
+  return t1PorNombre(nomTab(1));                 // el primero es .notdef
+end-proc;
+
 dcl-proc cargaSimple;
   dcl-pi *n;
     dic int(20) value;
@@ -451,6 +474,9 @@ dcl-proc cargaSimple;
         if nom(i + 1) = *null and pE <> *null;
           gi(i + 1) = t1PorNombre(pro(i + 1));
         endif;
+      endif;
+      if dentro and gi(i + 1) < 0 and (foTipo(fA) = FU_CFF or foTipo(fA) = FU_T1);
+        gi(i + 1) = gidNotdef(i : nom(i + 1));
       endif;
       if foTipo(fA) = FU_TT and gi(i + 1) >= 0;
         an(i + 1) = ttAncho(gi(i + 1));
@@ -1040,7 +1066,6 @@ dcl-proc glifoTipo3;
   dcl-s scA   ind;
   dcl-s f     int(10);
   dcl-s baA   float(8) dim(6);
-  dcl-s tbA   float(8) dim(6);
   pN = foT1e(fA);
   if nom(c + 1) = *null or enTipo3 > 4;
     return;
@@ -1062,15 +1087,16 @@ dcl-proc glifoTipo3;
   if apila();
     multiplica(pM : %addr(g) : %addr(g));
     enTipo3 += 1;
-    copia(%addr(baA) : %addr(matBase) : 48);
-    copia(%addr(tbA) : %addr(t3Base) : 48);
-    copia(%addr(t3Base) : %addr(matBase) : 48);
-    if not sinColor and dato(recursos : '/Pattern') >= 0;         // sus patrones van en el espacio del glifo
-      copia(%addr(matBase) : %addr(g) : 48);
+    if g(G_RELL + C_PAT) >= 0 and g(G_RELL) = 0;     // heredado en una textura (texturaDe): el del texto no cambia de sitio
+      g(G_RELL) = baseApunta();
     endif;
+    if g(G_TRAZ + C_PAT) >= 0 and g(G_TRAZ) = 0;
+      g(G_TRAZ) = baseApunta();
+    endif;
+    copia(%addr(baA) : %addr(matBase) : 48);
+    copia(%addr(matBase) : %addr(g) : 48);       // los patrones que elija van en el espacio del glifo
     contenido(datos : tam : recursos : prof + 1);
     copia(%addr(matBase) : %addr(baA) : 48);
-    copia(%addr(t3Base) : %addr(tbA) : 48);
     enTipo3 -= 1;
     desapila();
   endif;
@@ -1261,7 +1287,7 @@ dcl-proc muestra2;
         endif;
         if modo <> 7;
           vx = %rem(modo : 4);
-          pintaCamino(vx <> 1 : vx = 1 or vx = 2 : recursos : prof);
+          pintaCamino(%si(vx <> 1 : 3 : 0) : vx = 1 or vx = 2 : recursos : prof);
         endif;
       endif;
     endif;
@@ -1283,7 +1309,7 @@ dcl-proc muestra2;
     if modo >= 4;
       guardaRecorte();
     endif;
-    pintaCamino(1 : *off : recursos : prof);
+    pintaCamino(3 : *off : recursos : prof);
   endif;
   if modo >= 4;
     rHay = *on;

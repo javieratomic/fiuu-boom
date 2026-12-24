@@ -524,7 +524,7 @@ dcl-proc formDirecto;
   dcl-s v    int(20);
   dcl-s vale ind;
   if quN = 0 or frN > 0 or pCapa <> liCapa or apuntando or capaKo or reEstado > 0 or sinColor or enTipo3 > 0
-     or pRecorte(nivel) <> *null or pSuave(nivel) <> *null;
+     or pRecorte(nivel) <> *null or pSuave(nivel) <> *null or g(G_RELL + C_PAT) >= 0 or g(G_TRAZ + C_PAT) >= 0;
     interpretaForm(xo : recursos : prof);
     return;
   endif;

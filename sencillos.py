@@ -2475,6 +2475,63 @@ def propios():
         return ""
     # a 180 grados, su esquina de arriba (195, 5) sale en (5, 5) y ella queda debajo, a la derecha: en la primera celda
     casos.append(("anotacion NoRotate, detras de una que no esta", lambda d: derecha(d, 20), (0, 0, 255)))
+
+    # un patron va con la matriz del contenido donde se elige, aunque lo pinte un formulario o una letra
+    def franjas_p(d, paso=20):
+        m = paso / 2
+        return d.flujo(f"/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 {n(paso)} {n(paso)}]/XStep {n(paso)}/YStep {n(paso)}/Resources<<>>",
+                       f"1 0 0 rg 0 0 {n(m)} {n(paso)} re f 0 0 1 rg {n(m)} 0 {n(m)} {n(paso)} re f")
+
+    def elige(d, paso=20):
+        return f"/Pattern cs /{d.res('Pattern', franjas_p(d, paso))} scn "
+    hereda = "/Matrix[1 0 0 1 7 3]"
+
+    def control(d):
+        q = d.obj(f"<</Type/Font/Subtype/Type1/BaseFont/Mano/FirstChar 13/LastChar 13/Widths[600]/Encoding/MacRomanEncoding"
+                  f"/FontDescriptor {descriptor(d, 32, 'FontFile3', cff_a_mano(), '/Subtype/Type1C')}>>")
+        return f"0 g BT /{d.res('Font', q)} 60 Tf 4 8 Td <0D> Tj ET 60 60 9 9 re f"
+
+    def notdef(d, nombre):
+        q = d.obj(f"<</Type/Font/Subtype/Type1/BaseFont/Mano/FirstChar 65/LastChar 65/Widths[600]/Encoding<</Differences[65/{nombre}]>>"
+                  f"/FontDescriptor {descriptor(d, 32, 'FontFile3', cff_a_mano(), '/Subtype/Type1C')}>>")
+        return f"0 g BT /{d.res('Font', q)} 60 Tf 4 8 Td (A) Tj ET"
+
+    def rayas(como, cero):
+        """Rellenos sin ancho o sin alto: a 2 pixeles por punto, cada uno tapa el pixel entero por el que pasa."""
+        s = "0 .3 .6 rg "
+        cajas = [(5, y + .1, 80, 0) for y in range(4, 86, 6)] + [(x + .1, 5, 0, 80) for x in range(6, 86, 8)]
+        if como in ("sueltas", "f*"):
+            cajas = cajas[::5]
+        for k in range(300 if como == "menudas" else 3 if como == "en masa" else 1):
+            for x, y, w, h in cajas:
+                if not cero:             # el pixel, escrito a mano
+                    x, y, w, h = (x, y - .1, w, .5) if h == 0 else (x - .1, y, .5, h)
+                s += f"{ns(x, y, w, h)} re " + ("" if como in ("juntas", "f*") else "f " if como != "menudas" else f"f {ns(0, .3, .6)} rg ")
+        return s + ("f" if como == "juntas" else ("f*" if cero else "f") if como == "f*" else "")
+
+    def letra(d, prog, rec):
+        q = d.obj(f"<</Type/Font/Subtype/Type3/FontBBox[0 0 1 1]/FontMatrix[1 0 0 1 0 0]/CharProcs<</a {d.flujo('', prog)}>>/Resources<<{rec}>>"
+                  "/Encoding<</Differences[97/a]>>/FirstChar 97/LastChar 97/Widths[1]>>")
+        return f"BT /{d.res('Font', q)} 60 Tf 7 3 Td (a) Tj ET"
+    derecho = lambda d: elige(d) + "7 3 60 60 re f"
+    casos += [
+        ("patron heredado por un formulario", lambda d: elige(d) + d.do(d.form("0 0 60 60 re f", mas=hereda)), derecho),
+        ("patron heredado por un grupo", lambda d: elige(d) + d.do(d.form("0 0 60 60 re f", mas=hereda + "/Group<</S/Transparency/I true>>")), derecho),
+        ("patron de trazo heredado", lambda d: elige(d).replace("cs", "CS").replace("scn", "SCN") + d.do(d.form("60 w 0 30 m 60 30 l S", mas=hereda)), derecho),
+        ("patron del texto en un glifo d1", lambda d: elige(d) + letra(d, "1 0 0 0 1 1 d1 0 0 1 1 re f", f"/Pattern<</Q {franjas_p(d, .5)}>>"), derecho),
+        # amarillo multiplicado por el cian de debajo: verde. Una celda sola, y cuatro a la vista
+        *((f"fusion en una celda de {q}", lambda d, q=q: "0 1 1 rg 0 0 90 90 re f /Pattern cs /" + d.res("Pattern", d.flujo(
+            f"/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 {q} {q}]/XStep {q}/YStep {q}/Resources<</ExtGState<</G<</BM/Multiply>>>>>>",
+            f"/G gs 1 1 0 rg 0 0 {q} {q} re f")) + " scn 0 0 90 90 re f", (0, 255, 0)) for q in (200, 60)),
+        *((f"rayas sin ancho, {q}", lambda d, q=q: rayas(q, True), lambda d, q=q: rayas(q, False)) for q in ("sueltas", "en masa", "menudas", "juntas", "f*")),
+        # dentro de otro con cuerpo no hacen un hueco, y una letra no las lleva
+        ("raya dentro de una caja", lambda d: "0 .5 0 rg 5 5 80 80 re 10 45.1 70 0 re f", lambda d: "0 .5 0 rg 5 5 80 80 re f"),
+        ("nombre que no esta en la fuente", lambda d: notdef(d, "noesta"), lambda d: "0 g 7 8 24 36 re f"),      # la caja de su .notdef
+        ("espacio que no esta en la fuente", lambda d: notdef(d, "space") + " 0 g 60 60 9 9 re f", lambda d: "0 g 60 60 9 9 re f"),
+        ("codigo de control en MacRoman", control, lambda d: "0 g 60 60 9 9 re f"),
+        ("patron de un glifo d0", lambda d: letra(d, "1 0 d0 /Pattern cs /Q scn 0 0 1 1 re f", f"/Pattern<</Q {franjas_p(d, .5)}>>"),
+         lambda d: d.do(d.form("/Pattern cs /Q scn 0 0 1 1 re f", "0 0 1 1", "/Matrix[60 0 0 60 7 3]", {"Pattern": {"Q": franjas_p(d, .5)}}))),
+    ]
     os.makedirs(SAL, exist_ok=True)
     mal = 0
     for i, (nom, x, y) in enumerate(casos):
