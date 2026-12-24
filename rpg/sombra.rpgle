@@ -245,18 +245,18 @@ dcl-proc sombraLote;
     if shTipo = 1;
       vale = hay(i) <> 0;
     elseif shTipo = 2;
-      s = 0;
-      if dx * dx + dy * dy > 0;
+      vale = dx * dx + dy * dy > 0;      // un eje sin largo no pinta nada
+      if vale;
         s = ((u - shPos(1)) * dx + (v - shPos(2)) * dy) / (dx * dx + dy * dy);
+        vale = (s >= 0 or shAntes) and (s <= 1 or shDespues);
       endif;
-      vale = (s >= 0 or shAntes) and (s <= 1 or shDespues);
     else;
       // el mayor s con radio no negativo cuyo circulo pasa por el punto
       b = (u - shPos(1)) * dx + (v - shPos(2)) * dy + shPos(3) * dr;
       c = (u - shPos(1)) * (u - shPos(1)) + (v - shPos(2)) * (v - shPos(2)) - shPos(3) * shPos(3);
       vale = *off;
-      if %abs(a) < 1e-12;
-        if %abs(b) > 1e-12;
+      if %abs(a) <= 1e-12 * (dx * dx + dy * dy + dr * dr);
+        if b <> 0;
           s = c / (2 * b);
           vale = radioVale(s : dr);
         endif;
@@ -797,18 +797,31 @@ dcl-proc pintor;
     else;
       bien = psEjecuta(pV : %addr(idx) : %addr(tip) : nPila(1) : 1 : nOps + 1);
     endif;
-    if not bien;
+    if pError <> *null;
       leave;
     endif;
     for t = 0 to nT - 1;
+      if not bien;                      // punto a punto, desde el principio
+        for i = 1 to MAXPILA;
+          idx(t * 128 + i) = t * MAXPILA + i;
+        endfor;
+        puntosTanda(bases(t + 1) : cuan(t + 1) : hueco(pV : %addr(idx) + t * 512 : 1) : hueco(pV : %addr(idx) + t * 512 : 2)
+                    : %addr(dentro) + t * TANDA);
+        if not psSueltos(2 : hueco(pV : %addr(idx) + t * 512 : 1) : shComp : hueco(pV : %addr(idx) + t * 512 : 1) : cuan(t + 1));
+          leave;
+        endif;
+        nPila(t + 1) = shComp;
+      endif;
       if nPila(t + 1) = 0 and taHueco > 0;
         iter;
       endif;
-      if nPila(t + 1) <> shComp;
+      if nPila(t + 1) < shComp;
         falla('la funcion no devuelve los colores que dice /Range');
         leave;
       endif;
-      ponTanda(bases(t + 1) : cuan(t + 1) : hay(t + 1) = TANDA : pV : %addr(idx) + t * 512 : %addr(dentro) + t * TANDA);
+      // si sobran valores, los de arriba
+      ponTanda(bases(t + 1) : cuan(t + 1) : hay(t + 1) = TANDA : pV : %addr(idx) + t * 512 + (nPila(t + 1) - shComp) * 4
+               : %addr(dentro) + t * TANDA);
     endfor;
   enddo;
   if lotes > 1;

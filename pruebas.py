@@ -1,4 +1,4 @@
-"""Pruebas de Fiuu-Boom: python pruebas.py semillas|funciones|bucles|forma|estado|recortes|largos|roto|jbig2 [SEMILLA]
+"""Pruebas de Fiuu-Boom: python pruebas.py semillas|funciones|bucles|forma|estado|recortes|patrones|largos|roto|jbig2 [SEMILLA]
 
 Necesitan numpy y un clon de https://github.com/devruso-php-caca/pdf-arena en la carpeta ARENA (variable de entorno;
 por defecto, ./pdf-arena), de donde salen el generador y las respuestas calculadas.
@@ -10,6 +10,7 @@ import os
 import re
 import random
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -206,11 +207,13 @@ def rondas(r):
     return p + ["exch", 9000, "div", "exch", 9000, "div", 1, 2, "index", "sub"]
 
 
-def azar(r, prof=0, pila=2):
-    """Programa cualquiera; `pila` lleva la cuenta de lo que hay (solo reales y enteros)."""
+def azar(r, prof=0, pila=2, vario=False):
+    """Programa cualquiera; `pila` lleva la cuenta de lo que hay (solo reales y enteros). Con `vario`, además index, roll y
+    copy con un número que sale del punto, y ramas que dejan pilas distintas: `pila` es lo que hay como mínimo."""
     p, n = [], pila
     for _ in range(r.randint(3, 25)):
-        o = r.choice(["num", "num", "dup", "exch", "index", "roll", "una", "dos", "dos", "if", "bits", "copy"])
+        o = r.choice(["num", "num", "dup", "exch", "index", "roll", "una", "dos", "dos", "if", "bits", "copy"]
+                     + ["vindex", "vroll", "vcopy"] * vario)
         if o == "num":
             p.append(r.choice([r.randint(-20, 50), round(r.uniform(-3, 60), 3)]))
             n += 1
@@ -224,6 +227,13 @@ def azar(r, prof=0, pila=2):
             k = r.randint(0, min(n, 3))
             p += [k, "copy"]
             n += k
+        elif n >= 1 and o == "vindex":
+            p += ["dup", "abs", "cvi", n, "mod", "index"]
+            n += 1
+        elif n >= 1 and o == "vroll":
+            p += ["dup", 3, "mul", "abs", "cvi", n + 1, "mod", 1, "index", 7, "mul", "cvi", 50, "mod", "roll"]
+        elif n >= 1 and o == "vcopy" and r.random() < 0.4:
+            p += ["dup", "abs", "cvi", min(n, 3) + 1, "mod", "copy"]
         elif n >= 1 and o == "una":
             p.append(r.choice(["neg", "abs", "cvi", "cvr", "sqrt", "sin", "cos", "floor", "ceiling", "round", "truncate"]))
         elif n >= 2 and o == "exch":
@@ -238,11 +248,12 @@ def azar(r, prof=0, pila=2):
                                                             [31, "and", "bitshift"]])
             n -= 1
         elif n >= 2 and prof < 3 and o == "if":
-            a, na = azar(r, prof + 1, n - 1)
-            b, nb = azar(r, prof + 1, n - 1)
+            a, na = azar(r, prof + 1, n - 1, vario)
+            b, nb = azar(r, prof + 1, n - 1, vario)
             fin = min(na, nb)
-            a += ["pop"] * (na - fin)
-            b += ["pop"] * (nb - fin)
+            if not vario or r.random() < 0.7:
+                a += ["pop"] * (na - fin)
+                b += ["pop"] * (nb - fin)
             p += [r.randint(0, 30), r.choice(["lt", "le", "gt", "ge", "eq", "ne"]), a, b, "ifelse"]
             n = fin
     return p, n
@@ -258,7 +269,7 @@ def ultimo_bit(prog, dom, L, j, k, color):
                 v = evalua(prog, x0 + a * math.ulp(x0), y0 + b * math.ulp(y0))
             except (Fuera, OverflowError, ValueError):
                 continue
-            if all(abs(min(max(float(c), 0), 1) * 255 - d) <= 0.51 for c, d in zip(v, color)):
+            if all(abs(min(max(float(c), 0), 1) * 255 - d) <= 0.51 for c, d in zip(v[-3:], color)):
                 return True
     return False
 
@@ -266,8 +277,12 @@ def ultimo_bit(prog, dom, L, j, k, color):
 def prueba_funciones(sem):
     r = random.Random(sem)
     casos = mal = saltadas = 0
-    for i in range(130):
-        if i % 2:
+    for i in range(190):
+        if i >= 130:                    # cada punto, a su manera
+            prog, n = azar(r, vario=True)
+            prog += [0.5] * max(0, 3 - n) + ["sin", "abs", 3, 1, "roll"] * 3
+            dom = (0.137, 40.219, 0.291, 40.533)
+        elif i % 2:
             prog = rondas(r)
             dom = r.choice([(0, 1000, 0, 1000), (0, 4000, 0, 40), (0, 40, 0, 40), (0, 70000, 0, 9), (-5, 40, 0, 40)])
         else:
@@ -283,7 +298,8 @@ def prueba_funciones(sem):
             for j in range(L):
                 for k in range(L):
                     v = evalua(prog, dom[0] + (k + .5) * w / L, dom[2] + (L - 1 - j + .5) * h / L)
-                    assert len(v) == 3
+                    assert len(v) == 3 or i >= 130 and 3 < len(v)
+                    v = v[-3:]
                     esp[j, k] = [min(max(float(c), 0), 1) * 255 for c in v]
         except (Fuera, OverflowError, ValueError):
             saltadas += 1
@@ -979,6 +995,215 @@ def prueba_recortes(sem):
     return n, mal, 0
 
 
+def varios(objs, cont, recursos, caja="0 0 40 40"):
+    """Un PDF de una página con esos objetos además de los de siempre (del 5 en adelante; con flujo, (diccionario, datos))."""
+    o = {1: "<</Type/Catalog/Pages 2 0 R>>", 2: f"<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[{caja}]>>",
+         3: f"<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<<{recursos}>>>>", 4: ("", cont), **objs}
+    out, off = b"%PDF-1.7\n", {}
+    for n, v in sorted(o.items()):
+        off[n] = len(out)
+        if isinstance(v, tuple):
+            d = v[1] if isinstance(v[1], bytes) else v[1].encode()
+            v = b"<<%s/Length %d>>stream\n" % (v[0].encode(), len(d)) + d + b"\nendstream"
+        out += b"%d 0 obj\n" % n + (v if isinstance(v, bytes) else v.encode()) + b"\nendobj\n"
+    x, m = len(out), max(o) + 1
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % m + b"".join(b"%010d 00000 n \n" % off[i] for i in range(1, m))
+    return out + b"trailer<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % (m, x)
+
+
+def mosaico_azar(r):
+    """Un mosaico de rectángulos y su respuesta en un punto cualquiera: celdas de todos los tamaños, con huecos o que pisan a
+    las vecinas, giradas o no, con pasos negativos, y fundidas con el fondo o translúcidas."""
+    lado = 10 ** r.uniform(-1.3, 1.2)
+    paso = [round(lado * r.uniform(0.6, 1.6), 5) for _ in range(2)]
+    if r.random() < 0.15:
+        paso[r.randrange(2)] = round(r.choice([1, 1, 200]) * r.uniform(20, 60), 3)
+    x0, y0 = (round(r.uniform(-1, 1) * p, 5) for p in paso)
+    k = r.choice([1, 1, 1, r.uniform(0.4, 1), r.uniform(1, 2.6)])
+    caja = [x0, y0, round(x0 + k * paso[0], 5), round(y0 + k * paso[1], 5)]
+    g, e = r.choice([0, 0, math.pi / 2, r.uniform(0, 6)]), r.choice([1, 1, -1, 0.7])
+    m = [round(v, 5) for v in (math.cos(g), math.sin(g), -e * math.sin(g), e * math.cos(g), r.uniform(-9, 9), r.uniform(-9, 9))]
+    figs = []
+    for _ in range(r.randint(1, 4)):
+        u, v = r.uniform(-0.3, 0.9), r.uniform(-0.3, 0.9)
+        x, y = x0 + u * k * paso[0], y0 + v * k * paso[1]
+        figs.append(([round(q, 5) for q in (x, y, r.uniform(0.2, 1) * k * paso[0], r.uniform(0.2, 1) * k * paso[1])],
+                     [round(r.random(), 2) for _ in range(3)]))
+    # Darken, solo si las celdas se ven: el mínimo de las medias no es la media de los mínimos
+    modo, alfa = r.choice(["Normal", "Normal", "Multiply", "Screen", "Darken" if min(paso) > 1 else "Normal"]), r.choice([1, 1, 0.4])
+    fondo = [round(r.random(), 2) for _ in range(3)]
+    sin = r.random() < 0.3
+    if sin:
+        figs = [(f, figs[0][1]) for f, _ in figs]
+    cont = " ".join(("" if sin else "%g %g %g rg " % tuple(c)) + "%.5f %.5f %.5f %.5f re f" % tuple(f) for f, c in figs)
+    s = [r.choice([1, 1, -1]) for _ in range(2)]
+    dic = (f"/PatternType 1/PaintType {2 if sin else 1}/TilingType 1/BBox[{' '.join('%.5f' % v for v in caja)}]/XStep {s[0] * paso[0]:.5f}"
+           f"/YStep {s[1] * paso[1]:.5f}/Matrix[{' '.join('%.5f' % v for v in m)}]/Resources<<>>")
+    pon = "/C cs %g %g %g /P scn" % tuple(figs[0][1]) if sin else "/Pattern cs /P scn"
+    d = varios({5: (dic, cont)}, "%g %g %g rg 0 0 40 40 re f /G gs %s 0 0 40 40 re f" % (*fondo, pon),
+               f"/Pattern<</P 5 0 R>>/ColorSpace<</C[/Pattern/DeviceRGB]>>/ExtGState<</G<</BM/{modo}/ca {alfa}>>>>")
+
+    def color(x, y):
+        det = m[0] * m[3] - m[1] * m[2]
+        u = ((x - m[4]) * m[3] - (y - m[5]) * m[2]) / det
+        v = (-(x - m[4]) * m[1] + (y - m[5]) * m[0]) / det
+        u, v = (u - x0) % paso[0] + x0, (v - y0) % paso[1] + y0
+        c, a = np.zeros(u.shape + (3,)), np.zeros(u.shape, bool)
+        for j in range(math.floor(k), -1, -1):          # las de la izquierda y abajo se pintan antes
+            for i in range(math.floor(k), -1, -1):
+                p, q = u + i * paso[0], v + j * paso[1]
+                en = (p <= caja[2]) & (q <= caja[3])
+                for (fx, fy, fw, fh), co in figs:
+                    z = en & (p >= fx) & (p < fx + fw) & (q >= fy) & (q < fy + fh)
+                    c[z], a[z] = co, True
+        b = np.array(fondo)
+        f = {"Normal": c, "Multiply": c * b, "Screen": b + c - b * c, "Darken": np.minimum(b, c)}[modo]
+        return np.where(a[..., None], b + alfa * (f - b), b)
+    return d, color, (paso, k, m, modo, alfa, sin)
+
+
+def sombreado_azar(r):
+    """Un sombreado cualquiera (con `sh` o de patrón, con /BBox, /Background, /Extend, /Domain, matriz y alfa) y su respuesta."""
+    tipo, patron = r.choice([1, 2, 2, 3, 3, 4, 5]), r.random() < 0.5
+    g, e = r.choice([0, r.uniform(0, 6)]), r.uniform(0.7, 1.3)
+    m = [round(v, 5) for v in (e * math.cos(g), e * math.sin(g), -e * math.sin(g), e * math.cos(g),
+                               20 - 20 * e * (math.cos(g) - math.sin(g)), 20 - 20 * e * (math.sin(g) + math.cos(g)))]
+    dic, alfa = f"/ShadingType {tipo}/ColorSpace/DeviceRGB", r.choice([1, 1, 0.5])
+    c0, c1, fo, fondo = ([round(r.random(), 2) for _ in range(3)] for _ in range(4))
+    j = lambda q: " ".join("%g" % v for v in q)
+    caja = [r.randint(2, 15), r.randint(2, 15), r.randint(20, 38), r.randint(20, 38)] if r.random() < 0.5 else None
+    if caja:
+        dic += f"/BBox[{j(caja)}]"
+    hay_fondo = r.random() < 0.4
+    if hay_fondo:
+        dic += f"/Background[{j(fo)}]"
+    datos, otros = b"", {}
+    if tipo == 1:
+        lista = [[round(r.random(), 2) for _ in range(5)] for _ in range(3)]
+        sel = r.choice(["%s %d index cvi index 6 1 roll pop pop pop pop pop", "%s 5 %d index cvi roll 5 1 roll pop pop pop pop"])
+        prog = "add 4.99 mul 2 div " + " ".join(sel % (j(l), 5 + k + ("roll" in sel[:22])) for k, l in enumerate(lista)) + " 4 -1 roll pop"
+        a, b = sorted((r.uniform(0, 0.45), r.uniform(0.55, 1)))
+        dom = [round(a, 2), round(b, 2), 0.1, 1]
+        dic += f"/Domain[{j(dom)}]/Matrix[40 0 0 40 0 0]/Function 7 0 R"
+        otros[7] = ("/FunctionType 4/Domain[0 1 0 1]/Range[0 1 0 1 0 1]", "{" + prog + "}")
+
+        def color(u, v):
+            u, v = u / 40, v / 40
+            k = np.trunc(np.clip((u + v) * 4.99 / 2, 0, 4)).astype(int)
+            cs = np.stack([np.array(l[::-1] if "index cvi index" in sel else l[::-1])[k] for l in lista], -1)
+            return cs, (u >= dom[0]) & (u <= dom[1]) & (v >= dom[2]) & (v <= dom[3])
+    elif tipo < 4:
+        ext, d0, d1 = [r.random() < 0.5 for _ in range(2)], round(r.uniform(0, 1), 2), round(r.uniform(1, 2), 2)
+        p = [round(r.uniform(5, 35), 1) for _ in range(6)]
+        if tipo == 2:
+            p = r.choice([p[:4], p[:4], p[:2] * 2])
+        else:
+            p[2], p[5] = round(r.uniform(0, 15), 1), round(r.uniform(0, 15), 1)
+            if r.random() < 0.3:
+                p[5] = p[2]
+        dic += (f"/Coords[{j(p)}]/Domain[{d0} {d1}]/Extend[{' '.join(str(v).lower() for v in ext)}]"
+                f"/Function<</FunctionType 2/Domain[0 2]/N 1/C0[{j(c0)}]/C1[{j(c1)}]>>")
+
+        def color(u, v):
+            with np.errstate(all="ignore"):
+                if tipo == 2:
+                    dx, dy = p[2] - p[0], p[3] - p[1]
+                    ss = [((u - p[0]) * dx + (v - p[1]) * dy) / (dx * dx + dy * dy)] if dx or dy else []
+                    rad = lambda t: 1
+                else:
+                    dx, dy, dr = p[3] - p[0], p[4] - p[1], p[5] - p[2]
+                    a, b, c = dx * dx + dy * dy - dr * dr, (u - p[0]) * dx + (v - p[1]) * dy + p[2] * dr, (u - p[0]) ** 2 + (v - p[1]) ** 2 - p[2] ** 2
+                    q = np.sqrt(b * b - a * c)
+                    ss = [np.minimum((b - q) / a, (b + q) / a), np.maximum((b - q) / a, (b + q) / a)] if a else [c / (2 * b)]
+                    rad = lambda t: p[2] + t * dr
+                cs, hay = np.zeros(u.shape + (3,)), np.zeros(u.shape, bool)
+                for t in ss:
+                    si = np.isfinite(t) & (rad(t) >= 0) & ((t >= 0) | ext[0]) & ((t <= 1) | ext[1])
+                    w = d0 + np.clip(np.where(si, t, 0), 0, 1) * (d1 - d0)
+                    cs[si] = np.clip(np.array(c0) + w[..., None] * (np.array(c1) - np.array(c0)), 0, 1)[si]
+                    hay |= si
+                return cs, hay
+    else:
+        pt = np.array([[4, 5], [36, 9], [8, 35], [33, 31]], float) + [[r.uniform(-3, 3) for _ in "xy"] for _ in range(4)]
+        q = np.round(pt / 40 * 65535).astype(int)
+        pt, col = q * 40 / 65535, np.array([c0, c1, fo, fondo])[:, ::-1]
+        col = np.round(col * 255) / 255
+        b = [struct.pack(">HH3B", *q[i], *np.round(col[i] * 255).astype(int)) for i in range(4)]
+        dic += "/BitsPerCoordinate 16/BitsPerComponent 8/Decode[0 40 0 40 0 1 0 1 0 1]"
+        dic += "/VerticesPerRow 2" if tipo == 5 else "/BitsPerFlag 8"
+        datos = b"".join(b) if tipo == 5 else b"\0" + b"\0".join(b[:3]) + b"\1" + b[3]
+
+        def color(u, v):
+            cs, hay = np.zeros(u.shape + (3,)), np.zeros(u.shape, bool)
+            for t in ((0, 1, 2), (1, 2, 3)):
+                (ax, ay), (bx, by), (cx, cy) = pt[list(t)]
+                d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+                a, b = ((by - cy) * (u - cx) + (cx - bx) * (v - cy)) / d, ((cy - ay) * (u - cx) + (ax - cx) * (v - cy)) / d
+                si = (a >= 0) & (b >= 0) & (a + b <= 1)
+                cs[si], hay = (np.stack([a, b, 1 - a - b], -1) @ col[list(t)])[si], hay | si
+            return cs, hay
+    pinta = "/Pattern cs /P scn 3 3 34 34 re f" if patron else f"{j(m)} cm /S sh"
+    d = varios({5: (dic, datos) if tipo > 3 else f"<<{dic}>>", 6: f"<</PatternType 2/Shading 5 0 R/Matrix[{j(m)}]>>", **otros},
+               f"{j(fondo)} rg 0 0 40 40 re f /G gs {pinta}", f"/Shading<</S 5 0 R>>/Pattern<</P 6 0 R>>/ExtGState<</G<</ca {alfa}>>>>")
+
+    def todo(x, y):
+        det = m[0] * m[3] - m[1] * m[2]
+        u = ((x - m[4]) * m[3] - (y - m[5]) * m[2]) / det
+        v = (-(x - m[4]) * m[1] + (y - m[5]) * m[0]) / det
+        cs, hay = color(u, v)
+        if caja:
+            hay = hay & (u >= caja[0]) & (u <= caja[2]) & (v >= caja[1]) & (v <= caja[3])
+        if patron:
+            if hay_fondo:
+                cs, hay = np.where(hay[..., None], cs, np.array(fo)), np.ones(u.shape, bool)
+            hay = hay & (x >= 3) & (x <= 37) & (y >= 3) & (y <= 37)
+        b = np.array(fondo)
+        return np.where(hay[..., None], b + alfa * (cs - b), b)
+    return d, todo, (tipo, "patrón" if patron else "sh", caja, hay_fondo, alfa)
+
+
+def prueba_patrones(sem):
+    """Mosaicos al azar contra la cuenta punto a punto, y sombreados con /BBox, /Background y sin largo."""
+    r = random.Random(sem)
+    casos = mal = 0
+    L, S = 120, 8
+    e = (np.arange(L * S) + 0.5) * 40 / (L * S)
+    x, y = np.meshgrid(e, 40 - e)
+    x, y = (q + (np.random.default_rng(k).random(q.shape) - 0.5) * 40 / (L * S) for k, q in enumerate((x, y)))     # celdas menores que el paso
+
+    def mira(nombre, d, esp, tope):
+        nonlocal casos, mal
+        ruta = os.path.join(TMP, f"p{sem}.pdf")
+        open(ruta, "wb").write(d)
+        esp = esp.reshape(L, S, L, S, 3).mean((1, 3)) * 255
+        for exe in (EXE, UB):
+            rc, sal, img = dibuja(ruta, L, exe, f"p{sem}")
+            casos += 1
+            b = lambda a: a.reshape(L // 4, 4, L // 4, 4, 3).mean((1, 3))      # de cuatro en cuatro píxeles
+            peor = 999 if img is None else np.abs(b(img) - b(esp)).max()
+            if peor > tope:
+                mal += 1
+                print(f"MAL semilla {sem} {nombre} {os.path.basename(exe)}: {peor:.1f}", sal[-120:].strip() if img is None else "")
+                open(os.path.join(AQUI, "salida", f"mal_{sem}_{casos}.pdf"), "wb").write(d)
+    for i in range(40):
+        d, color, que = mosaico_azar(r)
+        mira(f"mosaico {i} {que}", d, color(x, y), 32 if que[3] == "Darken" else 16)
+    for i in range(60):
+        d, color, que = sombreado_azar(r)
+        mira(f"sombreado {i} {que}", d, color(x, y), 40)           # los bordes van por el centro del píxel
+    # un trazo dentro de la celda no descoloca lo que esperaba fuera, y una línea sin grueso se ve aunque la celda sea pequeña
+    for lado in (3, 9):
+        d = varios({5: (f"/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 {lado} {lado}]/XStep {lado}/YStep {lado}/Resources<<>>",
+                        f"0 1 0 RG 0 w 0 1.5 m {lado} 1.5 l S")},
+                   "1 0 0 rg 4 4 7 7 re f 0 0 1 rg 30 2 6 30 re f /Pattern cs /P scn 13 4 12 30 re f", "/Pattern<</P 5 0 R>>")
+        esp = np.ones(x.shape + (3,))
+        esp[(x > 4) & (x < 11) & (y > 4) & (y < 11)] = 1, 0, 0
+        esp[(x > 30) & (x < 36) & (y > 2) & (y < 32)] = 0, 0, 1
+        esp[(x > 13) & (x < 25) & (y > 4) & (y < 34) & (abs(y % lado - 1.5) < 1 / 6)] = 0, 1, 0
+        mira(f"trazo en una celda de {lado}", d, esp, 24)
+    return casos, mal, 0
+
+
 def un_hilo(orden):
     """Ejecuta el lector en un solo núcleo: sin reparto entre hilos, todo va por los caminos generales."""
     if hasattr(os, "sched_setaffinity"):
@@ -1228,7 +1453,7 @@ if __name__ == "__main__":
         for r in ("issue3566", "bug1027533", "endchar", "text_clip_cff_cid", "issue11131_reduced", "issue4668"):
             if os.path.exists(os.path.join(reales, r + ".pdf")):
                 CONFORMES += [sin_comprimir(open(os.path.join(reales, r + ".pdf"), "rb").read())] * 8
-    lotes = range(base, base + (6 if que in ("funciones", "bucles", "roto", "jbig2") else 1))
+    lotes = range(base, base + (6 if que in ("funciones", "bucles", "roto", "jbig2", "patrones") else 1))
     with ThreadPoolExecutor(6) as ex:
         res = list(ex.map(f, lotes))
     n, mal, salt = map(sum, zip(*res))

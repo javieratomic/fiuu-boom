@@ -41,6 +41,7 @@ el RPG de IBM i:
 | `rpg/teselas.rpgle` | Mosaicos de mosaicos: el color de cada píxel se busca bajando por los niveles, con el color medio de las celdas diminutas |
 | `rpg/losas.rpgle` | Mosaicos corrientes: cada tesela se dibuja en un lienzo de su tamaño y se guarda por si otra cae igual en los píxeles |
 | `rpg/guiones.rpgle` | Guiones: patrones largos, los más finos que el muestreo y los de fuera de la página; trazos rectos, juntos y por área exacta |
+| `rpg/celdilla.rpgle` | Mosaicos de celdas de pocos píxeles o de menos de uno: se dibuja ampliado el trozo que se repite y cada píxel es la media de lo que cubre |
 | `rpg/tiras.rpgle` | Curvas trazadas en una sola tira, en lugar de una pieza por tramo |
 | `rpg/grupos.rpgle` | Grupos de transparencia repetidos: cada uno se dibuja una vez por tamaño y se coloca con su matriz, con cuatro muestras por píxel en la página |
 | `rpg/capas.rpgle`, `rpg/reparto.rpgle` | Capas, sombreados y máscaras enteros, por filas entre hilos |
@@ -65,6 +66,7 @@ el RPG de IBM i:
 | `rpg/sinincrustar.rpgle`, `rpg/cmaps.rpgle` | CMaps predefinidos y fuentes que no vienen en el PDF: chinas, japonesas, coreanas, de símbolos y otras del sistema (los datos, generados) |
 | `rpg/nombres.rpgle` | Nombres de glifos (generado) |
 | `rpg/ps.rpgle` | Funciones PostScript (tipo 4) |
+| `rpg/suelto.rpgle` | Lo de esas funciones que cada punto hace a su manera: index y roll de cuenta variable, y punto a punto lo que no cabe en una tanda |
 | `rpg/primo16.rpgle` | Rondas módulo un impar con enteros de 16 bits (Montgomery) |
 | `rpg/pliegue.rpgle` | Rondas módulo un primo plegadas (las lineales no cuestan nada) y binarias de tres en tres |
 | `rpg/bucle.rpgle`, `rpg/orbita.rpgle` | Funciones PostScript con pasos repetidos: bucles, ciclos exactos y mapas cuadráticos |
@@ -82,7 +84,7 @@ intérprete general. No mira nombres, semillas ni ficheros concretos.
 sh compila.sh fiuuboom              # solo el lector, en un Mac con Apple Silicon (o Linux): Python 3 y las herramientas de Xcode
 sh compila.sh                       # y con sus pruebas: Mac con Apple Silicon y las herramientas de Xcode; o Windows con Zig 0.15.2
 git clone https://github.com/devruso-php-caca/pdf-arena
-python pruebas.py forma             # también: estado, funciones, bucles, semillas, recortes, largos, roto y jbig2. Necesita numpy
+python pruebas.py forma             # también: estado, funciones, bucles, semillas, recortes, patrones, largos, roto y jbig2. Necesita numpy
 python pruebas_grandes.py contenido   # también: malla, flate y roto. Las rutas por hilos contra el camino general
 python conforme.py                  # las pruebas de conformidad de la arena
 python gigantes.py                  # imágenes enormes y Flate en paralelo

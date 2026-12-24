@@ -1853,7 +1853,7 @@ dcl-proc meTrazaSub;
   esc = %sqrt(%abs(e(1) * e(4) - e(2) * e(3)));
   r = e(G_GROSOR) / 2;
   if r * esc < 0.00001 and esc > 0;
-    r = 0.5 / esc;
+    r = 0.5 * finoPix / esc;
   endif;
   if not meOrdena(pC : a : b : r);
     return *off;

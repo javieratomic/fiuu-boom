@@ -111,7 +111,7 @@ dcl-proc msRedondel;
   endif;
   medio = g(G_GROSOR) / 2;
   if medio * esc < 0.00001;
-    medio = 0.5 / esc;
+    medio = 0.5 * finoPix / esc;
   endif;
   msNIz = 0;
   msNDe = 0;

@@ -308,7 +308,7 @@ dcl-proc cicloGuion;
   // Los remates alargan cada guion: el cuadrado, medio grosor por punta; el redondo, segun la distancia al eje
   m = g(G_GROSOR) / 2;
   if m * %sqrt(det) < 0.00001 and det > 0;
-    m = 0.5 / %sqrt(det);
+    m = 0.5 * finoPix / %sqrt(det);
   endif;
   if g(G_REMATE) = 1;
     n = %si(nd > GU_CORTO : 8 : 64); // solo con el redondo cambia de una distancia a otra
@@ -467,7 +467,7 @@ dcl-proc franjaGuarda;
   uy = uy / l;
   m = g(G_GROSOR) / 2;
   if m * esc < 0.00001;
-    m = 0.5 / esc;                   // como en aristasTrazo
+    m = 0.5 * finoPix / esc;                   // como en aristasTrazo
   endif;
   if frN > 0 and (frN >= FR_MAX or frCapa <> pCapa);
     franjasVuelca();
