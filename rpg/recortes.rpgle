@@ -31,6 +31,7 @@ dcl-s pReC     pointer;          // recortes: primera arista, cuantas, par-impar
 dcl-s nReC     int(20);
 dcl-s reNBan   int(10);
 dcl-s pReBan   pointer;          // por banda: sus tramos (pointer) y sus cuentas (pointer)
+dcl-s pReOrd   pointer;          // en que orden se hacen las bandas, en int(10), o *null: como van
 dcl-s reMal    ind;
 
 // La tanda que se esta aplicando mientras se lee la siguiente
@@ -247,6 +248,8 @@ dcl-proc reSuelta;
   endif;
   libera(pReBan);
   pReBan = *null;
+  libera(pReOrd);
+  pReOrd = *null;
 end-proc;
 
 // ------------------------------------------------------------------ preparar una tanda
@@ -1120,6 +1123,47 @@ dcl-proc reGuarda;
   endfor;
 end-proc;
 
+// Las bandas con mas aristas primero, como en raReparto. Despues de preparar los grupos.
+dcl-proc reReparto;
+  dcl-s gr pointer dim(1) based(pReGru);
+  dcl-s ca int(20) dim(1) based(pReGru);
+  dcl-s pI pointer;
+  dcl-s ix int(10) dim(1) based(pI);
+  dcl-s o  int(10) dim(1) based(pReOrd);
+  dcl-s pP pointer;
+  dcl-s p  float(8) dim(1) based(pP);
+  dcl-s q  int(20) inz(0);
+  dcl-s r  int(20) inz(0);
+  dcl-s n  int(20);
+  dcl-s b  int(20);
+  if pReOrd = *null;
+    pReOrd = reserva(reNBan * 4);
+  endif;
+  pP = reservaCeros(reNBan : 8);
+  if pReOrd = *null or pP = *null or reMal;
+    libera(pReOrd);
+    libera(pP);
+    pReOrd = *null;
+    return;
+  endif;
+  dow r < nReW;
+    pI = gr(q * 8 + 1);
+    n = ca(q * 8 + 5);
+    if n > 0 and %bitand(q : 3) = 0;                 // con uno de cada cuatro grupos basta
+      for b = 0 to reNBan - 1;
+        p(b + 1) = p(b + 1) - (ix((b + 1) * n + 1) - ix(b * n + 1));
+      endfor;
+    endif;
+    r += n;
+    q += 1;
+  enddo;
+  for b = 1 to reNBan;
+    o(b) = %int(b) - 1;
+  endfor;
+  raOrdena(pP : pReOrd : reNBan : *off);
+  libera(pP);
+end-proc;
+
 // Un hilo: bandas enteras, cada una con todos los recortes de la tanda en su orden
 dcl-proc reBanda;
   dcl-pi *n pointer;
@@ -1128,6 +1172,7 @@ dcl-proc reBanda;
   dcl-s ba pointer dim(1) based(pReBan);
   dcl-s gr pointer dim(1) based(pReGru);
   dcl-s ca int(20) dim(1) based(pReGru);
+  dcl-s ord int(10) dim(1) based(pReOrd);
   dcl-s rFin int(20);              // recortes hasta el final de este grupo
   dcl-s c  float(8) dim(1) based(pReRec);
   dcl-s pV pointer;                // tramos vivos: por linea, RB_CAP parejas
@@ -1205,6 +1250,9 @@ dcl-proc reBanda;
     b = %int(otraTarea());
     if b < 0;
       leave;
+    endif;
+    if pReOrd <> *null;
+      b = ord(b + 1);
     endif;
     pV = ba(b * 2 + 1);
     pN = ba(b * 2 + 2);
@@ -1438,6 +1486,7 @@ dcl-proc reCapataz;
     rePrepara(*null);
   endif;
   if not reMal;
+    reReparto();
     reparte(%paddr(reBanda) : reNBan);
     if reSig < reTope and not reMal;
       reBanda(*null);

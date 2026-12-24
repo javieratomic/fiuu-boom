@@ -34,6 +34,7 @@ dcl-s pRaCob   pointer;          // cobertura de cada fila de la tanda, y su tra
 dcl-s pRaLim   pointer;
 dcl-s raMal    ind;
 dcl-s pRaBan   pointer;          // primera y ultima banda de cada arista, en int(5)
+dcl-s pRaOrd   pointer;          // en que orden se hacen las bandas, en int(10), o *null: como van
 
 // ------------------------------------------------------------------ reparto entre hilos
 dcl-s reCierre int(20) dim(16);
@@ -1136,6 +1137,39 @@ dcl-proc raSuelta;
   endfor;
 end-proc;
 
+// Las bandas de mas trabajo primero: si la ultima que se reparte es grande y le toca a un nucleo lento, los demas la
+// esperan. El trabajo se calcula con una de cada ocho aristas. En el dibujo no cambia nada.
+dcl-proc raReparto;
+  dcl-pi *n;
+    nB int(10) value;
+  end-pi;
+  dcl-s ban int(5) dim(1) based(pRaBan);
+  dcl-s o   int(10) dim(1) based(pRaOrd);
+  dcl-s pP  pointer;
+  dcl-s p   float(8) dim(1) based(pP);
+  dcl-s i   int(20);
+  libera(pRaOrd);
+  pRaOrd = reserva(nB * 4 + 4);
+  pP = reservaCeros(nB + 3 : 8);
+  if pRaOrd = *null or pP = *null;
+    libera(pRaOrd);
+    libera(pP);
+    pRaOrd = *null;
+    return;
+  endif;
+  for i = 0 to nAri - 1 by 8;
+    p(ban(i * 2 + 1) + 1) = p(ban(i * 2 + 1) + 1) - 1;       // en negativo, para que queden de mayor a menor
+    p(ban(i * 2 + 2) + 2) = p(ban(i * 2 + 2) + 2) + 1;
+  endfor;
+  o(1) = 0;
+  for i = 2 to nB;
+    p(i) = p(i) + p(i - 1);
+    o(i) = %int(i) - 1;
+  endfor;
+  raOrdena(pP : pRaOrd : nB : *off);
+  libera(pP);
+end-proc;
+
 // Un hilo: bandas de FILASB filas de la tanda, hasta que no quedan
 dcl-proc raHilo;
   dcl-pi *n pointer;
@@ -1159,6 +1193,7 @@ dcl-proc raHilo;
   dcl-s xa   int(10);
   dcl-s xb   int(10);
   dcl-s ban  int(5) dim(1) based(pRaBan);
+  dcl-s ord  int(10) dim(1) based(pRaOrd);
   dcl-s bi   int(5);
   dcl-s pSal pointer;
   pT = *null;
@@ -1174,6 +1209,9 @@ dcl-proc raHilo;
     b = otraTarea();
     if b < 0;
       leave;
+    endif;
+    if pRaOrd <> *null;
+      b = ord(b + 1);
     endif;
     y0 = raY0 + %int(b) * FILASB;
     y1 = %min(y0 + FILASB : raY1);
@@ -1350,6 +1388,7 @@ dcl-proc rasteriza;
     if (fiMas + fiMenos) * 8 > nAri and %min(fiMas : fiMenos) * 64 <= %max(fiMas : fiMenos);   // si no, no saldria
       fiSigno = %si(fiMas >= fiMenos : 1 : -1);
     endif;
+    raReparto(%div(raY1 - raY0 + FILASB - 1 : FILASB));
     reparte(%paddr(raHilo) : %div(raY1 - raY0 + FILASB - 1 : FILASB));
     if reSig < reTope and not raMal;
       raHilo(*null);
@@ -1381,6 +1420,8 @@ dcl-proc rasteriza;
   libera(pRaLim);
   libera(pRaBan);
   libera(pFiPar);
+  libera(pRaOrd);
+  pRaOrd = *null;
   pRaCob = *null;
   pRaLim = *null;
 end-proc;
