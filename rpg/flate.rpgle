@@ -36,6 +36,7 @@ dcl-s fzUno  uns(20) inz(1);
 dcl-s fzLong uns(10) dim(29);  // longitud * 16 + bits extra
 dcl-s fzDist uns(10) dim(30);  // distancia * 256 + bits extra * 16
 dcl-s fzOrden int(10) dim(19);
+dcl-s fzHueco uns(5) dim(4096); // lo que ocupan cuatro codigos de longitudes de 3 bits, en 128 partes
 dcl-s fzMasca uns(20) dim(7);  // para copiar de menos de ocho mas atras: que bytes se repiten,
 dcl-s fzVeces uns(20) dim(7);  // por cuanto se multiplican para llenar los ocho,
 dcl-s fzPaso  int(20) dim(7);  // y cuanto se avanza cada vez
@@ -67,6 +68,15 @@ dcl-proc fzPrepara;
       fzVeces(i) += %shl(fzUno : 8 * x);
     endfor;
     fzPaso(i) = i * %div(8 : i);
+  endfor;
+  for i = 0 to 4095;
+    x = 0;
+    for b = 0 to 9 by 3;
+      if %bitand(%shr(i : b) : 7) > 0;
+        x += %shr(128 : %bitand(%shr(i : b) : 7));
+      endif;
+    endfor;
+    fzHueco(i + 1) = x;
   endfor;
   fzOrden(2) = 17;
   fzOrden(3) = 18;
@@ -182,6 +192,7 @@ end-proc;
 // Tablas del bloque, a partir de los codigos ya ordenados. Una entrada de la de literales:
 //   0-5 bits que gasta; 6-9 los de los codigos; 10-13 bits extra de la distancia;
 //   14-15 tipo (0 lento, 1 literal, 2 longitud y distancia, 3 longitud); 16-31 distancia; 32... longitud o literal
+// Al pasar a codigos de un bit mas, la tabla que ya hay se repite, y solo se ponen los nuevos.
 dcl-proc fzTablas;
   dcl-pi *n;
     pE pointer value;
@@ -214,23 +225,19 @@ dcl-proc fzTablas;
   corto = est(FZ_N) - est(FZ_POS) < FZ_CORTO;
   pT = pE + FZ_TABL;
   pD = pE + FZ_TABD;
-  for i = 1 to FZ_NT;
-    tab(i) = 0;
-    tabD(i) = 0;
-  endfor;
+  tab(1) = 0;
+  tabD(1) = 0;
   pC = pE + FZ_CD;
   cod = 0;
   k = 17;
   for l = 1 to FZ_LT;
-    paso = %shl(1 : l);
+    paso = %shl(1 : l - 1);
+    copia(pD + paso * 4 : pD : paso * 4);
     for i = 1 to c(l + 1);
       s = c(k);
       k += 1;
       if s < 30;
-        d = fzDist(s + 1) + l;
-        for j = fzInvierte(cod : l) + 1 to FZ_NT by paso;
-          tabD(j) = d;
-        endfor;
+        tabD(fzInvierte(cod : l) + 1) = fzDist(s + 1) + l;
       endif;
       cod += 1;
     endfor;
@@ -240,19 +247,27 @@ dcl-proc fzTablas;
   cod = 0;
   k = 17;
   for l = 1 to FZ_LT;
+    paso = %shl(1 : l - 1);
+    copia(pT + paso * 8 : pT : paso * 8);
+    for i = 1 to c(l + 1);
+      e = c(k);
+      k += 1;
+      // el fin de bloque es lento, y en los de longitud da igual lo que se ponga: se cambia luego
+      tab(fzInvierte(cod : l) + 1) = %si(e < 256 : %shl(e : 32) + 16384 + l : 0);
+      cod += 1;
+    endfor;
+    cod *= 2;
+  endfor;
+  cod = 0;
+  k = 17;
+  for l = 1 to FZ_LT;
     paso = %shl(1 : l);
     for i = 1 to c(l + 1);
       s = c(k);
       k += 1;
-      rev = fzInvierte(cod : l);
       cod += 1;
-      if s < 256;
-        e = s;
-        e = %shl(e : 32) + 16384 + l;
-        for j = rev + 1 to FZ_NT by paso;
-          tab(j) = e;
-        endfor;
-      elseif s > 256 and s < 286;
+      if s > 256 and s < 286;
+        rev = fzInvierte(cod - 1 : l);
         x = %bitand(fzLong(s - 256) : 15);
         m = l + x;
         if m <= FZ_LT;
@@ -532,13 +547,23 @@ dcl-proc fzNuevo;
     bit     int(20) value;
   end-pi;
   dcl-s pE pointer;
+  pE = reserva(FZ_BYTES);
+  if pE <> *null;
+    fzEstrena(pE : entrada : n : bit);
+  endif;
+  return pE;
+end-proc;
+
+dcl-proc fzEstrena;          // lo mismo, en memoria que ya se tiene
+  dcl-pi *n;
+    pE      pointer value;
+    entrada pointer value;
+    n       int(20) value;
+    bit     int(20) value;
+  end-pi;
   dcl-s e  int(20) dim(64) based(pE);
   dcl-s ep pointer dim(64) based(pE);
   dcl-s i  int(10);
-  pE = reserva(FZ_BYTES);
-  if pE = *null;
-    return *null;
-  endif;
   for i = 1 to 64;
     e(i) = 0;
   endfor;
@@ -546,7 +571,6 @@ dcl-proc fzNuevo;
   e(FZ_N) = n;
   e(FZ_POS) = %shr(bit + 7 : 3);
   e(FZ_NB) = e(FZ_POS) * 8 - bit;            // la cabecera vuelve a cargar los bits
-  return pE;
 end-proc;
 
 // Es buena la cabecera zlib?
@@ -568,6 +592,8 @@ dcl-proc fzMaximo;           // cuanto se deja crecer la salida de n bytes
   end-pi;
   return %max(MAXSALIDA : %min(n * 32 : 2 * MAXSALIDA));
 end-proc;
+
+dcl-s inEspera int(20);       // bytes que se esperan del siguiente descomprime(), o 0
 
 // Descomprime n bytes. Devuelve la salida (hay que liberarla) y su tamano, o *null.
 dcl-proc descomprime;
@@ -593,7 +619,7 @@ dcl-proc descomprime;
   endif;
   tope = fzMaximo(n);
   pE = fzNuevo(entrada : n : 16);
-  cap = %max(65536 : %min(n * 8 : 268435456));
+  cap = %max(%max(65536 : %min(n * 8 : 268435456)) : %min(inEspera : 1073741824) + 2 * FZ_MARGEN);
   p = reserva(cap);
   if pE = *null or p = *null;
     libera(pE);

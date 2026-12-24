@@ -6,11 +6,16 @@ permissions:
   contents: read
 env:
   ARENA: ${{ github.workspace }}/pdf-arena
-  ARENA_COMMIT: 2652262a6cd9d063755f10cac490fb940df8d509
+  ARENA_COMMIT: ea568c0600a5634fc8cbf7a5d0b8e4fe3c00c537
 jobs:
+  # Como lo hara la arena: clonar y "sh compila.sh RUTA" en un Mac. Basta con que un Mac tenga hueco.
   pruebas:
-    runs-on: macos-15
-    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-15, macos-26, macos-latest]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -18,22 +23,34 @@ jobs:
       - run: pip install numpy
       - name: Clonar la arena
         run: git clone -q https://github.com/devruso-php-caca/pdf-arena "$ARENA" && git -C "$ARENA" checkout -q "$ARENA_COMMIT"
+      - name: La receta de la arena, desde cero
+        run: |
+          git clone -q . "$RUNNER_TEMP/fuente"
+          PYTHON=python3 sh "$RUNNER_TEMP/fuente/compila.sh" "$RUNNER_TEMP/fiuuboom"
+          python3 "$ARENA/generar.py" babel --semilla 5 --out "$RUNNER_TEMP" > /dev/null
+          "$RUNNER_TEMP/fiuuboom" "$RUNNER_TEMP/singularidad_babel.pdf" 1008 "$RUNNER_TEMP/b" 1 2
+          ls -la "$RUNNER_TEMP"/b_p*.ppm
       - run: sh compila.sh
       - run: python pruebas.py forma
+      - run: python gigantes.py
+      - run: python conforme.py
+      - run: python paginas.py
+      - run: python hostiles.py corpus
       - run: python pruebas.py funciones
       - run: python pruebas.py semillas
       - run: python pruebas.py roto
       - run: python pruebas.py bucles
       - run: python pruebas.py recortes
+      - run: python pruebas.py largos
+      - run: python pruebas.py jbig2
       - run: python arbol.py
-      - run: python gigantes.py
       - run: python pruebas_grandes.py contenido
       - run: python pruebas_grandes.py malla
       - run: python pruebas_grandes.py flate
-      - run: python conforme.py
+      - run: python pruebas_grandes.py roto
   pruebas-linux-arm:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -55,6 +72,9 @@ jobs:
       - run: python pruebas_grandes.py malla
       - run: python pruebas_grandes.py flate
       - run: python conforme.py
+      - run: python paginas.py
+      - run: python hostiles.py corpus
+      - run: python pruebas.py jbig2
   medir-linux-arm:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 50

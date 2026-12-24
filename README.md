@@ -26,10 +26,10 @@ el RPG de IBM i:
 | `rpg/fiuuboom.rpgle` | El adaptador: `fiuuboom FICHERO.pdf LADO_PX PREFIJO PAGINA...` |
 | `rpg/pdf.rpgle` | Objetos, tabla de referencias (y su reconstrucción si está rota), árbol de páginas, streams |
 | `rpg/flate.rpgle`, `rpg/flatebucle.rpgle` | Descompresor Flate, con lecturas y escrituras acotadas |
-| `rpg/flatepar.rpgle` | Flate en paralelo: comienzos de bloque en medio de un stream y ventanas que aún no se saben |
+| `rpg/flatepar.rpgle` | Flate en paralelo: comienzos de bloque en medio de un stream y ventanas que aún no se saben; lo que va saliendo se puede ir usando |
 | `rpg/xref.rpgle` | Tablas de referencias comprimidas, que se miran sin volcarlas, y object streams |
 | `rpg/arbol.rpgle` | Búsqueda de una página en el árbol; los muy hondos, entre todos los hilos |
-| `rpg/infla.rpgle`, `rpg/inflahilos.rpgle` | Flate deprisa: de corrido, y un stream grande entre varios hilos |
+| `rpg/infla.rpgle`, `rpg/inflahilos.rpgle` | Flate con la memoria de quien llama, reparto entre hilos y streams grandes sin copiarlos |
 | `rpg/flate.rpgle` | Descompresor Flate, con lecturas y escrituras acotadas |
 | `rpg/filtros.rpgle` | LZW, ASCII85, ASCIIHex, RunLength, predictores, object streams y tablas de referencias comprimidas |
 | `rpg/codecs.rpgle`, `rpg/tablas.rpgle` | JPEG (secuencial y progresivo) y CCITT (grupos 3 y 4) |

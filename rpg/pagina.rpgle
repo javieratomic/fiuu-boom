@@ -1119,6 +1119,79 @@ dcl-proc enLinea;
   endif;
 end-proc;
 
+// El contenido se puede ir leyendo mientras se descomprime (flatepar.rpgle), si lo ultimo de /Contents es un stream Flate
+// grande. Mientras tanto contenido() no se acerca a menos de TUB_MARGEN del final de lo que hay, y si algo no cabe en eso,
+// o si hace falta mirar mas alla, espera a que este todo.
+dcl-c TUB_MARGEN 65536;
+dcl-c TUB_SIN    4611686018427387904;
+dcl-s tubDic  int(20);        // ese stream
+dcl-s tubIni  pointer;        // lo que va delante de el, y cuanto es
+dcl-s tubNIni int(20);
+dcl-s tubBuf  pointer;        // el contenido entero, cuando ya esta
+dcl-s tubTam  int(20);
+
+// *off si no es el caso. delante: lo que ya se ha unido, que se queda aqui
+dcl-proc tuboEmpieza;
+  dcl-pi *n ind;
+    dic     int(20) value;
+    delante pointer value;
+    n       int(20) value;
+  end-pi;
+  dcl-s ini int(20);
+  dcl-s tam int(20);
+  dcl-s d   int(20);
+  ini = sitioStream(dic : tam);
+  if ini < 0 or not mapeado or n > tam;
+    return *off;
+  endif;
+  if not soloFlate(dic : tam : d);
+    return *off;
+  endif;
+  if numero(dato(d : '/Predictor') : 1) > 1;
+    return *off;
+  endif;
+  if not fpEmpieza(pPdf + ini : tam : n);
+    return *off;
+  endif;
+  copia(fpTodo : delante : n);
+  tubDic = dic;
+  tubIni = delante;
+  tubNIni = n;
+  tubBuf = *null;
+  return *on;
+end-proc;
+
+// Espera a que este todo el contenido y dice donde esta. Si no sale entre hilos, en serie: el principio sera el mismo
+dcl-proc tuboAcaba;
+  dcl-pi *n;
+    pBuf pointer;
+    tam  int(20);
+  end-pi;
+  dcl-s p pointer;
+  dcl-s n int(20);
+  dcl-s b uns(3) dim(1) based(pBuf);
+  pBuf = fpTermina(n);
+  if pBuf = *null;
+    p = leeStream(tubDic : n);
+    if p <> *null;
+      pBuf = reserva(tubNIni + n + 1);
+    endif;
+    if pBuf = *null;
+      falla('no hay memoria para el contenido');
+      libera(p);
+      tam = 0;
+      return;
+    endif;
+    copia(pBuf : tubIni : tubNIni);
+    copia(pBuf + tubNIni : p : n);
+    libera(p);
+  endif;
+  tam = tubNIni + n + 1;
+  b(tam) = 10;
+  tubBuf = pBuf;
+  tubTam = tam;
+end-proc;
+
 dcl-c MAXNUM 40;
 
 dcl-proc contenido;
@@ -1155,17 +1228,37 @@ dcl-proc contenido;
   dcl-s largo  int(20) inz(CA_MIN);
   dcl-s hoja   ind;                // de una en una, a texturas (grupos.rpgle)
   dcl-s pinta  int(10) inz(0);
+  dcl-s lim    int(20) inz(TUB_SIN);  // hasta donde se puede leer sin mirar si ya se ha descomprimido
+  dcl-s antes  int(20);
   hoja = hoToca;
   hoToca = *off;
   suelo = nivel;
   ocIni = oculto;
   nCam = 0;
   taSigue = 0;
-  if prof = 0;
+  if prof = 0 and fpVivo and pBuf = fpTodo;
+    lim = -1;
+  elseif prof = 0;
     meAdelanta(pBuf : tam);
   endif;
   dow pError = *null;
+    if pos > lim;
+      tam = fpHueco + fpEspera(pos - fpHueco + 2 * TUB_MARGEN);
+      lim = tam - TUB_MARGEN;
+      if pos > lim;                  // no va a salir mas
+        tuboAcaba(pBuf : tam);
+        lim = TUB_SIN;
+        iter;
+      endif;
+    endif;
+    antes = pos;
     t = pieza(pBuf : tam : pos);
+    if pos >= tam and lim < TUB_SIN;  // algo larguisimo, que sigue en lo que aun no ha salido
+      tuboAcaba(pBuf : tam);
+      lim = TUB_SIN;
+      pos = antes;
+      iter;
+    endif;
     if t = T_FIN;
       leave;
     elseif t = T_NUMERO;
@@ -1377,6 +1470,10 @@ dcl-proc contenido;
         pintaImagen(v : recursos);
       endif;
     elseif cl = c_BmayImay;
+      if lim < TUB_SIN;
+        tuboAcaba(pBuf : tam);
+        lim = TUB_SIN;
+      endif;
       enLinea(pBuf : tam : pos : recursos);
 
     // --- marcas y compatibilidad
@@ -1466,6 +1563,14 @@ dcl-proc contenido;
     caFin = 0;
     caIni = 0;
     lista = -1;
+    if lim < TUB_SIN;                 // lo que sigue mira hacia delante sin limite: solo con todo el contenido
+      if pos >= vez and nCam = 0 and corte = 0 and not enTex and reEstado = 0 and not apuntando and (hoja or not menudoVale(suelo));
+        vez = pos + 65536;
+      elseif pos >= vez or (nCam >= largo and not apuntando) or reEstado = 2;
+        tuboAcaba(pBuf : tam);
+        lim = TUB_SIN;
+      endif;
+    endif;
     if pos >= vez and nCam = 0 and corte = 0 and not enTex and reEstado = 0 and not apuntando and not hoja;
       vez = menudo(pBuf : tam : pos : recursos : suelo);
     endif;
@@ -1622,6 +1727,9 @@ dcl-proc leeContenido;
   endif;
   q = pos;
   if pieza(pPdf : nPdf : q) = T_ABRED;
+    if tuboEmpieza(pos : todo : 0);
+      return fpTodo;
+    endif;
     libera(todo);
     return leeStream(pos : tam);
   endif;
@@ -1649,6 +1757,12 @@ dcl-proc leeContenido;
     if daPixeles(v);
       dePega = *on;
       iter;
+    endif;
+    ini = q;
+    if pieza(pPdf : nPdf : ini) = T_CIERRAL;
+      if tuboEmpieza(v : todo : tam);
+        return fpTodo;
+      endif;
     endif;
     ini = sitioStream(v : n);          // si es enorme, se descomprime con sitio delante para los anteriores
     parte = *null;
@@ -1848,11 +1962,21 @@ dcl-proc dibuja;
   endif;
   datos = leeContenido(dato(pgPos : '/Contents') : x);
   if datos <> *null;
+    tubDic = %si(fpVivo : tubDic : -1);
     if apila();                  // lo que deje cambiado el contenido no va con las anotaciones
       contenido(datos : x : pgRecursos : 0);
       desapila();
     endif;
-    liberaLuego(datos : x);
+    if tubDic < 0;
+      liberaLuego(datos : x);
+    else;
+      if fpVivo;                     // se ha dejado a medias, por un error
+        tubBuf = fpTermina(tubTam);
+      endif;
+      liberaLuego(tubBuf : tubTam);
+      libera(tubIni);
+      tubDic = -1;
+    endif;
   endif;
   if pError = *null;
     anotaciones(dato(pgPos : '/Annots'));

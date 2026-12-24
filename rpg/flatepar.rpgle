@@ -46,41 +46,53 @@ dcl-proc fzBusca;
     desde int(20) value;
     hasta int(20) value;
   end-pi;
-  dcl-s e   int(20) dim(64) based(pE);
-  dcl-s ep  pointer dim(64) based(pE);
-  dcl-s pI  pointer;
-  dcl-s bit int(20);
-  dcl-s v   uns(20);
-  dcl-s w   uns(20);
-  dcl-s i   int(10);
-  dcl-s l   int(10);
-  dcl-s suma int(10);
+  dcl-s e    int(20) dim(64) based(pE);
+  dcl-s ep   pointer dim(64) based(pE);
+  dcl-s pI   pointer;
+  dcl-s bit  int(20);
+  dcl-s q    int(20);
+  dcl-s v    uns(20);
+  dcl-s w    uns(20);
+  dcl-s c    uns(20);
+  dcl-s x    uns(20);
   pI = ep(FZ_ENT);
   hasta = %min(hasta : (e(FZ_N) - 32) * 8);
-  for bit = desde to hasta - 1;
-    v = %shr(fzLee8(pI + %shr(bit : 3)) : %bitand(bit : 7));
-    if %bitand(v : 7) <> 4 or %bitand(v : 240) = 240 or %bitand(v : 7680) = 7680;
-      iter;                  // ni es dinamico, o tiene 287 codigos o mas, o 31 distancias o mas
+  for q = %bitand(desde : -8) to hasta - 1 by 48;
+    // De 48 en 48: en c, un 1 en cada bit donde pone 0, 0, 1 (no es el ultimo, y dinamico), y detras no hay 287 codigos
+    // o mas ni 31 distancias o mas
+    v = fzLee8(pI + %shr(q : 3));
+    x = %bitand(v : %shr(v : 1));
+    x = %bitand(x : %shr(x : 2));            // cuatro unos seguidos desde cada bit
+    c = %bitand(%shr(v : 2) : %bitnot(%bitor(%bitor(v : %shr(v : 1)) : %bitor(%shr(x : 4) : %shr(x : 9)))));
+    c = %bitand(c : %shl(fzUno : 48) - 1);
+    if q < desde;
+      c = %bitand(c : %bitnot(%shl(fzUno : desde - q) - 1));
     endif;
-    // hasta 19 longitudes de 3 bits que tienen que dar un codigo completo
-    w = %shr(fzLee8(pI + %shr(bit + 17 : 3)) : %bitand(bit + 17 : 7));
-    suma = 0;
-    for i = 1 to %int(%bitand(%shr(v : 13) : 15)) + 4;
-      l = %bitand(w : 7);
-      w = %shr(w : 3);
-      if l > 0;
-        suma += %shr(128 : l);
+    dow c <> 0;
+      bit = q + %ceros(c);
+      c = %bitand(c : c - 1);
+      if bit >= hasta;
+        return -1;
       endif;
-    endfor;
-    if suma <> 128;
-      iter;
-    endif;
-    fzPonBit(pE : bit);
-    e(FZ_EST) = 5;
-    fzCabecera(pE);
-    if e(FZ_EST) = 1;
-      return bit;
-    endif;
+      // hasta 19 longitudes de 3 bits que tienen que dar un codigo completo: de cuatro en cuatro, por tabla
+      v = %shr(fzLee8(pI + %shr(bit + 13 : 3)) : %bitand(bit + 13 : 7));
+      w = %bitand(%shr(v : 4) : %shl(fzUno : 3 * %bitand(v : 15) + 12) - 1);
+      if %bitand(v : 15) > 12;               // no han cabido todos los bits en la lectura
+        w = %shr(fzLee8(pI + %shr(bit + 17 : 3)) : %bitand(bit + 17 : 7));
+        w = %bitand(w : %shl(fzUno : 3 * %bitand(v : 15) + 12) - 1);
+      endif;
+      if fzHueco(%bitand(w : 4095) + 1) + fzHueco(%bitand(%shr(w : 12) : 4095) + 1)
+         + fzHueco(%bitand(%shr(w : 24) : 4095) + 1) + fzHueco(%bitand(%shr(w : 36) : 4095) + 1)
+         + fzHueco(%shr(w : 48) + 1) <> 128;
+        iter;
+      endif;
+      fzPonBit(pE : bit);
+      e(FZ_EST) = 5;
+      fzCabecera(pE);
+      if e(FZ_EST) = 1;
+        return bit;
+      endif;
+    enddo;
   endfor;
   return -1;
 end-proc;
@@ -107,6 +119,10 @@ end-proc;
 // anterior, cualquier hilo pone en la salida sus ultimos 32 KB, que es todo lo que necesita el siguiente para avanzar
 // el; lo demas, cambiando las marcas por sus bytes, se pasa luego sin prisa. Si el bit no coincide, o al trozo que toca le
 // ha llegado ya el frente, se descomprime en bytes directamente en la salida, sin copias.
+//
+// Adivinar un trozo y luego pasarlo cuesta el doble que hacerlo cuando le toca, asi que solo compensa si no hay nada mejor.
+// Mientras se descomprime se puede ir usando lo que ya esta (fpAsoma, fpEspera): quien lo usa hace de hilo mientras
+// espera, y las pinturas en masa (masa.rpgle) las hacen estos mismos hilos, con preferencia sobre adivinar mas.
 dcl-c FP_MIN    1048576;     // desde cuantos bytes compensa lanzar los hilos
 dcl-c FP_TROZO  131072;       // bytes de entrada por trozo: que lo que sale, con marcas, quepa en la cache
 dcl-c FP_MAXSIM 33554432;    // simbolos que caben sin saber lo de antes: lo que crece mas se hace directamente
@@ -120,6 +136,17 @@ dcl-s fpFrente int(20);      // el primero que no esta en su sitio
 dcl-s fpAvanza ind;          // un hilo se ocupa del frente
 dcl-s fpFin   ind;           // el frente ha llegado al final del stream
 dcl-s fpMal   ind;
+dcl-s fpVivo  ind;           // hay uno a medias
+dcl-s fpSeguido int(20);     // primer trozo que no esta entero en la salida,
+dcl-s fpHay   int(20);       // y bytes de salida que hay hasta el
+dcl-s fpCambio int(20);      // cuenta lo que pasa, para no dormirse con algo que hacer
+dcl-s fpMasa  ind;           // hay pinturas en masa sobre esta salida, y cuantas veces ha habido
+dcl-s fpMasas int(20);
+dcl-s fpTodo  pointer;       // la salida, con su hueco delante
+dcl-s fpHueco int(20);
+dcl-s fpIds   int(20) dim(FP_HILOS);
+dcl-s fpNum1  int(20) dim(FP_HILOS);  // el numero de cada hilo
+dcl-s fpLanzados int(10);
 dcl-s fpBit   int(20);       // donde acaba el ultimo trozo colocado
 dcl-s fpSuma  int(20);       // salida hasta el frente
 dcl-s fpSal   pointer;
@@ -136,6 +163,9 @@ dcl-c FP_LISTO  1;           // descomprimido, a falta de saber lo de antes
 dcl-c FP_NOSALE 2;           // hay que hacerlo directamente
 dcl-c FP_PUESTO 3;           // se sabe donde va: falta pasarlo
 dcl-c FP_HECHO  4;
+dcl-c FP_PASANDO 5;
+dcl-c FP_COGIDO 6;           // alguien lo esta adivinando
+dcl-c FP_LEJOS  3;           // con otra cosa que hacer, se adivina a estos trozos del frente, para que no lo alcance
 dcl-s pFpT    pointer;
 
 // Sitios de trabajo: salida de 16 bits, con las marcas delante, y de 8
@@ -154,28 +184,28 @@ dcl-proc fpResuelve;
     n  int(20) value;
     pT pointer value;
   end-pi;
-  dcl-s s uns(5) dim(64) based(pS);
-  dcl-s d uns(3) dim(64) based(pD);
+  dcl-s s uns(5) dim(128) based(pS);
+  dcl-s d uns(3) dim(128) based(pD);
   dcl-s t uns(3) dim(1) based(pT);
   dcl-s i int(20);
   dcl-s o uns(5);
-  dow n >= 64;
+  dow n >= 128;                              // con menos, clang despliega estos bucles sin vectores
     o = 0;
-    for i = 1 to 64;
+    for i = 1 to 128;
       o = %bitor(o : s(i));
     endfor;
     if o < FZ_MARCA;                          // lo normal, pasados los primeros bloques
-      for i = 1 to 64;
+      for i = 1 to 128;
         d(i) = s(i);
       endfor;
     else;
-      for i = 1 to 64;
+      for i = 1 to 128;
         d(i) = t(s(i) + 1);
       endfor;
     endif;
-    pS += 128;
-    pD += 64;
-    n -= 64;
+    pS += 256;
+    pD += 128;
+    n -= 128;
   enddo;
   for i = 1 to n;
     d(i) = t(s(i) + 1);
@@ -353,6 +383,7 @@ dcl-proc fpColoca;
     return FP_PUESTO;
   endif;
   // directamente en su sitio
+  t(7) = fpSuma;
   ep8(FZ_SAL) = fpSal;
   e8(FZ_TAM) = fpSuma;
   e8(FZ_TOPE) = fpCap - FZ_MARGEN;
@@ -392,9 +423,25 @@ dcl-proc fpPasa;
   endif;
 end-proc;
 
-dcl-proc fpHilo;
-  dcl-pi *n pointer;
-    arg pointer value;
+// Avisa de que ha cambiado algo. Con fpCierre echado.
+dcl-proc fpAvisa;
+  fpCambio += 1;
+  hiloAvisaTodos(%addr(fpAviso));
+end-proc;
+
+// Ya no va a salir nada mas? Con fpCierre echado.
+dcl-proc fpAcabado;
+  dcl-pi *n ind;
+  end-pi;
+  return (fpFin or fpMal) and not fpAvanza and fpSeguido >= fpFrente;
+end-proc;
+
+// Lo que hace un hilo, el numero h: con hasta = 0, trabajar mientras quede algo; con mas, hasta que haya esos bytes de
+// salida; y con -1, hasta que se acaben las pinturas en masa.
+dcl-proc fpTrabaja;
+  dcl-pi *n;
+    h     int(10) value;
+    hasta int(20) value;
   end-pi;
   dcl-s pE16 pointer;
   dcl-s pE8  pointer;
@@ -404,8 +451,12 @@ dcl-proc fpHilo;
   dcl-s t    int(20) dim(FP_CAMPOS) based(pT);
   dcl-s k    int(20);
   dcl-s est  int(20);
+  dcl-s antes int(20);
+  dcl-s cual int(20);
   dcl-s z    int(10);
+  dcl-s r    int(10);
   dcl-s bien ind;
+  dcl-s adivina ind;
   pTab = reserva(65536);
   pE16 = fzNuevo(fpEnt : fpN : 16);
   pE8 = fzNuevo(fpEnt : fpN : 16);
@@ -418,28 +469,32 @@ dcl-proc fpHilo;
   cierreEcha(%addr(fpCierre));
   if not bien;
     fpMal = *on;
+    fpAvisa();
   endif;
-  dow not fpMal;
+  dow bien;
+    if hasta < 0 and not fpMasa or hasta > 0 and fpHay >= hasta or hasta >= 0 and not fpMasa and fpAcabado();
+      leave;
+    endif;
+    antes = fpCambio;
     // 1: que avance el frente
-    if not fpAvanza and not fpFin;
+    if not fpAvanza and not fpFin and not fpMal;
       k = fpFrente;
       if k > fpNum;
         fpMal = *on;                         // se acaba la entrada y el stream no
-        leave;
+        fpAvisa();
+        iter;
       endif;
       pT = pFpT + (k - 1) * FP_CAMPOS * 8;
-      if t(1) <> FP_NADA or k = fpToca;
+      if t(1) <> FP_COGIDO;
         fpAvanza = *on;
-        if k = fpToca;
-          fpToca += 1;
-        endif;
         cierreQuita(%addr(fpCierre));
         est = fpColoca(k : pE8 : pTab);
         cierreEcha(%addr(fpCierre));
         fpAvanza = *off;
         if est = FP_NOSALE;
           fpMal = *on;
-          leave;
+          fpAvisa();
+          iter;
         endif;
         fpBit = t(3);
         fpSuma += t(5) + t(6);
@@ -449,11 +504,26 @@ dcl-proc fpHilo;
           fpUsa(t(8)) = *off;
         endif;
         fpFrente = k + 1;
-        hiloAvisaTodos(%addr(fpAviso));
+        fpAvanzaHay();
+        fpAvisa();
         iter;
       endif;
     endif;
-    // 2: pasar lo que ya tiene sitio
+    // 2: usar lo que ya hay
+    if fpMasa;
+      cual = fpMasas;
+      cierreQuita(%addr(fpCierre));
+      r = msHaz(h : *off);
+      cierreEcha(%addr(fpCierre));
+      if r <> 0;
+        if r < 0 and cual = fpMasas;
+          fpMasa = *off;
+        endif;
+        fpAvisa();
+        iter;
+      endif;
+    endif;
+    // 3: pasar lo que ya tiene sitio
     k = fpPend;
     dow k < fpFrente;
       pT = pFpT + (k - 1) * FP_CAMPOS * 8;
@@ -464,65 +534,90 @@ dcl-proc fpHilo;
     enddo;
     fpPend = k;
     if k < fpFrente;
-      t(1) = FP_HECHO;
+      t(1) = FP_PASANDO;
       cierreQuita(%addr(fpCierre));
       fpPasa(k : pTab);
       cierreEcha(%addr(fpCierre));
+      t(1) = FP_HECHO;
       fpUsa(t(8)) = *off;
-      hiloAvisaTodos(%addr(fpAviso));
+      fpAvanzaHay();
+      fpAvisa();
       iter;
     endif;
-    if fpFin;
-      leave;
-    endif;
-    // 3: otro trozo, si hay donde
+    // 4: otro trozo, si hay donde
+    k = %max(fpToca : fpFrente + %si(fpMasa : FP_LEJOS : 0));
     z = 1;
     dow z <= fpSitios and fpUsa(%min(z : fpSitios));
       z += 1;
     enddo;
-    if fpToca <= fpNum and z <= fpSitios;
-      k = fpToca;
-      fpToca += 1;
-      fpUsa(z) = *on;
+    adivina = not fpFin and not fpMal and k <= fpNum and z <= fpSitios;
+    if adivina;
       pT = pFpT + (k - 1) * FP_CAMPOS * 8;
+      adivina = t(1) = FP_NADA and not (k = fpFrente and fpAvanza);
+      fpToca = k + 1;
+      if not adivina;
+        iter;
+      endif;
+      fpUsa(z) = *on;
+      t(1) = FP_COGIDO;
       t(8) = z;
       cierreQuita(%addr(fpCierre));
       bien = fpAdivina(k : z : pE16 : pE8);
       cierreEcha(%addr(fpCierre));
       t(1) = %si(bien : FP_LISTO : FP_NOSALE);
-      hiloAvisaTodos(%addr(fpAviso));
+      bien = *on;
+      fpAvisa();
       iter;
     endif;
-    hiloEspera(%addr(fpAviso) : %addr(fpCierre));
+    if antes = fpCambio;
+      hiloEspera(%addr(fpAviso) : %addr(fpCierre));
+    endif;
   enddo;
-  hiloAvisaTodos(%addr(fpAviso));
   cierreQuita(%addr(fpCierre));
   libera(pE16);
   libera(pE8);
   libera(pTab);
+end-proc;
+
+// Hasta donde esta la salida sin huecos. Con fpCierre echado.
+dcl-proc fpAvanzaHay;
+  dcl-s pT pointer;
+  dcl-s t  int(20) dim(FP_CAMPOS) based(pT);
+  dow fpSeguido < fpFrente;
+    pT = pFpT + (fpSeguido - 1) * FP_CAMPOS * 8;
+    if t(1) <> FP_HECHO;
+      return;
+    endif;
+    fpHay = t(7) + t(5) + t(6);
+    fpSeguido += 1;
+  enddo;
+end-proc;
+
+dcl-proc fpHilo;
+  dcl-pi *n pointer;
+    arg pointer value;
+  end-pi;
+  dcl-s h int(20) based(arg);
+  fpTrabaja(%int(h) : 0);
   return *null;
 end-proc;
 
-// Todo el stream (con su cabecera zlib, ya comprobada), dejando hueco1 bytes libres delante. *null si no compensa o no
-// sale: hay que hacerlo en serie. Solo puede haber uno a la vez.
-dcl-proc descomprimeHilos;
-  dcl-pi *n pointer;
+// Empieza a descomprimir todo el stream (con su cabecera zlib, ya comprobada), dejando hueco1 bytes libres delante.
+// *off si no compensa. Solo puede haber uno a la vez, y hay que terminarlo con fpTermina.
+dcl-proc fpEmpieza;
+  dcl-pi *n ind;
     entrada pointer value;
     n       int(20) value;
-    tam     int(20);
     hueco1  int(20) value;
   end-pi;
-  dcl-s ids int(20) dim(FP_HILOS);
-  dcl-s hay int(10) inz(0);
-  dcl-s i   int(20);
-  dcl-s nh  int(10);
-  dcl-s p   pointer;
-  if n < FP_MIN or numHilos < 2;
-    return *null;
+  dcl-s i  int(20);
+  dcl-s nh int(10);
+  if n < FP_MIN or numHilos < 2 or fpVivo;
+    return *off;
   endif;
   fzPrepara();
   if not fzZlib(entrada : n);
-    return *null;
+    return *off;
   endif;
   fpEnt = entrada;
   fpN = n;
@@ -532,9 +627,12 @@ dcl-proc descomprimeHilos;
   fpToca = 1;
   fpFrente = 1;
   fpPend = 1;
+  fpSeguido = 1;
+  fpHay = 0;
   fpAvanza = *off;
   fpFin = *off;
   fpMal = *off;
+  fpMasa = *off;
   fpBit = 16;
   fpSuma = 0;
   fpSitios = 2 * nh;
@@ -546,35 +644,111 @@ dcl-proc descomprimeHilos;
   pFpT = reservaCeros(fpNum : FP_CAMPOS * 8);
   // sitio de sobra: el sistema solo da la memoria que se usa. Si hace falta mas, en serie
   fpCap = %min(fzMaximo(n) : n * 64) + FZ_MARGEN;
-  p = reserva(hueco1 + fpCap);
-  if pFpT = *null or p = *null;
+  fpHueco = hueco1;
+  fpTodo = reserva(hueco1 + fpCap);
+  if pFpT = *null or fpTodo = *null;
     libera(pFpT);
-    libera(p);
-    return *null;
+    libera(fpTodo);
+    return *off;
   endif;
-  fpSal = p + hueco1;
+  fpSal = fpTodo + hueco1;
   cierreInicia(%addr(fpCierre) : *null);
   avisoInicia(%addr(fpAviso) : *null);
+  fpVivo = *on;
+  fpLanzados = 0;
   for i = 2 to nh;
-    if hiloCrear(%addr(ids(hay + 1)) : *null : %paddr(fpHilo) : *null) <> 0;
+    fpNum1(i) = i;
+    if hiloCrear(%addr(fpIds(fpLanzados + 1)) : *null : %paddr(fpHilo) : %addr(fpNum1(i))) <> 0;
       leave;
     endif;
-    hay += 1;
+    fpLanzados += 1;
   endfor;
-  fpHilo(*null);
-  for i = 1 to hay;
-    hiloEsperar(ids(i) : *null);
+  return *on;
+end-proc;
+
+// Espera a que haya n bytes de salida, trabajando mientras. Devuelve los que hay: menos solo si no van a salir mas
+dcl-proc fpEspera;
+  dcl-pi *n int(20);
+    n int(20) value;
+  end-pi;
+  dcl-s k int(20);
+  if n > 0;
+    fpTrabaja(1 : n);
+  endif;
+  cierreEcha(%addr(fpCierre));
+  k = fpHay;
+  cierreQuita(%addr(fpCierre));
+  return k;
+end-proc;
+
+// Pinta en masa con todos los hilos lo que va saliendo, hasta que no se pueda mas (ver msHaz). *off si ya ha salido todo:
+// entonces puede no quedar ningun hilo aqui.
+dcl-proc fpPintaMasa;
+  dcl-pi *n ind;
+  end-pi;
+  cierreEcha(%addr(fpCierre));
+  if fpAcabado();
+    cierreQuita(%addr(fpCierre));
+    return *off;
+  endif;
+  fpMasa = *on;
+  fpMasas += 1;
+  fpAvisa();
+  cierreQuita(%addr(fpCierre));
+  fpTrabaja(1 : -1);
+  return *on;
+end-proc;
+
+// Los bytes que hay ya, y si no van a salir mas
+dcl-proc fpAsoma;
+  dcl-pi *n int(20);
+    acabado ind;
+  end-pi;
+  dcl-s k int(20);
+  cierreEcha(%addr(fpCierre));
+  k = fpHay;
+  acabado = fpAcabado();
+  cierreQuita(%addr(fpCierre));
+  return k;
+end-proc;
+
+// Acaba y devuelve la salida (con su hueco delante) y su tamano, o *null si no ha salido: hay que hacerlo en serie, y lo
+// que ya se habia dado por bueno sera igual.
+dcl-proc fpTermina;
+  dcl-pi *n pointer;
+    tam int(20);
+  end-pi;
+  dcl-s i int(20);
+  dcl-s p pointer;
+  fpTrabaja(1 : 0);
+  for i = 1 to fpLanzados;
+    hiloEsperar(fpIds(i) : *null);
   endfor;
   for i = 1 to fpSitios;
     libera(fpP16(i));
     libera(fpP8(i));
   endfor;
   libera(pFpT);
+  fpVivo = *off;
   if fpMal;
-    libera(p);
+    libera(fpTodo);
     return *null;
   endif;
   tam = fpSuma;
-  fpSal = amplia(p : hueco1 + tam + 1);      // devuelve lo que sobra
-  return %si(fpSal = *null : p : fpSal);
+  p = amplia(fpTodo : fpHueco + tam + 1);    // devuelve lo que sobra
+  return %si(p = *null : fpTodo : p);
+end-proc;
+
+// Todo el stream de una vez. *null si no compensa o no sale: hay que hacerlo en serie.
+dcl-proc descomprimeHilos;
+  dcl-pi *n pointer;
+    entrada pointer value;
+    n       int(20) value;
+    tam     int(20);
+    hueco1  int(20) value;
+  end-pi;
+  if not fpEmpieza(entrada : n : hueco1);
+    return *null;
+  endif;
+  return fpTermina(tam);
 end-proc;

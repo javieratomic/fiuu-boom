@@ -66,7 +66,7 @@ dcl-proc cmAbre;                      // deja listos los de una coleccion
     if p = *null;
       return *off;
     endif;
-    cmBlob(col) = infla(p : fTam : cmTam(col));
+    cmBlob(col) = descomprime(p : fTam : cmTam(col));
     libera(p);
   endif;
   return cmBlob(col) <> *null;

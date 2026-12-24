@@ -80,12 +80,15 @@ dcl-proc fzBloque$T;
   tope = e(FZ_TOPE);
   lim = n - 16;                     // caben dos lecturas de 8 bytes por vuelta
   dow tam <= tope;
-    // a toda marcha, lejos del final de la entrada
-    dow pos <= lim and tam <= tope;
+    // A toda marcha, lejos del final de la entrada. Tras lo mas corriente aun quedan en el deposito FZ_LT bits, y se
+    // puede mirar en la tabla antes de cargar mas: el procesador va haciendo las dos cosas.
+    if pos <= lim;
       bits = %bitor(bits : %shl(fzLee8(pI + pos) : nb));
       pos += %shr(63 - nb : 3);
       nb = %bitor(nb : 56);
       x = tab(%bitand(bits : FZ_NT - 1) + 1);
+    endif;
+    dow pos <= lim and tam <= tope;
       if %bitand(x : 49152) = 32768;           // longitud y distancia, de una vez; y otra, que caben dos
         dist = %bitand(%shr(x : 16) : 65535)
                + %bitand(%shr(bits : %bitand(%shr(x : 6) : 15)) : %shl(1 : %bitand(%shr(x : 10) : 15)) - 1);
@@ -111,6 +114,10 @@ dcl-proc fzBloque$T;
           endif;
           fzCopia$T(pS + tam * $B : dist : lon);
           tam += lon;
+          x = tab(%bitand(bits : FZ_NT - 1) + 1);
+          bits = %bitor(bits : %shl(fzLee8(pI + pos) : nb));
+          pos += %shr(63 - nb : 3);
+          nb = %bitor(nb : 56);
           iter;
         endif;
       endif;
@@ -132,6 +139,15 @@ dcl-proc fzBloque$T;
             tam += 1;
             bits = %shr(bits : %bitand(x : 15));
             nb -= %bitand(x : 15);
+            if nb < FZ_LT;                     // con una copia delante pueden no quedar
+              bits = %bitor(bits : %shl(fzLee8(pI + pos) : nb));
+              pos += %shr(63 - nb : 3);
+              nb = %bitor(nb : 56);
+            endif;
+            x = tab(%bitand(bits : FZ_NT - 1) + 1);
+            bits = %bitor(bits : %shl(fzLee8(pI + pos) : nb));
+            pos += %shr(63 - nb : 3);
+            nb = %bitor(nb : 56);
             iter;
           endif;
         endif;
@@ -166,9 +182,16 @@ dcl-proc fzBloque$T;
         endif;
         fzCopia$T(pS + tam * $B : dist : lon);
         tam += lon;
-        x = 0;
+        bits = %bitor(bits : %shl(fzLee8(pI + pos) : nb));
+        pos += %shr(63 - nb : 3);
+        nb = %bitor(nb : 56);
+        x = tab(%bitand(bits : FZ_NT - 1) + 1);
       elseif %bitand(x : 49152) = 0;
         leave;
+      else;                                    // una copia detras de literales: x ya vale
+        bits = %bitor(bits : %shl(fzLee8(pI + pos) : nb));
+        pos += %shr(63 - nb : 3);
+        nb = %bitor(nb : 56);
       endif;
     enddo;
     if e(FZ_EST) <> 1 or tam > tope;

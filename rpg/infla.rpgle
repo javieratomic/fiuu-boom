@@ -1,14 +1,10 @@
 **FREE
-// Fiuu-Boom: Flate de corrido y deprisa, sin globales (cada hilo puede llevar el suyo). Usa las tablas de inflahilos.rpgle.
+// Fiuu-Boom: un stream Flate entero, con la memoria de trabajo de quien llama: cada hilo puede llevar la suya.
 
-dcl-c IN_DOS  2048;           // en la tabla de literales: aqui van dos
-dcl-c IN_ZONA 67328;          // zona de trabajo: 1280 + 2 * IH_TL * 4 + 512
-
-dcl-s pInZona pointer;        // la del hilo principal
-dcl-s inEspera int(20);       // bytes que se esperan de la siguiente infla(), o 0
+dcl-c IN_ZONA 53760;          // zona de trabajo: el estado de flate.rpgle (FZ_BYTES)
 
 // Descomprime el stream zlib de n bytes en *pS, que crece hasta max. En cuenta queda lo que se
-// ha podido leer. *off si los datos estan rotos o no cabe. pT: zona de trabajo, con ihValores() hecho.
+// ha podido leer. *off si los datos estan rotos o no cabe. pT: zona de trabajo.
 dcl-proc inflaEn;
   dcl-pi *n ind;
     p      pointer value;
@@ -19,250 +15,29 @@ dcl-proc inflaEn;
     max    int(20) value;
     cuenta int(20);
   end-pi;
-  dcl-s b     uns(3) dim(1) based(p);
-  dcl-s pO    pointer;
-  dcl-s pLit  pointer;
-  dcl-s pDis  pointer;
-  dcl-s sal   uns(3) dim(1) based(pO);
-  dcl-s lit   uns(10) dim(1) based(pLit);
-  dcl-s dis   uns(10) dim(1) based(pDis);
-  dcl-s pV    pointer;
-  dcl-s v     uns(20) inz(0);        // deposito de bits, y cuantos hay
-  dcl-s nb    int(20) inz(0);
-  dcl-s ent   int(20) inz(2);        // siguiente byte de la entrada
-  dcl-s o     int(20) inz(0);
-  dcl-s tope  int(20);
-  dcl-s u     uns(20) inz(1);
-  dcl-s e     uns(10);
-  dcl-s l     int(20);
-  dcl-s d     int(20);
-  dcl-s i     int(20);
-  dcl-s dist  int(20);
-  dcl-s tipo  int(10);
-  dcl-s ultimo ind inz(*off);
-  dcl-s pE     pointer;                  // la entrada, o una copia de su final
-  dcl-s pico   uns(3) dim(128);
-  dcl-s limite int(20);
-  dcl-s w      uns(20) inz(0);
-  dcl-s u2     uns(5);
+  dcl-s e  int(20) dim(64) based(pT);
+  dcl-s ep pointer dim(64) based(pT);
   cuenta = 0;
-  if n < 2;
+  if not fzZlib(p : n);
     return *off;
   endif;
-  if %rem(b(1) * 256 + b(2) : 31) <> 0 or %bitand(b(1) : 15) <> 8 or %bitand(b(2) : 32) <> 0;
-    return *off;
-  endif;
-  pLit = pT + 1280;
-  pDis = pLit + IH_TL * 4;
-  pO = pS;
-  tope = cap - 600;
-  dow not ultimo;
-    cuenta = o;
-    v = %bitor(v : %shl(ihCarga(p : n : ent) : nb));
-    ent += %shr(63 - nb : 3);
-    nb = %bitor(nb : 56);
-    ultimo = %bitand(v : 1) = 1;
-    tipo = %int(%bitand(%shr(v : 1) : 3));
-    v = %shr(v : 3);
-    nb -= 3;
-    if ent * 8 - nb >= n * 8 or tipo = 3;
-      return *off;
-    elseif tipo = 0;
-      i = ent - %shr(nb : 3);              // devuelve los bytes enteros que quedaban en el deposito
-      v = 0;
-      nb = 0;
-      if i + 4 > n;
+  fzEstrena(pT : p : n : 16);
+  ep(FZ_SAL) = pS;
+  e(FZ_TOPE) = cap - FZ_MARGEN;
+  dow *on;
+    fzSigue(pT);
+    cuenta = e(FZ_TAM);
+    if e(FZ_EST) >= 3;
+      return e(FZ_EST) = 3 and cuenta <= max;
+    elseif cuenta > e(FZ_TOPE);
+      if not inCrece(pS : cap : cuenta : max);
         return *off;
       endif;
-      l = b(i + 1) + %shl(b(i + 2) : 8);
-      if l + b(i + 3) + %shl(b(i + 4) : 8) <> 65535;
-        return *off;
-      endif;
-      i += 4;
-      ent = i + l;
-      if ent > n;
-        l = n - i;
-      endif;
-      if o + l > tope;
-        if not inCrece(pS : cap : o + l : max);
-          return *off;
-        endif;
-        pO = pS;
-        tope = cap - 600;
-      endif;
-      if l > 0;
-        copia(pO + o : p + i : l);
-        o += l;
-      endif;
-      cuenta = o;
-      if ent > n;
-        return *off;
-      endif;
-      iter;
-    elseif tipo = 1;
-      ihFijas(pT);
-    else;
-      i = ent * 8 - nb;
-      if not ihCabecera(p : n : i : pT : *off);
-        return *off;
-      endif;
-      ent = %shr(i : 3);
-      v = %shr(ihCarga(p : n : ent) : %bitand(i : 7));
-      nb = 56 - %bitand(i : 7);
-      v = %bitand(v : %shl(u : nb) - 1);
-      ent += 7;
+      ep(FZ_SAL) = pS;
+      e(FZ_TOPE) = cap - FZ_MARGEN;
     endif;
-
-    // literales de dos en dos, cuando los dos codigos caben en el indice (de atras adelante: lo que se consulta aun no
-    // se ha cambiado)
-    for i = 2047 downto 0;
-      e = lit(i + 1);
-      if %bitand(e : IH_LIT) <> 0;
-        l = %bitand(e : 15);
-        dist = lit(%shr(i : l) + 1);
-        d = l + %bitand(dist : 15);
-        if %bitand(dist : IH_LIT) <> 0 and d <= IH_BL;
-          lit(i + 1) = %bitand(e : 16711680) + %shl(%bitand(dist : 16711680) : 8) + IH_LIT + IN_DOS + d;
-        endif;
-      endif;
-    endfor;
-
-    v = %bitor(v : %shl(ihCarga(p : n : ent) : nb));
-    ent += %shr(63 - nb : 3);
-    nb = %bitor(nb : 56);
-    e = lit(%bitand(v : 2047) + 1);
-    pE = p;
-    limite = n - 16;                       // entre una mirada y otra se carga dos veces
-    dow *on;
-      if o > tope;
-        cuenta = o;
-        if not inCrece(pS : cap : o : max);
-          return *off;
-        endif;
-        pO = pS;
-        tope = cap - 600;
-      endif;
-      if ent > limite;
-        if ent > n + 8;                    // se ha pasado del final (mas los 8 ceros de regalo)
-          cuenta = o;
-          return *off;
-        endif;
-        if pE = p;                         // el final, en un sitio con ceros detras: asi se lee sin mirar
-          i = %max(n - 64 : 0);
-          for l = 1 to 128;
-            pico(l) = 0;
-          endfor;
-          copia(%addr(pico) : p + i : n - i);
-          pE = %addr(pico);
-          pE -= i;
-          limite = n + 8;
-        endif;
-      endif;
-      if %bitand(e : IH_LIT) <> 0;         // hasta cuatro literales cortos con la misma carga
-        u2 = %shr(e : 16);
-        copia(pO + o : %addr(u2) : 2);
-        o += 1 + %bitand(%shr(e : 11) : 1);
-        v = %shr(v : %bitand(e : 15));
-        nb -= %bitand(e : 15);
-        e = lit(%bitand(v : 2047) + 1);
-        if %bitand(e : IH_LIT) <> 0;
-          u2 = %shr(e : 16);
-          copia(pO + o : %addr(u2) : 2);
-          o += 1 + %bitand(%shr(e : 11) : 1);
-          v = %shr(v : %bitand(e : 15));
-          nb -= %bitand(e : 15);
-          e = lit(%bitand(v : 2047) + 1);
-          if %bitand(e : IH_LIT) <> 0;
-            u2 = %shr(e : 16);
-            copia(pO + o : %addr(u2) : 2);
-            o += 1 + %bitand(%shr(e : 11) : 1);
-            v = %shr(v : %bitand(e : 15));
-            nb -= %bitand(e : 15);
-            e = lit(%bitand(v : 2047) + 1);
-          endif;
-        endif;
-        copia(%addr(w) : pE + ent : 8);
-        v = %bitor(v : %shl(w : nb));
-        ent += %shr(63 - nb : 3);
-        nb = %bitor(nb : 56);
-        if %bitand(e : IH_LIT) <> 0;
-          iter;
-        endif;
-      endif;
-      if %bitand(e : IH_SUB) <> 0;
-        e = lit(%shr(e : 16) + %bitand(%shr(v : IH_BL) : %shl(u : %bitand(e : 15)) - 1) + 1);
-      endif;
-      l = %bitand(e : 15);
-      if l = 0;
-        cuenta = o;
-        return *off;
-      endif;
-      v = %shr(v : l);
-      nb -= l;
-      if %bitand(e : IH_LIT) <> 0;
-        sal(o + 1) = %shr(e : 16);
-        o += 1;
-      elseif %bitand(e : IH_FIN) <> 0;
-        leave;
-      else;
-        d = %bitand(%shr(e : 4) : 15);
-        l = %shr(e : 16) + %bitand(v : %shl(u : d) - 1);
-        v = %shr(v : d);
-        nb -= d;
-        e = dis(%bitand(v : 511) + 1);
-        if %bitand(e : IH_SUB) <> 0;
-          e = dis(%shr(e : 16) + %bitand(%shr(v : IH_BD) : %shl(u : %bitand(e : 15)) - 1) + 1);
-        endif;
-        d = %bitand(e : 15);
-        i = %bitand(%shr(e : 4) : 15);
-        v = %shr(v : d);
-        nb -= d + i;
-        dist = %shr(e : 16) + %bitand(v : %shl(u : i) - 1);
-        v = %shr(v : i);
-        if d = 0 or l = 0 or dist = 0 or dist > o;
-          cuenta = o;
-          return *off;
-        endif;
-        pV = pO + o;
-        if dist >= 16;                   // a trozos, aunque se pase
-          copia(pV : pV - dist : 16);
-          copia(pV + 16 : pV + 16 - dist : 16);
-          i = 32;
-          dow i < l;
-            copia(pV + i : pV + i - dist : 16);
-            i += 16;
-          enddo;
-        elseif dist >= 8;
-          i = 0;
-          dow i < l;
-            copia(pV + i : pV + i - dist : 8);
-            i += 8;
-          enddo;
-        else;                            // un dibujo corto que se repite: se junta en w, y a copiarlo
-          for i = o + 1 to o + 8;
-            sal(i) = sal(i - dist);
-          endfor;
-          if l > 8;
-            copia(%addr(w) : pV : 8);
-            d = dist * %div(8 : dist);
-            i = d;
-            dow i < l;
-              copia(pV + i : %addr(w) : 8);
-              i += d;
-            enddo;
-          endif;
-        endif;
-        o += l;
-      endif;
-      copia(%addr(w) : pE + ent : 8);
-      v = %bitor(v : %shl(w : nb));
-      ent += %shr(63 - nb : 3);
-      nb = %bitor(nb : 56);
-      e = lit(%bitand(v : 2047) + 1);
-    enddo;
   enddo;
-  cuenta = o;
-  return *on;
+  return *off;
 end-proc;
 
 dcl-proc inCrece;
@@ -285,46 +60,4 @@ dcl-proc inCrece;
   pS = q;
   cap = c;
   return *on;
-end-proc;
-
-// Los datos de un stream Flate, que hay que liberar, y su tamano; o *null. De unos datos rotos vale lo que se pudo leer.
-dcl-proc infla;
-  dcl-pi *n pointer;
-    entrada pointer value;
-    n       int(20) value;
-    tam     int(20);
-  end-pi;
-  dcl-s p    pointer;
-  dcl-s cap  int(20);
-  dcl-s t    int(20);
-  dcl-s bien ind;
-  p = descomprimeHilos(entrada : n : t : 0);
-  if p <> *null;
-    tam = t;
-    return p;
-  endif;
-  if pInZona = *null;
-    pInZona = reserva(IN_ZONA);
-    if pInZona = *null;
-      return *null;
-    endif;
-    ihValores(pInZona);
-  endif;
-  // si es una imagen se sabe lo que saldra, y no hay que ir ampliando: no pasa de 1032 veces lo que entra
-  cap = %min(%max(n * 5 : %min(inEspera : n * 1032)) : 268435456) + 4096;
-  inEspera = 0;
-  p = reserva(cap);
-  if p = *null;
-    return *null;
-  endif;
-  bien = inflaEn(entrada : n : pInZona : p : cap : MAXSALIDA : t);
-  if not bien and t > MAXSALIDA - 131072;
-    falla('datos comprimidos demasiado grandes');
-  endif;
-  if not bien and t = 0;
-    libera(p);
-    return *null;
-  endif;
-  tam = t;
-  return p;
 end-proc;

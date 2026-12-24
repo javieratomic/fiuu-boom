@@ -3599,6 +3599,24 @@ dcl-proc mePinta;
   return bien;
 end-proc;
 
+// Con el estado de ahora, se podria pintar por aqui?
+dcl-proc menudoVale;
+  dcl-pi *n ind;
+    suelo int(10) value;
+  end-pi;
+  dcl-s k int(10);
+  if meFallos > 3 or numHilos < 2 or oculto > 0 or sinColor or enTipo3 > 0 or capaKo
+     or g(G_FUSION) <> 0 or g(G_RELL + C_PAT) >= 0 or g(G_TRAZ + C_PAT) >= 0;
+    return *off;
+  endif;
+  for k = suelo to nivel;
+    if pRecorte(k) <> *null or pSuave(k) <> *null;
+      return *off;
+    endif;
+  endfor;
+  return *on;
+end-proc;
+
 // Lo llama el interprete entre operador y operador, sin camino ni texto a medias. Devuelve desde donde merece la
 // pena volver a llamarlo.
 dcl-proc menudo;
@@ -3609,21 +3627,14 @@ dcl-proc menudo;
     recursos int(20) value;
     suelo    int(10) value;
   end-pi;
-  dcl-s k     int(10);
   dcl-s hasta int(20);
   dcl-s antes int(20);
   if meHay > 0 and pBuf <> meBuf;        // un formulario del principio: que no estorbe
     return pos + 65536;
   endif;
-  if tam - pos < ME_MIN or meFallos > 3 or numHilos < 2 or oculto > 0 or sinColor or enTipo3 > 0 or capaKo
-     or g(G_FUSION) <> 0 or g(G_RELL + C_PAT) >= 0 or g(G_TRAZ + C_PAT) >= 0;
+  if tam - pos < ME_MIN or not menudoVale(suelo);
     return pos + 65536;
   endif;
-  for k = suelo to nivel;
-    if pRecorte(k) <> *null or pSuave(k) <> *null;
-      return pos + 65536;
-    endif;
-  endfor;
   hasta = tam;
   antes = pos;
   dow meFallos < 3 and hasta - pos >= ME_MIN;

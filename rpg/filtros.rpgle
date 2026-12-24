@@ -449,7 +449,7 @@ dcl-proc aplica;
   dcl-s tam int(20);
   fSal = *null;
   if esNombre(nombre : '/FlateDecode') or esNombre(nombre : '/Fl');
-    fSal = infla(p : n : tam);
+    fSal = descomprime(p : n : tam);
     fTam = tam;
   elseif esNombre(nombre : '/LZWDecode') or esNombre(nombre : '/LZW');
     fLzw(p : n : numero(dato(parms : '/EarlyChange') : 1));

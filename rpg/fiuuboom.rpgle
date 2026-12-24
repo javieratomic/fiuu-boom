@@ -147,6 +147,7 @@ dcl-proc main;
   endif;
   numHilos = cuantosNucleos();
   rpEstrena();
+  fzPrepara();
   psPrepara();
   vgDesde = segundos();
   vgCpu = 0;
