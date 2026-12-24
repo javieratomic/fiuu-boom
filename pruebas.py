@@ -715,7 +715,11 @@ def prueba_forma(_):
     ruta = os.path.join(TMP, "grupos_puntos.pdf")
     open(ruta, "wb").write(varios({}, "\n".join(ops), "", "0 0 600 600"))
     n += 1
-    if dibuja(ruta, 1008)[2] is None:
+    try:
+        img = dibuja(ruta, 1008, limite=9)[2]            # medio segundo; componiendo la página cada vez, más de doce
+    except subprocess.TimeoutExpired:
+        img = None
+    if img is None:
         mal += 1
         print("MAL: grupos de puntos de muchos colores")
     # una curva partida en rectas no encoge
