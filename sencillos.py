@@ -2509,6 +2509,20 @@ def propios():
                 s += f"{ns(x, y, w, h)} re " + ("" if como in ("juntas", "f*") else "f " if como != "menudas" else f"f {ns(0, .3, .6)} rg ")
         return s + ("f" if como == "juntas" else ("f*" if cero else "f") if como == "f*" else "")
 
+    def huecos(d, sobre, dentro):
+        celda = "/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 {0} {1}]/XStep {1}/YStep {1}/Resources<<{2}>>"
+        claros = d.flujo(celda.format(10, 20, ""), "1 0 0 rg 0 0 10 20 re f")
+        s = {"un color": "0 1 0 rg 0 0 {0} {0} re f ", "otro mosaico": "/Pattern cs /F scn 0 0 {0} {0} re f ", "nada": ""}
+        fondo = s.get(sobre, s["un color"])
+        rec = f"/Pattern<</F {franjas_p(d, 40)}/Q {claros}>>"
+        encima = "/Pattern cs /Q scn 0 0 {0} {0} re f"
+        if not dentro:
+            return (fondo + encima).format(90).replace("/F ", f"/{d.res('Pattern', franjas_p(d, 40))} ").replace("/Q ", f"/{d.res('Pattern', claros)} ")
+        if sobre == "un color de mas afuera":
+            medio = d.flujo(celda.format(200, 200, rec), encima.format(200))
+            rec = f"/Pattern<</Q {medio}>>"
+        return "/Pattern cs /" + d.res("Pattern", d.flujo(celda.format(200, 200, rec), (fondo + encima).format(200))) + " scn 0 0 90 90 re f"
+
     def letra(d, prog, rec):
         q = d.obj(f"<</Type/Font/Subtype/Type3/FontBBox[0 0 1 1]/FontMatrix[1 0 0 1 0 0]/CharProcs<</a {d.flujo('', prog)}>>/Resources<<{rec}>>"
                   "/Encoding<</Differences[97/a]>>/FirstChar 97/LastChar 97/Widths[1]>>")
@@ -2524,6 +2538,9 @@ def propios():
             f"/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 {q} {q}]/XStep {q}/YStep {q}/Resources<</ExtGState<</G<</BM/Multiply>>>>>>",
             f"/G gs 1 1 0 rg 0 0 {q} {q} re f")) + " scn 0 0 90 90 re f", (0, 255, 0)) for q in (200, 60)),
         *((f"rayas sin ancho, {q}", lambda d, q=q: rayas(q, True), lambda d, q=q: rayas(q, False)) for q in ("sueltas", "en masa", "menudas", "juntas", "f*")),
+        # la celda pinta algo y encima un mosaico con huecos: por ellos se ve lo de la celda, y no la pagina
+        *((f"mosaico con huecos en una celda, sobre {q}", lambda d, q=q: huecos(d, q, True), lambda d, q=q: huecos(d, q, False))
+          for q in ("un color", "otro mosaico", "un color de mas afuera", "nada")),
         # dentro de otro con cuerpo no hacen un hueco, y una letra no las lleva
         ("raya dentro de una caja", lambda d: "0 .5 0 rg 5 5 80 80 re 10 45.1 70 0 re f", lambda d: "0 .5 0 rg 5 5 80 80 re f"),
         ("nombre que no esta en la fuente", lambda d: notdef(d, "noesta"), lambda d: "0 g 7 8 24 36 re f"),      # la caja de su .notdef

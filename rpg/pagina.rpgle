@@ -582,7 +582,7 @@ dcl-proc mosaico;
   endfor;
   m(1) = 1;
   m(4) = 1;
-  numeros(dato(pat : '/Matrix') : %addr(m) : 6);
+  matrizPatron(pat : %addr(m));
   multiplica(%addr(m) : %addr(matBase) : %addr(m));
   if numeros(dato(pat : '/BBox') : %addr(caja) : 4) = 4 and (dato(pat : '/XStep') < 0 or dato(pat : '/YStep') < 0);
     return *null;                  // sin paso no hay mosaico
