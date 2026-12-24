@@ -5,6 +5,7 @@ dcl-c IN_DOS  2048;           // en la tabla de literales: aqui van dos
 dcl-c IN_ZONA 67328;          // zona de trabajo: 1280 + 2 * IH_TL * 4 + 512
 
 dcl-s pInZona pointer;        // la del hilo principal
+dcl-s inEspera int(20);       // bytes que se esperan de la siguiente infla(), o 0
 
 // Descomprime el stream zlib de n bytes en *pS, que crece hasta max. En cuenta queda lo que se
 // ha podido leer. *off si los datos estan rotos o no cabe. pT: zona de trabajo, con ihValores() hecho.
@@ -237,10 +238,19 @@ dcl-proc inflaEn;
             copia(pV + i : pV + i - dist : 8);
             i += 8;
           enddo;
-        else;
-          for i = o + 1 to o + l;
+        else;                            // un dibujo corto que se repite: se junta en w, y a copiarlo
+          for i = o + 1 to o + 8;
             sal(i) = sal(i - dist);
           endfor;
+          if l > 8;
+            copia(%addr(w) : pV : 8);
+            d = dist * %div(8 : dist);
+            i = d;
+            dow i < l;
+              copia(pV + i : %addr(w) : 8);
+              i += d;
+            enddo;
+          endif;
         endif;
         o += l;
       endif;
@@ -300,7 +310,9 @@ dcl-proc infla;
     endif;
     ihValores(pInZona);
   endif;
-  cap = %min(n * 5 : 268435456) + 4096;
+  // si es una imagen se sabe lo que saldra, y no hay que ir ampliando: no pasa de 1032 veces lo que entra
+  cap = %min(%max(n * 5 : %min(inEspera : n * 1032)) : 268435456) + 4096;
+  inEspera = 0;
   p = reserva(cap);
   if p = *null;
     return *null;

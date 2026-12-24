@@ -1572,6 +1572,32 @@ dcl-proc anotaciones;
   enddo;
 end-proc;
 
+// Un stream que acaba en un filtro de imagen da pixeles, no operadores: entre los trozos de un contenido no dice nada
+dcl-proc daPixeles;
+  dcl-pi *n ind;
+    dic int(20) value;
+  end-pi;
+  dcl-s f int(20);
+  dcl-s u int(20);
+  dcl-s i int(10);
+  f = dato(dic : '/Filter');
+  if f < 0;
+    return *off;
+  endif;
+  if esLista(f);
+    u = -1;
+    for i = 1 to 16;
+      if elemento(f : i) < 0;
+        leave;
+      endif;
+      u = elemento(f : i);
+    endfor;
+    f = u;
+  endif;
+  return f >= 0 and (esNombre(f : '/JBIG2Decode') or esNombre(f : '/CCITTFaxDecode') or esNombre(f : '/CCF')
+         or esNombre(f : '/DCTDecode') or esNombre(f : '/DCT') or esNombre(f : '/JPXDecode'));
+end-proc;
+
 // Une los trozos de /Contents (separados por un salto de linea)
 dcl-proc leeContenido;
   dcl-pi *n pointer;
@@ -1587,6 +1613,7 @@ dcl-proc leeContenido;
   dcl-s n     int(20);
   dcl-s cap   int(20) inz(1);
   dcl-s b     uns(3) dim(1) based(todo);
+  dcl-s dePega ind inz(*off);          // algun trozo no era contenido
   tam = 0;
   todo = reserva(1);
   if pos < 0;
@@ -1604,12 +1631,19 @@ dcl-proc leeContenido;
   dow *on;
     v = q;
     if pieza(pPdf : nPdf : v) = T_CIERRAL;
+      if dePega and tam = 0;
+        falla('/Contents sin nada que se pueda leer');
+      endif;
       return todo;
     endif;
     v = valor(q);
     if v < 0 or not saltaValor(q);
       falla('/Contents mal escrito');
       return *null;
+    endif;
+    if daPixeles(v);
+      dePega = *on;
+      iter;
     endif;
     ini = sitioStream(v : n);          // si es enorme, se descomprime con sitio delante para los anteriores
     parte = *null;
@@ -1805,7 +1839,7 @@ dcl-proc dibuja;
     anotaciones(dato(pgPos : '/Annots'));
   endif;
   if pError = *null;
-    obra(OB_BYTES : 0 : alto : ancho : 16);
+    obra(OB_BYTES : 0 : alto : liPorPasar() : 16);
   endif;
   dow nivel > 1;
     desapila();

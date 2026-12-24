@@ -33,7 +33,7 @@ el RPG de IBM i:
 | `rpg/flate.rpgle` | Descompresor Flate, con lecturas y escrituras acotadas |
 | `rpg/filtros.rpgle` | LZW, ASCII85, ASCIIHex, RunLength, predictores, object streams y tablas de referencias comprimidas |
 | `rpg/codecs.rpgle`, `rpg/tablas.rpgle` | JPEG (secuencial y progresivo) y CCITT (grupos 3 y 4) |
-| `rpg/jbig2.rpgle` | JBIG2 (T.88): regiones genéricas, refinamiento, símbolos, texto y semitonos, con Huffman, MMR y MQ. No, la plantilla de 12 píxeles adaptativos |
+| `rpg/jbig2.rpgle` | JBIG2 (T.88): regiones genéricas, refinamiento, símbolos, texto y semitonos, con Huffman, MMR y MQ. No, la plantilla de 12 píxeles adaptativos si además marca filas repetidas |
 | `rpg/jpeg.rpgle`, `rpg/filas.rpgle` | Transformada inversa y color de JPEG, y su reparto por filas entre hilos |
 | `rpg/jpx.rpgle` | JPEG 2000: teselas, paquetes, planos de bits, ondículas 5/3 y 9/7, paletas y opacidad |
 | `rpg/cifra.rpgle` | PDF cifrados con contraseña vacía: RC4, AES-128 y AES-256 |
@@ -55,6 +55,7 @@ el RPG de IBM i:
 | `rpg/malla.rpgle` | Mallas de triángulos y de parches (sombreados 4 a 7) |
 | `rpg/imagen.rpgle` | Imágenes y sus máscaras |
 | `rpg/imagenes.rpgle` | Rutas rápidas de imagen, la reserva de imágenes ya convertidas, /Matte y máscaras con patrón |
+| `rpg/directa.rpgle` | Imágenes derechas que ocupan un buen trozo de página: las de un bit sin convertir, las filas repetidas una vez, y directas a los bytes |
 | `rpg/gigante.rpgle` | Imágenes enormes: se reducen promediando por área mientras se descomprimen, sin guardarlas |
 | `rpg/fuentes.rpgle` | Programas de fuente: TrueType, CFF y Type 1 |
 | `rpg/texto.rpgle` | Codificaciones, CMaps, Type0, Type3 y operadores de texto |

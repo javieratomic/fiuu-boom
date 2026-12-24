@@ -25,6 +25,7 @@ dcl-s capMesaD int(10);
 dcl-s pTab     pointer;
 dcl-s capTab   int(20);
 
+dcl-s raIgual  ind;              // la fila que se pinta tiene la cobertura de la anterior
 dcl-s raPar    ind;              // el encargo de los hilos
 dcl-s raY0     int(10);
 dcl-s raY1     int(10);
@@ -613,6 +614,7 @@ dcl-proc raExacta;
   dcl-s dx   float(8);
   dcl-s recta ind;                // todas las activas son verticales y cruzan la fila entera
   dcl-s misma ind inz(*off);      // y son las de la fila anterior: vale su cobertura
+  dcl-s repite ind;
   dcl-s filas int(20);
   filas = y1 - y0;
   pCab = pM + RA_SITIO;
@@ -642,6 +644,7 @@ dcl-proc raExacta;
         i = e(i * 8 + 8);
       enddo;
     endif;
+    repite = misma;
     if not misma or pSal <> *null;
       if pSal <> *null;
         pC = pSal + (y - y0) * ancho * 4;
@@ -734,7 +737,9 @@ dcl-proc raExacta;
       if accion = 2;
         recortaFila(y);
       elseif cobB > cobA;
+        raIgual = repite;
         pintaFila(y);
+        raIgual = *off;
       endif;
     endif;
     j = 0;                        // fuera las que acaban en esta fila
