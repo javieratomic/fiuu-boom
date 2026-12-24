@@ -18,6 +18,7 @@ dcl-c RE_GRUPO 32;               // recortes que prepara un hilo de una vez
 
 dcl-s reEstado int(10);          // 0 nada; 1 contando (se recorta como siempre); 2 guardando
 dcl-s reNivel  int(10);
+dcl-s reVirgen ind;              // antes del primero no se habia pintado nada en la pagina
 dcl-s reTotal  int(20);
 dcl-s reCaja   float(8) dim(4);  // el recorte rectangular antes del primero
 dcl-s reHay    ind;              // hay color pendiente
@@ -121,6 +122,42 @@ dcl-proc reApunta;
   return *on;
 end-proc;
 
+// Sigue la pagina en blanco, sin nada a medias?
+dcl-proc reBlanca;
+  dcl-pi *n ind;
+  end-pi;
+  dcl-s y int(10);
+  dcl-s n int(10) inz(0);
+  if pCapa <> liCapa or quN > 0 or frN > 0 or gcN > 0;
+    return *off;
+  endif;
+  for y = 1 to alto;
+    n += %si(liB(y) > liA(y) : 1 : 0);
+  endfor;
+  return n = 0;
+end-proc;
+
+// Los primeros recortes se han pintado como siempre, y donde sus bordes caen en los mismos pixeles unos colores han
+// tapado a otros de mas. Si la pagina estaba en blanco, se deja como estaba y se vuelven a hacer con los demas; si no,
+// se quedan sin color, que ya esta puesto.
+dcl-proc reRepasa;
+  dcl-s c float(8) dim(1) based(pReC);
+  dcl-s i int(20);
+  if reVirgen and pCapa = liCapa;
+    for i = 1 to alto;
+      liA(i) = 0;
+      liB(i) = 0;
+      liC(i) = 0;
+      liD(i) = 0;
+    endfor;
+    return;
+  endif;
+  for i = 0 to nReC - 1;
+    c(i * 8 + 4) = 0;
+  endfor;
+  reHay = *off;
+end-proc;
+
 // Un recorte con las aristas que hay. *on si queda guardado; si no, hay que hacerlo como siempre.
 dcl-proc reRecorta;
   dcl-pi *n ind;
@@ -139,6 +176,7 @@ dcl-proc reRecorta;
     reNivel = nivel;
     reTotal = 0;
     reHay = *off;
+    reVirgen = reBlanca();
     nReA = 0;
     nReC = 0;
     for i = 1 to 4;
@@ -164,6 +202,7 @@ dcl-proc reRecorta;
       reEstado = 0;
       return *off;
     endif;
+    reRepasa();
     reEstado = 2;
   endif;
   encoge(cSuelo(entre(ariX0 : 0 : ancho)) : cSuelo(entre(ariY0 : 0 : alto)) :
@@ -188,8 +227,8 @@ dcl-proc rePinta;
       reR = g(G_RELL + 1);
       reG = g(G_RELL + 2);
       reB = g(G_RELL + 3);
-      reHay = reEstado = 2;
-      return reHay;
+      reHay = *on;
+      return reEstado = 2;
     endif;
   endif;
   reCierra();

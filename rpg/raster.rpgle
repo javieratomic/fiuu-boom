@@ -1241,8 +1241,8 @@ dcl-proc raHilo;
     pSal = pRaCob + i * ancho * 4;
     if fiSigno <> 0 and n >= 1024 and n >= 8 * (xb - xa);
       if pBit = *null;
-        i = (xb - xa) * SUB;
-        pBit = reservaCeros(i * FILASB : 8);
+        i = xb - xa;
+        pBit = reservaCeros(i * FI_ANCHO : 8);
         pK = reserva(FI_TOPE * 4 + 64);
       endif;
       if pBit <> *null and pK <> *null;
@@ -1380,9 +1380,11 @@ dcl-proc rasteriza;
   pRaCob = reservaCeros(tanda * ancho : 4);
   pRaLim = reserva(tanda * 8);
   pRaBan = reserva(nAri * 4);
+  pFiCla = *null;
   pFiPar = *null;                // si es muy ancho o par-impar no se buscan tiras
   if not parImpar and nAri >= 1024 and g(G_REC + 3) - g(G_REC + 1) <= 4096;
     pFiPar = reserva(nAri);
+    pFiCla = reserva(nAri * 4);
     fiPrepara();
   endif;
   raPar = parImpar;
@@ -1400,6 +1402,7 @@ dcl-proc rasteriza;
     fiSigno = 0;                 // con muchas tiras, por bits; si no, como si no hubiera ninguna
     if (fiMas + fiMenos) * 8 > nAri and %min(fiMas : fiMenos) * 64 <= %max(fiMas : fiMenos);   // si no, no saldria
       fiSigno = %si(fiMas >= fiMenos : 1 : -1);
+      fiBuscaRepetidas(fiMas + fiMenos);
     endif;
     raReparto(%div(raY1 - raY0 + FILASB - 1 : FILASB));
     reparte(%paddr(raHilo) : %div(raY1 - raY0 + FILASB - 1 : FILASB));
@@ -1433,6 +1436,7 @@ dcl-proc rasteriza;
   libera(pRaLim);
   libera(pRaBan);
   libera(pFiPar);
+  libera(pFiCla);
   libera(pRaOrd);
   pRaOrd = *null;
   pRaCob = *null;

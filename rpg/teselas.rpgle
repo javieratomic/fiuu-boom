@@ -20,7 +20,10 @@ dcl-c UNOS      194;
 dcl-c MUESTRAS  4;           // por lado (miraTextura cuenta con que son 4), en los pixeles por los que pasa un borde
 dcl-c CELDAMIN  12.0;        // una celda con menos muestras de lado sale de la media por trozos
 dcl-c TEXHASTA  90;          // y con menos de estas, de una textura de la celda
-dcl-c TEXCELDA  64;          // lado de esa textura
+dcl-c TEXCELDA  128;         // lado de esa textura
+dcl-c TEXTODA   21845;       // sus trozos, con los de las reducidas: 128 x 128, 64 x 64... 1 x 1
+dcl-c TEXFILA   129;         // fila de lo que deja filtraVista: la primera columna va repetida al final
+dcl-c TEXPIDE   115;          // muestras por lado que pide esa textura a lo de dentro
 dcl-c PESOMIN   0.00002;     // lo que pesa menos en el color medio no se mira
 
 dcl-c F_TESELAS 7;           // fuente: las celdas, sin pasar por una capa (sigue a F_CAPA...)
@@ -49,7 +52,7 @@ dcl-s noBanda  pointer dim(MAXNODO);      // aristas de cada fila de casillas: d
 dcl-s noLista  pointer dim(MAXNODO);      // ...y cuales
 dcl-s noUnos   pointer dim(MAXNODO);
 dcl-s noMedias pointer dim(MAXNODO);      // media por trozos: 16 x 16, 8 x 8... 1 x 1 (r g b)
-dcl-s noTex    pointer dim(MAXNODO);      // textura de la celda: 64 x 64, 32 x 32... 1 x 1 (r g b a)
+dcl-s noTex    pointer dim(MAXNODO);      // textura de la celda: 128 x 128, 64 x 64... 1 x 1 (r g b a)
 dcl-s noK      float(8) dim(8192);        // lo que hace falta al mirar un punto, junto: 16 por nodo
 dcl-c K_X0      1;           // /BBox
 dcl-c K_Y0      2;
@@ -1092,7 +1095,7 @@ dcl-proc prepara;
     return *on;                  // la media por trozos se calcula despues
   endif;
   if %min(noPx(n) : noPy(n)) < s * TEXHASTA;
-    s = %min(noPx(n) : noPy(n)) / TEXCELDA;     // lo que piden los trozos de su textura
+    s = %min(noPx(n) : noPy(n)) / TEXPIDE;     // lo que piden los trozos de su textura
   endif;
   if noMapa(n) = *null;
     if not mapaDe(n);
@@ -1328,160 +1331,166 @@ dcl-proc miraPunto;
   enddo;
 end-proc;
 
+// Los trozos de textura por los que pasa un segmento (ux, uy) centrado en uno de ellos, y la parte de el que cae en cada
+// uno. Devuelve cuantos son: si no caben, se dan MAXPASOS puntos repartidos.
+dcl-c MAXPASOS 96;
+dcl-proc pasosDe;
+  dcl-pi *n int(10);
+    ux float(8) value;
+    uy float(8) value;
+    pX pointer value;
+    pY pointer value;
+    pW pointer value;
+  end-pi;
+  dcl-s sx int(10) dim(MAXPASOS) based(pX);
+  dcl-s sy int(10) dim(MAXPASOS) based(pY);
+  dcl-s sw float(4) dim(MAXPASOS) based(pW);
+  dcl-s n  int(10) inz(0);
+  dcl-s t  float(8) inz(0);
+  dcl-s z  float(8);
+  dcl-s x  float(8);
+  dcl-s y  float(8);
+  dcl-s tx float(8);
+  dcl-s ty float(8);
+  if %abs(ux) + %abs(uy) > MAXPASOS - 4;
+    for n = 1 to MAXPASOS;
+      z = (n - 0.5) / MAXPASOS - 0.5;
+      sx(n) = %int(cSuelo(z * ux + 0.5));
+      sy(n) = %int(cSuelo(z * uy + 0.5));
+      sw(n) = 1.0 / MAXPASOS;
+    endfor;
+    return MAXPASOS;
+  endif;
+  x = cSuelo(0.5 - ux / 2);
+  y = cSuelo(0.5 - uy / 2);
+  dow t < 1 and n < MAXPASOS;
+    // donde se sale de este trozo a lo ancho y a lo alto
+    tx = 2;
+    ty = 2;
+    if ux <> 0;
+      tx = (x + %si(ux > 0 : 0.5 : -0.5)) / ux + 0.5;
+    endif;
+    if uy <> 0;
+      ty = (y + %si(uy > 0 : 0.5 : -0.5)) / uy + 0.5;
+    endif;
+    z = %min(%min(tx : ty) : 1);
+    n += 1;
+    sx(n) = %int(x);
+    sy(n) = %int(y);
+    sw(n) = %max(z - t : 0);
+    t = %max(z : t);
+    if tx <= ty;
+      x += %si(ux > 0 : 1 : -1);
+    else;
+      y += %si(uy > 0 : 1 : -1);
+    endif;
+  enddo;
+  return n;
+end-proc;
+
 // En una vista todos los pixeles son iguales, y las celdas se repiten: el color medio de un pixel que cae entero en ellas solo
 // depende del sitio de su centro en la celda. Aqui se calcula para TEXCELDA x TEXCELDA sitios, promediando la textura a lo
-// largo de un lado del pixel y luego del otro; despues basta con interpolar.
+// largo de un lado del pixel y luego del otro; despues basta con interpolar. Cada sitio es el centro de un trozo, asi que
+// los trozos que toca y lo que pesan son los mismos para todos, y se suman filas enteras.
 dcl-proc filtraVista;
   dcl-pi *n;
     v int(10) value;
   end-pi;
-  dcl-c TOMAS 12;
   dcl-s pK  pointer;
   dcl-s k   float(8) dim(16) based(pK);
   dcl-s pP  pointer;
   dcl-s p   float(8) dim(5) based(pP);
-  dcl-s pA  pointer;                 // promediada a lo largo del primer lado
-  dcl-s a   float(4) dim(1) based(pA);
+  dcl-s pA  pointer;                 // la textura, en trozos del paso, y promediada a lo largo del primer lado
   dcl-s pF  pointer;                 // y del segundo, con la primera fila y la primera columna repetidas al final
-  dcl-s f   float(4) dim(1) based(pF);
-  dcl-s pT  pointer;
-  dcl-s t   float(4) dim(4) based(pT);
+  dcl-s pO  pointer;
+  dcl-s pD  pointer;
+  dcl-s px  int(10) dim(MAXPASOS);
+  dcl-s py  int(10) dim(MAXPASOS);
+  dcl-s pw  float(4) dim(MAXPASOS);
+  dcl-s fila float(4) dim(512);
   dcl-s vez int(10);
   dcl-s x   int(10);
   dcl-s y   int(10);
   dcl-s i   int(10);
-  dcl-s o   int(20);
-  dcl-s ux  float(4);
-  dcl-s uy  float(4);
-  dcl-s wx  float(4);
-  dcl-s wy  float(4);
-  dcl-s c   float(4);
-  dcl-s d   float(4);
-  dcl-s fx  float(4);
-  dcl-s fy  float(4);
-  dcl-s r1  float(4);
-  dcl-s r2  float(4);
-  dcl-s r3  float(4);
-  dcl-s r4  float(4);
-  dcl-s lado float(4) inz(TEXCELDA);
-  dcl-s inv float(4);
+  dcl-s j   int(10);
+  dcl-s n   int(10);
+  dcl-s cx  float(8);
+  dcl-s cy  float(8);
+  dcl-s ux  float(8);
+  dcl-s uy  float(8);
   dcl-s l   float(8);
-  dcl-s tt  float(4) dim(256) based(pT);
-  dcl-s fila float(4) dim(256);
-  dcl-s kx  int(10) dim(TOMAS);
-  dcl-s ky  int(10) dim(TOMAS);
-  dcl-s corre ind;
-  dcl-c PASO 65;
+  dcl-c OCTETOS 2048;                   // octetos de una fila de la textura
   pK = %addr(noK) + (viNodo(v) - 1) * 128;
   pP = %addr(viPix) + (v - 1) * 40;
-  pA = reserva(TEXCELDA * TEXCELDA * 16);
-  pF = reserva(PASO * PASO * 16);
+  pA = reserva(2 * TEXCELDA * OCTETOS);
+  pF = reserva(TEXFILA * TEXFILA * 16);
   if pA = *null or pF = *null;
     libera(pA);
     libera(pF);
     falla('no hay memoria para un patron');
     return;
   endif;
-  // la celda dibujada mide c x d trozos de la textura; lo que pase de ahi es el hueco entre celda y celda
-  c = k(K_CX) * k(K_PX) * TEXCELDA / LADOM;
-  d = k(K_CY) * k(K_PY) * TEXCELDA / LADOM;
-  inv = 1.0 / (TOMAS * TEXCELDA);
-  for vez = 1 to 2;
-    ux = p(2 * vez - 1) * k(K_IPX);
-    uy = p(2 * vez) * k(K_IPY);
-    // los trozos y la interpolacion ya emborronan algo: el lado, mas corto, para que el total sea el justo
-    l = (ux * ux + uy * uy) * TEXCELDA * TEXCELDA;
-    l = %sqrt(%max(1 - 4 / %max(l : 1e-9) : 0.01));
-    ux = ux * l;
-    uy = uy * l;
-    // Si la celda no tiene hueco, cada toma de todos los sitios es la textura entera, corrida unos trozos: se suman filas. Con
-    // un desplazamiento que cae casi en el borde de un trozo, el redondeo decide en cada sitio, y se va de uno en uno.
-    corre = vez = 2 or (c = lado and d = lado);
-    for i = 0 to TOMAS - 1;
-      fx = (i + 0.5) / TOMAS - 0.5;
-      wx = 0.5 + fx * ux * lado;
-      wy = 0.5 + fx * uy * lado;
-      kx(i + 1) = %int(cSuelo(wx));
-      ky(i + 1) = %int(cSuelo(wy));
-      wx = wx - kx(i + 1);
-      wy = wy - ky(i + 1);
-      corre = corre and %abs(wx - 0.5) < 0.499 and %abs(wy - 0.5) < 0.499;
-    endfor;
-    if corre;
-      for y = 0 to TEXCELDA - 1;
-        for x = 1 to TEXCELDA * 4;
-          fila(x) = 0;
-        endfor;
-        for i = 1 to TOMAS;
-          pT = %si(vez = 1 : noTex(viNodo(v)) : pA) + %bitand(y + ky(i) : TEXCELDA - 1) * TEXCELDA * 16;
-          o = %bitand(kx(i) : TEXCELDA - 1) * 4;
-          for x = 1 to TEXCELDA * 4 - %int(o);
-            fila(x) = fila(x) + tt(x + o);
-          endfor;
-          for x = 1 to %int(o);
-            fila(TEXCELDA * 4 - o + x) = fila(TEXCELDA * 4 - o + x) + tt(x);
-          endfor;
-        endfor;
-        if vez = 1;
-          copia(pA + y * TEXCELDA * 16 : %addr(fila) : TEXCELDA * 16);
-        else;
-          o = y * PASO * 4;
-          for x = 1 to TEXCELDA * 4;
-            f(o + x) = fila(x) / (TOMAS * TOMAS);
-          endfor;
-        endif;
-      endfor;
-      iter;
-    endif;
+  // la celda dibujada mide cx x cy trozos de la textura; lo que pase de ahi es el hueco entre celda y celda
+  cx = k(K_CX) * k(K_PX) / LADOM;
+  cy = k(K_CY) * k(K_PY) / LADOM;
+  if %abs(cx - 1) < 1e-6 and %abs(cy - 1) < 1e-6;
+    copia(pA : noTex(viNodo(v)) : TEXCELDA * OCTETOS);
+  else;
     for y = 0 to TEXCELDA - 1;
       for x = 0 to TEXCELDA - 1;
-        r1 = 0;
-        r2 = 0;
-        r3 = 0;
-        r4 = 0;
-        for i = 0 to TOMAS - 1;
-          fx = (i + 0.5) / TOMAS - 0.5;
-          wx = (x + 0.5) / lado + fx * ux;
-          wy = (y + 0.5) / lado + fx * uy;
-          wx = wx - cSuelo(wx);
-          wy = wy - cSuelo(wy);
-          if vez = 1;
-            wx = wx * c;
-            wy = wy * d;
-            if wx >= lado or wy >= lado;
-              iter;
-            endif;
-            pT = noTex(viNodo(v)) + (%int(wy) * TEXCELDA + %int(wx)) * 16;
-          else;
-            pT = pA + (%min(%int(wy * lado) : TEXCELDA - 1) * TEXCELDA + %min(%int(wx * lado) : TEXCELDA - 1)) * 16;
-          endif;
-          r1 += t(1);
-          r2 += t(2);
-          r3 += t(3);
-          r4 += t(4);
-        endfor;
-        if vez = 1;
-          o = (y * TEXCELDA + x) * 4;
-          a(o + 1) = r1;
-          a(o + 2) = r2;
-          a(o + 3) = r3;
-          a(o + 4) = r4;
+        pD = pA + y * OCTETOS + x * 16;
+        i = %int((x + 0.5) * cx);
+        j = %int((y + 0.5) * cy);
+        if i < TEXCELDA and j < TEXCELDA;
+          copia(pD : noTex(viNodo(v)) + j * OCTETOS + i * 16 : 16);
         else;
-          o = (y * PASO + x) * 4;
-          f(o + 1) = r1 / (TOMAS * TOMAS);
-          f(o + 2) = r2 / (TOMAS * TOMAS);
-          f(o + 3) = r3 / (TOMAS * TOMAS);
-          f(o + 4) = r4 / (TOMAS * TOMAS);
+          sinPunto(pD);
         endif;
       endfor;
+    endfor;
+  endif;
+  for vez = 1 to 2;
+    ux = p(2 * vez - 1) * k(K_IPX) * TEXCELDA;
+    uy = p(2 * vez) * k(K_IPY) * TEXCELDA;
+    // los trozos y la interpolacion ya emborronan algo: el lado, mas corto, para que el total sea el justo
+    l = ux * ux + uy * uy;
+    l = %sqrt(%max(1 - 4 / %max(l : 1e-9) : 0.01));
+    n = pasosDe(ux * l : uy * l : %addr(px) : %addr(py) : %addr(pw));
+    for y = 0 to TEXCELDA - 1;
+      for x = 1 to 512;
+        fila(x) = 0;
+      endfor;
+      for i = 1 to n;
+        pO = pA + (vez - 1) * TEXCELDA * OCTETOS + %bitand(y + py(i) : TEXCELDA - 1) * OCTETOS;
+        j = %bitand(px(i) : TEXCELDA - 1);
+        masFila(%addr(fila) : pO + j * 16 : (TEXCELDA - j) * 4 : pw(i));
+        masFila(%addr(fila) + (TEXCELDA - j) * 16 : pO : j * 4 : pw(i));
+      endfor;
+      pD = %si(vez = 1 : pA + TEXCELDA * OCTETOS + y * OCTETOS : pF + y * TEXFILA * 16);
+      copia(pD : %addr(fila) : OCTETOS);
     endfor;
   endfor;
   for y = 0 to TEXCELDA - 1;
-    copia(pF + (y * PASO + TEXCELDA) * 16 : pF + y * PASO * 16 : 16);
+    copia(pF + (y * TEXFILA + TEXCELDA) * 16 : pF + y * TEXFILA * 16 : 16);
   endfor;
-  copia(pF + TEXCELDA * PASO * 16 : pF : PASO * 16);
+  copia(pF + TEXCELDA * TEXFILA * 16 : pF : TEXFILA * 16);
   libera(pA);
   viFil(v) = pF;
+end-proc;
+
+dcl-proc masFila inline;                // d += o * w
+  dcl-pi *n;
+    pD pointer value;
+    pO pointer value;
+    n  int(10) value;
+    w  float(4) value;
+  end-pi;
+  dcl-s d float(4) dim(1) based(pD);
+  dcl-s o float(4) dim(1) based(pO);
+  dcl-s i int(10);
+  for i = 1 to n;
+    d(i) = d(i) + o(i) * w;
+  endfor;
 end-proc;
 
 dcl-proc filtrador;          // hilo: una vista cada vez
@@ -1535,8 +1544,8 @@ dcl-proc miraFiltro;
   j = %int(%min(y : TEXCELDA - 1));
   fx = x - i;
   fy = y - j;
-  pA = viFil(v) + (j * 65 + i) * 16;
-  pB = pA + 1040;
+  pA = viFil(v) + (j * TEXFILA + i) * 16;
+  pB = pA + TEXFILA * 16;
   w3 = fx * fy * pesa;
   w2 = fy * pesa - w3;
   w1 = fx * pesa - w3;
@@ -2245,8 +2254,10 @@ dcl-proc texturador;         // hilo: filas de esa textura
   dcl-s s   float(8);
   dcl-s dx  float(8);
   dcl-s dy  float(8);
+  dcl-s jx  float(8);
+  dcl-s jy  float(8);
   n = tcNodo;
-  s = %min(noPx(n) : noPy(n)) / TEXCELDA;
+  s = %min(noPx(n) : noPy(n)) / TEXPIDE;
   dx = (noX1(n) - noX0(n)) / TEXCELDA;
   dy = (noY1(n) - noY0(n)) / TEXCELDA;
   dow *on;
@@ -2259,12 +2270,18 @@ dcl-proc texturador;         // hilo: filas de esa textura
         for i = 1 to 4;
           cor(i) = 0;
         endfor;
-        for i = 0 to 15;
-          miraPunto(n : noX0(n) + (x + 0.125 + 0.25 * %rem(i : 4)) * dx : noY0(n) + (y + 0.125 + 0.25 * %div(i : 4)) * dy :
+        // las muestras se mueven de un trozo a otro: siempre en el mismo sitio, un borde alineado con ellos saldria
+        // siempre mal hacia el mismo lado
+        jx = x * 0.7548776662466927 + y * 0.5698402909980532;
+        jy = x * 0.5698402909980532 + y * 0.2451223337533073;
+        jx = (jx - cSuelo(jx)) * 0.5;
+        jy = (jy - cSuelo(jy)) * 0.5;
+        for i = 0 to 3;
+          miraPunto(n : noX0(n) + (x + jx + 0.5 * %rem(i : 2)) * dx : noY0(n) + (y + jy + 0.5 * %div(i : 2)) * dy :
                     s : %addr(cor));
         endfor;
         for i = 1 to 4;
-          t((y * TEXCELDA + x) * 4 + i) = cor(i) / 16;
+          t((y * TEXCELDA + x) * 4 + i) = cor(i) / 4;
         endfor;
       endfor;
     endfor;
@@ -2272,7 +2289,7 @@ dcl-proc texturador;         // hilo: filas de esa textura
   return *null;
 end-proc;
 
-// Textura de la celda de n: cada trozo, con 4 x 4 muestras. Antes, las de los nodos de dentro.
+// Textura de la celda de n: cada trozo, con 2 x 2 muestras. Antes, las de los nodos de dentro.
 dcl-proc texturaCelda;
   dcl-pi *n ind;
     n int(10) value;
@@ -2284,7 +2301,7 @@ dcl-proc texturaCelda;
   if noTex(n) <> *null;
     return *on;
   endif;
-  s = %min(noPx(n) : noPy(n)) / TEXCELDA;
+  s = %min(noPx(n) : noPy(n)) / TEXPIDE;
   for i = noPieza(n) to noPieza(n) + noCuantas(n) - 1;
     k = pzNodo(i);
     if pzHijo(i) >= 0 and k > 0;
@@ -2295,7 +2312,7 @@ dcl-proc texturaCelda;
       endif;
     endif;
   endfor;
-  pT = reserva(5461 * 16);
+  pT = reserva(TEXTODA * 16);
   if pT = *null;
     falla('no hay memoria para un patron');
     return *off;
