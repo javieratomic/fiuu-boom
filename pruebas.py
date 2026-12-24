@@ -826,7 +826,7 @@ def prueba_largos(sem):
             n += 1
             rc, sal, im = dibuja(ruta, L, exe, f"largo{sem}")
             dif = 999 if im is None else np.abs(im[..., 0] - 255 * (1 - v)).mean()
-            if dif > 7:
+            if dif > 7 or im is not None and any((dibuja(ruta, L, exe, f"largo{sem}")[2] != im).any() for _ in range(3)):
                 mal += 1
                 print("MAL agujas", sem, i, os.path.basename(exe), f"{dif:.2f}", hex(rc & 0xffffffff), sal[-90:].strip())
     return n, mal, 0
