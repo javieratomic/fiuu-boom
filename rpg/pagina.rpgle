@@ -664,7 +664,7 @@ dcl-proc mosaico;
   colaVuelca();
   fonP = fondoPara;
   fon = pFondo;
-  if not chica and not capaKo and usaFusion(pat : 0);   // la celda es un grupo no aislado; las diminutas van por su media
+  if not chica and not capaKo and usaFusion(recursos : 0);   // la celda es un grupo no aislado; las diminutas van por su media
     pFondo = fondoDeGrupo(propio);
     fondoPara = capa;
   endif;
@@ -1102,7 +1102,7 @@ dcl-proc formulario;
   fon = pFondo;
   propio = *off;
   if not solo and not capaKo;
-    if usaFusion(xo : 0);
+    if usaFusion(%si(dato(xo : '/Resources') >= 0 : dato(xo : '/Resources') : recursos) : 0);
       pFondo = fondoDeGrupo(propio);
       fondoPara = capa;
     endif;
