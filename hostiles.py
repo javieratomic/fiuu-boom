@@ -291,6 +291,24 @@ def propios_topes(h, guarda, bomba, fl, out):
     o[5] = h.flujo(b"{ 0 " + (b"1 index .2 gt { " + dentro + b" } if ") * 40 + b"2400 div 3 1 roll }",
                    b"/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1] ")
     guarda("contador_por_ramas", o)
+    # 150 ifelse, uno dentro de otro, y cada pixel sale por uno distinto; con la pila casi llena
+    o = h.pagina_simple(b"/S sh", b"/Shading << /S << /ShadingType 1 /ColorSpace /DeviceRGB /Matrix [500 0 0 500 0 0] /Function 5 0 R >> >>")
+    o[5] = h.flujo(b"{ " + b"dup " * 90 + b"".join(b"91 index 7919 mul cvi 151 mod %d lt { pop .%03d } { " % (i + 1, i) for i in range(150)) + b"pop 1 "
+                   + b"} ifelse " * 150 + b"0 0 3 1 roll }", b"/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1] ")
+    guarda("ramas_anidadas", o)
+    # doce mosaicos de celda pequena, uno dentro de otro
+    o = h.pagina_simple(b"/Pattern cs /P scn 0 0 500 500 re f", b"/Pattern << /P 9 0 R >>")
+    for i in range(12):
+        o[9 + i] = h.flujo(b"/Pattern cs /P scn 0 0 7 250 re f" if i < 11 else b"1 0 0 rg 0 0 3 250 re f",
+                           b"/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 7 250] /XStep 7.%02d /YStep 251 /Matrix [.9 0 0 .9 0 0] "
+                           b"/Resources << /Pattern << /P %d 0 R >> >> " % (i + 1, 10 + i))
+    guarda("celdillas_anidadas", o)
+    # recursos en circulo y por niveles, dentro de un grupo que obliga a mirar si hay fusion
+    o = h.pagina_simple(b"/A gs /X Do " * 50, b"/ExtGState << /A << /ca .5 >> >> /XObject << /X 20 0 R >>")
+    for i in range(6):
+        o[10 + i] = b"<< /XObject << " + b" ".join(b"/F%d %d 0 R" % (k, 20 + k % 6) for k in range(3000)) + b" >> >>"
+        o[20 + i] = h.flujo(b"0 0 5 5 re f", b"/Type /XObject /Subtype /Form /BBox [0 0 9 9] /Group << /S /Transparency >> /Resources %d 0 R " % (10 + (i + 1) % 6))
+    guarda("fusion_en_circulo", o)
     o = h.pagina_simple(b"BT /F 40 Tf 20 200 Td (AB) Tj ET", b"/Font << /F 5 0 R >>")
     o[5] = b"<< /Type /Font /Subtype /TrueType /BaseFont /Arial /Encoding << /Differences [" + b"65/B" * 2000000 + b" 66 /A] >> >>"
     guarda("diferencias_repetidas", o)
