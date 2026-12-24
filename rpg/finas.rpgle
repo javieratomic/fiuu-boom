@@ -12,6 +12,9 @@ dcl-c FI_UNO   65536;            // una celda, en la coma fija de fiTira; en lo 
 dcl-c FI_DEPRISA 2e16;           // avance por linea con el que las cuentas de fiTira podrian no caber
 dcl-c FI_LIN   256;              // lineas de una banda: FILASB * SUB
 dcl-c FI_ANCHO 264;              // numeros de 64 bits por columna de pixeles: el mapa y 16 enteros de fiResto
+dcl-c FI_LINEA 4294967296;       // una linea, en la coma fija de fiResto
+dcl-c FI_MEDIA 2147483648;       // y media
+dcl-c FI_NUNCA 4611686018427387904;
 dcl-c FI_TOPE  200000;           // cruces de aristas sueltas en una banda
 dcl-c FI_TROZO 16384;            // aristas que empareja un hilo de una vez
 
@@ -215,6 +218,7 @@ end-proc;
 
 // Lo que una tira tendria que marcar, por su area, menos lo que ha marcado, en cada pixel (pR: 16 filas por columna;
 // en partes de punto). c y dc: su centro en la linea 0 y lo que avanza; w y dw, su anchura; pMs: lo marcado.
+// Las lineas van en enteros: un M1 solo hace una comparacion de coma flotante por ciclo, y aqui hay varias por trozo.
 dcl-proc fiResto;
   dcl-pi *n;
     c   int(20) value;
@@ -240,11 +244,12 @@ dcl-proc fiResto;
   dcl-s v   int(20);
   dcl-s i   int(20);
   dcl-s salta ind;
-  dcl-s t   float(8);
-  dcl-s tf  float(8);
-  dcl-s tr  float(8);
-  dcl-s tb  float(8) inz(1e30);
-  dcl-s cor float(8) inz(0);
+  dcl-s t   int(20);
+  dcl-s tf  int(20);
+  dcl-s tr  int(20);
+  dcl-s tb  int(20) inz(FI_NUNCA);
+  dcl-s cor int(20) inz(0);
+  dcl-s u   float(8);                // t, en lineas
   dcl-s fw  float(8);
   dcl-s fdw float(8);
   dcl-s uno uns(20) inz(1);
@@ -256,33 +261,36 @@ dcl-proc fiResto;
   fdw = dw * 0.5;
   tope = %int(%shr(fin : 6)) - 1;
   // de trozo en trozo de su centro: hasta que cambia de fila (tr) o de columna (tb)
-  t = ka - 0.5;
-  tf = kb - 0.5;
+  t = ka * FI_LINEA - FI_MEDIA;
+  tf = kb * FI_LINEA - FI_MEDIA;
   f = %shr(ka : 4);
-  tr = f * 16 + 15.5;
+  tr = (f * 16 + 15) * FI_LINEA + FI_MEDIA;
   p = %int(%shr(c + ka * dc - %shr(dc : 1) : 22));
   s = %si(dc < 0 : -1 : 1);
   if dc <> 0;
-    cor = 4194304.0 / %abs(dc);
-    tb = ((p + %si(dc > 0 : 1 : 0)) * 4194304.0 - c) / dc;
+    cor = 4194304.0 * 4294967296.0 / %abs(dc);       // no es 0: dc no llega a 2^45
+    tb = ((p + %si(dc > 0 : 1 : 0)) * 4194304.0 - c) / dc * 4294967296.0;
   endif;
-  van = t * (fw + t * fdw);
+  u = ka - 0.5;
+  van = u * (fw + u * fdw);
   van = van - (cu(%shr(ka : 6) + 1)
         + %bits(%bitand(h(%shr(ka : 6) + 1) : %shl(uno : %bitand(ka : 63)) - 1))) * 65536;
   dow t < tf;
-    t = %min(%min(tr : tb) : tf);
-    l = %int(t + 1);                     // las lineas que quedan antes
-    v = t * (fw + t * fdw);
+    salta = tb <= tr;
+    t = %min(%si(salta : tb : tr) : tf);
+    l = %int(%shr(t + FI_LINEA : 32));   // las lineas que quedan antes
+    u = t;
+    u *= 0.00000000023283064365386962890625;
+    v = u * (fw + u * fdw);
     v = v - (cu(%shr(l : 6) + 1)
         + %bits(%bitand(h(%shr(l : 6) + 1) : %shl(uno : %bitand(l : 63)) - 1))) * 65536;
     i = %max(0 : %min(p : tope)) * 16 + f + 1;
     r(i) = r(i) + %int(v - van);
     van = v;
-    salta = tb <= tr;
     p += %si(salta : s : 0);
-    tb += %si(salta : cor : 0.0);
+    tb += %si(salta : cor : 0);
     f += %si(salta : 0 : 1);
-    tr += %si(salta : 0.0 : 16.0);
+    tr += %si(salta : 0 : 16 * FI_LINEA);
   enddo;
 end-proc;
 
