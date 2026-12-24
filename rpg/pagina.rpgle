@@ -768,6 +768,7 @@ dcl-proc limitaPatron;
     y0 = %min(y0 : y);
     y1 = %max(y1 : y);
   endfor;
+  mas = %si(mas < 1e15 : %max(mas : 0.0) : 1e15);   // un grosor 0 por una matriz infinita es un NaN, y /LW puede ser negativo
   // con dos pixeles de mas, por los redondeos
   encoge(%max(cSuelo(x0 - mas) - 2 : 0) : %max(cSuelo(y0 - mas) - 2 : 0) : cTecho(x1 + mas) + 2 : cTecho(y1 + mas) + 2);
 end-proc;
@@ -1168,6 +1169,11 @@ dcl-proc enLinea;
   endif;
   if i + 2 > tam;
     falla('imagen en linea sin EI');
+    libera(pT);
+    return;
+  endif;
+  if i - pos + fin - ini > 2000000000;       // los largos de aqui abajo son de 32 bits
+    falla('imagen en linea demasiado grande');
     libera(pT);
     return;
   endif;

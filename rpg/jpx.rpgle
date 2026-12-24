@@ -2206,6 +2206,10 @@ dcl-proc jxCorriente;
     enddo;
   endfor;
   jxQuita = %max(0 : %min(jxSobra : niv));
+  // cada muestra son cinco bytes, y luego uno por pixel y canal: con las medidas ya reducidas, seis canales del tope
+  if %shr((jxX1 - jxX0) * (jxY1 - jxY0) : 2 * jxQuita) * jxNC > 6 * aEnt64(MAXPIX);
+    bien = *off;
+  endif;
   for c = 1 to jxNC;
     if not bien;
       leave;

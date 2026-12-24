@@ -361,6 +361,7 @@ dcl-proc vaciaTablas;
   nStms = 0;
   tbClasica = *off;
   nVolc = 0;
+  arListo = *off;                      // los apuntes del arbol de paginas miden lo que la tabla de antes (arbol.rpgle)
   topeObj = -1;
   pStms = *null;
   return *on;

@@ -154,6 +154,7 @@ dcl-proc entre;
 end-proc;
 
 // ------------------------------------------------------------------ camino, en unidades de usuario
+dcl-c MAXCAMINO 200000000;   // puntos: con mas, aristasRelleno no lo rellena, y un trazo tampoco cabe
 dcl-s pCx     pointer;
 dcl-s pCy     pointer;
 dcl-s pCm     pointer;       // 1: empieza subcamino; 2: sigue; 3: sigue y lo cierra
@@ -177,6 +178,11 @@ dcl-proc punto;
   dcl-s b  pointer;
   dcl-s c  pointer;
   if nCam >= capCam;
+    if capCam >= MAXCAMINO;
+      falla('camino con demasiados puntos');
+      capCam = 0;
+      nCam = 0;
+    endif;
     capCam = %max(1024 : capCam * 2);
     a = amplia(pCx : capCam * 8);
     pCx = %si(a = *null : pCx : a);
@@ -443,7 +449,7 @@ dcl-proc aristasRelleno;
   endfor;
   if nCam + n + 1 > capAri;
     p = *null;
-    if nCam + n <= 200000000;
+    if nCam + n <= MAXCAMINO;
       p = amplia(pAri : %max(%max(4096 : capAri * 2) : nCam + n + 1) * 40);
     endif;
     if p = *null;
@@ -687,6 +693,7 @@ dcl-proc trazaSub;
   dcl-s primero ind inz(*on);
   dcl-s v0   float(8);               // parte del tramo que puede verse
   dcl-s v1   float(8);
+  dcl-s tapa float(8) inz(-1);       // los huecos que no pasan de esto los tapan los remates
   if a = b;
     return;                          // un «m» sin nada detras no pinta
   endif;
@@ -704,6 +711,7 @@ dcl-proc trazaSub;
     f = g(G_FASE);
     f = f - total * cSuelo(f / total);
     pinta = guionEmpieza(f : k : resto);
+    tapa = guionTapa();
   endif;
   pintaIni = pinta;
   for i = a + 1 to b;
@@ -740,6 +748,16 @@ dcl-proc trazaSub;
           hecho += total * cSuelo((v0 - hecho) / total);
         elseif hecho > v1 and hecho + total < l;
           hecho += total * cSuelo((l - hecho) / total);
+        endif;
+        if pinta and tapa >= 0;      // con los huecos tapados, todo es un guion, hasta donde deja de verse
+          dow cuantos <= MAXTRAZO and hecho + resto <= v1 and guionDe(%rem(k : nd) + 1) <= tapa
+              and hecho + resto + guionDe(%rem(k : nd) + 1) < l;
+            k = %rem(k : nd) + 1;
+            resto += guionDe(k);
+            k = %rem(k : nd) + 1;
+            resto += guionDe(k);
+            cuantos += 2;
+          enddo;
         endif;
         d = %min(resto : l - hecho);
         if pinta;

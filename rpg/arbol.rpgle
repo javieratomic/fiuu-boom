@@ -879,7 +879,8 @@ dcl-proc arAbre;
     if iguales(pPdf + j : 'endstream' : 9) <> 0;
       iter;
     endif;
-    if n > prim or prim > AR_TEXTO or not fzZlib(pPdf + q : largo);
+    // cada pareja del indice son cuatro letras, como poco: si no caben, es que /N miente, y no se reserva por el
+    if 4 * n > prim + 1 or prim > AR_TEXTO or not fzZlib(pPdf + q : largo);
       iter;
     endif;
     fzEstrena(pT : pPdf + q : largo : 16);
