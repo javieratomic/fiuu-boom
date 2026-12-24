@@ -72,6 +72,9 @@ el RPG de IBM i:
 | `rpg/suelto.rpgle` | Lo de esas funciones que cada punto hace a su manera: index y roll de cuenta variable, y punto a punto lo que no cabe en una tanda |
 | `rpg/primo16.rpgle` | Rondas módulo un impar con enteros de 16 bits (Montgomery) |
 | `rpg/pliegue.rpgle` | Rondas módulo un primo plegadas (las lineales no cuestan nada) y binarias de tres en tres |
+| `rpg/pasos_*.rpgle` | Un paso de esas rondas plegadas: en Mac con instrucciones NEON, siete por cada ocho píxeles; en los demás, C corriente |
+| `rpg/trozos.rpgle` | El texto de una función larga y de rondas, leído entre todos los hilos |
+| `rpg/grafica.rpgle`, `rpg/metal_*.rpgle` | Esas rondas, a medias con la gráfica del Mac (Metal), y su respaldo en el procesador |
 | `rpg/bucle.rpgle`, `rpg/orbita.rpgle` | Funciones PostScript con pasos repetidos: bucles, ciclos exactos y mapas cuadráticos |
 | `rpg/base.rpgle`, `rpg/sistema_*.rpgle`, `rpg/mapa_posix.rpgle` | Lo que se pide al sistema: biblioteca de C, hilos POSIX y ficheros mapeados |
 
@@ -80,6 +83,10 @@ la función se ejecuta antes en simbólico y, mientras su estado sean dos entero
 `x = (x + a·y² + b·y + c) mod p`, o con `xor` y módulo potencia de dos, esos pasos se hacen con enteros exactos. Se
 reconoce el álgebra, no la forma de escribirla, y solo si las cotas demuestran que nada se desborda; si no, sigue el
 intérprete general. No mira nombres, semillas ni ficheros concretos.
+
+Si hay muchas rondas y muchos píxeles, en un Mac ayuda la gráfica: los hilos empiezan por el principio y ella, cuando
+está lista, va cogiendo trozos del final. Sus cuentas son enteras y exactas, así que da igual quién haga cada píxel. A
+Metal se le llama desde el RPG, sin enlazarlo; si no está, falla o tarda, los hilos lo hacen todo.
 
 ## Compilar y probar
 
@@ -99,6 +106,7 @@ python hostiles.py                  # los PDF malintencionados de la arena; tamb
 python sencillos.py 1 8             # PDF pequeños y válidos sorteados, 40 temas, contra PDFium (pide pypdfium2, fontTools, Pillow y cryptography)
 python sencillos.py propios         # un caso por fallo corregido, con la respuesta calculada
 python reales.py                    # los PDF reales de pdf.js, contra PDFium (pide pypdfium2)
+python grafica.py                   # el Enigma a medias con la gráfica, contra el procesador solo, y con averías
 python medir.py 5 12345 "Fiuu-Boom=bin/fiuuboom"
 ```
 

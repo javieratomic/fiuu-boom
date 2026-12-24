@@ -24,8 +24,10 @@ ctl-opt main(main);
 /copy jpx.rpgle
 /copy ps.rpgle
 /copy suelto.rpgle
+/copy trozos.rpgle
 /copy primo16.rpgle
 /copy pliegue.rpgle
+/copy pasos_$SO.rpgle
 /copy bucle.rpgle
 /copy orbita.rpgle
 /copy ciclos.rpgle
@@ -42,6 +44,8 @@ ctl-opt main(main);
 /copy tandas.rpgle
 /copy color.rpgle
 /copy icc.rpgle
+/copy grafica.rpgle
+/copy metal_$SO.rpgle
 /copy sombra.rpgle
 /copy malla.rpgle
 /copy mallahilos.rpgle
@@ -206,5 +210,9 @@ dcl-proc main;
     cuenta();
     pImagen = *null;
   endfor;
+  if grHubo;
+    vacia(*null);
+    acaba(mal);              // la grafica puede seguir a lo suyo: no se la espera
+  endif;
   return mal;
 end-proc;

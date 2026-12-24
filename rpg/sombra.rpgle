@@ -25,6 +25,8 @@ dcl-s pLote    pointer;          // sitio para un lote
 dcl-s cierre   int(20) dim(16);
 dcl-s sigTanda int(20);
 dcl-s numPix   int(20);
+dcl-s finPix   int(20);          // hasta donde dan los hilos: lo de detras se lo ha quedado la grafica
+dcl-s soListo  ind;              // «cierre» ya esta iniciado
 
 // Los ultimos ejes de colores calculados: funcion (mas 1), espacio y dominio
 dcl-c MAXEJES 16;
@@ -740,6 +742,8 @@ dcl-proc pintor;
   dcl-s bien  ind;
   dcl-s lotes int(10);
   dcl-s queda int(20);
+  dcl-s plaza int(10) inz(0);           // si lo que hace lo tiene tambien la grafica, donde
+  dcl-s robados int(10) inz(0);
   // con rondas, cuatro tandas caben de sobra en la L1 de un ARM64 (64 o 128 KB), y en la de un x86-64, justas
   lotes = %si(nPlan > 0 or (nRondas >= 8 and ES_ARM = 1) : SO_LOTE : 1);
   if lotes > 1;
@@ -752,17 +756,31 @@ dcl-proc pintor;
   endif;
   dow pError = *null;
     cierreEcha(%addr(cierre));
+    if plaza > 0;
+      grFalta(plaza) -= robados;        // hecho lo que tenia a medias la grafica
+      plaza = 0;
+    endif;
     base = sigTanda;
     fin = base + TANDA;
-    if lotes > 1 and numPix - base > 2 * SO_LOTE * TANDA * numHilos;       // al final, de una en una
+    if lotes > 1 and finPix - base > 2 * SO_LOTE * TANDA * numHilos;       // al final, de una en una
       fin = base + SO_LOTE * TANDA;
     endif;
     if nPlan = 0 and nRondas >= 8;
-      // trozos cada vez mas pequenos, para que nadie espere al ultimo de un nucleo lento (cuatro veces mas lento)
-      queda = %div(numPix - base : 4 * numHilos);
+      // trozos cada vez mas pequenos, para que nadie espere al ultimo de un nucleo lento (cuatro veces mas lento), y
+      // antes si la grafica tambien va comiendo
+      queda = %div(finPix - base : %si(grVive : 12 : 4) * numHilos);
       fin = base + %si(queda >= lotes * TANDA : lotes * TANDA : %si(queda >= TANDA : TANDA : %div(TANDA : 4)));
     endif;
-    sigTanda = fin;
+    if base < finPix;
+      fin = %min(fin : finPix);
+      sigTanda = fin;
+    else;
+      plaza = grRoba(base : fin);
+      robados = fin - base;
+      if plaza = 0;
+        base = numPix;
+      endif;
+    endif;
     cierreQuita(%addr(cierre));
     if base >= numPix;
       leave;
@@ -870,6 +888,17 @@ dcl-proc pintor;
   return *null;
 end-proc;
 
+dcl-proc psSuelta;                      // el programa y sus rondas
+  libera(pOp);
+  libera(pVal);
+  libera(pDest);
+  libera(pTipo);
+  libera(pCoefA);
+  libera(pCoefB);
+  libera(pCoefC);
+  libera(pMod);
+end-proc;
+
 // Pinta el sombreado ya preparado si es de tipo 1 con funcion PostScript y no hay que componer.
 // *off si no es el caso (y hay que ir por pintaTodo).
 dcl-proc sombraHilos;
@@ -880,6 +909,7 @@ dcl-proc sombraHilos;
   dcl-s tam   int(20);
   dcl-s i     int(10);
   dcl-s n     int(10);
+  dcl-s bien  ind;
   if apuntando or shTipo <> 1 or shHayCaja or shHayFondo or (shEsp <> E_RGB and shEsp <> E_GRIS) or fuAlfa <> 1
      or g(G_FUSION) <> 0 or capaKo or oculto > 0 or pRecorte(nivel) <> *null or pSuave(nivel) <> *null;
     return *off;
@@ -902,11 +932,37 @@ dcl-proc sombraHilos;
     libera(datos);
     return *on;                         // no se ve nada
   endif;
-  if not psCompila(datos : tam : *on);
+  soX0 = %int(g(G_REC + 1));
+  soY0 = %int(g(G_REC + 2));
+  soAnc = %int(cTecho(g(G_REC + 3))) - soX0;
+  numPix = soAnc;
+  numPix *= %int(cTecho(g(G_REC + 4))) - soY0;
+  sigTanda = 0;
+  finPix = numPix;
+  if not soListo;
+    cierreInicia(%addr(cierre) : *null);
+    soListo = *on;
+  endif;
+  grPide(datos : tam : numPix);
+  tzPide = *on;
+  bien = psCompila(datos : tam : *on);
+  tzPide = *off;
+  if bien;
+    psRondas(%addr(shDom));
+    if nRondas < 8 and tzHecho;         // no lo eran: lo que venga detras quiere saber las lineas
+      grAcaba();
+      psSuelta();
+      bien = psCompila(datos : tam : *on);
+      if bien;
+        psRondas(%addr(shDom));
+      endif;
+    endif;
+  endif;
+  if not bien;
+    grAcaba();
     return *off;
   endif;
   libera(datos);
-  psRondas(%addr(shDom));
   pgPrepara();
   p16Prepara();
   nPlan = 0;
@@ -921,9 +977,6 @@ dcl-proc sombraHilos;
       psPon(plIni(i) : plFin(i));
     endif;
   endfor;
-  soX0 = %int(g(G_REC + 1));
-  soY0 = %int(g(G_REC + 2));
-  soAnc = %int(cTecho(g(G_REC + 3))) - soX0;
   soBytes = *off;
   if cubreRecorte();
     soBytes = pCapa = liCapa;
@@ -938,11 +991,8 @@ dcl-proc sombraHilos;
   else;
     liCaja();
   endif;
-  sigTanda = 0;
-  numPix = soAnc;
-  numPix *= %int(cTecho(g(G_REC + 4))) - soY0;
   tablaPrepara();
-  cierreInicia(%addr(cierre) : *null);
+  grLanza();
   // los hilos que valgan la pena: crear uno cuesta como unas decenas de miles de pasos en una tanda
   n = %max(1 : %min(numHilos : MAXHILOS));
   if numPix / TANDA * nOps < 2000 * n;
@@ -954,23 +1004,17 @@ dcl-proc sombraHilos;
   else;
     pintor(*null);
   endif;
-  if sigTanda < numPix;
+  if sigTanda < finPix or grQueda();
     pintor(*null);
-    if sigTanda < numPix;
+    if sigTanda < finPix or grQueda();
       falla('no hay memoria para pintar un sombreado');
     endif;
   endif;
+  grAcaba();
   libera(pTaCol);
   pTaCol = *null;
   taHueco = 0;
-  libera(pOp);
-  libera(pVal);
-  libera(pDest);
-  libera(pTipo);
-  libera(pCoefA);
-  libera(pCoefB);
-  libera(pCoefC);
-  libera(pMod);
+  psSuelta();
   p16Suelta();
   pgSuelta();
   nRondas = 0;
