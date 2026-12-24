@@ -908,6 +908,18 @@ def prueba_estado(sem):
         xob = "/XObject<</X 5 0 R>>/ExtGState<</M<</BM/Multiply>>/N<</BM/Normal>>>>"
         iguales(f"relleno y grupos repetidos de {lado}", (fondo + mat + "/X Do Q", xob, nido), ("/M gs " + fondo + "/N gs " + mat + "/X Do Q", xob, nido))
 
+    # en una celda de mosaico, una letra Type3 que se rellena con un patrón suyo: va en el espacio de la letra. El recorte, que
+    # no quita nada, obliga a dibujarla tesela a tesela
+    def celda(antes):
+        t3 = ("<</Type/Font/Subtype/Type3/FontBBox[0 0 1000 1000]/FontMatrix[.001 0 0 .001 0 0]/CharProcs<</a 7 0 R>>/FirstChar 97/LastChar 97"
+              "/Widths[1000]/Encoding<</Type/Encoding/Differences[97/a]>>/Resources<</Pattern<</Q 8 0 R>>>>>>")
+        mos = "/Type/Pattern/PatternType 1/PaintType 1/TilingType 1"
+        return "/Pattern cs /P scn 0 0 200 200 re f", "/Pattern<</P 5 0 R>>", (
+            flujo(mos + "/BBox[0 0 40 40]/XStep 40/YStep 40/Resources<</Font<</F 6 0 R>>/Pattern<</Q 8 0 R>>>>", antes + "BT /F 20 Tf 10 10 Td (a) Tj ET"),
+            t3, flujo("", "1000 0 d0 /Pattern cs /Q scn 0 0 1000 1000 re f"),
+            flujo(mos + "/BBox[0 0 400 1000]/XStep 400/YStep 1000/Resources<<>>", "1 0 0 rg 0 0 200 1000 re f 0 0 1 rg 200 0 200 1000 re f"))
+    iguales("patrón de una letra Type3 en una celda", celda(""), celda("0 0 40 40 re W n "))
+
     # muchos q
     for k in (511, 512, 3000, 60000):
         iguales(f"{k} q", ("20 w " + "q " * k + "1 0 0 RG 5 w 20 20 m 180 180 l S " + "Q " * k + "20 180 m 180 20 l S",),
