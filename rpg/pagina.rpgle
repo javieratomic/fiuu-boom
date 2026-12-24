@@ -949,7 +949,7 @@ dcl-proc formulario;
   fonP = fondoPara;
   fon = pFondo;
   propio = *off;
-  if not solo and not ko and not capaKo;
+  if not solo and not capaKo;
     if usaFusion(xo : 0);
       pFondo = fondoDeGrupo(propio);
       fondoPara = capa;
@@ -1230,6 +1230,7 @@ dcl-proc contenido;
   dcl-s pinta  int(10) inz(0);
   dcl-s lim    int(20) inz(TUB_SIN);  // hasta donde se puede leer sin mirar si ya se ha descomprimido
   dcl-s antes  int(20);
+  dcl-s deEsp  int(20);               // el espacio, como lo dicen los recursos
   hoja = hoToca;
   hoToca = *off;
   suelo = nivel;
@@ -1413,10 +1414,18 @@ dcl-proc contenido;
       endif;
       if not sinColor;
         v = espacioNombre(pBuf : nomIni : nomFin);
+        deEsp = -1;
         if v = E_NADA;
-          v = espacio(recurso(recursos : '/ColorSpace' : pBuf : nomIni : nomFin) : -1);
+          deEsp = recurso(recursos : '/ColorSpace' : pBuf : nomIni : nomFin);
+          v = espacio(deEsp : -1);
         endif;
         ponEspacio(base : v);
+        if v = E_CMYK and esNombre(elemento(deEsp : 1) : '/ICCBased');   // empieza sin tinta, no en negro
+          for i = 1 to 4;
+            num(i) = 0;
+          endfor;
+          ponColor(base : %addr(num) : 4);
+        endif;
       endif;
     elseif cl = c_sc or cl = c_scn or cl = c_SmayCmay or cl = c_SmayCmayNmay;
       base = G_RELL;
@@ -1546,7 +1555,10 @@ dcl-proc contenido;
     elseif cl = c_d0;
       nNum = 0;
     elseif cl = c_d1;
-      sinColor = sinColor or enTipo3 > 0;   // el color es el del texto
+      if enTipo3 > 0 and not sinColor;      // el color es el del texto, tambien el de los trazos
+        copia(pG + G_TRAZ * 8 : pG + G_RELL * 8 : 48);
+        sinColor = *on;
+      endif;
     endif;                       // lo que no es un operador se salta, como hacen todos
     if pinta > 0;
       hoGuarda(pinta = 2);
