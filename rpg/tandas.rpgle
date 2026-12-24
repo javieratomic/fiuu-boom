@@ -5,7 +5,7 @@
 // lisos que cubren todo lo vivo, colores RGB y grises, y operadores que no hacen nada. En cuanto aparece otra cosa el
 // trozo se para, y por ahi sigue el interprete normal. El color con el que empieza un trozo no se sabe hasta juntarlos.
 
-dcl-c TA_BYTES 1048576;          // contenido de cada vez
+dcl-c TA_BYTES 2097152;          // contenido de cada vez
 dcl-c TA_TROZO 16384;            // y de cada trozo, como poco
 dcl-c TA_PUNTOS 4096;            // puntos de un camino; con mas, por el camino general
 dcl-c TA_REC   8;                // numeros por recorte, como en pReC; el cuarto: 0 sin color, 1 con color, 2 con el

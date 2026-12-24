@@ -284,16 +284,25 @@ end-proc;
 dcl-c AR_MAXLIS 16777216;
 dcl-c AR_TEXTO  33554432;        // un object stream mas grande se deja para el camino de siempre
 dcl-c AR_TRAMOS 512;
+dcl-c AR_PASO   4096;            // los object streams se descomprimen de tanto en tanto,
+dcl-c AR_VACIO  4096;            // y se dejan si en esto no sale ningun nodo, ni en 16 veces lo que venia siendo normal,
+dcl-c AR_VISTOS 32;              // cuando ya se han visto estos
 
 dcl-s arListo ind;
 dcl-s arHecho ind;               // ya se ha intentado
 dcl-s pArRec  pointer;
 dcl-s pArLis  pointer;
 dcl-s arNLis  int(20);
-dcl-s pArStm  pointer;           // por objeto: 1 = es un object stream, 2 = apuntado entero
+dcl-s pArStm  pointer;           // por objeto: 1 = es un object stream, 2 = apuntado entero, 3 = apuntado hasta donde dejo de
+                                 // haber nodos (detras suele ir lo demas: marcadores, estructura...)
 dcl-s pArEst  pointer;           // por objeto, un byte: 0 no se sabe, 1 en un object stream y no es un nodo (cuando ya se
                                  // han abierto todos), 2 suelto, 3 nodo apuntado
 dcl-s arTodos ind;               // se han abierto todos los object streams
+dcl-s arCorto ind;               // al abrirlos, dejarlos donde deje de haber nodos
+dcl-s arMedias ind;              // alguno se ha dejado asi
+dcl-s pArVisto pointer;          // de esos, cuantos objetos se han leido,
+dcl-s arMin   int(20);           // y entre que numeros estan todos los que no
+dcl-s arMax   int(20);
 dcl-s pArCola pointer;           // object streams, en orden
 dcl-s arNCola int(20);
 dcl-s pArSale pointer;           // un nodo cualquiera de cada uno, o -1: el primero de todos no vale, que suelen ir en orden
@@ -327,7 +336,6 @@ dcl-proc arBusca;
   dcl-s b   uns(3) dim(1) based(p);
   dcl-s t   int(10);
   dcl-s i   int(20);
-  dcl-s j   int(20);
   dcl-s a   int(20);
   dcl-s x   int(20);
   dcl-s w   int(20);
@@ -356,9 +364,9 @@ dcl-proc arBusca;
           endif;
           if b(w1) = 2;                         // el byte bajo del tipo
             x = 0;
-            for j = w1 + 1 to w1 + w2;
-              x = x * 256 + b(j);
-            endfor;
+            if w2 > 0;
+              x = %shr(grande8(p + w1) : 64 - 8 * w2);
+            endif;
             if x < MAXOBJ;
               if marca(x + 1) = 0;
                 marca(x + 1) = 1;
@@ -711,6 +719,31 @@ dcl-proc arIndice;
   return *on;
 end-proc;
 
+// Sigue descomprimiendo hasta tener pide bytes, o todo. *off si esta roto o es demasiado.
+dcl-proc arMas;
+  dcl-pi *n ind;
+    pT    pointer value;
+    pS    pointer;
+    cap   int(20);
+    pide  int(20) value;
+    hecho ind;
+  end-pi;
+  dcl-s e  int(20) dim(64) based(pT);
+  dcl-s ep pointer dim(64) based(pT);
+  if pide + FZ_MARGEN > cap;
+    if not inCrece(pS : cap : pide + FZ_MARGEN : AR_TEXTO + 65536);
+      return *off;
+    endif;
+  endif;
+  ep(FZ_SAL) = pS;
+  e(FZ_TOPE) = pide;
+  dow e(FZ_EST) < 3 and e(FZ_TAM) <= pide;
+    fzSigue(pT);
+  enddo;
+  hecho = e(FZ_EST) = 3;
+  return e(FZ_EST) <> 4 and e(FZ_TAM) <= AR_TEXTO;
+end-proc;
+
 // Abre object streams y apunta los nodos que lleven
 dcl-proc arAbre;
   dcl-pi *n pointer;
@@ -749,16 +782,23 @@ dcl-proc arAbre;
   dcl-s unos  uns(20) inz(72340172838076673);        // 0x0101...
   dcl-s altos uns(20);
   dcl-s p     pointer;
+  dcl-s tb    uns(3) dim(1) based(p);
   dcl-s bien  ind;
   dcl-s pB    pointer;
   dcl-s bl    uns(3) dim(64) based(pB);
   dcl-s hay   uns(3);
   dcl-s nn    int(20);
   dcl-s c     int(20);
+  dcl-s eZ    int(20) dim(64) based(pT);
+  dcl-s hecho ind;                          // ya esta todo descomprimido
+  dcl-s ult   int(20);                      // donde acaba el ultimo nodo
+  dcl-s visto int(10) dim(1) based(pArVisto);
+  dcl-s lo    int(20) inz(MAXOBJ);
+  dcl-s hi    int(20) inz(-1);
   altos = unos * 128;
   pT = reserva(IN_ZONA);
   pS = reserva(cap);
-  pI = reserva(capI * 48 + 48);          // detras del indice, los nodos
+  pI = reserva(capI * 48 + 64);          // detras del indice, los nodos
   dow pT <> *null and pS <> *null and pI <> *null;
     if arg = *null;
       arg = pT;
@@ -768,6 +808,9 @@ dcl-proc arAbre;
       leave;
     endif;
     num = cola(k);
+    if marca(num + 1) = 2;
+      iter;
+    endif;
     e = entradaTabla(num);
     if e = 0;
       e = offs(num + 1);
@@ -836,33 +879,56 @@ dcl-proc arAbre;
     if iguales(pPdf + j : 'endstream' : 9) <> 0;
       iter;
     endif;
-    if not inflaEn(pPdf + q : largo : pT : pS : cap : AR_TEXTO : tam) or prim > tam or n > prim;
+    if n > prim or prim > AR_TEXTO or not fzZlib(pPdf + q : largo);
+      iter;
+    endif;
+    fzEstrena(pT : pPdf + q : largo : 16);
+    if not arMas(pT : pS : cap : prim + AR_PASO : hecho);
+      iter;
+    endif;
+    tam = eZ(FZ_TAM);
+    if prim > tam;
       iter;
     endif;
     // indice: numero y sitio de cada uno, que tienen que ir en orden
     if n > capI;
-      p = amplia(pI : n * 48 + 48);
+      p = amplia(pI : n * 48 + 64);
       if p = *null;
         iter;
       endif;
       pI = p;
       capI = n;
     endif;
-    bien = arIndice(pS : prim : pI : n : tam - prim);
+    bien = arIndice(pS : prim : pI : n : AR_TEXTO);
     if not bien;
       iter;
     endif;
     idx(2 * n + 1) = 0;
-    idx(2 * n + 2) = tam - prim;
+    idx(2 * n + 2) = AR_TEXTO;            // hasta que se sepa
     // solo se miran los objetos con alguna K o algun # (un nombre se puede escribir con #xx)
     pN = pI + n * 16 + 16;
     nn = 0;
     i = 1;
     q = prim;
-    p = pS + tam;                    // ceros detras, para leer de 8 en 8
-    x = 0;
-    copia(p : %addr(x) : 8);
-    dow q < tam;
+    ult = prim;
+    dow *on;
+      if hecho and idx(2 * n + 2) = AR_TEXTO;
+        idx(2 * n + 2) = tam - prim;
+        bien = idx(2 * n) < tam - prim;
+        x = 0;
+        copia(pS + tam : %addr(x) : 8);  // ceros detras, para leer de 8 en 8
+      endif;
+      if q >= tam or not bien;
+        if hecho or not bien;
+          leave;
+        endif;
+        if arCorto and nn >= 4 * AR_VISTOS and tam - ult > %max(AR_VACIO : 16 * %div(ult - prim : %shr(nn : 2)));
+          leave;
+        endif;
+        bien = arMas(pT : pS : cap : tam + AR_PASO : hecho);
+        tam = eZ(FZ_TAM);
+        iter;
+      endif;
       if q + 64 <= tam;                // de 64 en 64 mientras no haya nada
         pB = pS + q;
         hay = 0;
@@ -873,6 +939,11 @@ dcl-proc arAbre;
           q += 64;
           iter;
         endif;
+      endif;
+      if q + 8 > tam and not hecho;      // los ultimos, con lo que venga
+        bien = arMas(pT : pS : cap : tam + AR_PASO : hecho);
+        tam = eZ(FZ_TAM);
+        iter;
       endif;
       copia(%addr(w) : pS + q : 8);
       x = %bitxor(w : unos * 75);
@@ -885,7 +956,15 @@ dcl-proc arAbre;
       dow s(q + 1) <> 75 and s(q + 1) <> 35;
         q += 1;
       enddo;
+      if q >= tam;
+        iter;
+      endif;
       if s(q + 1) = 75;
+        if q + 4 > tam and not hecho;
+          bien = arMas(pT : pS : cap : tam + AR_PASO : hecho);
+          tam = eZ(FZ_TAM);
+          iter;
+        endif;
         if iguales(pS + q - 1 : '/Kids' : 5) <> 0;
           q += 1;
           iter;
@@ -894,6 +973,11 @@ dcl-proc arAbre;
       dow i < n and idx(2 * i + 2) <= q - prim;
         i += 1;
       enddo;
+      if prim + idx(2 * i + 2) > tam and not hecho;      // le falta un trozo
+        bien = arMas(pT : pS : cap : tam + AR_PASO : hecho);
+        tam = eZ(FZ_TAM);
+        iter;
+      endif;
       nod(nn + 3) = arApuntaYa(pS : prim + idx(2 * i) : prim + idx(2 * i + 2) : c);
       if nod(nn + 3) < 0;
         nod(nn + 3) = arApunta(pS : prim + idx(2 * i) : prim + idx(2 * i + 2) : c);
@@ -903,14 +987,36 @@ dcl-proc arAbre;
         nod(nn + 2) = idx(2 * i - 1);
         nod(nn + 4) = c;
         nn += 4;
+        ult = prim + idx(2 * i + 2);
       endif;
       q = prim + idx(2 * i + 2);
-      if i = n;
-        leave;
-      endif;
     enddo;
+    if not bien;
+      iter;
+    endif;
+    if not hecho;                         // lo que se deja sin leer
+      dow i < n and idx(2 * i + 2) <= tam - prim;
+        i += 1;
+      enddo;
+      visto(num + 1) = %int(i - 1);
+      for j = i to n;
+        lo = %min(lo : idx(2 * j - 1));
+        hi = %max(hi : idx(2 * j - 1));
+      endfor;
+    endif;
     // se dejan solo los que son suyos segun la tabla: asi ningun otro hilo toca lo mismo. En bucles aparte y sin
-    // dependencias, para que los accesos a memoria se solapen
+    // dependencias, para que los accesos a memoria se solapen; y antes uno que solo trae la tabla, que en el caben mas
+    if nTab = 1;
+      x = 0;
+      j = tbW1(1) + tbW2(1) + tbW3(1);
+      p = tbDat(1) - tbIni(1) * j;
+      for i = 0 to nn - 4 by 4;
+        if nod(i + 2) >= tbIni(1) and nod(i + 2) < tbIni(1) + tbNum(1);
+          x += tb(nod(i + 2) * j + 1);
+        endif;
+      endfor;
+      nod(nn + 1) = x;
+    endif;
     for i = 0 to nn - 4 by 4;
       if entradaTabla(nod(i + 2)) <> EN_STM + (nod(i + 1) - 1) * MAXOBJ + num;
         nod(i + 3) = 0;
@@ -927,8 +1033,16 @@ dcl-proc arAbre;
         endif;
       endif;
     endfor;
-    marca(num + 1) = 2;
+    if hecho;
+      marca(num + 1) = 2;
+    else;
+      marca(num + 1) = 3;
+    endif;
   enddo;
+  cierreEcha(%addr(arCierre));
+  arMin = %min(arMin : lo);
+  arMax = %max(arMax : hi);
+  cierreQuita(%addr(arCierre));
   libera(pT);
   libera(pS);
   libera(pI);
@@ -947,7 +1061,7 @@ dcl-proc arPaginas;
   if num < 0 or num > topeObj;
     return -1;
   endif;
-  if est(num + 1) = 1 and arTodos;
+  if est(num + 1) = 1 and arTodos and (num < arMin or num > arMax);
     return 1;                    // no tiene /Kids: es una pagina
   endif;
   r = rec(2 * num + 1);
@@ -960,10 +1074,28 @@ dcl-proc arPaginas;
   if r < EN_STM;
     return -1;
   endif;
-  if marca(%rem(r - EN_STM : MAXOBJ) + 1) <> 2;
-    return -1;
+  if marca(%rem(r - EN_STM : MAXOBJ) + 1) = 3 and not arSinLeer(num);
+    return 1;
   endif;
-  return 1;
+  return %si(marca(%rem(r - EN_STM : MAXOBJ) + 1) = 2 : 1 : -1);
+end-proc;
+
+// Esta ese objeto en la parte que no se ha leido de su object stream?
+dcl-proc arSinLeer;
+  dcl-pi *n ind;
+    num int(20) value;
+  end-pi;
+  dcl-s marca uns(3) dim(MAXOBJ) based(pArStm);
+  dcl-s visto int(10) dim(1) based(pArVisto);
+  dcl-s e     int(20);
+  if num < arMin or num > arMax;
+    return *off;
+  endif;
+  e = entradaTabla(num) - EN_STM;
+  if e < 0;
+    return *off;
+  endif;
+  return marca(%rem(e : MAXOBJ) + 1) = 3 and %div(e : MAXOBJ) >= visto(%rem(e : MAXOBJ) + 1);
 end-proc;
 
 // Recorre tramos: del nodo de salida, siempre por el ultimo hijo, hasta otra salida o algo sin apuntar. Cada paso es
@@ -972,11 +1104,11 @@ dcl-proc arRecorre;
   dcl-pi *n pointer;
     arg pointer value;
   end-pi;
-  dcl-c JUNTOS 8;
+  dcl-c JUNTOS 16;
   dcl-s rec  int(20) dim(1) based(pArRec);
   dcl-s est  uns(3) dim(1) based(pArEst);
   dcl-s lis  int(10) dim(AR_MAXLIS) based(pArLis);
-  dcl-s her  int(20) dim(32);                    // 4 por tramo
+  dcl-s her  int(20) dim(64);                    // 4 por tramo
   dcl-s cual int(20) dim(JUNTOS);                // el tramo, o 0
   dcl-s nodo int(20) dim(JUNTOS);
   dcl-s deja int(20) dim(JUNTOS);
@@ -1024,7 +1156,7 @@ dcl-proc arRecorre;
           h = %bitand(%shr(r : 8) : 8388607);
           if h > 0;
             c = 1;
-            if ea(j) <> 1 or not arTodos or h > topeObj;
+            if ea(j) <> 1 or not arTodos or h > topeObj or h >= arMin and h <= arMax;
               c = arPaginas(h);
             endif;
           endif;
@@ -1091,7 +1223,6 @@ dcl-proc arPrepara;
   dcl-s sale  int(10) dim(1) based(pArSale);
   dcl-s rec   int(20) dim(1) based(pArRec);
   dcl-s est   uns(3) dim(1) based(pArEst);
-  dcl-s volc  int(10) dim(1) based(pVolc);
   dcl-s i     int(20);
   if ciStm <> CI_NADA or nTab = 0 or tbClasica or numHilos < 2;
     return *off;
@@ -1099,8 +1230,9 @@ dcl-proc arPrepara;
   pArRec = reservaCeros(topeObj + 1 : 16);
   pArStm = reservaCeros(MAXOBJ : 1);
   pArEst = reservaCeros(topeObj + 1 : 1);
+  pArVisto = reservaCeros(MAXOBJ : 4);
   pArLis = reserva(AR_MAXLIS * 4);
-  if pArRec = *null or pArStm = *null or pArEst = *null or pArLis = *null;
+  if pArRec = *null or pArStm = *null or pArEst = *null or pArLis = *null or pArVisto = *null;
     return *off;
   endif;
   cierreInicia(%addr(arCierre) : *null);
@@ -1117,6 +1249,14 @@ dcl-proc arPrepara;
   endif;
   arNCola = 0;
   for i = 1 to topeObj + 1;
+    if %bitand(i : 7) = 1;                // casi todos son ceros: de ocho en ocho
+      dow i + 7 <= topeObj + 1 and fzLee8(pArStm + i - 1) = 0;
+        i += 8;
+      enddo;
+      if i > topeObj + 1;
+        leave;
+      endif;
+    endif;
     if marca(i) <> 0;
       arNCola += 1;
       cola(arNCola) = %int(i - 1);
@@ -1124,6 +1264,22 @@ dcl-proc arPrepara;
     endif;
   endfor;
   arNLis = 0;
+  arCorto = *on;
+  arReparte();
+  arMedias = arMax >= 0;
+  return *on;
+end-proc;
+
+// Apunta lo que quede por apuntar
+dcl-proc arReparte;
+  dcl-s marca uns(3) dim(MAXOBJ) based(pArStm);
+  dcl-s cola  int(10) dim(1) based(pArCola);
+  dcl-s rec   int(20) dim(1) based(pArRec);
+  dcl-s est   uns(3) dim(1) based(pArEst);
+  dcl-s volc  int(10) dim(1) based(pVolc);
+  dcl-s i     int(20);
+  arMin = MAXOBJ;
+  arMax = -1;
   arSig = 0;
   enHilos(%paddr(arAbre) : numHilos : *null);
   for i = 1 to nVolc;               // de estos manda lo que hay en pOffs: que los mire el camino de siempre
@@ -1132,9 +1288,27 @@ dcl-proc arPrepara;
   endfor;
   arTodos = *on;
   for i = 1 to arNCola;
-    arTodos = arTodos and marca(cola(i) + 1) = 2;
+    arTodos = arTodos and marca(cola(i) + 1) >= 2;
   endfor;
-  return *on;
+end-proc;
+
+// Falta por leer el objeto num? Si es asi, se termina de leer todo y se olvidan los tramos.
+dcl-proc arFalta;
+  dcl-pi *n;
+    num int(20) value;
+  end-pi;
+  dcl-s rec int(20) dim(1) based(pArRec);
+  dcl-s i   int(20);
+  if not arMedias or not arSinLeer(num);
+    return;
+  endif;
+  arCorto = *off;
+  arMedias = *off;
+  for i = 1 to arNTr;
+    rec(2 * arTrDe(i) + 1) = %bitand(rec(2 * arTrDe(i) + 1) : -65);
+  endfor;
+  arNTr = 0;
+  arReparte();
 end-proc;
 
 // Desde el nodo num, baja hacia la pagina cual (que queda contada desde el nodo devuelto) hasta donde
@@ -1162,6 +1336,7 @@ dcl-proc arBaja;
   for k = 1 to 4;
     her(k) = -1;
   endfor;
+  arFalta(num);
   // salidas: este nodo, y otros repartidos por los object streams
   r = rec(2 * num + 1);
   if r = 0 or r = 3;
@@ -1193,6 +1368,7 @@ dcl-proc arBaja;
     pasos += 1;
     r = rec(2 * nodo + 1);
     if %bitand(r : 3) = 0 or %bitand(r : 3) = 3 or pasos > topeObj + 1;
+      arFalta(nodo);                        // si es eso, se vuelve a empezar desde aqui
       leave;
     endif;
     if %bitand(r : 64) <> 0;                // sale un tramo: se salta si la pagina esta mas alla
@@ -1251,6 +1427,7 @@ dcl-proc arBaja;
           cual += arPaginas(%bitand(%shr(r : 23 * k - 15) : 8388607));
         endif;
       endfor;
+      arFalta(h);
       leave;
     endif;
     for k = 1 to 4;

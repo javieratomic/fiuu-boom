@@ -1204,7 +1204,7 @@ dcl-proc tuboEmpieza;
   if numero(dato(d : '/Predictor') : 1) > 1;
     return *off;
   endif;
-  if not fpEmpieza(pPdf + ini : tam : n);
+  if not fpEmpieza(pPdf + ini : tam : n : FP_TROZO1);
     return *off;
   endif;
   copia(fpTodo : delante : n);
