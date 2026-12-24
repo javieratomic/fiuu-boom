@@ -729,6 +729,8 @@ dcl-proc trazaSub;
   endif;
 end-proc;
 
+dcl-s finoPix float(8) inz(1);    // lo que mide, en puntos de la capa (mas de 1 en las ampliadas)
+
 dcl-proc aristasTrazo;
   dcl-s cm  uns(3) dim(1) based(pCm);
   dcl-s i   int(20);
@@ -746,7 +748,7 @@ dcl-proc aristasTrazo;
   esc = %sqrt(%abs(g(1) * g(4) - g(2) * g(3)));
   medio = g(G_GROSOR) / 2;
   if medio * esc < 0.00001 and esc > 0;
-    medio = 0.5 / esc;               // grosor 0: la linea mas fina que se ve
+    medio = 0.5 * finoPix / esc;     // grosor 0: la linea mas fina que se ve
   endif;
   for i = 2 to nCam;
     if cm(i) = 1;
