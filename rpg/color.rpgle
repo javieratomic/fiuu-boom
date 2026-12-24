@@ -16,7 +16,9 @@ dcl-s fnPos   int(20) dim(MAXCACHE);      // funciones ya preparadas: programa o
 dcl-s fnA     pointer dim(MAXCACHE);
 dcl-s fnB     pointer dim(MAXCACHE);
 dcl-s fnN     int(10) dim(MAXCACHE);
+dcl-s fnTam   int(20) dim(MAXCACHE);      // lo que ocupa cada una
 dcl-s fnUlt   int(10);
+dcl-c FN_TODAS 2147483648;                // y todas, salvo que una sola pase de ahi
 dcl-s pPilaPs pointer;
 
 // Sitio de la cache con esa funcion; si es nueva, *on en nueva
@@ -40,6 +42,52 @@ dcl-proc fnSitio;
   fnPos(fnUlt) = 0;
   nueva = *on;
   return fnUlt;
+end-proc;
+
+// La funcion fn se queda en el sitio s y ocupa tantos bytes. Si con ella son demasiados, se sueltan las demas
+dcl-proc fnQueda;
+  dcl-pi *n;
+    s     int(10) value;
+    fn    int(20) value;
+    bytes int(20) value;
+  end-pi;
+  dcl-s i int(10);
+  dcl-s n int(20);
+  fnPos(s) = fn + 1;
+  fnTam(s) = bytes;
+  n = 0;
+  for i = 1 to MAXCACHE;
+    n += %si(fnPos(i) <> 0 : fnTam(i) : 0);
+  endfor;
+  if n <= FN_TODAS;
+    return;
+  endif;
+  for i = 1 to MAXCACHE;
+    if i <> s;
+      libera(fnA(i));
+      libera(fnB(i));
+      fnA(i) = *null;
+      fnB(i) = *null;
+      fnPos(i) = 0;
+    endif;
+  endfor;
+end-proc;
+
+// Un programa recien compilado, al sitio s, sin lo que sobra: se reservaron doce bytes por letra del texto
+dcl-proc fnPrograma;
+  dcl-pi *n;
+    s  int(10) value;
+    fn int(20) value;
+  end-pi;
+  dcl-s p pointer;
+  p = amplia(pOp : aEnt64(nOps + 4) * 4);
+  pOp = %si(p = *null : pOp : p);
+  p = amplia(pVal : aEnt64(nOps + 4) * 8);
+  pVal = %si(p = *null : pVal : p);
+  fnA(s) = pOp;
+  fnB(s) = pVal;
+  fnN(s) = nOps;
+  fnQueda(s : fn : aEnt64(nOps + 4) * 12);
 end-proc;
 
 dcl-proc fnPostScript;
@@ -69,10 +117,7 @@ dcl-proc fnPostScript;
       return 0;
     endif;
     libera(datos);
-    fnA(s) = pOp;
-    fnB(s) = pVal;
-    fnN(s) = nOps;
-    fnPos(s) = fn + 1;
+    fnPrograma(s : fn);
   endif;
   pOp = fnA(s);
   pVal = fnB(s);
@@ -214,7 +259,7 @@ dcl-proc fnMuestras;
     endfor;
     libera(datos);
     fnA(s) = pT;
-    fnPos(s) = fn + 1;
+    fnQueda(s : fn : total * nOut * 4);
   endif;
   pT = fnA(s);
   for i = 1 to lote;
