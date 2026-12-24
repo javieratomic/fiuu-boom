@@ -640,17 +640,7 @@ dcl-proc trazaSub;
     endif;
     f = g(G_FASE);
     f = f - total * cSuelo(f / total);
-    dow f > guionDe(k) or (f = guionDe(k) and f > 0);      // uno de longitud cero al empezar se ve
-      f -= guionDe(k);
-      pinta = not pinta;
-      k = %rem(k : nd) + 1;
-      cuantos += 1;
-      if cuantos > 2 * nd + 2;
-        leave;
-      endif;
-    enddo;
-    resto = guionDe(k) - f;
-    cuantos = 0;
+    pinta = guionEmpieza(f : k : resto);
   endif;
   pintaIni = pinta;
   for i = a + 1 to b;

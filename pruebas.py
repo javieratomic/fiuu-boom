@@ -776,6 +776,12 @@ def prueba_estado(sem):
         otra = (recta(guion, fase, J),)
         iguales(f"{k} guiones", (f"8 w {J} J {d} d 10 100 m 190 100 l S",), otra)
         iguales(f"{k} guiones en un gs", ("/G gs 10 100 m 190 100 l S", f"/ExtGState<</G<</D[{d}]/LW 8/LC {J}>>>>"), otra)
+        cero = [0 if i % 2 == 0 and i % len(guion) and r.random() < 0.3 else g for i, g in enumerate(guion)] if k % 2 == 0 else guion
+        fase, J = r.randint(0, int(8 * sum(cero))) / 4, r.choice((1, 2))
+        iguales(f"{k} guiones con ceros, fase {fase}", (f"8 w {J} J [{' '.join(map(str, cero))}] {fase} d 10 100 m 190 100 l S",), (recta(cero, fase, J),), 70)
+        J, fase = 0, 0
+        otra = (recta(guion, fase, J),)
+        d = f"[{' '.join(map(str, guion))}] {fase}"
         iguales(f"{k} guiones dentro de q", (f"8 w {J} J {d} d q [{'2 ' * 30}] 0 d 0 0 m 0 1 l S Q q 10 100 m 190 100 l S Q",),
                 (otra[0] + f" {J} J [2] 0 d 0 0 m 0 1 l S",))
     for J in (1, 2):
