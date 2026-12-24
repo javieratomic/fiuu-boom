@@ -346,7 +346,6 @@ dcl-proc grafico;
   dcl-s n     int(10);
   dcl-s pV    pointer;
   dcl-s echado ind inz(*off);            // «cierre» lo tiene este hilo
-  hiloPrisa();                          // compite con un hilo por nucleo
   bien = gpAbre();
   cierreEcha(%addr(cierre));
   dow grOrden = 0 and not grFin;

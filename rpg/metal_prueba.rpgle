@@ -151,6 +151,3 @@ dcl-proc gpEspera;
   endfor;
   return *on;
 end-proc;
-
-dcl-proc hiloPrisa;
-end-proc;

@@ -16,11 +16,6 @@ dcl-pr dlBusca pointer extproc('dlsym');
   que   pointer value;
 end-pr;
 
-dcl-pr hiloClase int(10) extproc('pthread_set_qos_class_self_np');
-  clase uns(10) value;
-  resta int(10) value;
-end-pr;
-
 dcl-s gpEnvia pointer;              // objc_msgSend, con cada forma de argumentos que hace falta
 dcl-s gpNombra pointer;             // sel_registerName
 dcl-s gpClase pointer;              // objc_getClass
@@ -149,10 +144,6 @@ dcl-proc gpEscribe;
   gpLinea(' }');
   gpLinea(' a[i] = ushort2(x, y);');
   gpLinea('}');
-end-proc;
-
-dcl-proc hiloPrisa;                 // este hilo, por delante de los que calculan
-  hiloClase(33 : 0);                // QOS_CLASS_USER_INTERACTIVE
 end-proc;
 
 // Abre la grafica, compila el programa y reserva los pixeles. Se intenta una vez

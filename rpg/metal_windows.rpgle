@@ -36,6 +36,3 @@ dcl-proc gpEspera;
   end-pi;
   return *off;
 end-proc;
-
-dcl-proc hiloPrisa;
-end-proc;
