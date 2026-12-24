@@ -15,8 +15,9 @@
 dcl-c GZMINPIX  16777216;    // desde cuantos pixeles compensa
 dcl-c GZLADO    4096;        // lado mayor de la copia reducida cuando la imagen no va derecha
 dcl-c GZNODOS   2048;
-dcl-c GZMINROBO 67108864;    // bits que tiene que tener por delante un tramo para partirlo
-dcl-c GZPRUEBA  64;          // filas con las que se deduce el sitio de los filtros
+dcl-c GZMINROBO 25165824;    // bits que tiene que tener por delante un tramo para partirlo
+dcl-c GZPRUEBA  64;          // filas con las que se deduce el sitio de los filtros, como mucho,
+dcl-c GZPRUEBA1 16;          // y las que se miran de cada vez
 dcl-c GZBLOQUE  512;         // filas reducidas por trozo de memoria
 dcl-c GZMAXMEM  1073741824;
 dcl-c GZTANDA   48;          // valores de una vez; multiplo de 3
@@ -37,12 +38,14 @@ dcl-s gzVals  int(10);       // valores por fila reducida
 dcl-s pGzCol  pointer;       // 4 enteros por columna (primer byte, bloques de 48, resto y ultimo pixel) y,
                              // detras, 3 float(4) por valor: lo que sobra del primero y del ultimo, y la escala
 dcl-s pGzCorte pointer;      // cortes de las filas, en filas de la imagen
-dcl-s pGzAcu  pointer;       // sumas por fila de la pagina
-dcl-s pGzEnt  pointer;       // stream
+dcl-s pGzAcu  pointer;       // sumas por fila de la pagina, con doble precision: no se nota en que orden se suma
+dcl-s pGzEnt  pointer;       // stream,
+dcl-s gzSitio int(20);       // y donde esta en el PDF
 dcl-s gzLargo int(20);
 dcl-s gzMascara uns(3) dim(96);
 
 dcl-s gzCierre int(20) dim(16);
+dcl-s gzAviso  int(20) dim(16);   // ha acabado un tramo
 dcl-s gzFallo ind;           // algo no cuadra: hay que repetirlo en serie
 dcl-s gzRoto  ind;           // los datos estan mal de verdad
 
@@ -65,7 +68,7 @@ dcl-s gzPri   pointer dim(GZNODOS);    // filas reducidas: trozos encadenados
 
 // ------------------------------------------------------------------ filas
 // Deshace el filtro PNG de una fila. Delante de pA y pC hay ceros. *off si el filtro no existe.
-dcl-proc gzDesfiltra;
+dcl-proc gzDesfiltra aparte;
   dcl-pi *n ind;
     filtro int(10) value;
     pX     pointer value;    // datos
@@ -153,9 +156,62 @@ dcl-proc gzPaeth inline;
   return %si(t <= me : ma : c);
 end-proc;
 
+// Suma por componentes de los nb bloques de 48 bytes que hay en pB y los primeros del siguiente, los que deja pasar la
+// mascara. Primero se acumula cada byte del bloque con el mismo byte de los demas; solo al final se separan los colores.
+dcl-proc gzBloques aparte;
+  dcl-pi *n;
+    pB pointer value;
+    nb int(10) value;
+    pM pointer value;
+    pT pointer value;        // 3 uns(10)
+  end-pi;
+  dcl-s b  uns(3) dim(48) based(pB);
+  dcl-s m  uns(3) dim(48) based(pM);
+  dcl-s suma uns(10) dim(3) based(pT);
+  dcl-s t  uns(5) dim(48);
+  dcl-s s1 uns(10) inz(0);
+  dcl-s s2 uns(10) inz(0);
+  dcl-s s3 uns(10) inz(0);
+  dcl-s i  int(10);
+  dcl-s j  int(10);
+  dcl-s n  int(10);
+  dow *on;
+    n = %min(nb : 255);      // con el ultimo, 256: lo que cabe en 16 bits
+    for i = 1 to 48;
+      t(i) = 0;
+    endfor;
+    for j = 1 to n;
+      for i = 1 to 16 junto;
+        t(i) += b(i);
+        t(16 + i) += b(16 + i);
+        t(32 + i) += b(32 + i);
+      endfor;
+      pB += 48;
+    endfor;
+    nb -= n;
+    if nb = 0;
+      for i = 1 to 16 junto;
+        t(i) += %bitand(b(i) : m(i));
+        t(16 + i) += %bitand(b(16 + i) : m(16 + i));
+        t(32 + i) += %bitand(b(32 + i) : m(32 + i));
+      endfor;
+    endif;
+    for i = 1 to 16 junto;
+      s1 += t(3 * i - 2);
+      s2 += t(3 * i - 1);
+      s3 += t(3 * i);
+    endfor;
+    if nb = 0;
+      leave;
+    endif;
+  enddo;
+  suma(1) = s1;
+  suma(2) = s2;
+  suma(3) = s3;
+end-proc;
+
 // Media de cada columna de la pagina en una fila de la imagen, en 1/256 de nivel. Detras de la fila hay sitio.
-// Primero la suma de todos los pixeles que toca la columna, en bloques de 48 bytes; luego se le quita lo que
-// sobra del primero y del ultimo.
+// Primero la suma de todos los pixeles que toca la columna; luego se le quita lo que sobra del primero y del ultimo.
 dcl-proc gzReduce;
   dcl-pi *n;
     pF pointer value;
@@ -166,64 +222,23 @@ dcl-proc gzReduce;
   dcl-s ent int(10) dim(1) based(pGzCol);
   dcl-s pP  pointer;
   dcl-s pes float(4) dim(1) based(pP);
-  dcl-s pB  pointer;
-  dcl-s b   uns(3) dim(48) based(pB);
-  dcl-s pM  pointer;
-  dcl-s m   uns(3) dim(48) based(pM);
-  dcl-s t1  uns(5) dim(16);
-  dcl-s t2  uns(5) dim(16);
-  dcl-s t3  uns(5) dim(16);
   dcl-s suma uns(10) dim(3);
-  dcl-s corte int(10);
   dcl-s todo int(10) dim(GZTANDA);
   dcl-s x1  int(10) dim(GZTANDA);
   dcl-s x2  int(10) dim(GZTANDA);
   dcl-s c   int(10) inz(0);
   dcl-s i   int(10);
-  dcl-s j   int(10);
   dcl-s k   int(10);
   dcl-s o   int(10);
-  dcl-s n   int(10);
   dcl-s pri int(10);
   dcl-s ult int(10);
-  dcl-s nb  int(10);
   dow c < gzNc;
     o = 0;
     pP = pGzCol + gzNc * 16 + c * gzN * 12;
     dow c < gzNc and o < GZTANDA;
       pri = ent(4 * c + 1);
-      nb = ent(4 * c + 2);
       ult = ent(4 * c + 4);
-      pB = pF + pri;
-      corte = 48 - ent(4 * c + 3);
-      suma(1) = 0;
-      suma(2) = 0;
-      suma(3) = 0;
-      // de 256 en 256 bloques, que es lo que cabe en 16 bits. La mascara va siempre, aunque solo haga falta en el ultimo
-      // bloque: con ella el bucle de dentro es largo y clang lo hace con vectores; sin ella lo despliega de uno en uno.
-      dow nb >= 0;
-        n = %min(nb + 1 : 256);
-        for i = 1 to 16;
-          t1(i) = 0;
-          t2(i) = 0;
-          t3(i) = 0;
-        endfor;
-        for j = 1 to n;
-          pM = %addr(gzMascara) + %si(j > nb : corte : 0);
-          for i = 1 to 16;
-            t1(i) += %bitand(b(3 * i - 2) : m(3 * i - 2));
-            t2(i) += %bitand(b(3 * i - 1) : m(3 * i - 1));
-            t3(i) += %bitand(b(3 * i) : m(3 * i));
-          endfor;
-          pB += 48;
-        endfor;
-        nb -= n;
-        for i = 1 to 16;
-          suma(1) += t1(i);
-          suma(2) += t2(i);
-          suma(3) += t3(i);
-        endfor;
-      enddo;
+      gzBloques(pF + pri : ent(4 * c + 2) : %addr(gzMascara) + 48 - ent(4 * c + 3) : %addr(suma));
       if gzN = 1;
         suma(1) += suma(2) + suma(3);
       endif;
@@ -254,8 +269,8 @@ dcl-proc gzSuma;
   dcl-s cor float(8) dim(1) based(pGzCorte);
   dcl-s va  int(10) dim(1) based(pB);
   dcl-s pA  pointer;
-  dcl-s a   float(4) dim(1) based(pA);
-  dcl-s w   float(4);
+  dcl-s a   float(8) dim(1) based(pA);
+  dcl-s w   float(8);
   dcl-s i   int(10);
   dcl-s k   int(10);
   dcl-s lo  int(10);
@@ -300,14 +315,14 @@ dcl-proc gzVuelca;
   end-pi;
   dcl-s va  int(10) dim(1) based(pB);
   dcl-s pA  pointer;
-  dcl-s a   float(4) dim(1) based(pA);
+  dcl-s a   float(8) dim(1) based(pA);
   dcl-s pT  pointer;
-  dcl-s t   float(4) dim(1) based(pT);
+  dcl-s t   float(8) dim(1) based(pT);
   dcl-s i   int(20);
   pA = pB + 64;
   if va(1) >= 0;
     i = va(1);
-    pT = pGzAcu + i * gzVals * 4;
+    pT = pGzAcu + i * gzVals * 8;
     cierreEcha(%addr(gzCierre));
     for i = 1 to gzVals;
       t(i) = t(i) + a(i);
@@ -388,6 +403,7 @@ dcl-proc gzMal;
   if deVerdad;
     gzRoto = *on;
   endif;
+  hiloAvisaTodos(%addr(gzAviso));
   cierreQuita(%addr(gzCierre));
 end-proc;
 
@@ -407,6 +423,71 @@ dcl-proc gzDesliza;
   endif;
   copia(ep(FZ_SAL) : ep(FZ_SAL) + guarda * ancho1 : n * ancho1);
   e(FZ_TAM) = n;
+end-proc;
+
+// La entrada de cada hilo no se lee del mapa del fichero, sino que se trae a un trozo de memoria suyo, siempre el mismo:
+// FZ_ENT apunta a donde estaria el byte 0. Asi no hay que estrenar una pagina de memoria cada 16 KB (ver mapaLee).
+dcl-c GZPIEZA  262144;       // bytes de cada vez
+dcl-c GZHOLGURA 4096;        // los que tiene que haber por delante: cabe la cabecera de un bloque
+dcl-c GZ_MEM   13;           // en el estado del descompresor: la memoria,
+dcl-c GZ_DESDE 14;           // y el byte del stream que hay al principio
+
+// Que haya entrada por delante de donde va el descompresor
+dcl-proc gzTrae;
+  dcl-pi *n;
+    pE pointer value;
+  end-pi;
+  dcl-s e    int(20) dim(64) based(pE);
+  dcl-s ep   pointer dim(64) based(pE);
+  dcl-s de   int(20);
+  dcl-s hay  int(20) inz(0);
+  dcl-s n    int(20);
+  if (e(FZ_POS) >= e(GZ_DESDE) + 16 or e(GZ_DESDE) = 0) and (e(FZ_VISTO) - e(FZ_POS) >= GZHOLGURA or e(FZ_VISTO) = e(FZ_N))
+     and e(FZ_POS) <= e(FZ_VISTO);
+    return;
+  endif;
+  de = %max(e(FZ_POS) - 64 : 0);             // los bits que quedan en el deposito se pueden volver a leer
+  if de >= e(GZ_DESDE) and de < e(FZ_VISTO);
+    hay = e(FZ_VISTO) - de;
+    if hay > GZHOLGURA + 64;
+      hay = 0;
+    else;
+      copia(ep(GZ_MEM) : ep(GZ_MEM) + de - e(GZ_DESDE) : hay);
+    endif;
+  endif;
+  n = %min(GZPIEZA : e(FZ_N) - de - hay);
+  if n > 0;
+    mapaLee(pPdf : gzSitio + de + hay : ep(GZ_MEM) + hay : n);
+  endif;
+  e(GZ_DESDE) = de;
+  e(FZ_VISTO) = de + hay + n;
+  ep(FZ_ENT) = ep(GZ_MEM) - de;
+end-proc;
+
+// fzBusca, trayendo la entrada que haga falta
+dcl-proc gzBusca;
+  dcl-pi *n int(20);
+    pE    pointer value;
+    desde int(20) value;
+    hasta int(20) value;
+  end-pi;
+  dcl-s e    int(20) dim(64) based(pE);
+  dcl-s bit  int(20);
+  dcl-s tope int(20);
+  dow desde < hasta;
+    fzPonBit(pE : desde);
+    gzTrae(pE);
+    tope = hasta;
+    if e(FZ_VISTO) < e(FZ_N);
+      tope = %min(hasta : (e(FZ_VISTO) - %shr(GZHOLGURA : 1)) * 8);
+    endif;
+    bit = fzBusca(pE : desde : tope);
+    if bit >= 0;
+      return bit;
+    endif;
+    desde = tope;
+  enddo;
+  return -1;
 end-proc;
 
 // Busca un punto de partida para el tramo nodo. Deja en pE un descompresor de 8 bits a punto, con las primeras
@@ -435,12 +516,11 @@ dcl-proc gzArranca;
   dcl-s bloques int(10);
   dcl-s limpio ind;
   dcl-s fase int(20);
+  dcl-s vistas int(20) inz(0);
   dcl-s arr  int(20);
   dcl-s v    int(10);
   dcl-s ant  int(10);
   dcl-s bien ind;
-  ep(FZ_ENT) = pGzEnt;
-  e(FZ_N) = gzLargo;
   bit = gzIni(nodo);
   limpio = *off;
   dow not limpio;
@@ -450,7 +530,7 @@ dcl-proc gzArranca;
       fin = gzIni(gzSig(nodo));
     endif;
     cierreQuita(%addr(gzCierre));
-    bit = fzBusca(pE : bit : fin);
+    bit = gzBusca(pE : bit : fin);
     if bit < 0;
       return -1;
     endif;
@@ -467,6 +547,7 @@ dcl-proc gzArranca;
         return -1;
       endif;
       antes = e(FZ_TAM);
+      gzTrae(pE);
       if e(FZ_EST) = 0;
         fzCabecera(pE);
       endif;
@@ -516,19 +597,25 @@ dcl-proc gzArranca;
   copia(pV : pS8 : FZ_VENTANA);
   ep(FZ_SAL) = pS8;
   e(FZ_TAM) = FZ_VENTANA;
-  e(FZ_TOPE) = FZ_VENTANA + (GZPRUEBA + 1) * gzPaso;
-  dow e(FZ_EST) < 3 and e(FZ_TAM) <= e(FZ_TOPE);
-    fzSigue(pE);
-  enddo;
-  fase = -1;
-  if e(FZ_EST) < 3;
-    for i = 1 to gzPaso;
-      mx(i) = 0;
-    endfor;
-    for k = 0 to GZPRUEBA - 1;
+  for i = 1 to gzPaso;
+    mx(i) = 0;
+  endfor;
+  fase = -2;
+  dow fase = -2 and vistas < GZPRUEBA;
+    e(FZ_TOPE) = FZ_VENTANA + (vistas + GZPRUEBA1 + 1) * gzPaso;
+    dow e(FZ_EST) < 3 and e(FZ_TAM) <= e(FZ_TOPE);
+      gzTrae(pE);
+      fzSigue(pE);
+    enddo;
+    fase = -1;
+    if e(FZ_EST) >= 3;
+      leave;
+    endif;
+    for k = vistas to vistas + GZPRUEBA1 - 1;
       pT = pS8 + FZ_VENTANA + k * gzPaso;
       gzMaximo(pM : pT : gzPaso);
     endfor;
+    vistas += GZPRUEBA1;
     for i = 1 to gzPaso;
       if mx(i) <= 4;
         if fase >= 0;
@@ -538,11 +625,11 @@ dcl-proc gzArranca;
         fase = i - 1;
       endif;
     endfor;
-  endif;
+  enddo;
   libera(pM);
   arr = -1;
   if fase >= 0;
-    for k = 0 to GZPRUEBA - 1;
+    for k = 0 to vistas - 1;
       v = b(FZ_VENTANA + fase + k * gzPaso + 1);
       if v < 2;
         arr = fase + k * gzPaso;
@@ -616,6 +703,7 @@ dcl-proc gzTramo;
   dcl-s sal   uns(3) dim(1) based(ep(FZ_SAL));
   dcl-s pA    pointer;
   dcl-s pC    pointer;
+  dcl-s pX    pointer;
   dcl-s pT    pointer;
   dcl-s cad   pointer dim(1) based(pT);
   dcl-s pU    pointer inz(*null);
@@ -701,9 +789,9 @@ dcl-proc gzTramo;
       pT = %si(nodo = 1 : pT : pU);
       n += 1;
       fila += gzPaso;
-      ep(12) = pA;
+      pX = pA;
       pA = pC;
-      pC = ep(12);
+      pC = pX;
     enddo;
     if n >= gzH or e(FZ_EST) = 3 or (hasta >= 0 and fila >= hasta);
       leave;
@@ -720,6 +808,7 @@ dcl-proc gzTramo;
         hasta -= guarda;
       endif;
     endif;
+    gzTrae(pE);
     fzSigue(pE);
   enddo;
   gzVuelca(pB);
@@ -728,6 +817,7 @@ dcl-proc gzTramo;
   gzFilas(nodo) = n;
   gzFin(nodo) = %si(hasta >= 0 : sigue : 0);
   gzVa(nodo) = gzLargo * 8;
+  hiloAvisaTodos(%addr(gzAviso));
   cierreQuita(%addr(gzCierre));
 end-proc;
 
@@ -790,6 +880,28 @@ dcl-proc gzRoba;
   return q;
 end-proc;
 
+// Sin mas tramos que partir, suma los que van acabando los demas
+dcl-proc gzAguarda;
+  dcl-pi *n;
+    pB pointer value;
+  end-pi;
+  dcl-s i    int(10);
+  dcl-s hay  ind inz(*on);
+  dow hay;
+    gzSumaTramos(pB);
+    cierreEcha(%addr(gzCierre));
+    hay = *off;
+    for i = 1 to gzNum;
+      hay = hay or gzEst(i) = GZ_BUSCA or gzEst(i) = GZ_ANDA or gzEst(i) = GZ_HECHO;
+    endfor;
+    hay = hay and not gzFallo;
+    if hay;
+      hiloEspera(%addr(gzAviso) : %addr(gzCierre));
+    endif;
+    cierreQuita(%addr(gzCierre));
+  enddo;
+end-proc;
+
 dcl-c GZCAP16 589824;
 
 dcl-proc gzHilo;
@@ -804,6 +916,7 @@ dcl-proc gzHilo;
   dcl-s pS8  pointer;
   dcl-s pS16 pointer inz(*null);
   dcl-s pFil pointer;
+  dcl-s pM   pointer;
   dcl-s pB   pointer;
   dcl-s va   int(10) dim(1) based(pB);
   dcl-s fila int(20);
@@ -816,11 +929,14 @@ dcl-proc gzHilo;
   pE = fzNuevo(pGzEnt : gzLargo : 16);
   pS8 = reserva(cap);
   pFil = reserva(2 * gzPaso + 512 + gzVals * 2);
-  pB = reserva(64 + gzVals * 4);
-  if pE = *null or pS8 = *null or pFil = *null or pB = *null;
+  pB = reserva(64 + gzVals * 8);
+  pM = reserva(GZPIEZA + GZHOLGURA + 128);
+  if pE = *null or pM = *null or pS8 = *null or pFil = *null or pB = *null;
     gzMal(*off);
     nodo = 0;
   else;
+    ep(GZ_MEM) = pM;
+    e(FZ_VISTO) = 0;
     va(1) = -1;
     gzVuelca(pB);            // la pone a cero
   endif;
@@ -836,13 +952,14 @@ dcl-proc gzHilo;
       if pS16 = *null;
         pS16 = reserva(GZCAP16 * 2);
       endif;
-      if pS16 = *null or pS8 = *null;
-        leave;
+      fila = -1;
+      if pS16 <> *null and pS8 <> *null;
+        fila = gzArranca(nodo : pE : pS16 : pS8);
       endif;
-      fila = gzArranca(nodo : pE : pS16 : pS8);
       if fila < 0;
         cierreEcha(%addr(gzCierre));
         gzEst(nodo) = GZ_NADA;
+        hiloAvisaTodos(%addr(gzAviso));
         cierreQuita(%addr(gzCierre));
       else;
         gzTramo(nodo : pE : fila : pFil : pB);
@@ -850,14 +967,18 @@ dcl-proc gzHilo;
     endif;
     gzSumaTramos(pB);
     nodo = 0;
-    if gzSolo = *off;
+    if gzSolo = *off and pS8 <> *null;
       nodo = gzRoba();
     endif;
   enddo;
+  if gzSolo = *off and pB <> *null;
+    gzAguarda(pB);
+  endif;
   libera(pE);
   libera(pS8);
   libera(pS16);
   libera(pFil);
+  libera(pM);
   libera(pB);
   return *null;
 end-proc;
@@ -871,13 +992,13 @@ dcl-proc gzPasada;
   end-pi;
   dcl-s ids  int(20) dim(MAXHILOS);
   dcl-s suyo int(10) dim(MAXHILOS);
-  dcl-s a    float(4) dim(1) based(pGzAcu);
+  dcl-s a    float(8) dim(1) based(pGzAcu);
   dcl-s i    int(20);
   dcl-s k    int(20);
   dcl-s r    int(20);
   dcl-s hay  int(10) inz(0);
   dcl-s bien ind;
-  cierreInicia(%addr(gzCierre) : *null);    // en macOS, un cierre a ceros no cierra nada
+  avisoInicia(%addr(gzAviso) : *null);
   gzSolo = n = 1;
   cierreInicia(%addr(gzCierre) : *null);     // en macOS, uno a cero no cierra nada
   gzFallo = *off;
@@ -954,7 +1075,7 @@ dcl-proc gzCarga;
   dcl-s pP    pointer;
   dcl-s pes   float(4) dim(3) based(pP);
   dcl-s cor   float(8) dim(1) based(pGzCorte);
-  dcl-s a     float(4) dim(1) based(pGzAcu);
+  dcl-s a     float(8) dim(1) based(pGzAcu);
   dcl-s f     float(4) dim(1) based(pGz);
   dcl-s rgb   uns(3) dim(1) based(pImRgb);
   dcl-s x1    int(10);
@@ -1025,6 +1146,7 @@ dcl-proc gzCarga;
     return *off;
   endif;
   pGzEnt = pPdf + ini;
+  gzSitio = ini;
   if not fzZlib(pGzEnt : gzLargo);
     return *off;
   endif;
@@ -1059,7 +1181,7 @@ dcl-proc gzCarga;
   o = gzVals;
   pGzCol = reserva(gzNc * 16 + o * 12);
   pGzCorte = reserva((gzNr + 2) * 8);
-  pGzAcu = reserva(o * gzNr * 4);
+  pGzAcu = reserva(o * gzNr * 8);
   if pGzCol = *null or pGzCorte = *null or pGzAcu = *null;
     libera(pGzCol);
     libera(pGzCorte);

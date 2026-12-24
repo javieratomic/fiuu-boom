@@ -101,6 +101,17 @@ dcl-proc mapaAbre;
   return p;
 end-proc;
 
+// Copia n bytes del fichero mapeado en p, desde donde (en macOS y Linux los lee aparte: ver mapa_posix)
+dcl-proc mapaLee;
+  dcl-pi *n;
+    p     pointer value;
+    donde int(20) value;
+    a     pointer value;
+    n     int(20) value;
+  end-pi;
+  copia(a : p + donde : n);
+end-proc;
+
 // Sitio hasta el byte cap
 dcl-proc mapaCrece;
   dcl-pi *n ind;

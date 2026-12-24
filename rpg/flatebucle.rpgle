@@ -78,7 +78,7 @@ dcl-proc fzBloque$T;
   nb = e(FZ_NB);
   tam = e(FZ_TAM);
   tope = e(FZ_TOPE);
-  lim = n - 16;                     // caben dos lecturas de 8 bytes por vuelta
+  lim = e(FZ_VISTO) - 16;           // caben dos lecturas de 8 bytes por vuelta
   dow tam <= tope;
     // A toda marcha, lejos del final de la entrada. Tras lo mas corriente aun quedan en el deposito FZ_LT bits, y se
     // puede mirar en la tabla antes de cargar mas: el procesador va haciendo las dos cosas.
@@ -194,7 +194,7 @@ dcl-proc fzBloque$T;
         nb = %bitor(nb : 56);
       endif;
     enddo;
-    if e(FZ_EST) <> 1 or tam > tope;
+    if e(FZ_EST) <> 1 or tam > tope or (pos > lim and lim < n - 16);
       leave;
     endif;
     // un simbolo sin prisa: codigos largos, fin de bloque y los ultimos bytes de la entrada
@@ -278,7 +278,7 @@ dcl-proc fzCrudo$T;
   dcl-s sal uns($D) dim(1) based(pS);
   dcl-s i   int(20);
   dcl-s k   int(20);
-  k = %min(e(FZ_CRUDO) : e(FZ_TOPE) + FZ_MARGEN - e(FZ_TAM));
+  k = %min(e(FZ_CRUDO) : %min(e(FZ_TOPE) + FZ_MARGEN - e(FZ_TAM) : e(FZ_VISTO) - e(FZ_POS)));
   pI = ep(FZ_ENT) + e(FZ_POS);
   pS = ep(FZ_SAL) + e(FZ_TAM) * $B;
   for i = 1 to k;
