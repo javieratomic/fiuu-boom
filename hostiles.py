@@ -192,7 +192,8 @@ def ttf_de_piezas(piezas, puntos):
 
 def arbol_en_streams(malos=0, perdido=False, niveles=60):
     """Arbol de paginas con cada nodo en su object stream y una tabla de 30.000 entradas: el lector se pone a abrirlos todos.
-    malos: ademas, tantos object streams de 32 MB de blancos que dicen llevar ocho millones de objetos. perdido: la pagina es
+    malos: ademas, tantos object streams de 32 MB de blancos que dicen llevar ocho millones de objetos (lo mas que cabe)
+    o 33 (que no caben). perdido: la pagina es
     un objeto de numero altisimo que no esta en la tabla, pero si en el fichero"""
     out, filas = bytearray(b"%PDF-1.5\n"), {}
     tope = 7000000
@@ -215,7 +216,7 @@ def arbol_en_streams(malos=0, perdido=False, niveles=60):
     if perdido:
         out += b"%d 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 99 99] >>\nendobj\n" % tope
     for i in range(malos):
-        stream(2000 + i, b"/Type /ObjStm /N 8300000 /First 33500000", b" " * 33500100)
+        stream(2000 + i, b"/Type /ObjStm /N %d /First 33500000" % (33400000 if i % 2 else 8300000), b" " * 33500100)
         filas[3000 + i] = (2, 2000 + i, 0)
     x = len(out)
     filas[29999] = (1, x, 0)
@@ -502,9 +503,10 @@ def pequenos():
              b"q @ 0 0 @ 0 0 cm /X Do Q ", b"/Pattern cs /P scn " + todo, b"1 0 0 1 @ @ cm /Pattern cs /P scn " + todo, b"/S sh ",
              b"@ @ @ rg @ @ @ @ K " + todo, b"0 0 m 9 9 l 50 @ l h B ", b"1 J @ w 9 9 m 9 9 l S ", b"0 0 9 9 re 0 0 @ 1 re f* ",
              b"99 0 0 99 0 0 cm BI /W @ /H @ /BPC @ /CS /G ID 123 EI ",
-             b"/Pattern CS /P SCN 0 w 0 0 m @ 99 l S ", b"/Pattern CS /P SCN @ w @ M 0 0 m 99 0 l 9 9 l S "]
+             b"/Pattern CS /P SCN 0 w 0 0 m @ 99 l S ", b"/Pattern CS /P SCN @ w @ M 0 0 m 99 0 l 9 9 l S ",
+             b"/G gs /Pattern CS /P SCN 0 0 m @ 99 l S "]
     rec = (b"/Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> /XObject << /I 5 0 R /M 6 0 R /X 7 0 R >> /Pattern << /P 8 0 R >> "
-           b"/Shading << /S << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 500 500] /Function 9 0 R >> >>")
+           b"/Shading << /S << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 500 500] /Function 9 0 R >> >> /ExtGState << /G << /LW -9 >> >>")
     base = dict(o5=fj(b"\x80\x20\x55" * 64, im + b"/BitsPerComponent 8 /ColorSpace /DeviceRGB "), o6=fj(b"\x55" * 8, im + b"/ImageMask true "),
                 o7=fj(todo, form + grupo), o8=fj(b"0 0 5 5 re f", b"/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 9 9] /XStep 9 /YStep 9 "
                       b"/Resources << >> "), o9=fn2)
