@@ -372,6 +372,21 @@ dcl-proc msLee;
   dcl-s nNum int(10) inz(0);           // sus numeros
   dcl-s vale ind inz(*on);             // sirve de molde
   dcl-s re   ind;
+  dcl-s recta ind;                     // pueden ser cajas, y la matriz no las gira
+  dcl-s caja ind;
+  dcl-s m1   float(8);                 // la matriz
+  dcl-s m2   float(8);
+  dcl-s m3   float(8);
+  dcl-s m4   float(8);
+  dcl-s m5   float(8);
+  dcl-s m6   float(8);
+  dcl-s xa   float(8);
+  dcl-s xb   float(8);
+  dcl-s ya   float(8);
+  dcl-s yb   float(8);
+  dcl-s w1   float(8);
+  dcl-s fig  uns(3) dim(1) based(pF);
+  dcl-s p    float(8) dim(1) based(pP);
   dcl-s moIni int(10) dim(8);          // de donde a donde van las cifras de cada uno
   dcl-s moFin int(10) dim(8);
   dcl-s moS  int(10) dim(8);           // signo
@@ -397,6 +412,12 @@ dcl-proc msLee;
   pF = msFigs + t * MS_FIGS;
   pP = msPuntos + t * MS_PUNTOS * 16;
   rem1 = %int(g(G_REMATE));
+  m1 = g(1);
+  m2 = g(2);
+  m3 = g(3);
+  m4 = g(4);
+  m5 = g(5);
+  m6 = g(6);
   dow i < n;
     ch = b(i + 1);
     if ch <= 32;
@@ -545,6 +566,7 @@ dcl-proc msLee;
         moM(j) = %shl(moM(j) : 8 * (8 - moFin(j) + moIni(j)));
       endfor;
       re = nNum = 4 and nv = 4;
+      recta = nv = 4 and ch <> 83 and msRellenos and m2 = 0 and m3 = 0;
       dow i + MS_MOLDE <= n;
         mal = 0;
         for sig = 0 to l - 1 by 32;
@@ -566,6 +588,40 @@ dcl-proc msLee;
           w = %shr(%bitand(w : 71777214294589695) * 6553601 : 16);
           num(j) = %int(%shr(%bitand(w : 281470681808895) * 42949672960001 : 32)) * moS(j);
         endfor;
+        caja = recta;
+        if caja and re;                // una caja: lo que haria msApunta, sin rodeos
+          xb = (num(1) + num(3)) * m1 + m5;
+          yb = (num(2) + num(4)) * m4 + m6;
+        elseif caja;                   // o escrita con sus cuatro esquinas
+          caja = (num(1) = num(3) and num(4) = num(6) and num(5) = num(7) and num(8) = num(2))
+                 or (num(2) = num(4) and num(3) = num(5) and num(6) = num(8) and num(7) = num(1));
+          xb = num(5) * m1 + m5;
+          yb = num(6) * m4 + m6;
+        endif;
+        if caja;
+          xa = num(1) * m1 + m5;
+          ya = num(2) * m4 + m6;
+          if %abs(xa) < MS_COORD and %abs(xb) < MS_COORD and %abs(ya) < MS_COORD and %abs(yb) < MS_COORD
+             and nF < MS_FIGS and nPun + 8 <= MS_PUNTOS;
+            v = %abs(xb - xa);
+            w1 = %abs(yb - ya);
+            if not ((v < 0.02 or w1 < 0.02) and (v > 0.5 or w1 > 0.5));
+              nF += 1;
+              fig(nF) = MF_CAJA;
+              p(2 * nPun + 1) = %min(xa : xb);
+              p(2 * nPun + 2) = %min(ya : yb);
+              p(2 * nPun + 3) = %max(xa : xb);
+              p(2 * nPun + 4) = %max(ya : yb);
+              nPun += 2;
+              llega = i + k;
+              i += l;
+              if llega >= hasta;
+                leave;
+              endif;
+              iter;
+            endif;
+          endif;
+        endif;
         if re;
           msRe(%addr(num) : %addr(px1) : %addr(py1));
         else;
