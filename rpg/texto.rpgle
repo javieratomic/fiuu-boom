@@ -185,6 +185,7 @@ dcl-proc codificacion;
   dcl-s c   int(10);
   dcl-s i   int(10);
   dcl-s p   pointer;
+  dcl-s n   int(10) inz(0);
   dcl-s hay ind inz(*off);
   en = dato(dic : '/Encoding');
   b = en;
@@ -218,7 +219,8 @@ dcl-proc codificacion;
     if t = T_NUMERO;
       c = %int(entre(tkNum : 0 : 256));
     elseif t = T_NOMBRE;
-      if c < 256;
+      n += 1;
+      if c < 256 and n <= 65536;       // cada nombre se copia y no se suelta: repetidos, los justos
         p = nombreC(pPdf : tkIni : tkFin);
         nom(c + 1) = p;
         c += 1;
