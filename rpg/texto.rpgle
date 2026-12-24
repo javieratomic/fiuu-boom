@@ -292,9 +292,9 @@ dcl-proc gidTrueType;
   if gid = 0;
     gid = ttCmap(ft(X_C10) : c);
   endif;
-  if gid = 0 and not hay;
+  if gid = 0 and (not hay or nom = *null);
     gid = ttCmap(ft(X_C31) : c);
-    if gid = 0 and ft(X_C31) = 0 and ft(X_C30) = 0 and ft(X_C10) = 0 and ft(X_COT) = 0;
+    if gid = 0 and not hay and ft(X_C31) = 0 and ft(X_C30) = 0 and ft(X_C10) = 0 and ft(X_COT) = 0;
       gid = c;               // sin cmap: el codigo es el glifo
     endif;
   endif;

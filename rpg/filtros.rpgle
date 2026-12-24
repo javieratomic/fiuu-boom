@@ -596,6 +596,27 @@ dcl-proc sitioStream;
   return ini;
 end-proc;
 
+// Un stream que se deja sin cifrar en un PDF cifrado: su primer filtro es /Crypt con /Name /Identity (lo de fabrica)
+dcl-proc sinCifrar;
+  dcl-pi *n ind;
+    dic int(20) value;
+  end-pi;
+  dcl-s f int(20);
+  dcl-s p int(20);
+  f = dato(dic : '/Filter');
+  p = dato(dic : '/DecodeParms');
+  if esLista(f);
+    f = elemento(f : 1);
+  endif;
+  if esLista(p);
+    p = elemento(p : 1);
+  endif;
+  if not esNombre(f : '/Crypt');
+    return *off;
+  endif;
+  return dato(p : '/Name') < 0 or esNombre(dato(p : '/Name') : '/Identity');
+end-proc;
+
 // Datos de un stream, ya sin filtros. Hay que liberarlos. *null si falla.
 dcl-proc leeStream;
   dcl-pi *n pointer;
@@ -634,7 +655,7 @@ dcl-proc leeStream;
     endif;
     propio = *on;
   endif;
-  if ciStm <> CI_NADA and not esNombre(dato(dic : '/Type') : '/XRef');
+  if ciStm <> CI_NADA and not esNombre(dato(dic : '/Type') : '/XRef') and not sinCifrar(dic);
     tam = descifraDe(dic : p : tam : ciStm);
   endif;
   fJpeg = *off;

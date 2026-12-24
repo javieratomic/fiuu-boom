@@ -845,6 +845,9 @@ dcl-proc ponColor;
   dcl-s k   int(10);
   e = g(base + C_ESP);
   g(base + C_PAT) = -1;
+  if e = E_PATRON;                       // tambien /Separation /None: no pinta nada
+    return;
+  endif;
   if e = E_RGB and n >= 3;
     for i = 1 to 3;
       g(base + i) = entre(c(i) : 0 : 1);
@@ -896,6 +899,29 @@ dcl-proc ponColor;
   lote = TANDA;
 end-proc;
 
+// Un espacio cuyas tintas son todas /None: lo que se pinta con el no se ve
+dcl-proc tintaNinguna;
+  dcl-pi *n ind;
+    e int(20) value;
+  end-pi;
+  dcl-s v int(20);
+  dcl-s i int(10);
+  v = elemento(e : 2);
+  if esNombre(elemento(e : 1) : '/Separation');
+    return esNombre(v : '/None');
+  elseif not esNombre(elemento(e : 1) : '/DeviceN');
+    return *off;
+  endif;
+  for i = 1 to MAXCOMP;
+    if elemento(v : i) < 0;
+      return i > 1;
+    elseif not esNombre(elemento(v : i) : '/None');
+      return *off;
+    endif;
+  endfor;
+  return *off;
+end-proc;
+
 // Cambia de espacio y pone su color inicial
 dcl-proc ponEspacio;
   dcl-pi *n;
@@ -915,6 +941,10 @@ dcl-proc ponEspacio;
   endif;
   if e >= 0;
     if esNombre(elemento(e : 1) : '/Pattern');
+      return;
+    endif;
+    if tintaNinguna(e);
+      g(base + C_ESP) = E_PATRON;
       return;
     endif;
     if esNombre(elemento(e : 1) : '/Separation') or esNombre(elemento(e : 1) : '/DeviceN');

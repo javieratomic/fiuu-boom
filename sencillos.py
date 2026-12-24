@@ -30,7 +30,7 @@ import pruebas as p
 SAL = os.path.join(p.AQUI, "salida", "sencillos")
 LADO = 400
 UMBRAL = 0.04                    # parte de los bloques de una celda que se perdona (bordes)
-IMAGENES = {"imagen", "espacios_imagen", "indexado", "mascaras", "plantilla", "en_linea", "jpeg", "jpx", "fax",
+IMAGENES = {"imagen", "espacios_imagen", "indexado", "mascaras", "plantilla", "en_linea", "jpeg", "jpx", "fax", "jpeg_color", "jpx_raro", "mascara_doble", "partido",
             "estructura", "cifrado", "longitud"}
 SABIDO = [                       # (tema, etiqueta, por que se aparta PDFium)
     ("modos", r"^Tr ([4-7]\+|\d\+[4-7])", "si cambia Tr dentro de un BT, olvida el recorte de lo anterior"),
@@ -41,6 +41,8 @@ SABIDO = [                       # (tema, etiqueta, por que se aparta PDFium)
     ("plantilla", r" ca$", "aplica dos veces la opacidad a una mascara de estampar"),
     (".*", r"devn[23]-\w+-f0", "interpola a su manera las funciones de muestras de varias entradas"),
     ("fusion", r"ColorDodge|ColorBurn", "con el fondo en 0 o en 1, como en la norma de 2008 y no en la de 2020"),
+    ("mascara_suave|mascara_doble", r" SMask-nulo", "una imagen con /SMask null no hace caso de la mascara del estado"),
+    ("grupos_hondos|mascara_doble", r"sin grupo(: \[\d|$)", "toma por grupo un formulario que no lo es si hay opacidad o mascara"),
     ("opcional", r"solo", "no mira /P si /OCGs no es una lista"),
     ("jpx", r"SMaskInData", "mezcla con blanco lo que se transparenta"),
 ]
@@ -220,6 +222,8 @@ def cifra(doc, clase, r):
             doc.objs[num] = re.sub(rb"@@(\w*)@@", lambda m: b"<%s>" % pone(num, bytes.fromhex(m[1].decode())).hex().encode(), o)
             continue
         cab, resto = o.split(b">>stream\n", 1)
+        if b"/Crypt" in cab:
+            continue
         datos = pone(num, resto[:-len(b"\nendstream")])
         i = cab.rindex(b"/Length ")
         doc.objs[num] = cab[:i] + b"/Length %d" % len(datos) + b">>stream\n" + datos + b"\nendstream"
@@ -241,6 +245,17 @@ def escribe(d):
     d.objs[1] = b(f"<</Type/Catalog/Pages 2 0 R{d.cat}>>")
     d.objs[2] = b(f"<</Type/Pages/Kids[3 0 R]/Count 1{arriba}{q.get('pages', '')}>>")
     d.objs[3] = b(f"<</Type/Page/Parent 2 0 R{d.media}{abajo}{annots}/Contents {d.conts}{d.pag}>>")
+    off, metidos = {}, {}
+    if q.get("objstm"):                # antes de cifrar: dentro, las cadenas van sin cifrar
+        van = [i for i, o in sorted(d.objs.items()) if b"stream\n" not in o]
+        d.k += 1
+        cab, cue = b"", b""
+        for j, i in enumerate(van):
+            cab += b"%d %d " % (i, len(cue))
+            cue += re.sub(rb"@@(\w*)@@", rb"<\1>", d.objs.pop(i)) + b"\n"
+            metidos[i] = (d.k, j)
+        z = zlib.compress(cab + cue)
+        d.objs[d.k] = b"<</Type/ObjStm/N %d/First %d/Filter/FlateDecode/Length %d>>stream\n" % (len(van), len(cab), len(z)) + z + b"\nendstream"
     enc = ""
     if q.get("cifra"):
         e, ide = cifra(d, q["cifra"], r)
@@ -256,20 +271,7 @@ def escribe(d):
     out = b"%PDF-" + b(q.get("version", "1.7")) + fin + b"%\xe2\xe3\xcf\xd3" + fin
     out = q.get("delante", b"") + out
     base = len(q.get("delante", b"")) if q.get("resta") else 0
-    off, metidos = {}, {}
     objs = dict(sorted(d.objs.items()))
-    if q.get("objstm"):
-        van = [i for i, o in objs.items() if b"stream\n" not in o and i != nenc]
-        d.k += 1
-        cab, cue = b"", b""
-        for j, i in enumerate(van):
-            cab += b"%d %d " % (i, len(cue))
-            cue += objs.pop(i) + b"\n"
-            metidos[i] = (d.k, j)
-        z = zlib.compress(cab + cue)
-        objs[d.k] = b"<</Type/ObjStm/N %d/First %d/Length %d/Filter/FlateDecode>>stream\n" % (len(van), len(cab), len(z)) + z + b"\nendstream"
-        if q.get("cifra"):
-            raise ValueError("sin las dos cosas")
     if q.get("hibrida"):               # la /Font y los XObject, solo en la tabla que cuelga de /XRefStm
         van = [i for i, o in objs.items() if b"stream\n" not in o and i > 9]
         van = van or [2]
@@ -1067,6 +1069,7 @@ def imagen(d, w, h, bpc, cs, cruda, mas="", nc=1):
     for c in ("SMask", "Mask", "Decode", "Matte", "OC", "Intent"):       # null, o un objeto que no esta: como si no se pusiera
         if d.r.random() < .05 and f"/{c}" not in mas + k:
             k += f"/{c} {d.r.choice(['null', '9999 0 R'])}"
+            et += f" {c}-nulo"
     return d.flujo(f"/Type/XObject/Subtype/Image/Width {w}/Height {h}/BitsPerComponent {bpc}/ColorSpace {cs}{mas}{k}", z, False), et
 
 
@@ -1568,7 +1571,8 @@ def t_mascara_suave(d):
         elif q == "none":
             z = f"q {gs}{rg(r)}0 0 45 90 re f {d.gs('<</SMask/None>>')}{rg(r)}50 0 40 90 re f Q"
         else:
-            im, _ = imagen(d, 16, 16, 8, "/DeviceRGB", empaca(cuantiza(dibujo(16, 16, 3, r), 8), 8), "", 3)
+            im, et = imagen(d, 16, 16, 8, "/DeviceRGB", empaca(cuantiza(dibujo(16, 16, 3, r), 8), 8), "", 3)
+            q += " " + et
             z = f"{gs}q 90 0 0 90 0 0 cm {d.do(im)}Q"
         d.pon(rg(r, True) + "0 0 90 90 re f " + z, f"{s} {cs[7:]} {b_} {tr[:12]} {q}")
 
@@ -1801,7 +1805,10 @@ def t_cifrado(d):
     im, _ = imagen(d, 8, 8, 8, d.obj(f"[/Indexed/DeviceRGB 255 @@{r.randbytes(768).hex()}@@]"), empaca(np.repeat(np.repeat(np.array([[r.randrange(256) for _ in range(2)] for _ in range(2)]), 4, 0), 4, 1)[:, :, None], 8))
     d.cont.append(b(f"q 200 0 0 200 0 0 cm {d.do(im)}Q\n"))         # la tabla es una cadena: va cifrada
     q = r.choice(["RC4-40", "RC4-128", "RC4-96", "V4-RC4", "AESV2", "AESV3-R5", "AESV3-R6"])
-    d.pasos.update(cifra=q, partido=r.random() < .4, xrefstm=r.random() < .4)
+    d.pasos.update(cifra=q, partido=r.random() < .4, xrefstm=r.random() < .4, objstm=r.random() < .3)
+    if q[:3] != "RC4" and r.random() < .4:         # un stream sin cifrar
+        d.cont.append(b(d.do(d.form(f"{rg(r)}95 0 10 200 re f", "0 0 200 200", "/Filter/Crypt" + r.choice(["", "/DecodeParms<</Name/Identity>>"])))))
+        q += " Crypt"
     celdas(d, q)
 
 
@@ -1862,6 +1869,298 @@ def t_sintaxis(d):
         else:
             s = f"/Artefacto<</A[1(b)<</C/D>>]/E(f\\)g)/H<41>>>BDC {col}{a} {c} 40 40 re f EMC /X/Y MP/Z<<>>DP"
         d.pon(s, q)
+
+
+# ------------------------------------------------------------------ temas: fuentes con todos los operadores
+T2 = {
+    "A": "600 100 0 rmoveto 400 hlineto 700 vlineto -400 hlineto closepath 100 -600 rmoveto 500 vlineto 200 hlineto -500 vlineto",
+    "B": "600 50 50 rmoveto 100 300 100 300 300 -600 -100 -20 -100 -20 -100 20 rlinecurve",
+    "C": "600 0 700 50 hstem 100 80 vstem 300 vmoveto 300 200 200 100 hvcurveto 100 -300 -100 -300 -300 50 -100 100 rcurveline",
+    "D": "600 100 100 rmoveto 50 0 50 0 100 0 100 0 50 0 50 0 50 flex 400 vlineto -400 hlineto",
+    "E": "600 100 100 rmoveto 50 50 60 100 60 50 80 hflex 300 vlineto -400 hlineto",
+    "F": "600 -20 40 200 40 hstemhm 100 50 100 50 hintmask:240 100 100 rmoveto 400 hlineto hintmask:160 300 vlineto -300 -100 rlineto",
+    "G": "600 100 callsubr:0 300 callgsubr:0",
+    "H": "600 100 200 rmoveto 100 100 100 100 hhcurveto 20 50 100 50 100 vvcurveto -100 -100 rlineto",
+    "I": "600 80 20 rmoveto 40 20 60 40 60 60 80 -50 100 hflex1 260 vlineto -300 40 rlineto",
+    "J": "600 80 60 rmoveto 40 10 60 20 60 -20 80 40 40 -30 50 flex1 360 vlineto -300 40 rlineto",
+    "K": "600 250 200 rmoveto 100 150 100 100 hvcurveto 100 -100 100 -100 vhcurveto -100 -100 -100 -100 hvcurveto",
+    "L": "600 100 700 rmoveto 50 -300 100 -250 150 -100 rrcurveto 100 0 200 100 -50 300 rrcurveto",
+}
+
+
+@functools.lru_cache(None)
+def cff_a_mano():
+    """Una CFF con los operadores de Type 2 que no saca fontTools de una letra: flex, hintmask, subrutinas, curvas cortas."""
+    from fontTools.fontBuilder import FontBuilder
+    from fontTools.misc.psCharStrings import T2CharString
+    import fontTools.cffLib as cl
+
+    def prog(s):
+        o = []
+        for x in s.split():
+            if ":" in x:
+                a, v = x.split(":")
+                if a == "hintmask":
+                    o += [a, bytes([int(v)])]
+                else:
+                    o += [int(v) - 107, a]
+            elif x != "closepath":
+                o.append(int(x) if x.lstrip("-").isdigit() else x)
+        if o[-1] != "return":
+            o.append("endchar")
+        return o
+    nombres = [".notdef"] + list(T2)
+    cs = {k: T2CharString(program=prog(T2.get(k, "600 50 0 rmoveto 400 hlineto 600 vlineto -400 hlineto"))) for k in nombres}
+    fb = FontBuilder(1000, isTTF=False)
+    fb.setupGlyphOrder(nombres)
+    fb.setupCharacterMap({ord(k): k for k in T2})
+    fb.setupCFF("Mano", {"FullName": "Mano"}, cs, {})
+    t = fb.font["CFF "].cff
+    top = t.topDictIndex[0]
+    top.Private.Subrs = cl.SubrsIndex()
+    top.Private.Subrs.append(T2CharString(program=[100, "rmoveto", 300, "hlineto", 200, "vlineto", "return"], private=top.Private))
+    t.GlobalSubrs.append(T2CharString(program=["vlineto", -300, "hlineto", "return"]))
+    g = io.BytesIO()
+    t.compile(g, fb.font)
+    return g.getvalue()
+
+
+@functools.lru_cache(None)
+def tipo1_a_mano(iv=4):
+    """Type 1 con seac, flex por /OtherSubrs, cambio de pistas, div, hmoveto... iv: /lenIV."""
+    N = _t1num
+    op = {"hstem": 1, "vstem": 3, "vmoveto": 4, "rlineto": 5, "hlineto": 6, "vlineto": 7, "rrcurveto": 8, "closepath": 9, "callsubr": 10,
+          "return": 11, "hsbw": 13, "endchar": 14, "rmoveto": 21, "hmoveto": 22, "vhcurveto": 30, "hvcurveto": 31}
+    ext = {"dotsection": 0, "vstem3": 1, "hstem3": 2, "seac": 6, "sbw": 7, "div": 12, "callothersubr": 16, "pop": 17, "setcurrentpoint": 33}
+
+    def cod(s):
+        o = b""
+        for x in s.split():
+            o += bytes([op[x]]) if x in op else bytes([12, ext[x]]) if x in ext else N(int(x))
+        return o
+    subrs = ["3 0 callothersubr pop pop setcurrentpoint return", "0 1 callothersubr return", "0 2 callothersubr return", "return", "1 3 callothersubr pop callsubr return",
+             "300 hlineto 200 vlineto return"]
+    gl = {".notdef": "0 600 hsbw endchar",
+          "A": "50 600 hsbw 0 700 hstem 0 vmoveto 400 hlineto 700 vlineto -400 hlineto closepath 100 -600 rmoveto 500 vlineto 200 hlineto -500 vlineto closepath endchar",
+          "B": "0 600 hsbw 100 100 rmoveto 1 callsubr 200 0 rmoveto 2 callsubr -150 0 rmoveto 2 callsubr 50 40 rmoveto 2 callsubr 100 0 rmoveto 2 callsubr 100 0 rmoveto "
+               "2 callsubr 50 -40 rmoveto 2 callsubr 50 0 rmoveto 2 callsubr 50 500 100 0 callsubr 400 vlineto -400 hlineto closepath endchar",
+          "C": "0 600 hsbw 200 vmoveto 100 hmoveto 5 callsubr 3 4 callsubr 200 vlineto -300 -50 rlineto closepath endchar",
+          "D": "1200 2 div 600 hsbw -500 100 rmoveto 100 150 100 100 hvcurveto 100 -100 100 -100 vhcurveto closepath endchar",
+          "e": "50 500 hsbw 0 vmoveto 350 hlineto 400 vlineto -350 hlineto closepath endchar",
+          "acute": "100 300 hsbw 500 vmoveto 100 hlineto 60 150 rlineto -100 hlineto closepath endchar",
+          "eacute": "50 500 hsbw 100 180 20 101 194 seac",
+          "F": "0 0 600 0 sbw 100 100 rmoveto 0 20 100 20 200 20 hstem3 200 200 rlineto 100 -300 100 50 50 200 rrcurveto closepath endchar"}
+    sella = lambda s: _t1cif(bytes(iv) + cod(s), 4330) if iv >= 0 else cod(s)
+    su = b"".join(b"dup %d %d RD " % (i, len(sella(s))) + sella(s) + b" NP\n" for i, s in enumerate(subrs))
+    cs = b"".join(b"/%s %d RD " % (k.encode(), len(sella(s))) + sella(s) + b" ND\n" for k, s in gl.items())
+    otros = b"/OtherSubrs[{}{}{}{systemdict /internaldict known not {pop 3}{1183615869 systemdict /internaldict get exec dup /startlock known {/startlock get exec}{dup /strtlck known {/strtlck get exec}{pop 3}ifelse}ifelse}ifelse} executeonly]noaccess def\n"
+    priv = (b"dup /Private 12 dict dup begin\n/RD {string currentfile exch readstring pop} executeonly def\n/ND {noaccess def} executeonly def\n"
+            b"/NP {noaccess put} executeonly def\n/BlueValues [] def\n/MinFeature {16 16} def\n/password 5839 def\n/lenIV %d def\n" % iv + otros +
+            b"/Subrs %d array\n" % len(subrs) + su + b"ND\n2 index /CharStrings %d dict dup begin\n" % len(gl) + cs +
+            b"end\nend\nreadonly put\nnoaccess put\ndup/FontName get exch definefont pop\nmark currentfile closefile\n")
+    a = (b"%!PS-AdobeFont-1.0: Mano\n11 dict begin\n/FontName /Mano def\n/PaintType 0 def\n/FontType 1 def\n/FontMatrix [0.001 0 0 0.001 0 0] readonly def\n"
+         b"/Encoding StandardEncoding def\n/FontBBox {-100 -100 700 900} readonly def\ncurrentdict end\ncurrentfile eexec\n")
+    e = _t1cif(b"abcd" + priv, 55665)
+    c = b"\n" + (b"0" * 64 + b"\n") * 8 + b"cleartomark\n"
+    return a + e + c, len(a), len(e), len(c)
+
+
+def t_operadores_letra(d):
+    r = d.r
+    for i in range(4):
+        if r.random() < .5:
+            iv = r.choice([4, 4, 0, 1])
+            t, a, e, c = tipo1_a_mano(iv)
+            fd = descriptor(d, 32, "FontFile", t, f"/Length1 {a}/Length2 {e}/Length3 {c}")
+            letras, et = "ABCDeF\u00e9", f"t1 iv{iv}"
+        else:
+            fd = descriptor(d, 32, "FontFile3", cff_a_mano(), "/Subtype/Type1C")
+            letras, et = "ABCDEFGHIJKL", "cff"
+        s = "".join(r.sample(letras, 4))
+        f = d.res("Font", d.obj(f"<</Type/Font/Subtype/Type1/BaseFont/Mano/FirstChar 0/LastChar 255/Widths[{'600 ' * 256}]/Encoding/WinAnsiEncoding/FontDescriptor {fd}>>"))
+        tr = r.choice([0, 0, 1])
+        d.pon(f"{rg(r)}{rg(r, op='RG')}BT /{f} 60 Tf {tr} Tr 4 48 Td {lit(s[:2].encode('cp1252'))} Tj 0 -44 Td {lit(s[2:].encode('cp1252'))} Tj ET", f"{et} {s} Tr{tr}")
+
+
+def t_cmap(d):
+    """Tablas cmap de varios formatos y sin nombres de glifo, en TrueType simples."""
+    from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
+    r = d.r
+    for i in range(4):
+        f = abre()
+        cm = {c: g for c, g in f.getBestCmap().items()}
+        fo = r.choice([0, 4, 6, 12])
+        pl, en = r.choice([(3, 1), (3, 0), (1, 0), (0, 3)]) if fo != 12 else (3, 10)
+        if pl == 1 or fo == 0:
+            cm = {c: g for c, g in cm.items() if c < 127}
+        if fo == 6:
+            cm = {c: g for c, g in cm.items() if 48 <= c < 123}
+        t = CmapSubtable.newSubtable(fo)
+        t.platformID, t.platEncID, t.language, t.cmap = pl, en, 0, cm
+        if fo == 12:
+            t.reserved, t.length, t.nGroups = 0, 0, 0
+        f["cmap"].tables = [t]
+        if r.random() < .5:
+            f["post"].formatType = 3.0
+        g = io.BytesIO()
+        f.save(g)
+        ban = 4 if (pl, en) in ((3, 0), (1, 0)) else r.choice([32, 32, 4])
+        enc = r.choice(["", "/Encoding/WinAnsiEncoding", "/Encoding<</Differences[65/B/A]>>"]) if ban == 32 else r.choice(["", "/Encoding/WinAnsiEncoding"])
+        fd = descriptor(d, ban, "FontFile2", g.getvalue(), f"/Length1 {len(g.getvalue())}")
+        w = datos()[1]
+        q = d.res("Font", d.obj(f"<</Type/Font/Subtype/TrueType/BaseFont/ABCDEF+Noto{enc}/FirstChar 48/LastChar 122"
+                                f"/Widths[{' '.join(n(w.get(chr(c), 0)) for c in range(48, 123))}]/FontDescriptor {fd}>>"))
+        d.pon(f"BT /{q} 38 Tf {rg(r)}2 50 Td (AB{r.choice(['ab', 'Xo', 'M7'])}) Tj 0 -42 Td {lit(palabra(r).encode('latin1', 'ignore'))} Tj ET", f"fmt{fo} {pl},{en} ban{ban} {enc[10:]}")
+
+
+# ------------------------------------------------------------------ temas: mas imagenes, mascaras y contenido
+def t_jpeg_color(d):
+    """La transformacion de color de los JPEG: marca de Adobe, /ColorTransform, RGB sin transformar, muestreos raros."""
+    from PIL import Image
+    r = d.r
+    for i in range(4):
+        w, h = r.choice([24, 48, 100]), r.choice([24, 50, 81])
+        a = (dibujo(w, h, 3, r) * 255).astype(np.uint8)
+        g = io.BytesIO()
+        crudo = r.random() < .5
+        k = {"keep_rgb": True} if crudo else {"subsampling": r.choice(["4:4:4", "4:2:2", "4:2:0"])}
+        Image.fromarray(a, "RGB").save(g, "JPEG", quality=92, **k)
+        z = g.getvalue()
+        q = r.choice(["", "sin-jfif", "CT0", "CT1", "adobe0", "adobe1"])
+        dp = {"CT0": "/DecodeParms<</ColorTransform 0>>", "CT1": "/DecodeParms<</ColorTransform 1>>"}.get(q, "")
+        if z[2:4] == b"\xff\xe0":
+            z = z[:2] + z[4 + struct.unpack(">H", z[4:6])[0]:] if q else z
+        if q[:5] == "adobe":
+            j = z.find(b"\xff\xee")
+            if j >= 0:
+                z = z[:j] + z[j + 2 + struct.unpack(">H", z[j + 2:j + 4])[0]:]
+            z = z[:2] + b"\xff\xee\0\x0eAdobe\0d\0\0\0\0" + bytes([int(q[5])]) + z[2:]
+        x = d.flujo(f"/Subtype/Image/Width {w}/Height {h}/BitsPerComponent 8/ColorSpace/DeviceRGB{dp}/Filter/DCTDecode", z, False)
+        d.pon(f"q {matriz(r)} cm {d.do(x)}Q", f"{'rgb' if crudo else 'ycc'} {q} {k.get('subsampling', '')}")
+
+
+def t_jpx_raro(d):
+    from PIL import Image
+    r = d.r
+    for i in range(4):
+        w, h = r.choice([17, 32, 64]), r.choice([16, 33, 80])
+        q = r.choice(["16", "LA", "smask", "idx", "sinCS"])
+        a = dibujo(w, h, 1 if q in ("16", "idx") else 2 if q == "LA" else 3, r)
+        g = io.BytesIO()
+        k = {"irreversible": False, "num_resolutions": r.choice([1, 3])}
+        mas = ""
+        if q == "16":
+            Image.fromarray((a[:, :, 0] * 65535).astype(np.uint16)).save(g, "JPEG2000", **k)
+            mas = "/ColorSpace/DeviceGray/BitsPerComponent 16"
+        elif q == "LA":
+            Image.fromarray((a * 255).astype(np.uint8), "LA").save(g, "JPEG2000", **k)
+            mas = r.choice(["", "/ColorSpace/DeviceGray"])
+        elif q == "idx":
+            Image.fromarray((a[:, :, 0] * 15).astype(np.uint8), "L").save(g, "JPEG2000", **k)
+            mas = f"/BitsPerComponent 8/ColorSpace[/Indexed/DeviceRGB 15 <{r.randbytes(48).hex()}>]"
+        else:
+            Image.fromarray((a * 255).astype(np.uint8), "RGB").save(g, "JPEG2000", **k)
+        if q == "smask":
+            g2 = io.BytesIO()
+            Image.fromarray((dibujo(16, 16, 1, r)[:, :, 0] * 255).astype(np.uint8), "L").save(g2, "JPEG2000", **k)
+            m = d.flujo(f"/Subtype/Image/Width 16/Height 16{r.choice(['', '/ColorSpace/DeviceGray/BitsPerComponent 8'])}/Filter/JPXDecode", g2.getvalue(), False)
+            mas = f"/SMask {m}"
+        x = d.flujo(f"/Subtype/Image/Width {w}/Height {h}{mas}/Filter/JPXDecode", g.getvalue(), False)
+        d.pon(f"{franjas(r)}q {matriz(r)} cm {d.do(x)}Q", f"{q} {mas[:40]}")
+
+
+def t_mascara_doble(d):
+    """Mascaras suaves dentro de formularios, unas sobre otras, con texto, con otra imagen con /SMask y en CMYK."""
+    r = d.r
+    for i in range(4):
+        def masc(cs="/DeviceGray", bc=""):
+            v = {"/DeviceGray": 1, "/DeviceRGB": 3, "/DeviceCMYK": 4}[cs]
+            op = {1: "g", 3: "rg", 4: "k"}[v]
+            c = "".join(f"{ns(*[r.choice([0, .3, .6, 1]) for _ in range(v)])} {op} {r.randint(0, 40)} {r.randint(0, 40)} 45 45 re f " for _ in range(3))
+            x = d.form(c, "0 0 90 90", f"/Group<</S/Transparency/CS{cs}/I true>>")
+            return f"<</SMask<</S/Luminosity/G {x}{bc}>>>>"
+        q = r.choice(["cmyk", "anidada", "imagen", "texto", "dos", "fusion", "Q"])
+        fondo = rg(r, True) + "0 0 90 90 re f "
+        if q == "cmyk":
+            z = d.gs(masc("/DeviceCMYK", r.choice(["", "/BC[0 0 0 0]", "/BC[0 0 0 1]"]))) + rg(r) + "0 0 90 90 re f"
+        elif q == "anidada":
+            x = d.form(f"/M gs {franjas(r)}", "0 0 90 90", r.choice(["", "/Group<</S/Transparency>>", "/Group<</S/Transparency/I true>>"]), {"ExtGState": {"M": masc()}})
+            q += " sin grupo" if b"/Group<</S/Transparency" not in d.objs[int(x.split()[0])] else ""
+            z = d.gs(masc()) + d.do(x)
+        elif q == "imagen":
+            s, _ = imagen(d, 16, 16, 8, "/DeviceGray", empaca(cuantiza(dibujo(16, 16, 1, r), 8), 8))
+            x, _ = imagen(d, 16, 16, 8, "/DeviceRGB", empaca(cuantiza(dibujo(16, 16, 3, r), 8), 8), f"/SMask {s}", 3)
+            z = d.gs(masc()) + f"q 80 0 0 80 5 5 cm {d.do(x)}Q"
+        elif q == "texto":
+            ref, co, _ = fuente_simple(d)
+            z = d.gs(masc()) + f"BT /{d.res('Font', ref)} 60 Tf {rg(r)}2 30 Td {lit(co(palabra(r, 3)))} Tj ET"
+        elif q == "dos":            # la segunda sustituye a la primera
+            z = d.gs(masc()) + d.gs(masc()) + rg(r) + "0 0 90 90 re f"
+        elif q == "fusion":
+            z = d.gs(masc()) + d.gs(f"<</BM/{r.choice(MODOS)}/ca .7>>") + rg(r) + "0 0 90 90 re f"
+        else:
+            z = f"q {d.gs(masc())}{rg(r)}0 0 45 90 re f Q {rg(r)}50 0 40 90 re f"
+        d.pon(fondo + z, q)
+
+
+def t_grupos_hondos(d):
+    """Grupos dentro de grupos, girados, recortados y con mascara."""
+    r = d.r
+    for i in range(4):
+        sin = []
+
+        def g(k):
+            c = franjas(r) if r.random() < .3 else ""
+            for j in range(2):
+                c += f"/E{j} gs {rg(r, r.random() < .5)}{camino(r)}f* "
+            rec = {"ExtGState": {f"E{j}": f"<</ca {r.choice([1, .5, .7])}>>" for j in range(2)}}
+            if k:
+                rec["XObject"] = {"X": g(k - 1)}
+                c += f"q .7 {r.choice(['.3 -.3', '0 0'])} .7 {r.randint(5, 25)} 5 cm /E1 gs {camino(r) + 'W* n ' if r.random() < .5 else ''}/X Do Q "
+            gr = r.choice(["", "/Group<</S/Transparency>>", "/Group<</S/Transparency/I true/CS/DeviceRGB>>", "/Group<</S/Transparency/CS/DeviceRGB>>"])
+            if not gr:
+                sin.append(k)
+            return d.form(c, r.choice(["0 0 90 90", "5 5 80 80"]), gr, rec)
+        c = d.gs(f"<</ca {r.choice([1, .6])}>>") + d.do(g(r.choice([1, 2, 3])))
+        d.pon(franjas(r) + c, f"sin grupo: {sin}")
+
+
+def t_partido(d):
+    """Contenido en muchos trozos, cortado por cualquier blanco, con filtros distintos y trozos vacios."""
+    r = d.r
+    celdas(d, "trozos")
+    todo = b"".join(d.cont)
+    if b"BI" in todo:
+        return
+    k = r.randint(2, 9)
+    ts, a = [], 0
+    for c in sorted(r.sample([i for i in range(len(todo)) if todo[i:i + 1] == b"\n"], min(k, todo.count(b"\n")))) + [len(todo)]:
+        ts.append(todo[a:c])
+        a = c + 1
+    refs = []
+    for t in ts + [b""] * r.randint(0, 2):
+        f = r.choice(["", "Flate", "A85", "LZW", "RL", "dos"])
+        import base64
+        dic, z = {"": ("", t), "Flate": ("/Filter/FlateDecode", zlib.compress(t)), "A85": ("/Filter/ASCII85Decode", base64.a85encode(t) + b"~>"),
+                  "LZW": ("/Filter/LZWDecode", lzw(t)), "RL": ("/Filter[/RunLengthDecode]", rle(t)),
+                  "dos": ("/Filter[/ASCIIHexDecode/FlateDecode]", zlib.compress(t).hex().encode() + b">")}[f]
+        refs.append(d.flujo(dic, z, False))
+    d.conts = "[" + " ".join(refs) + "]"
+
+
+def t_tintas(d):
+    """Separation /All y /None, DeviceN con /None, y volver a los espacios de siempre."""
+    r = d.r
+    f = "<</FunctionType 2/Domain[0 1]/C0[0 0 0 0]/C1[0 .8 1 0]/N 1>>"
+    f2 = d.flujo("/FunctionType 4/Domain[0 1 0 1]/Range[0 1 0 1 0 1]", "{exch pop dup 1 exch sub exch .5 mul .2}")
+    for i in range(4):
+        s = franjas(r)
+        q = r.choice(["All", "None", "Black", "DeviceN"])
+        cs = f"[/Separation/{q}/DeviceCMYK {f}]" if q != "DeviceN" else f"[/DeviceN[/None/Verde]/DeviceRGB {f2}]"
+        k = d.res("ColorSpace", cs)
+        t = r.choice([1, .5])
+        s += f"/{k} cs {t} {'.7 ' if q == 'DeviceN' else ''}scn 5 5 40 80 re f {rg(r)}50 5 35 35 re f {n(r.random())} g 50 45 35 35 re f "
+        d.pon(s, f"{q} {t}")
 
 
 TEMAS = {k[2:]: v for k, v in list(globals().items()) if k.startswith("t_")}

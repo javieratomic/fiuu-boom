@@ -1509,6 +1509,8 @@ dcl-proc contenido;
         nNum = 0;                // no esta en el PDF: no hay nada que dibujar
       elseif esNombre(dato(v : '/Subtype') : '/Form');
         formulario(v : recursos : prof);
+      elseif esNombre(dato(v : '/Subtype') : '/PS');
+        nNum = 0;                // solo para imprimir en PostScript
       elseif not esNombre(dato(v : '/Subtype') : '/Image');
         falla('XObject no soportado');
       elseif oculto = 0 and seVe(dato(v : '/OC') : 0);
@@ -1910,10 +1912,7 @@ dcl-proc dibuja;
   if giro < 0;
     giro += 360;
   endif;
-  if %rem(giro : 90) <> 0;
-    falla('/Rotate no soportado');
-    return *off;
-  endif;
+  giro -= %rem(giro : 90);             // tiene que ser multiplo de 90
   ptAncho = caja(3) - caja(1);
   ptAlto = caja(4) - caja(2);
   if giro = 90 or giro = 270;
