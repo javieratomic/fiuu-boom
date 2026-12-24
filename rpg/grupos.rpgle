@@ -504,6 +504,8 @@ end-proc;
 // Las colocaciones seguidas en una misma capa se apuntan, y se hacen todas juntas (gcVuelca) antes de pintar ahi otra
 // cosa. Asi cada fila se compone entera de una vez, y en la pagina con varias muestras por pixel: fundir los colores
 // medios de dos dibujos con mucho detalle no da el color medio de fundirlos.
+// Fractal a 248 px contra una malla de 16 muestras por lado: con dos se aleja 0,77 niveles; con tres, 0,53; con cuatro, 0,45
+// y tarda un 40 % mas.
 dcl-c TOPECO   64;
 dcl-c MUESTRASG 3;           // por lado, en las capas que no son una textura (de 1 a 3; ver muestrasLado)
 dcl-c PIXELESG  4194304;     // en una capa mayor, el pixel ya es pequeno: dos por lado
