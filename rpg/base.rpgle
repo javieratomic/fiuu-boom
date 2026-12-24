@@ -25,6 +25,12 @@ dcl-pr reloj int(10) extproc('clock_gettime');
   cual   int(10) value;
   ts     pointer value;
 end-pr;
+dcl-pr duerme int(10) extproc('usleep');
+  micros uns(10) value;
+end-pr;
+dcl-pr acaba extproc('_exit');
+  codigo int(10) value;
+end-pr;
 dcl-pr reserva pointer extproc('malloc');
   bytes  int(20) value;
 end-pr;
@@ -133,5 +139,13 @@ dcl-proc segundos;
   end-pi;
   dcl-s t  int(20) dim(2);
   reloj(0 : %addr(t));
+  return t(1) + t(2) / 1000000000.0;
+end-proc;
+
+dcl-proc segundosCpu;        // los que ha trabajado el proceso, entre todos los hilos
+  dcl-pi *n float(8);
+  end-pi;
+  dcl-s t  int(20) dim(2);
+  reloj(RELOJ_CPU : %addr(t));
   return t(1) + t(2) / 1000000000.0;
 end-proc;

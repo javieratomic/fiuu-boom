@@ -337,6 +337,7 @@ dcl-proc franjasVuelca;
   if n = 0;
     return;
   endif;
+  colaVuelca();                      // los rellenos que esperan van debajo
   if not frListo;
     frListo = *on;
     cierreInicia(%addr(frCierre) : *null);

@@ -359,7 +359,7 @@ dcl-proc fiArista;
   endif;
   dx = (a(i * 5 + 3) - a(i * 5 + 1)) / (y1 - y0);
   k = ka;                        // si solo cruza una linea, el avance no importa y podria no caber
-  x = (a(i * 5 + 1) - xa + (k - y0) * dx) * 4294967296.0;
+  x = %max(%min(a(i * 5 + 1) - xa + (k - y0) * dx : TOPEDX) : -TOPEDX) * 4294967296.0;
   d = %si(kb - ka > 1 : %max(-TOPEDX : %min(TOPEDX : dx)) : 0) * 4294967296.0;
   x = x - PASOX - ka * d;
 end-proc;

@@ -45,6 +45,7 @@ el RPG de IBM i:
 | `rpg/capas.rpgle`, `rpg/reparto.rpgle` | Capas, sombreados y máscaras enteros, por filas entre hilos |
 | `rpg/grafico.rpgle` | Estado gráfico, caminos, trazos, rasterizador, recortes y modos de fusión |
 | `rpg/lienzo.rpgle` | La capa de la página, que se blanquea según se pinta, y su paso a bytes |
+| `rpg/cola.rpgle` | Rellenos lisos en espera, que se pintan juntos por bandas, y los de los formularios que se repiten en cada página |
 | `rpg/pinta.rpgle` | Composición rápida de una fila en los casos corrientes |
 | `rpg/raster.rpgle`, `rpg/finas.rpgle` | Rasterizador por líneas de muestreo y por bandas entre hilos; las agujas más finas que un píxel, por parejas de lados y en bits |
 | `rpg/recortes.rpgle`, `rpg/tandas.rpgle` | Recortes encadenados, sin repintar, y su lectura entre todos los hilos |
@@ -84,6 +85,7 @@ python pruebas_grandes.py contenido   # también: malla, flate y roto. Las rutas
 python conforme.py                  # las pruebas de conformidad de la arena
 python gigantes.py                  # imágenes enormes y Flate en paralelo
 python arbol.py                    # árboles de páginas raros, hondos o rotos
+python hostiles.py                  # los PDF malintencionados de la arena; también: propios y mutar --de CARPETA
 python reales.py                    # los PDF reales de pdf.js, contra PDFium (pide pypdfium2)
 python medir.py 5 12345 "Fiuu-Boom=bin/fiuuboom"
 ```

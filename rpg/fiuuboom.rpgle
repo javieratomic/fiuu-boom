@@ -53,6 +53,7 @@ ctl-opt main(main);
 /copy sinincrustar.rpgle
 /copy masa.rpgle
 /copy reparto.rpgle
+/copy cola.rpgle
 /copy capas.rpgle
 /copy tiras.rpgle
 /copy losas.rpgle
@@ -89,6 +90,36 @@ dcl-proc grabaPpm;
   return cierraFich(fich) = 0 and bien;
 end-proc;
 
+// Un PDF hecho con mala idea puede pedir mas trabajo del que cabe en la vida de nadie (formularios que se usan diez veces
+// dentro de otros que se usan diez veces...). Un hilo que duerme mira el reloj, y si se tarda demasiado acaba con un error.
+// Tiene que haber trabajado de verdad: en una maquina muy cargada se espera lo que haga falta.
+dcl-c VG_RELOJ 35.0;
+dcl-c VG_CPU   15.0;
+dcl-s vgDesde float(8);
+dcl-s vgCpu   float(8);
+dcl-s vgPag   int(10);       // la pagina que se dibuja, o 0 al abrir
+
+dcl-proc vigia;
+  dcl-pi *n pointer;
+    arg pointer value;
+  end-pi;
+  dcl-s aviso char(1) dim(200);
+  dow *on;
+    duerme(500000);
+    if segundos() - vgDesde > VG_RELOJ and segundosCpu() - vgCpu > VG_CPU;
+      if vgPag = 0;
+        di('{"paso":"abrir","error":"se tarda demasiado"}');
+      else;
+        compon(%addr(aviso) : '{"paso":"pagina","n":%d,"error":"se tarda demasiado"}' : vgPag);
+        di(%addr(aviso));
+      endif;
+      vacia(*null);
+      acaba(1);
+    endif;
+  enddo;
+  return *null;
+end-proc;
+
 dcl-proc main;
   dcl-pi *n int(10);
     argc int(10) value;
@@ -102,6 +133,7 @@ dcl-proc main;
   dcl-s i       int(10);
   dcl-s n       int(10);
   dcl-s mal     int(10) inz(0);
+  dcl-s id      int(20);
   if argc < 5;
     di('uso: fiuuboom FICHERO.pdf LADO_PX PREFIJO PAGINA [PAGINA...]');
     return 2;
@@ -116,6 +148,9 @@ dcl-proc main;
   numHilos = cuantosNucleos();
   rpEstrena();
   psPrepara();
+  vgDesde = segundos();
+  vgCpu = 0;
+  hiloCrear(%addr(id) : *null : %paddr(vigia) : *null);
 
   t0 = segundos();
   paginas = abrePdf(args(2));
@@ -131,6 +166,11 @@ dcl-proc main;
   for i = 5 to argc;
     n = aEntero(args(i));
     pError = *null;
+    if i > 5;
+      vgDesde = segundos();
+      vgCpu = segundosCpu();
+    endif;
+    vgPag = n;
     t0 = segundos();
     if n < 1 or n > paginas;
       falla('esa pagina no existe');
@@ -151,7 +191,6 @@ dcl-proc main;
              : n : t1 - t0 : ptAncho : ptAlto : ancho : alto);
     endif;
     cuenta();
-    libera(pImagen);
     pImagen = *null;
   endfor;
   return mal;

@@ -921,7 +921,7 @@ dcl-proc formulario;
       return;
     endif;
     gcVuelca();
-    interpretaForm(xo : recursos : prof);
+    formDirecto(xo : recursos : prof);
     return;
   endif;
   ko = esVerdad(dato(gr : '/K') : *off);
@@ -929,7 +929,7 @@ dcl-proc formulario;
   if not solo and not ko and not capaKo and g(G_FUSION) = 0 and pSuave(nivel) = *null
      and g(G_RELL + C_ALFA) = 1;
     gcVuelca();
-    interpretaForm(xo : recursos : prof);     // es lo mismo que dibujarlo aqui
+    formDirecto(xo : recursos : prof);     // es lo mismo que dibujarlo aqui
     return;
   endif;
   gAnt = guardando;
@@ -1614,6 +1614,7 @@ dcl-proc leeContenido;
   dcl-s cap   int(20) inz(1);
   dcl-s b     uns(3) dim(1) based(todo);
   dcl-s dePega ind inz(*off);          // algun trozo no era contenido
+  dcl-c MAXTODO 4294967296;
   tam = 0;
   todo = reserva(1);
   if pos < 0;
@@ -1629,6 +1630,10 @@ dcl-proc leeContenido;
     return *null;
   endif;
   dow *on;
+    if tam > MAXTODO;
+      falla('contenido demasiado grande');
+      return *null;
+    endif;
     v = q;
     if pieza(pPdf : nPdf : v) = T_CIERRAL;
       if dePega and tam = 0;
@@ -1685,7 +1690,10 @@ dcl-proc leeContenido;
 end-proc;
 
 
-// Dibuja la pagina en pImagen (la reserva). *off si hay error.
+dcl-s pImCabe pointer;       // sitio para pImagen, y cuanto
+dcl-s imCabe  int(20);
+
+// Dibuja la pagina en pImagen, que vale hasta la siguiente. *off si hay error.
 dcl-proc dibuja;
   dcl-pi *n ind;
     cual int(20) value;
@@ -1703,6 +1711,7 @@ dcl-proc dibuja;
   dcl-s sy    float(8);
   dcl-s uu    float(8);
   pImagen = *null;
+  fGasto = 0;
   liberaPendiente();
   if not buscaPagina(cual);
     falla('no encuentro la pagina');
@@ -1815,10 +1824,20 @@ dcl-proc dibuja;
 
   tam = ancho;
   tam = tam * alto;
-  pImagen = reserva(tam * 3);
+  if tam * 3 > imCabe;                 // la de la pagina anterior vale
+    libera(pImCabe);
+    imCabe = tam * 3;
+    pImCabe = reserva(imCabe);
+  endif;
+  pImagen = pImCabe;
+  if pImagen = *null;
+    imCabe = 0;
+  endif;
   vaciaTexturas();
   vaciaLosas();
   pCapa = liNueva();
+  quN = 0;
+  quNAri = 0;
   libera(pCob);
   libera(pFila);
   pCob = reservaCeros(ancho + 2 : 4);
@@ -1839,7 +1858,9 @@ dcl-proc dibuja;
     anotaciones(dato(pgPos : '/Annots'));
   endif;
   if pError = *null;
-    obra(OB_BYTES : 0 : alto : liPorPasar() : 16);
+    if not colaAcaba();
+      obra(OB_BYTES : 0 : alto : liPorPasar() : 16);
+    endif;
   endif;
   dow nivel > 1;
     desapila();

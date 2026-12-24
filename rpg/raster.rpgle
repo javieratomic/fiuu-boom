@@ -1086,6 +1086,11 @@ dcl-proc rasteriza;
     endfor;
   endif;
   if cruces * SUB < 400000;       // unos milisegundos: no compensa lanzar hilos
+    if accion = 1;
+      if colaPon(y0 : y1 : parImpar);          // se pintara con los que vengan
+        return;
+      endif;
+    endif;
     if nAri + 1 > capTab;
       capTab = (nAri + 1) * 2;
       libera(pTab);

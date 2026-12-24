@@ -136,6 +136,7 @@ dcl-proc lanzaObreros;
     grano  int(10) value;
     n      int(10) value;
   end-pi;
+  colaVuelca();
   rpEstrena();
   rpSig = ini;
   rpFin = fin;

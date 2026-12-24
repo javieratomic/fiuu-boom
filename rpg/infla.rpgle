@@ -132,7 +132,7 @@ dcl-proc inflaEn;
     nb = %bitor(nb : 56);
     e = lit(%bitand(v : 2047) + 1);
     pE = p;
-    limite = n - 8;
+    limite = n - 16;                       // entre una mirada y otra se carga dos veces
     dow *on;
       if o > tope;
         cuenta = o;

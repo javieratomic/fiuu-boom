@@ -166,16 +166,17 @@ dcl-proc punto;
   if nCam >= capCam;
     capCam = %max(1024 : capCam * 2);
     a = amplia(pCx : capCam * 8);
+    pCx = %si(a = *null : pCx : a);
     b = amplia(pCy : capCam * 8);
+    pCy = %si(b = *null : pCy : b);
     c = amplia(pCm : capCam);
+    pCm = %si(c = *null : pCm : c);
     if a = *null or b = *null or c = *null;
       falla('no hay memoria para el camino');
+      capCam = 0;
       nCam = 0;
       return;
     endif;
-    pCx = a;
-    pCy = b;
-    pCm = c;
   endif;
   if m > 1 and nCam = 0;
     m = 1;
@@ -352,8 +353,12 @@ dcl-proc arista;
   endif;
   if nAri >= capAri;
     capAri = %max(4096 : capAri * 2);
-    p = amplia(pAri : capAri * 40);
+    p = *null;
+    if nAri <= 100000000;            // rasteriza no puede con mas
+      p = amplia(pAri : capAri * 40);
+    endif;
     if p = *null;
+      capAri = nAri;                 // para que la siguiente tampoco se escriba
       falla('no hay memoria para las aristas');
       return;
     endif;
@@ -843,6 +848,15 @@ dcl-proc recorteSuelta;
   pSueltas(nSueltas) = p;
 end-proc;
 
+dcl-proc alPixel;            // si por el redondeo de las cuentas le falta o le sobra una pizca, el borde de pixel
+  dcl-pi *n float(8);
+    x float(8) value;
+  end-pi;
+  dcl-s r float(8);
+  r = cSuelo(x + 0.5);
+  return %si(%abs(x - r) < 0.0000001 : r : x);
+end-proc;
+
 // Interseca el recorte con las aristas que hay
 dcl-proc recorta;
   dcl-pi *n;
@@ -859,10 +873,10 @@ dcl-proc recorta;
     return;
   endif;
   // un rectangulo que cae justo en pixeles solo cambia el recorte rectangular
-  x0 = entre(ariX0 : 0 : ancho);
-  y0 = entre(ariY0 : 0 : alto);
-  x1 = entre(ariX1 : 0 : ancho);
-  y1 = entre(ariY1 : 0 : alto);
+  x0 = alPixel(entre(ariX0 : 0 : ancho));
+  y0 = alPixel(entre(ariY0 : 0 : alto));
+  x1 = alPixel(entre(ariX1 : 0 : ancho));
+  y1 = alPixel(entre(ariY1 : 0 : alto));
   if ariX1 < ariX0;
     x1 = x0;
     y1 = y0;

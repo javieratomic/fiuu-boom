@@ -1,0 +1,562 @@
+**FREE
+// Fiuu-Boom: rellenos lisos en espera. Un relleno corriente (de un color, sin mascara ni modo de fusion, sobre la capa de
+// la pagina) no se pinta al leerlo: se apuntan sus aristas, y se pintan todos juntos, por bandas de filas entre
+// los hilos, cuando algo distinto va a tocar la capa. En cada banda van en su orden, asi que sale lo mismo.
+//
+// Si al acabar la pagina no se ha pintado nada mas, la capa no llega a usarse: cada banda se compone en un sitio pequeno,
+// que cabe en la cache, y pasa a bytes de una vez.
+//
+// Quien pinte en la capa de la pagina por su cuenta llama antes a colaVuelca(). Ya lo hacen por el pintaFila,
+// liVale, liCaja y lanzaObreros.
+
+dcl-c CO_MAX  4096;          // rellenos apuntados
+dcl-c CO_ARI  262144;        // aristas entre todos
+dcl-c CO_UNO  16384;         // y en uno solo
+
+dcl-s quN     int(10);
+dcl-s quNAri  int(20);
+dcl-s pQuAri  pointer;       // como en pAri: 40 bytes por arista
+dcl-s quCapA  int(20);
+dcl-s quIni   int(20) dim(CO_MAX);     // su primera arista, y cuantas
+dcl-s quCua   int(10) dim(CO_MAX);
+dcl-s quXd    float(8) dim(CO_MAX);    // lo que cae a la derecha de aqui no cuenta
+dcl-s quY0    int(10) dim(CO_MAX);
+dcl-s quY1    int(10) dim(CO_MAX);
+dcl-s quX0    int(10) dim(CO_MAX);     // recorte
+dcl-s quX1    int(10) dim(CO_MAX);
+dcl-s quPar   ind dim(CO_MAX);
+dcl-s quR     float(4) dim(CO_MAX);
+dcl-s quG     float(4) dim(CO_MAX);
+dcl-s quB     float(4) dim(CO_MAX);
+dcl-s quAlfa  float(4) dim(CO_MAX);
+dcl-s quDirecto ind;                   // a bytes, sin pasar por la capa
+dcl-s quMal   ind;
+dcl-s quVeces int(20);                 // cuantas veces se ha vaciado
+
+// Sitio de trabajo de cada hilo, que se queda para la vez siguiente
+dcl-s quTurno int(10);
+dcl-s quPasoS int(20);                 // bytes de cada uno
+dcl-s pQuSit  pointer;
+dcl-s quCapS  int(20);
+dcl-s quPT    pointer dim(MAXREPARTO);  // y lo que crece con las aristas de la banda
+dcl-s quCapT  int(20) dim(MAXREPARTO);
+dcl-s quPM    pointer dim(MAXREPARTO);
+dcl-s quCapM  int(20) dim(MAXREPARTO);
+
+// Apunta el relleno de las aristas que hay, en las filas [y0, y1). *off si no es de los que valen.
+dcl-proc colaPon;
+  dcl-pi *n ind;
+    y0  int(10) value;
+    y1  int(10) value;
+    par ind value;
+  end-pi;
+  dcl-s p pointer;
+  dcl-s n int(20);
+  if pCapa <> liCapa or fuente <> F_LISO or g(G_FUSION) <> 0 or capaKo or oculto > 0 or reEstado > 0
+     or pRecorte(nivel) <> *null or pSuave(nivel) <> *null or nAri > CO_UNO;
+    return *off;
+  endif;
+  if quN >= CO_MAX or quNAri + nAri > CO_ARI;
+    colaVuelca();
+  endif;
+  if quNAri + nAri > quCapA;
+    n = %min(2 * (quNAri + nAri) + 1024 : CO_ARI);
+    p = amplia(pQuAri : n * 40);
+    if p = *null;
+      return *off;
+    endif;
+    pQuAri = p;
+    quCapA = n;
+  endif;
+  if nAri = 0;
+    return *on;
+  endif;
+  copia(pQuAri + quNAri * 40 : pAri : nAri * 40);
+  quN += 1;
+  quIni(quN) = quNAri;
+  quCua(quN) = %int(nAri);
+  quNAri += nAri;
+  quXd(quN) = g(G_REC + 3);
+  quY0(quN) = y0;
+  quY1(quN) = y1;
+  quX0(quN) = %int(g(G_REC + 1));
+  quX1(quN) = %int(g(G_REC + 3));
+  quPar(quN) = par;
+  quR(quN) = fuR;
+  quG(quN) = fuG;
+  quB(quN) = fuB;
+  quAlfa(quN) = fuAlfa;
+  return *on;
+end-proc;
+
+// Pinta en la capa lo apuntado
+dcl-proc colaVuelca;
+  if quN = 0;
+    return;
+  endif;
+  quDirecto = *off;
+  colaReparte();
+end-proc;
+
+// La pagina esta leida: si todo lo que tiene esta apuntado, la deja en pImagen. *off si hay que sacarla de la capa.
+dcl-proc colaAcaba;
+  dcl-pi *n ind;
+  end-pi;
+  dcl-s y int(10);
+  if quN = 0;
+    return *off;
+  endif;
+  for y = 1 to alto;
+    if liB(y) > liA(y);
+      return *off;
+    endif;
+  endfor;
+  quDirecto = *on;
+  colaReparte();
+  return *on;
+end-proc;
+
+dcl-proc colaReparte;
+  dcl-s y0   int(10);
+  dcl-s y1   int(10) inz(0);
+  dcl-s i    int(10);
+  dcl-s n    int(10);
+  dcl-s h    int(10);
+  dcl-s pesa float(8) inz(0);
+  y0 = alto;
+  for i = 1 to quN;
+    y0 = %min(y0 : quY0(i));
+    y1 = %max(y1 : quY1(i));
+    pesa += (quY1(i) - quY0(i)) * (200.0 + quCua(i));
+  endfor;
+  if quDirecto;
+    y0 = 0;
+    y1 = alto;
+    pesa += alto * (ancho / 2.0);
+  endif;
+  y0 = %div(y0 : FILASB) * FILASB;               // las bandas, siempre las mismas
+  quVeces += 1;
+  n = quN;
+  quN = 0;                                       // lanzaObreros no tiene que volver aqui
+  quHay = n;
+  quMal = *off;
+  h = %int(%min(pesa / 40000 + 1 : %min(MAXREPARTO : %max(1 : numHilos))));
+  quPasoS = %div(aEnt64(ancho + 16) * (8 + FILASB * 4) + 4095 : 4096) * 4096;     // primero, lo que tiene que estar a cero
+  if quPasoS <> quAncho1;
+    quAncho1 = quPasoS;
+    quCapS = 0;
+  endif;
+  quTam = quPasoS + aEnt64(ancho + 16) * FILASB * 16;
+  if h * quTam > quCapS;
+    libera(pQuSit);
+    quCapS = h * quTam;
+    pQuSit = reservaCeros(quCapS : 1);
+    if pQuSit = *null;
+      quCapS = 0;
+      quNAri = 0;
+      falla('no hay memoria para pintar');
+      return;
+    endif;
+  endif;
+  quTurno = 0;
+  lanzaObreros(%paddr(quObrero) : y0 : y1 : FILASB : h);
+  quObrero(*null);
+  esperaObreros();
+  quNAri = 0;
+  if quMal;
+    falla('no hay memoria para pintar');
+  endif;
+end-proc;
+dcl-s quHay int(10);         // cuantos estan pintando los hilos
+dcl-s quAncho1 int(20);
+dcl-s quTam int(20);         // bytes de cada hilo
+
+dcl-proc quObrero;
+  dcl-pi *n pointer;
+    arg pointer value;
+  end-pi;
+  dcl-s h   int(10);
+  dcl-s pD  pointer;
+  dcl-s pC  pointer;                   // cobertura de la banda
+  dcl-s pB  pointer;                   // y sus colores, si no van a la capa
+  dcl-s lim int(10) dim(32);
+  dcl-s f   int(10);
+  dcl-s z   int(10);
+  dcl-s i   int(10);
+  dcl-s y   int(10);
+  dcl-s y0  int(10);
+  dcl-s y1  int(10);
+  dcl-s a   int(10);
+  dcl-s b   int(10);
+  dcl-s n   int(20);
+  dcl-s pF  pointer;
+  cierreEcha(%addr(rpCierre));
+  quTurno += 1;
+  h = quTurno;
+  cierreQuita(%addr(rpCierre));
+  pD = pQuSit + (h - 1) * quTam;
+  pC = pD + aEnt64(ancho + 16) * 8;
+  pB = pD + quPasoS;
+  dow not quMal;
+    f = siguienteFila();
+    if f < 0;
+      leave;
+    endif;
+    z = %min(f + FILASB : rpFin);
+    if quDirecto;
+      liBlanco(pB : 0 : (z - f) * ancho);
+    endif;
+    for i = 1 to quHay;
+      y0 = %max(f : quY0(i));
+      y1 = %min(z : quY1(i));
+      if y0 >= y1;
+        iter;
+      endif;
+      if quCua(i) > quCapT(h);
+        quCapT(h) = quCua(i) + 256;
+        libera(quPT(h));
+        quPT(h) = reserva(quCapT(h) * 32);
+        if quPT(h) = *null;
+          quCapT(h) = 0;
+          quMal = *on;
+          leave;
+        endif;
+      endif;
+      n = quTabla(i : quPT(h) : y0 * SUB : y1 * SUB);
+      if n = 0;
+        iter;
+      endif;
+      if RA_SITIO + (FILASB + ancho) * 4 + n * 204 + 32 > quCapM(h);
+        quCapM(h) = RA_SITIO + (FILASB + ancho) * 4 + (n + 64) * 204 + 32;
+        libera(quPM(h));
+        quPM(h) = reserva(quCapM(h));
+        if quPM(h) = *null;
+          quCapM(h) = 0;
+          quMal = *on;
+          leave;
+        endif;
+      endif;
+      raExacta(quPT(h) : n : y0 : y1 : quPar(i) : quPM(h) : pD : pC : %addr(lim) : 0);
+      for y = y0 to y1 - 1;
+        pF = pC + aEnt64(y - y0) * ancho * 4;
+        a = lim((y - y0) * 2 + 1);
+        b = lim((y - y0) * 2 + 2);
+        if b > a;
+          quCompon(i : y : pF : %max(a : quX0(i)) : %min(b : quX1(i))
+                   : %si(quDirecto : pB + aEnt64(y - f) * ancho * 16 : *null));
+          quLimpia(pF : a : b);
+        endif;
+      endfor;
+    endfor;
+    if quDirecto and not quMal;
+      quBytes(pB : pImagen + aEnt64(f) * ancho * 3 : aEnt64(z - f) * ancho);
+    endif;
+  enddo;
+  return *null;
+end-proc;
+
+// Las aristas del relleno i que cruzan alguna linea de [l0, l1), para raExacta, como raTabla. Devuelve cuantas.
+dcl-proc quTabla;
+  dcl-pi *n int(20);
+    i  int(10) value;
+    pT pointer value;
+    l0 int(10) value;
+    l1 int(10) value;
+  end-pi;
+  dcl-s pO pointer;
+  dcl-s a  float(8) dim(5) based(pO);
+  dcl-s t  float(8) dim(4) based(pT);
+  dcl-s e  int(10) dim(8) based(pT);
+  dcl-s k  int(10);
+  dcl-s ya float(8);
+  dcl-s yb float(8);
+  dcl-s k0 float(8);
+  dcl-s k1 float(8);
+  dcl-s dx float(8);
+  dcl-s xd float(8);
+  dcl-s n  int(20) inz(0);
+  ya = (l0 + 0.5) * INVSUB;
+  yb = (l1 - 0.5) * INVSUB;
+  xd = quXd(i);
+  pO = pQuAri + quIni(i) * 40;
+  for k = 1 to quCua(i);
+    if a(2) <= yb and a(4) > ya and (a(1) < xd or a(3) < xd);
+      k0 = l0;
+      if a(2) > ya;
+        k0 = cTecho(a(2) * SUB - 0.5);
+      endif;
+      k1 = l1;
+      if a(4) <= yb;
+        k1 = cTecho(a(4) * SUB - 0.5);
+      endif;
+      if k0 < k1;
+        dx = (a(3) - a(1)) / (a(4) - a(2));
+        t(1) = a(1) + ((k0 + 0.5) * INVSUB - a(2)) * dx;
+        t(2) = %max(-TOPEDX : %min(TOPEDX : dx * INVSUB));
+        e(5) = %int(k0);
+        e(6) = %int(k1);
+        e(7) = %int(a(5));
+        pT += 32;
+        n += 1;
+      endif;
+    endif;
+    pO += 40;
+  endfor;
+  return n;
+end-proc;
+
+dcl-proc quLimpia;
+  dcl-pi *n;
+    pF pointer value;
+    a  int(10) value;
+    z  int(10) value;
+  end-pi;
+  dcl-s c float(4) dim(1) based(pF);
+  dcl-s x int(10);
+  for x = a + 1 to z;
+    c(x) = 0;
+  endfor;
+end-proc;
+
+// Los pixeles [a, z) de la fila y del relleno i, con la cobertura de pF. Las cuentas son las de pintaNormal.
+// pO: donde esta la fila, o *null si es en la capa.
+dcl-proc quCompon;
+  dcl-pi *n;
+    i  int(10) value;
+    y  int(10) value;
+    pF pointer value;
+    a  int(10) value;
+    z  int(10) value;
+    pO pointer value;
+  end-pi;
+  dcl-s c  float(4) dim(1) based(pF);
+  dcl-s pP pointer;
+  dcl-s p  float(4) dim(16) based(pP);
+  dcl-s pB pointer;
+  dcl-s d  float(4) dim(64) based(pB);
+  dcl-s s  float(4) dim(4);
+  dcl-s x  int(10);
+  dcl-s k  int(10);
+  dcl-s f  float(4);
+  dcl-s me float(4);
+  dcl-s al float(4);
+  al = quAlfa(i);
+  s(1) = quR(i);
+  s(2) = quG(i);
+  s(3) = quB(i);
+  s(4) = 1;
+  if pO = *null;
+    if s(1) = 1 and s(2) = 1 and s(3) = 1;       // blanco sobre blanco, como en liPrepara
+      a = %max(a : liA(y + 1));
+      z = %min(z : liB(y + 1));
+    endif;
+    if z <= a;
+      return;
+    endif;
+    liFila(y : a : z);
+    pO = liCapa + aEnt64(y) * ancho * 16;
+  endif;
+  x = a;
+  dow x + 16 <= z;
+    pP = pF + x * 4;
+    pB = pO + x * 16;
+    me = UNO;
+    for k = 1 to 16;
+      me = %min(me : p(k));
+    endfor;
+    if me >= UNO and al = UNO;                   // dentro: el color y ya esta
+      for k = 0 to 15;
+        d(4 * k + 1) = s(1);
+        d(4 * k + 2) = s(2);
+        d(4 * k + 3) = s(3);
+        d(4 * k + 4) = s(4);
+      endfor;
+    else;
+      for k = 0 to 15;
+        f = %min(p(k + 1) : UNO) * al;
+        d(4 * k + 1) = d(4 * k + 1) * (UNO - f) + s(1) * f;
+        d(4 * k + 2) = d(4 * k + 2) * (UNO - f) + s(2) * f;
+        d(4 * k + 3) = d(4 * k + 3) * (UNO - f) + s(3) * f;
+        d(4 * k + 4) = d(4 * k + 4) * (UNO - f) + f;
+      endfor;
+    endif;
+    x += 16;
+  enddo;
+  pB = pO + x * 16;
+  for x = x + 1 to z;
+    f = %min(c(x) : UNO) * al;
+    d(1) = d(1) * (UNO - f) + s(1) * f;
+    d(2) = d(2) * (UNO - f) + s(2) * f;
+    d(3) = d(3) * (UNO - f) + s(3) * f;
+    d(4) = d(4) * (UNO - f) + f;
+    pB += 16;
+  endfor;
+end-proc;
+
+// n pixeles a bytes, como liBytes
+dcl-proc quBytes;
+  dcl-pi *n;
+    pO pointer value;
+    pD pointer value;
+    n  int(20) value;
+  end-pi;
+  dcl-s c float(4) dim(1) based(pO);
+  dcl-s d uns(3) dim(1) based(pD);
+  dcl-s i int(20);
+  dcl-s m float(4) inz(0.5);
+  for i = 0 to n - 1;
+    d(3 * i + 1) = %int(c(4 * i + 1) * 255 + m);
+    d(3 * i + 2) = %int(c(4 * i + 2) * 255 + m);
+    d(3 * i + 3) = %int(c(4 * i + 3) * 255 + m);
+  endfor;
+end-proc;
+
+// ------------------------------------------------------------------ formularios que se repiten
+// Un membrete o una cenefa salen igual en todas las paginas. Si de un formulario solo han salido rellenos en espera, se
+// guardan, y la proxima vez que se dibuje con el mismo estado grafico (los NE numeros, con su matriz) y en una pagina del mismo
+// tamano se apuntan otra vez sin leerlo.
+dcl-c RF_MAX  8;
+dcl-c RF_REL  1024;          // rellenos y aristas de uno, como mucho
+dcl-c RF_ARI  65536;
+dcl-c RF_CAB  648;           // bytes: 64 numeros del estado, 17 enteros
+
+dcl-s rfDatos pointer dim(RF_MAX);     // cabecera, 12 numeros por relleno y sus aristas
+dcl-s rfSig   int(10);
+
+// Dibuja un formulario que no necesita capa propia
+dcl-proc formDirecto;
+  dcl-pi *n;
+    xo       int(20) value;
+    recursos int(20) value;
+    prof     int(10) value;
+  end-pi;
+  dcl-s est  float(8) dim(NE);         // el estado al entrar
+  dcl-s n    int(10);
+  dcl-s a    int(20);
+  dcl-s v    int(20);
+  dcl-s vale ind;
+  if quN = 0 or frN > 0 or pCapa <> liCapa or apuntando or capaKo or reEstado > 0 or sinColor or enTipo3 > 0
+     or pRecorte(nivel) <> *null or pSuave(nivel) <> *null;
+    interpretaForm(xo : recursos : prof);
+    return;
+  endif;
+  if rfRepite(xo : recursos : prof);
+    return;
+  endif;
+  copia(%addr(est) : pG : NE * 8);
+  n = quN;
+  a = quNAri;
+  v = quVeces;
+  interpretaForm(xo : recursos : prof);
+  vale = pError = *null and v = quVeces and frN = 0 and reEstado = 0;
+  if vale and quN > n and quN - n <= RF_REL and quNAri - a <= RF_ARI;
+    rfGuarda(xo : recursos : prof : %addr(est) : n : a);
+  endif;
+end-proc;
+
+dcl-proc rfRepite;
+  dcl-pi *n ind;
+    xo       int(20) value;
+    recursos int(20) value;
+    prof     int(10) value;
+  end-pi;
+  dcl-s p   pointer;
+  dcl-s c   int(20) dim(81) based(p);
+  dcl-s pR  pointer;
+  dcl-s r   float(8) dim(12) based(pR);
+  dcl-s i   int(10);
+  dcl-s q   pointer;
+  for i = 1 to RF_MAX;
+    p = rfDatos(i);
+    if p = *null;
+      leave;
+    endif;
+    if c(65) = xo and c(66) = recursos and c(67) = prof and c(68) = ancho and c(69) = alto and compara(p : pG : NE * 8) = 0;
+      leave;
+    endif;
+    p = *null;
+  endfor;
+  if p = *null;
+    return *off;
+  endif;
+  if quN + c(70) > CO_MAX or quNAri + c(71) > CO_ARI;
+    colaVuelca();
+  endif;
+  if quNAri + c(71) > quCapA;
+    q = amplia(pQuAri : CO_ARI * 40);
+    if q = *null;
+      return *off;
+    endif;
+    pQuAri = q;
+    quCapA = CO_ARI;
+  endif;
+  pR = p + RF_CAB;
+  copia(pQuAri + quNAri * 40 : pR + c(70) * 96 : c(71) * 40);
+  for i = 1 to %int(c(70));
+    quN += 1;
+    quIni(quN) = quNAri;
+    quCua(quN) = %int(r(1));
+    quNAri += quCua(quN);
+    quY0(quN) = %int(r(2));
+    quY1(quN) = %int(r(3));
+    quX0(quN) = %int(r(4));
+    quX1(quN) = %int(r(5));
+    quPar(quN) = r(6) > 0;
+    quR(quN) = r(7);
+    quG(quN) = r(8);
+    quB(quN) = r(9);
+    quAlfa(quN) = r(10);
+    quXd(quN) = r(11);
+    pR += 96;
+  endfor;
+  nCam = 0;                  // como lo deja contenido()
+  taSigue = 0;
+  return *on;
+end-proc;
+
+dcl-proc rfGuarda;           // los rellenos desde el n, y las aristas desde la a
+  dcl-pi *n;
+    xo       int(20) value;
+    recursos int(20) value;
+    prof     int(10) value;
+    pEst     pointer value;
+    n        int(10) value;
+    a        int(20) value;
+  end-pi;
+  dcl-s p   pointer;
+  dcl-s c   int(20) dim(81) based(p);
+  dcl-s pR  pointer;
+  dcl-s r   float(8) dim(12) based(pR);
+  dcl-s i   int(10);
+  p = reserva(RF_CAB + aEnt64(quN - n) * 96 + (quNAri - a) * 40);
+  if p = *null;
+    return;
+  endif;
+  rfSig = %rem(rfSig : RF_MAX) + 1;
+  libera(rfDatos(rfSig));
+  rfDatos(rfSig) = p;
+  copia(p : pEst : NE * 8);
+  c(65) = xo;
+  c(66) = recursos;
+  c(67) = prof;
+  c(68) = ancho;
+  c(69) = alto;
+  c(70) = quN - n;
+  c(71) = quNAri - a;
+  pR = p + RF_CAB;
+  copia(pR + c(70) * 96 : pQuAri + a * 40 : c(71) * 40);
+  for i = n + 1 to quN;
+    r(1) = quCua(i);
+    r(2) = quY0(i);
+    r(3) = quY1(i);
+    r(4) = quX0(i);
+    r(5) = quX1(i);
+    r(6) = %si(quPar(i) : 1 : 0);
+    r(7) = quR(i);
+    r(8) = quG(i);
+    r(9) = quB(i);
+    r(10) = quAlfa(i);
+    r(11) = quXd(i);
+    pR += 96;
+  endfor;
+end-proc;
