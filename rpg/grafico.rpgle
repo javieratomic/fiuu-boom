@@ -1,7 +1,7 @@
 **FREE
 // Fiuu-Boom: estado grafico, capas, caminos, rasterizador y composicion.
 
-dcl-c MAXESTADO 512;
+dcl-c MAXESTADO 65536;
 dcl-c NE        64;          // numeros por nivel de estado
 
 // Que hay en cada sitio del estado
@@ -13,7 +13,7 @@ dcl-c G_UNION   13;
 dcl-c G_INGLETE 14;
 dcl-c G_NGUION  15;
 dcl-c G_FASE    16;
-dcl-c G_GUION   16;          // 17-32
+dcl-c G_GUION   16;          // 17-32; si son mas, en 17 el sitio donde estan (guiones.rpgle)
 dcl-c G_FUSION  33;
 dcl-c G_RELL    40;          // relleno: r g b espacio patron alfa, en 41-46
 dcl-c G_TRAZ    50;          // trazo: lo mismo, en 51-56
@@ -21,12 +21,14 @@ dcl-c C_ESP     4;
 dcl-c C_PAT     5;
 dcl-c C_ALFA    6;
 
-dcl-s estados  float(8) dim(32768);
+dcl-s estados  float(8) dim(4194304);       // MAXESTADO * NE; solo ocupa lo que se usa
 dcl-s nivel    int(10);
 dcl-s pG       pointer;
 dcl-s g        float(8) dim(NE) based(pG);
 dcl-s pRecorte pointer dim(MAXESTADO);      // mascara de recorte (uns(3) por pixel) o *null
 dcl-s esMio    ind dim(MAXESTADO);          // la creo este nivel: la puede cambiar y la libera
+dcl-c MAXMASC  512;          // cada una ocupa como la pagina: no tantas como niveles
+dcl-s nMias    int(10);
 dcl-s tamMio   int(20) dim(MAXESTADO);      // bytes de esa mascara, para poder reutilizarla
 dcl-s pSuave   pointer dim(MAXESTADO);      // mascara suave (float(4) por pixel) o *null
 dcl-s suaveMio ind dim(MAXESTADO);
@@ -58,9 +60,11 @@ dcl-proc desapila;
   if esMio(nivel);
     sueltaMascara(pRecorte(nivel) : tamMio(nivel));
     tamMio(nivel) = 0;
+    nMias -= 1;
   endif;
   if suaveMio(nivel);
     sueltaMascara(pSuave(nivel) : 0);
+    nMias -= 1;
   endif;
   esMio(nivel) = *off;
   suaveMio(nivel) = *off;
@@ -616,9 +620,13 @@ dcl-proc trazaSub;
   dcl-s f    float(8);
   dcl-s total float(8) inz(0);
   dcl-s cuantos int(20) inz(0);
+  dcl-s nace ind inz(*off);          // el guion empieza justo donde acaba un tramo: su remate, con el siguiente
   dcl-s primero ind inz(*on);
   dcl-s v0   float(8);               // parte del tramo que puede verse
   dcl-s v1   float(8);
+  if a = b;
+    return;                          // un «m» sin nada detras no pinta
+  endif;
   cierra = cm(b) = 3;
   nd = %int(g(G_NGUION));
   if nd = 0;
@@ -626,25 +634,22 @@ dcl-proc trazaSub;
     return;
   endif;
   if nd > 0;
-    for k = 1 to nd;
-      total += g(G_GUION + k);
-    endfor;
-    k = 1;
+    total = guionSuma();
     if %rem(nd : 2) = 1;
       total *= 2;
     endif;
     f = g(G_FASE);
     f = f - total * cSuelo(f / total);
-    dow f >= g(G_GUION + k);
-      f -= g(G_GUION + k);
+    dow f > guionDe(k) or (f = guionDe(k) and f > 0);      // uno de longitud cero al empezar se ve
+      f -= guionDe(k);
       pinta = not pinta;
       k = %rem(k : nd) + 1;
       cuantos += 1;
-      if cuantos > 100;
+      if cuantos > 2 * nd + 2;
         leave;
       endif;
     enddo;
-    resto = g(G_GUION + k) - f;
+    resto = guionDe(k) - f;
     cuantos = 0;
   endif;
   pintaIni = pinta;
@@ -666,6 +671,8 @@ dcl-proc trazaSub;
       if pinta and not cierra;
         remate(px1 : py1 : -ux : -uy);
       endif;
+    elseif pinta and nace;
+      remate(cx(i - 1) : cy(i - 1) : -ux : -uy);
     elseif pinta and hay;
       une(cx(i - 1) : cy(i - 1) : ax : ay : ux : uy);
     endif;
@@ -673,6 +680,7 @@ dcl-proc trazaSub;
       tramo(cx(i - 1) : cy(i - 1) : cx(i) : cy(i) : ux : uy);
     else;
       hecho = 0;
+      nace = *off;
       tramoVisible(cx(i - 1) : cy(i - 1) : ux : uy : l : v0 : v1);
       dow hecho < l;
         if hecho + total < v0;       // fuera de la pagina se saltan periodos enteros
@@ -690,7 +698,8 @@ dcl-proc trazaSub;
         if resto <= 0;
           pinta = not pinta;
           k = %rem(k : nd) + 1;
-          resto = g(G_GUION + k);
+          resto = guionDe(k);
+          nace = pinta and hecho >= l;
           cuantos += 1;
           if cuantos > MAXTRAZO or not (total > 0);
             falla('demasiados guiones: todavia no soportado');
@@ -715,6 +724,13 @@ dcl-proc trazaSub;
       redondel(cx(a) : cy(a));
     endif;
     return;
+  endif;
+  if nace;                           // el guion empieza en el ultimo punto: solo se ve si es un punto
+    pinta = *off;
+    if resto <= 0 and not cierra;
+      remate(cx(b) : cy(b) : -ax : -ay);
+      remate(cx(b) : cy(b) : ax : ay);
+    endif;
   endif;
   if cierra;
     if pinta and pintaIni;
@@ -893,6 +909,10 @@ dcl-proc recorta;
   if not esMio(nivel);
     n = ancho;
     n = n * alto;
+    if nMias >= MAXMASC;
+      falla('demasiados recortes anidados');
+      return;
+    endif;
     p = recortePide(n);           // solo se escribe lo que cae en el recorte rectangular
     if p = *null;
       falla('no hay memoria para un recorte');
@@ -901,6 +921,7 @@ dcl-proc recorta;
     pRecorte(nivel) = p;
     esMio(nivel) = *on;
     tamMio(nivel) = n;
+    nMias += 1;
   endif;
   encoge(cSuelo(x0) : cSuelo(y0) : cTecho(x1) : cTecho(y1));
   rasteriza(parImpar : 2);

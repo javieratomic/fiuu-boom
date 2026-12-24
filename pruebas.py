@@ -1,4 +1,4 @@
-"""Pruebas de Fiuu-Boom: python pruebas.py semillas|funciones|bucles|forma|recortes|largos|roto|jbig2 [SEMILLA]
+"""Pruebas de Fiuu-Boom: python pruebas.py semillas|funciones|bucles|forma|estado|recortes|largos|roto|jbig2 [SEMILLA]
 
 Necesitan numpy y un clon de https://github.com/devruso-php-caca/pdf-arena en la carpeta ARENA (variable de entorno;
 por defecto, ./pdf-arena), de donde salen el generador y las respuestas calculadas.
@@ -706,6 +706,118 @@ def prueba_forma(_):
         print("MAL: guiones que vienen de fuera")
     da_error("vacío", b"")
     da_error("no es PDF", b"hola" * 500)
+    return n, mal, 0
+
+
+def pdf_libre(cont, rec="", objs=(), L=200):
+    """Una página de L x L con ese contenido y esos recursos; `objs`, los objetos del 5 en adelante."""
+    todos = ["<</Type/Catalog/Pages 2 0 R>>", f"<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 {L} {L}]>>",
+             f"<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<<{rec}>>>>", flujo("", cont), *objs]
+    out, off = b"%PDF-1.7\n", []
+    for n, o in enumerate(todos, 1):
+        off.append(len(out))
+        out += f"{n} 0 obj\n{o}\nendobj\n".encode("latin1")
+    x = len(out)
+    out += f"xref\n0 {len(off) + 1}\n0000000000 65535 f \n".encode() + b"".join(b"%010d 00000 n \n" % i for i in off)
+    return out + f"trailer<</Size {len(off) + 1}/Root 1 0 R>>\nstartxref\n{x}\n%%EOF".encode()
+
+
+def flujo(dic, cont):
+    return f"<<{dic}/Length {len(cont)}>>stream\n{cont}\nendstream"
+
+
+def prueba_estado(sem):
+    """Guiones, ExtGState, alfa en los grupos y q anidados: cada página, contra otra que tiene que verse igual."""
+    r = random.Random(sem)
+    n = mal = 0
+
+    def iguales(nombre, a, b, tope=40, media=0.4):
+        nonlocal n, mal
+        for exe in (EXE, UB):
+            n += 1
+            ims = []
+            for k, x in enumerate((a, b)):
+                ruta = os.path.join(TMP, f"estado{k}.pdf")
+                open(ruta, "wb").write(pdf_libre(*x))
+                ims.append(dibuja(ruta, 200, exe, f"estado{k}"))
+            (_, sa, u), (_, sb, v) = ims
+            if u is None or v is None or np.abs(u - v).max() > tope or np.abs(u - v).mean() > media or (v == 255).all():
+                mal += 1
+                print("MAL", os.path.basename(exe), nombre, (sa if u is None else sb if v is None else "")[-100:].strip(),
+                      "" if u is None or v is None else (np.abs(u - v).max(), round(np.abs(u - v).mean(), 2)))
+
+    # guiones, contra sus trozos escritos uno a uno
+    def trozos(guion, fase, largo):
+        """Los [de, a] con tinta de una recta; los de longitud cero, también."""
+        g = guion * (1 + len(guion) % 2)
+        x, i, sale = -(fase % sum(g)), 0, []
+        while x <= largo:
+            if i % 2 == 0 and (x + g[i] > 0 or x == 0 == g[i]) and (x < largo or g[i] == 0):
+                sale.append((max(x, 0), min(x + g[i], largo)))
+            x += g[i]
+            i = (i + 1) % len(g)
+        return sale
+
+    def recta(guion, fase, J, L=180):
+        t = []
+        for a, b in trozos(guion, fase, L):
+            if b > a:
+                t.append(f"{10 + a} 100 m {10 + b} 100 l")
+            elif J == 1:
+                t.append(f"{10 + a} 100 m {10 + a} 100 l")
+            elif J == 2:                        # con la dirección de la línea, el cuadrado se ve
+                t.append(f"{10 + a - 4} 104 8 -8 re")
+        cuad = [x for x in t if x.endswith("re")]
+        return f"8 w {J} J " + " ".join(x for x in t if not x.endswith("re")) + " S " + " ".join(cuad) + (" f" if cuad else "")
+    for k in (3, 15, 16, 17, 18, 24, 39, 40, 41, 100, 1000):
+        guion, J = [r.randint(1, 60) / 4 for _ in range(k)], r.choice((0, 2))
+        fase = r.randint(0, 40) / 4
+        d = f"[{' '.join(map(str, guion))}] {fase}"
+        otra = (recta(guion, fase, J),)
+        iguales(f"{k} guiones", (f"8 w {J} J {d} d 10 100 m 190 100 l S",), otra)
+        iguales(f"{k} guiones en un gs", ("/G gs 10 100 m 190 100 l S", f"/ExtGState<</G<</D[{d}]/LW 8/LC {J}>>>>"), otra)
+        iguales(f"{k} guiones dentro de q", (f"8 w {J} J {d} d q [{'2 ' * 30}] 0 d 0 0 m 0 1 l S Q q 10 100 m 190 100 l S Q",),
+                (otra[0] + f" {J} J [2] 0 d 0 0 m 0 1 l S",))
+    for J in (1, 2):
+        for guion, fase in (([0, 20], 0), ([0, 20], 5), ([20, 15, 0, 15], 0), ([20, 15, 0, 15], 35), ([0, 200], 0), ([0, 20], 20)):
+            iguales(f"punto {guion} {fase} J{J}", (f"8 w {J} J [{' '.join(map(str, guion))}] {fase} d 10 100 m 190 100 l S",), (recta(guion, fase, J),))
+    iguales("un guion que empieza en una esquina", ("10 w 1 J [50 50] 0 d 20 20 m 120 20 l 120 170 l S",),
+            ("10 w 1 J 20 20 m 70 20 l S 120 20 m 120 70 l S 120 120 m 120 170 l S",))
+    iguales("un m suelto no pinta", ("30 w 1 J 50 50 m S 90 90 m 0 0 m 120 120 l S",), ("30 w 1 J 0 0 m 120 120 l S",))
+
+    # estado gráfico
+    letra = "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"
+    fu = "/Font<</F 5 0 R>>"
+    iguales("/Font en un gs", ("/G gs BT 20 80 Td (Hola) Tj ET", "/ExtGState<</G<</Font[5 0 R 60]>>>>", (letra,)),
+            ("/F 60 Tf BT 20 80 Td (Hola) Tj ET", fu, (letra,)))
+    iguales("/Font en un gs, y Q", ("/F 30 Tf q /G gs Q BT 20 80 Td (Hola) Tj ET", fu + "/ExtGState<</G<</Font[5 0 R 60]>>>>", (letra,)),
+            ("/F 30 Tf BT 20 80 Td (Hola) Tj ET", fu, (letra,)))
+    linea = " 60 40 m 160 50 l 60 160 l S"
+    iguales("líneas en un gs", ("[3] 0 d /G gs" + linea, "/ExtGState<</G<</LW 20/LC 2/LJ 1/ML 3/D[[30 40] 7]>>>>"),
+            ("20 w 2 J 1 j 3 M [30 40] 7 d" + linea,))
+    iguales("un gs con null", ("20 w [30 40] 7 d /G gs" + linea, "/ExtGState<</G<</LW null/D null/CA null>>>>"), ("20 w [30 40] 7 d" + linea,))
+    fondo = ".2 .9 .5 rg 0 0 200 100 re f "
+    iguales("lista de /BM", (fondo + "/G gs 1 .5 0 rg 50 50 90 90 re f", "/ExtGState<</G<</BM[/Nada/Multiply]>>>>"),
+            (fondo + "/G gs 1 .5 0 rg 50 50 90 90 re f", "/ExtGState<</G<</BM/Multiply>>>>"))
+
+    # el alfa, dentro de un grupo, vuelve a 1; en un formulario corriente se hereda
+    dib = " .9 .2 .1 rg .1 .3 .9 RG 24 w 40 40 90 90 re f 60 150 m 170 60 l S"
+    for alfas, otras in (("/CA .3", ""), ("/CA .3/ca .5", "/ca .5"), ("/CA .3/BM/Multiply", "/BM/Multiply")):
+        for gr in ("", "/I true", "/K true"):
+            xo = lambda g: (flujo("/Type/XObject/Subtype/Form/BBox[0 0 200 200]" + g, dib),)
+            gr1 = f"/Group<</S/Transparency{gr}>>"
+            iguales(f"grupo {gr} con {alfas}", (fondo + "/G gs /X Do", f"/ExtGState<</G<<{alfas}>>>>/XObject<</X 5 0 R>>", xo(gr1)),
+                    (fondo + "/G gs /X Do", f"/ExtGState<</G<<{otras}>>>>/XObject<</X 5 0 R>>", xo(gr1)))
+        iguales(f"tras el grupo, {alfas}", ("/G gs /X Do 20 w 0 0 m 200 200 l S", f"/ExtGState<</G<<{alfas}>>>>/XObject<</X 5 0 R>>",
+                                            (flujo("/Type/XObject/Subtype/Form/BBox[0 0 200 200]/Group<</S/Transparency>>", "1 w"),)),
+                ("/G gs 20 w 0 0 m 200 200 l S", f"/ExtGState<</G<<{alfas}>>>>"))
+        iguales(f"formulario con {alfas}", (fondo + "/G gs /X Do", f"/ExtGState<</G<<{alfas}>>>>/XObject<</X 5 0 R>>", xo("")),
+                (fondo + "/G gs" + dib, f"/ExtGState<</G<<{alfas}>>>>"))
+
+    # muchos q
+    for k in (511, 512, 3000, 60000):
+        iguales(f"{k} q", ("20 w " + "q " * k + "1 0 0 RG 5 w 20 20 m 180 180 l S " + "Q " * k + "20 180 m 180 20 l S",),
+                ("1 0 0 RG 5 w 20 20 m 180 180 l S 0 G 20 w 20 180 m 180 20 l S",))
     return n, mal, 0
 
 
