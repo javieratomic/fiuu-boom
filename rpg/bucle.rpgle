@@ -386,18 +386,23 @@ dcl-proc blContador;
     pDep pointer value;      // por nodo: 1 si depende de la entrada k
   end-pi;
   dcl-s dep int(10) dim(MAXNOD) based(pDep);
-  if ndOp(x) = N_ENT;
-    return ndA(x) = k;
-  elseif ndOp(x) = N_ADD;
-    if ndOp(ndA(x)) = N_CTE and ndV(ndA(x)) = cSuelo(ndV(ndA(x))) and %abs(ndV(ndA(x))) < 1000000;
-      return blContador(ndB(x) : k : pDep);
-    elseif ndOp(ndB(x)) = N_CTE and ndV(ndB(x)) = cSuelo(ndV(ndB(x))) and %abs(ndV(ndB(x))) < 1000000;
-      return blContador(ndA(x) : k : pDep);
+  dcl-s es  ind dim(MAXNOD);
+  dcl-s i   int(10);
+  // de abajo arriba, que cada nodo va detras de los suyos: bajando desde x, unos if seguidos duplican los caminos
+  for i = 1 to x;
+    if ndOp(i) = N_ENT;
+      es(i) = ndA(i) = k;
+    elseif ndOp(i) = N_ADD;
+      if ndOp(ndA(i)) = N_CTE and ndV(ndA(i)) = cSuelo(ndV(ndA(i))) and %abs(ndV(ndA(i))) < 1000000;
+        es(i) = es(ndB(i));
+      elseif ndOp(ndB(i)) = N_CTE and ndV(ndB(i)) = cSuelo(ndV(ndB(i))) and %abs(ndV(ndB(i))) < 1000000;
+        es(i) = es(ndA(i));
+      endif;
+    elseif ndOp(i) = N_SEL;
+      es(i) = dep(ndA(i)) = 0 and es(ndB(i)) and es(ndC(i));
     endif;
-  elseif ndOp(x) = N_SEL;
-    return dep(ndA(x)) = 0 and blContador(ndB(x) : k : pDep) and blContador(ndC(x) : k : pDep);
-  endif;
-  return *off;
+  endfor;
+  return es(x);
 end-proc;
 
 // Pasa el grafo a codigo de registros en el bucle s. Registros 1 a hondura: la pila.
