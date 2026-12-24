@@ -46,4 +46,4 @@ if __name__ == "__main__":
             print("bien" if a[0] and b[0] else "MAL ", n, a[1], "" if a[1] == b[1] else "| con comprobaciones: " + b[1])
     bien = sum(a[0] and b[0] for _, (a, b) in todos)
     print(bien, "de", len(todos))
-    sys.exit(bien < len(todos))
+    sys.exit(int(bien) < len(todos))

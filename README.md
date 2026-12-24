@@ -85,6 +85,9 @@ python pruebas.py forma             # también: funciones, bucles, semillas, rec
 python pruebas_grandes.py contenido   # también: malla, flate y roto. Las rutas por hilos contra el camino general
 python conforme.py                  # las pruebas de conformidad de la arena
 python gigantes.py                  # imágenes enormes y Flate en paralelo
+python semillas.py 9000 10          # los monstruos con semillas nuevas: testigos y, si se da otro lector, cotejo
+python paginas.py                   # las páginas corrientes de la arena
+python hostiles.py corpus           # los PDF malintencionados de la arena
 python arbol.py                    # árboles de páginas raros, hondos o rotos
 python hostiles.py                  # los PDF malintencionados de la arena; también: propios y mutar --de CARPETA
 python reales.py                    # los PDF reales de pdf.js, contra PDFium (pide pypdfium2)

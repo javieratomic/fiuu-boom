@@ -35,6 +35,7 @@ jobs:
       - run: python gigantes.py
       - run: python conforme.py
       - run: python paginas.py
+      - run: python semillas.py $((RANDOM * 30)) 5
       - run: python hostiles.py corpus
       - run: python pruebas.py funciones
       - run: python pruebas.py semillas
@@ -73,6 +74,7 @@ jobs:
       - run: python pruebas_grandes.py flate
       - run: python conforme.py
       - run: python paginas.py
+      - run: python semillas.py $((RANDOM * 30)) 5
       - run: python hostiles.py corpus
       - run: python pruebas.py jbig2
   medir-linux-arm:
