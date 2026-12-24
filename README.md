@@ -11,13 +11,13 @@ Lector de PDF escrito en **RPG IV**, el lenguaje de los AS/400, para [PDF Arena]
 
 ## Es RPG, con un asterisco
 
-No hay compilador de RPG para macOS, así que este repositorio trae el suyo: `rpgc.py` traduce a C un **subconjunto** de
-RPG IV en formato libre (`dcl-s`, `dcl-proc`, `based`, `/copy`, `extproc`...), y el C lo compila clang. Diferencias con
+No hay compilador de RPG para macOS (me puse a hacer todo esto con IBM BOB antes de darme cuenta que tenía que funcionar en Mac uuuups), así que este repositorio trae el suyo: `rpgc.py` traduce a C un **subconjunto** de
+RPG IV en formato libre (`dcl-s`, `dcl-proc`, `based`, `/copy`, `extproc`...), y el C lo compila clang, gracias a Claude Opus 5.6. Diferencias con
 el RPG de IBM i:
 
 - la aritmética se hace en el tipo de los operandos, como en C, sin decimal intermedio ni aviso de desbordamiento;
 - `%shl` y `%shr` (desplazar bits) son extensiones, y `/copy` admite cambios (`$X=valor`);
-- no se ha probado en un IBM i.
+- no se ha probado en un IBM i (porque como buena empresa española funcionamos en modo ñaas y solo existe el entorno de producción y no es plan de joder la navidad a nadie).
 
 ## Cómo está hecho
 
