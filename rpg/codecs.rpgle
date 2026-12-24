@@ -1032,9 +1032,10 @@ dcl-proc fJpg;
       if not hay;
         leave;
       endif;
+      jPos = o + %max(l : 2);          // un barrido roto puede volver sin moverlo
       jBarrido(o + 2 : l - 2 : cada : prog);
       jMal = *off;
-      o = jPos;
+      o = %max(jPos : o + 2);
       iter;
     endif;
     o += %max(l : 2);
