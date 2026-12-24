@@ -14,7 +14,7 @@ dcl-c FILASB   16;               // filas de pixeles por banda
 dcl-c FILASD   2;                // filas de cada pasada, a lo denso
 dcl-c RA_POCAS 64;               // hasta cuantas aristas activas van las filas por franjas (raFila)
 dcl-c RA_FRANJAS 3;              // y con cuantas franjas, como mucho
-dcl-c RA_LETRA 16;               // y hasta cuantas arista a arista (raSencilla)
+dcl-c RA_LETRA 24;               // y hasta cuantas arista a arista (raSencilla)
 dcl-c RA_CERCA 64;               // pixeles que se suman de corrido, sin zonas
 dcl-c RA_ZONAS 16;
 dcl-c RA_SITIO 2304;             // bytes que necesita: 4 listas de RA_POCAS + 1 numeros, y las zonas
@@ -440,9 +440,10 @@ dcl-proc raCubre;
   endif;
 end-proc;
 
-// Lo mismo que raFila, arista a arista, para letras y dibujos corrientes: si en cada linea las vueltas son 0 o 1 (o 0 y
-// -1) y las aristas que coinciden en alguna linea no se cruzan, cada una entra o sale siempre, y lo que tapa la fila es
-// la suma de lo que queda a la derecha de cada una. Devuelve -1, sin haber hecho nada, si no es asi.
+// Lo mismo que raFila, arista a arista, para letras y dibujos corrientes: si las aristas que coinciden en alguna linea no
+// se cruzan, se sabe en que lineas entra cada una en lo relleno o sale de ello, y lo que tapa la fila es la suma de lo
+// que queda a la derecha de cada una, solo en esas lineas. Devuelve -1, sin haber hecho nada, si se cruzan, si alguna
+// entra en unas lineas y sale en otras, si no van seguidas o si hay mas de tres vueltas.
 dcl-proc raSencilla;
   dcl-pi *n int(10);
     pT   pointer value;
@@ -466,8 +467,9 @@ dcl-proc raSencilla;
   dcl-s pZ  pointer;
   dcl-s z   int(10) dim(1) based(pZ);
   dcl-s recta ind inz(*on);
-  dcl-s mas   int(10) inz(0);    // lineas en las que se esta dentro, con vueltas positivas y negativas, en bits
-  dcl-s menos int(10) inz(0);
+  dcl-s v   int(10) dim(8);      // en bits, lineas con 1, 2 y 3 vueltas o mas; y desde el quinto, negativas
+  dcl-s o   int(10);
+  dcl-s r   int(10);
   dcl-s i   int(10);
   dcl-s j   int(10);
   dcl-s k   int(10);
@@ -529,29 +531,46 @@ dcl-proc raSencilla;
     endif;
     mx = %max(mx : %max(x(k + 1) : x(k + 2)));
     m = %shl(1 : kb) - %shl(1 : ka);
+    o = %si(n(k * 2 + 11) > 0 : 0 : 4);              // sus vueltas, y las contrarias
+    r = 4 - o;
     if parImpar;
-      h = %bitand(mas : m);
+      h = %bitand(v(1) : m);
       if h <> 0 and h <> m;
         return -1;
       endif;
       n(k * 2 + 12) = %si(h = 0 : 1 : 0);
-      mas = %bitxor(mas : m);
-    elseif n(k * 2 + 11) > 0;
-      h = %bitand(menos : m);
-      if %bitand(mas : m) <> 0 or (h <> 0 and h <> m);
+      v(1) = %bitxor(v(1) : m);
+      h = m;
+    elseif %bitand(v(r + 1) : m) = 0;                // da una vuelta mas: entra donde no habia ninguna
+      if %bitand(v(o + 3) : m) <> 0;
         return -1;
       endif;
-      n(k * 2 + 12) = %si(h = 0 : 1 : 0);
-      mas = %bitor(mas : m - h);
-      menos -= h;
-    else;
-      h = %bitand(mas : m);
-      if %bitand(menos : m) <> 0 or (h <> 0 and h <> m);
+      h = m - %bitand(v(o + 1) : m);
+      v(o + 3) = %bitor(v(o + 3) : %bitand(v(o + 2) : m));
+      v(o + 2) = %bitor(v(o + 2) : %bitand(v(o + 1) : m));
+      v(o + 1) = %bitor(v(o + 1) : m);
+      n(k * 2 + 12) = 1;
+    else;                                            // una menos de las contrarias: sale donde solo habia una
+      if %bitand(v(r + 1) : m) <> m;
         return -1;
       endif;
-      n(k * 2 + 12) = %si(h = 0 : 1 : 0);
-      menos = %bitor(menos : m - h);
-      mas -= h;
+      h = m - %bitand(v(r + 2) : m);
+      v(r + 1) = v(r + 1) - h;
+      v(r + 2) = v(r + 2) - %bitand(v(r + 2) : m) + %bitand(v(r + 3) : m);
+      v(r + 3) = v(r + 3) - %bitand(v(r + 3) : m);
+      n(k * 2 + 12) = 0;
+    endif;
+    n(k * 2 + 14) = ka;                              // las lineas en las que cuenta
+    n(k * 2 + 15) = ka;
+    if h = m;
+      n(k * 2 + 15) = kb;
+    elseif h <> 0;
+      ka = %ceros(h);
+      if %bitand(h : h + %shl(1 : ka)) <> 0;
+        return -1;
+      endif;
+      n(k * 2 + 14) = ka;
+      n(k * 2 + 15) = ka + %bits(h);
     endif;
   endfor;
   for i = 1 to nAct;                                 // para la fila siguiente, ya casi en orden
@@ -560,12 +579,15 @@ dcl-proc raSencilla;
     act(i) = j;
     t(j * 4 + 1) = x(k + 2) + x(k + 3);
   endfor;
-  m = %bitor(mas : menos);                           // lineas a las que les falta cerrar, a la derecha de lo que se ve
+  m = %bitor(v(1) : v(5));                           // lineas a las que les falta cerrar, a la derecha de lo que se ve
   if m <> 0 or mn < 0 or mx >= ancho or mx - mn > RA_CERCA;
     pZ = pW + (RA_POCAS + 1) * 32;
     z(1) = 0;
     for i = 0 to nAct - 1;
-      raLado(pD : pZ : x(i * 8 + 1) : x(i * 8 + 3) : n(i * 16 + 10) - n(i * 16 + 9) : n(i * 16 + 12) * 2 - 1);
+      if n(i * 16 + 15) > n(i * 16 + 14);
+        raLado(pD : pZ : x(i * 8 + 1) + (n(i * 16 + 14) - n(i * 16 + 9)) * x(i * 8 + 3) : x(i * 8 + 3) :
+               n(i * 16 + 15) - n(i * 16 + 14) : n(i * 16 + 12) * 2 - 1);
+      endif;
     endfor;
     if m <> 0;
       raLado(pD : pZ : ancho : 0 : %bits(m) : -1);
@@ -574,10 +596,13 @@ dcl-proc raSencilla;
     return %si(recta : 1 : 0);
   endif;
   for i = 0 to nAct - 1;                             // como raLado, sin salirse de la fila ni apuntar zonas
-    x0 = x(i * 8 + 1);
-    x1 = x(i * 8 + 2);
     dx = x(i * 8 + 3);
-    m = n(i * 16 + 10) - n(i * 16 + 9);
+    m = n(i * 16 + 15) - n(i * 16 + 14);
+    if m = 0;
+      iter;
+    endif;
+    x0 = x(i * 8 + 1) + (n(i * 16 + 14) - n(i * 16 + 9)) * dx;
+    x1 = x0 + (m - 1) * dx;
     sg = (n(i * 16 + 12) * 2 - 1) * INVSUB;
     k = %int(x0);
     if k = %int(x1);
