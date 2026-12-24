@@ -2009,8 +2009,9 @@ dcl-proc libreDe;
   return pL;
 end-proc;
 
-// Las muestras de un pixel que cae en celdas grandes, pero no en una sola pieza: (a, b) es su centro, en
-// casillas de la vista v.
+// Un pixel que cae en celdas grandes, pero quiza no en una sola pieza: (a, b) es su centro, en casillas de la vista v.
+// Si las 16 x 16 muestras caen en una, se sigue por ella; si no, cada una mira su color. Lo que deja en cor, que llega a
+// cero, son 16 veces el color.
 dcl-proc miraBorde;
   dcl-pi *n;
     v    int(10) value;
@@ -2018,13 +2019,83 @@ dcl-proc miraBorde;
     b    float(8) value;
     pCor pointer value;
   end-pi;
+  dcl-s cor  float(4) dim(4) based(pCor);
+  dcl-s todo float(4) dim(4);
   dcl-s pK   pointer;
   dcl-s k    float(8) dim(16) based(pK);
   dcl-s pP   pointer;
-  dcl-s p    float(8) dim(6) based(pP);
+  dcl-s p    float(8) dim(5) based(pP);
+  dcl-s pD   pointer;
+  dcl-s d    float(8) dim(6) based(pD);
   dcl-s sa   float(4) dim(16);
   dcl-s sb   float(4) dim(16);
   dcl-s idx  int(10) dim(16);
+  dcl-s i    int(10);
+  dcl-s q    int(10);
+  dcl-s h    int(10);
+  dcl-s x    float(8);
+  dcl-s y    float(8);
+  dow *on;
+    q = piezaUnica(v : a : b);
+    if q = 0;
+      return;                    // un hueco
+    endif;
+    if q < 0;
+      leave;
+    endif;
+    h = viHijo((v - 1) * 61 + q);
+    if h = 0;
+      q = noPieza(viNodo(v)) + q - 1;
+      cor(1) = 16 * pzR(q);
+      cor(2) = 16 * pzG(q);
+      cor(3) = 16 * pzB(q);
+      cor(4) = 16;
+      return;
+    endif;
+    pD = %addr(viDe) + (h - 1) * 48;
+    x = d(3) + a * d(1) + b * d(2);
+    y = d(6) + a * d(4) + b * d(5);
+    if viFil(h) <> *null;
+      miraFiltro(h : x : y : 16 : pCor);
+      return;
+    elseif viTipo(h) <> V_MAPA;
+      leave;
+    endif;
+    v = h;
+    pK = %addr(noK) + (viNodo(v) - 1) * 128;
+    a = (x - cSuelo(x)) * k(K_PX) * k(K_CX);
+    b = (y - cSuelo(y)) * k(K_PY) * k(K_CY);
+  enddo;
+  pK = %addr(noK) + (viNodo(v) - 1) * 128;
+  pP = %addr(viPix) + (v - 1) * 40;
+  for i = 1 to 16;
+    ponMuestras(v : a + (teI(i) * p(1) + teJ(i) * p(3)) * k(K_CX) : b + (teI(i) * p(2) + teJ(i) * p(4)) * k(K_CY) :
+                %addr(sa) : %addr(sb) : %addr(idx));
+    miraGrupo(v : %addr(sa) : %addr(sb) : %addr(idx) : %addr(todo));
+  endfor;
+  for i = 1 to 4;
+    cor(i) = todo(i) * 0.0625;
+  endfor;
+end-proc;
+
+// Las 4 x 4 muestras de un trozo de la dieciseisava parte de un pixel, con el centro en (a, b), en casillas de la vista v,
+// ya dentro de una celda. En idx, su casilla, o -1 si cae entre celda y celda. Devuelve cuantas han pasado a otra celda.
+dcl-proc ponMuestras inline;
+  dcl-pi *n int(10);
+    v  int(10) value;
+    a  float(8) value;
+    b  float(8) value;
+    pA pointer value;
+    pB pointer value;
+    pI pointer value;
+  end-pi;
+  dcl-s sa   float(4) dim(16) based(pA);
+  dcl-s sb   float(4) dim(16) based(pB);
+  dcl-s idx  int(10) dim(16) based(pI);
+  dcl-s pK   pointer;
+  dcl-s k    float(8) dim(16) based(pK);
+  dcl-s pP   pointer;
+  dcl-s p    float(8) dim(5) based(pP);
   dcl-s fa   float(4);
   dcl-s fb   float(4);
   dcl-s fua  float(4);
@@ -2037,17 +2108,16 @@ dcl-proc miraBorde;
   dcl-s tb   float(4);
   dcl-s wa   float(4);
   dcl-s wb   float(4);
-  dcl-s n    int(10);
   dcl-s i    int(10);
-  n = viNodo(v);
-  pK = %addr(noK) + (n - 1) * 128;
+  dcl-s otra int(10) inz(0);
+  pK = %addr(noK) + (viNodo(v) - 1) * 128;
   pP = %addr(viPix) + (v - 1) * 40;
   fa = a;
   fb = b;
-  fua = p(1) * k(K_CX);
-  fub = p(2) * k(K_CY);
-  fva = p(3) * k(K_CX);
-  fvb = p(4) * k(K_CY);
+  fua = p(1) * k(K_CX) / MUESTRAS;
+  fub = p(2) * k(K_CY) / MUESTRAS;
+  fva = p(3) * k(K_CX) / MUESTRAS;
+  fvb = p(4) * k(K_CY) / MUESTRAS;
   // de una celda a otra; si no hay hueco entre ellas, que el redondeo no lo invente
   la = k(K_PX) * k(K_CX);
   lb = k(K_PY) * k(K_CY);
@@ -2056,6 +2126,7 @@ dcl-proc miraBorde;
   for i = 1 to 16;
     wa = fa + teI(i) * fua + teJ(i) * fva;
     wb = fb + teI(i) * fub + teJ(i) * fvb;
+    otra += %si((wa < 0) or (wb < 0) or (wa >= la) or (wb >= lb) : 1 : 0);
     wa = %si(wa < 0 : wa + la : wa);
     wb = %si(wb < 0 : wb + lb : wb);
     wa = %si(wa >= la : wa - la : wa);
@@ -2066,7 +2137,75 @@ dcl-proc miraBorde;
     sb(i) = wb;
     idx(i) = %si((wa < 256) and (wb < 256) : %int(wb) * LADOM + %int(wa) : -1);
   endfor;
-  miraGrupo(v : %addr(sa) : %addr(sb) : %addr(idx) : pCor);
+  return otra;
+end-proc;
+
+// La pieza de la vista v en que caen, en la misma celda, las 16 x 16 muestras del pixel con el centro en (a, b); 0 si es un
+// hueco, y -1 si no es una sola
+dcl-proc piezaUnica;
+  dcl-pi *n int(10);
+    v    int(10) value;
+    a    float(8) value;
+    b    float(8) value;
+  end-pi;
+  dcl-s pMa  pointer;
+  dcl-s mapa uns(3) dim(65536) based(pMa);
+  dcl-s pK   pointer;
+  dcl-s k    float(8) dim(16) based(pK);
+  dcl-s pP   pointer;
+  dcl-s p    float(8) dim(5) based(pP);
+  dcl-s sa   float(4) dim(16);
+  dcl-s sb   float(4) dim(16);
+  dcl-s idx  int(10) dim(16);
+  dcl-s n    int(10);
+  dcl-s i    int(10);
+  dcl-s j    int(10);
+  dcl-s g1   int(10);
+  dcl-s q    int(10);
+  dcl-s unica int(10) inz(-1);
+  n = viNodo(v);
+  pMa = noMapa(n);
+  pK = %addr(noK) + (n - 1) * 128;
+  pP = %addr(viPix) + (v - 1) * 40;
+  for j = 0 to 15;
+    g1 = %bitand(j * 11 : 15) + 1;           // salteados: si hay otra pieza, se ve antes
+    if ponMuestras(v : a + (teI(g1) * p(1) + teJ(g1) * p(3)) * k(K_CX) : b + (teI(g1) * p(2) + teJ(g1) * p(4)) * k(K_CY) :
+                   %addr(sa) : %addr(sb) : %addr(idx)) > 0;
+      return -1;
+    endif;
+    for i = 1 to 16;
+      q = 0;
+      if idx(i) >= 0;
+        q = piezaSitio(n : mapa(idx(i) + 1) : sa(i) : sb(i));
+      endif;
+      if unica < 0;
+        unica = q;
+      elseif q <> unica;
+        return -1;
+      endif;
+    endfor;
+  endfor;
+  return unica;
+end-proc;
+
+// La pieza que hay en (a, b), en casillas del nodo n; q es lo que dice el mapa
+dcl-proc piezaSitio inline;
+  dcl-pi *n int(10);
+    n int(10) value;
+    q int(10) value;
+    a float(4) value;
+    b float(4) value;
+  end-pi;
+  dcl-s pK pointer;
+  dcl-s k  float(8) dim(16) based(pK);
+  if q <= PIEZAS;
+    return q;
+  endif;
+  pK = %addr(noK) + (n - 1) * 128;
+  if q = MIXTA;
+    return piezaEn(n : k(K_X0) + a / k(K_CX) : k(K_Y0) + b / k(K_CY) : %int(b));
+  endif;
+  return piezaUno(n : q : k(K_X0) + a / k(K_CX) : k(K_Y0) + b / k(K_CY));
 end-proc;
 
 // Las 16 muestras (sa, sb), en casillas de la vista v; idx es la casilla, o -1 si esa muestra no cuenta
@@ -2114,7 +2253,6 @@ dcl-proc miraGrupo;
   dcl-s j    int(10);
   dcl-s q    int(10);
   dcl-s w    int(10);
-  dcl-s otras int(10) inz(0);
   dcl-s xx   float(8);
   dcl-s yy   float(8);
   n = viNodo(v);
@@ -2123,41 +2261,10 @@ dcl-proc miraGrupo;
   for i = 1 to 16;
     q = 0;
     if idx(i) >= 0;
-      q = mapa(idx(i) + 1);
-      if q = MIXTA;
-        q = piezaEn(n : k(K_X0) + sa(i) / k(K_CX) : k(K_Y0) + sb(i) / k(K_CY) : %int(sb(i)));
-      elseif q > PIEZAS;
-        q = piezaUno(n : q : k(K_X0) + sa(i) / k(K_CX) : k(K_Y0) + sb(i) / k(K_CY));
-      endif;
+      q = piezaSitio(n : mapa(idx(i) + 1) : sa(i) : sb(i));
     endif;
     pie(i) = q;
-    otras += %si(q <> pie(1) : 1 : 0);
   endfor;
-  // el pixel entero en una pieza llena de celdas pequenas
-  if otras = 0 and pie(1) > 0;
-    h = viHijo((v - 1) * 61 + pie(1));
-    if h > 0;
-      if viFil(h) <> *null;
-        la = 0;
-        lb = 0;
-        fa = 0;
-        fb = 0;
-        for i = 1 to 16;
-          la += sa(i);
-          lb += sb(i);
-          fa = %max(fa : %abs(sa(i) - sa(1)));
-          fb = %max(fb : %abs(sb(i) - sb(1)));
-        endfor;
-        if fa < 64 and fb < 64;            // y en la misma celda
-          pP = %addr(viDe) + (h - 1) * 48;
-          la = la * 0.0625;
-          lb = lb * 0.0625;
-          miraFiltro(h : p(3) + la * p(1) + lb * p(2) : p(6) + la * p(4) + lb * p(5) : 16 : pCor);
-          return;
-        endif;
-      endif;
-    endif;
-  endif;
   // las de cada pieza, juntas
   for i = 1 to 16;
     q = pie(i);
@@ -2401,6 +2508,7 @@ end-proc;
 
 dcl-s tcNodo int(10);         // la que se esta haciendo
 dcl-s tcTex  pointer;
+dcl-s tcLado int(10);
 
 dcl-proc texturador;         // hilo: filas de esa textura
   dcl-pi *n pointer;
@@ -2487,12 +2595,14 @@ dcl-proc texturaCelda;
   esperaObreros();
   reduceTex(pT : tcLado);
   noTex(n) = pT;
+  noLadoT(n) = tcLado;
   return *on;
 end-proc;
 
 dcl-proc reduceTex;
   dcl-pi *n;
     pT pointer value;
+    w  int(10) value;
   end-pi;
   dcl-s t float(4) dim(1) based(pT);
   dcl-s o int(10) inz(0);
@@ -2508,7 +2618,6 @@ dcl-proc reduceTex;
         k = o + (2 * y * w + 2 * x) * 4;
         for i = 1 to 4;
           t(m + (y * %div(w : 2) + x) * 4 + i) =
-dcl-s tcLado int(10);
             (t(k + i) + t(k + 4 + i) + t(k + 4 * w + i) + t(k + 4 * w + 4 + i)) / 4;
         endfor;
       endfor;
@@ -2594,14 +2703,12 @@ dcl-proc sueltaNodos;
     libera(noTex(i));
   endfor;
   nNodo = 0;
-  noLadoT(n) = tcLado;
   nPza = 0;
   nLad = 0;
   noApto = *off;
   teVisitas = 0;
 end-proc;
 
-    w  int(10) value;
 dcl-proc esEntero;           // casi: que tras repetirlo no se desvie ni una milesima de pixel
   dcl-pi *n ind;
     x float(8) value;
