@@ -920,6 +920,18 @@ def prueba_estado(sem):
             flujo(mos + "/BBox[0 0 400 1000]/XStep 400/YStep 1000/Resources<<>>", "1 0 0 rg 0 0 200 1000 re f 0 0 1 rg 200 0 200 1000 re f"))
     iguales("patrón de una letra Type3 en una celda", celda(""), celda("0 0 40 40 re W n "))
 
+    # una letra Type3 sin color propio (d1), en un texto pintado con un patrón: va en el espacio de la página, tenga o no
+    # patrones entre los recursos de la fuente (sin /Resources, valen los de la página)
+    def letra_d1(rec):
+        t3 = ("<</Type/Font/Subtype/Type3/FontBBox[0 0 1000 1000]/FontMatrix[.001 0 0 .001 0 0]/CharProcs<</a 7 0 R>>/FirstChar 97/LastChar 97"
+              f"/Widths[1000]/Encoding<</Type/Encoding/Differences[97/a]>>{rec}>>")
+        return "/Pattern cs /P scn BT /F 100 Tf 20 20 Td (a) Tj ET", "/Font<</F 6 0 R>>/Pattern<</P 5 0 R>>", (
+            flujo("/Type/Pattern/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 40 40]/XStep 40/YStep 40/Resources<<>>",
+                  "1 0 0 rg 0 0 20 40 re f 0 0 1 rg 20 0 20 40 re f"),
+            t3, flujo("", "1000 0 0 0 1000 1000 d1 0 0 1000 1000 re f"))
+    for rec in ("/Resources<</Pattern<</P 5 0 R>>>>", ""):
+        iguales(f"texto Type3 d1 con patrón, fuente con «{rec}»", letra_d1(rec), letra_d1("/Resources<<>>"))
+
     # una máscara de luminosidad puesta dentro de un mosaico sin color: sus colores sí cuentan
     def sin_color(tipo, antes, dentro):
         return antes + " /P scn 0 0 200 200 re f", "/ColorSpace<</C[/Pattern/DeviceRGB]>>/Pattern<</P 5 0 R>>", (

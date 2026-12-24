@@ -1662,6 +1662,7 @@ dcl-proc contenido;
     elseif cl = c_d1;
       if enTipo3 > 0 and not sinColor;      // el color es el del texto, tambien el de los trazos
         copia(pG + G_TRAZ * 8 : pG + G_RELL * 8 : 48);
+        copia(%addr(matBase) : %addr(t3Base) : 48);      // y su patron, que va donde el texto
         sinColor = *on;
       endif;
     endif;                       // lo que no es un operador se salta, como hacen todos

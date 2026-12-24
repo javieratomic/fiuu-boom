@@ -14,6 +14,7 @@ dcl-s mTm    float(8) dim(6);
 dcl-s mTlm   float(8) dim(6);
 dcl-s foEsc  pointer dim(MAXFU);    // sustitutas: cuanto se estira cada letra
 dcl-s enTipo3 int(10);       // dentro de un glifo Type3
+dcl-s t3Base float(8) dim(6);   // matBase de fuera del glifo: la del patron con que se pinta el texto
 
 // Camino que reunen los modos de recorte entre BT y ET
 dcl-s rCx    pointer;
@@ -1033,6 +1034,7 @@ dcl-proc glifoTipo3;
   dcl-s scA   ind;
   dcl-s f     int(10);
   dcl-s baA   float(8) dim(6);
+  dcl-s tbA   float(8) dim(6);
   pN = foT1e(fA);
   if nom(c + 1) = *null or enTipo3 > 4;
     return;
@@ -1055,11 +1057,14 @@ dcl-proc glifoTipo3;
     multiplica(pM : %addr(g) : %addr(g));
     enTipo3 += 1;
     copia(%addr(baA) : %addr(matBase) : 48);
-    if dato(recursos : '/Pattern') >= 0;         // sus patrones van en el espacio del glifo
+    copia(%addr(tbA) : %addr(t3Base) : 48);
+    copia(%addr(t3Base) : %addr(matBase) : 48);
+    if not sinColor and dato(recursos : '/Pattern') >= 0;         // sus patrones van en el espacio del glifo
       copia(%addr(matBase) : %addr(g) : 48);
     endif;
     contenido(datos : tam : recursos : prof + 1);
     copia(%addr(matBase) : %addr(baA) : 48);
+    copia(%addr(t3Base) : %addr(tbA) : 48);
     enTipo3 -= 1;
     desapila();
   endif;
