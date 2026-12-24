@@ -669,14 +669,22 @@ dcl-proc fpEspera;
   return k;
 end-proc;
 
-// Pinta en masa con todos los hilos lo que va saliendo, hasta que no se pueda mas (ver msHaz)
+// Pinta en masa con todos los hilos lo que va saliendo, hasta que no se pueda mas (ver msHaz). *off si ya ha salido todo:
+// entonces puede no quedar ningun hilo aqui.
 dcl-proc fpPintaMasa;
+  dcl-pi *n ind;
+  end-pi;
   cierreEcha(%addr(fpCierre));
+  if fpAcabado();
+    cierreQuita(%addr(fpCierre));
+    return *off;
+  endif;
   fpMasa = *on;
   fpMasas += 1;
   fpAvisa();
   cierreQuita(%addr(fpCierre));
   fpTrabaja(1 : -1);
+  return *on;
 end-proc;
 
 // Los bytes que hay ya, y si no van a salir mas
