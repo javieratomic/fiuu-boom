@@ -2528,10 +2528,10 @@ def propios():
         claros = d.flujo(celda.format(10, 20, ""), "1 0 0 rg 0 0 10 20 re f")
         s = {"un color": "0 1 0 rg 0 0 {0} {0} re f ", "otro mosaico": "/Pattern cs /F scn 0 0 {0} {0} re f ", "nada": ""}
         fondo = s.get(sobre, s["un color"])
-        rec = f"/Pattern<</F {franjas_p(d, 40)}/Q {claros}>>"
+        rec = f"/Pattern<</F {franjas_p(d, 50)}/Q {claros}>>"
         encima = "/Pattern cs /Q scn 0 0 {0} {0} re f"
         if not dentro:
-            return (fondo + encima).format(90).replace("/F ", f"/{d.res('Pattern', franjas_p(d, 40))} ").replace("/Q ", f"/{d.res('Pattern', claros)} ")
+            return (fondo + encima).format(90).replace("/F ", f"/{d.res('Pattern', franjas_p(d, 50))} ").replace("/Q ", f"/{d.res('Pattern', claros)} ")
         if sobre == "un color de mas afuera":
             medio = d.flujo(celda.format(200, 200, rec), encima.format(200))
             rec = f"/Pattern<</Q {medio}>>"
