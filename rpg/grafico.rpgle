@@ -15,8 +15,8 @@ dcl-c G_NGUION  15;
 dcl-c G_FASE    16;
 dcl-c G_GUION   16;          // 17-32; si son mas, en 17 el sitio donde estan (guiones.rpgle)
 dcl-c G_FUSION  33;
-dcl-c G_RELL    40;          // relleno: r g b espacio patron alfa, en 41-46
-dcl-c G_TRAZ    50;          // trazo: lo mismo, en 51-56
+dcl-c G_RELL    40;          // relleno: r g b espacio patron alfa, en 41-46; en 40, la matriz del patron (baseApunta)
+dcl-c G_TRAZ    50;          // trazo: lo mismo, en 51-56 y 50
 dcl-c C_ESP     4;
 dcl-c C_PAT     5;
 dcl-c C_ALFA    6;

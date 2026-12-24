@@ -2475,6 +2475,30 @@ def propios():
         return ""
     # a 180 grados, su esquina de arriba (195, 5) sale en (5, 5) y ella queda debajo, a la derecha: en la primera celda
     casos.append(("anotacion NoRotate, detras de una que no esta", lambda d: derecha(d, 20), (0, 0, 255)))
+
+    # un patron va con la matriz del contenido donde se elige, aunque lo pinte un formulario o una letra
+    def franjas_p(d, paso=20):
+        m = paso / 2
+        return d.flujo(f"/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 {n(paso)} {n(paso)}]/XStep {n(paso)}/YStep {n(paso)}/Resources<<>>",
+                       f"1 0 0 rg 0 0 {n(m)} {n(paso)} re f 0 0 1 rg {n(m)} 0 {n(m)} {n(paso)} re f")
+
+    def elige(d, paso=20):
+        return f"/Pattern cs /{d.res('Pattern', franjas_p(d, paso))} scn "
+    hereda = "/Matrix[1 0 0 1 7 3]"
+
+    def letra(d, prog, rec):
+        q = d.obj(f"<</Type/Font/Subtype/Type3/FontBBox[0 0 1 1]/FontMatrix[1 0 0 1 0 0]/CharProcs<</a {d.flujo('', prog)}>>/Resources<<{rec}>>"
+                  "/Encoding<</Differences[97/a]>>/FirstChar 97/LastChar 97/Widths[1]>>")
+        return f"BT /{d.res('Font', q)} 60 Tf 7 3 Td (a) Tj ET"
+    derecho = lambda d: elige(d) + "7 3 60 60 re f"
+    casos += [
+        ("patron heredado por un formulario", lambda d: elige(d) + d.do(d.form("0 0 60 60 re f", mas=hereda)), derecho),
+        ("patron heredado por un grupo", lambda d: elige(d) + d.do(d.form("0 0 60 60 re f", mas=hereda + "/Group<</S/Transparency/I true>>")), derecho),
+        ("patron de trazo heredado", lambda d: elige(d).replace("cs", "CS").replace("scn", "SCN") + d.do(d.form("60 w 0 30 m 60 30 l S", mas=hereda)), derecho),
+        ("patron del texto en un glifo d1", lambda d: elige(d) + letra(d, "1 0 0 0 1 1 d1 0 0 1 1 re f", f"/Pattern<</Q {franjas_p(d, .5)}>>"), derecho),
+        ("patron de un glifo d0", lambda d: letra(d, "1 0 d0 /Pattern cs /Q scn 0 0 1 1 re f", f"/Pattern<</Q {franjas_p(d, .5)}>>"),
+         lambda d: d.do(d.form("/Pattern cs /Q scn 0 0 1 1 re f", "0 0 1 1", "/Matrix[60 0 0 60 7 3]", {"Pattern": {"Q": franjas_p(d, .5)}}))),
+    ]
     os.makedirs(SAL, exist_ok=True)
     mal = 0
     for i, (nom, x, y) in enumerate(casos):

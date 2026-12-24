@@ -82,6 +82,7 @@ dcl-s nLad     int(10);
 dcl-s capLad   int(10);
 dcl-s esLad    float(8);     // escala con que se apunta
 dcl-s teVisitas int(10);
+dcl-s teBase   int(10);      // la matriz de la celda que se apunta, como la da baseApunta
 
 // ------------------------------------------------------------------ apuntar un patron
 
@@ -129,6 +130,10 @@ dcl-proc apuntaPieza;
   endif;
   if g(base + C_ALFA) <> 1 or nPza >= MAXPIEZA or noCuantas(nNodo) >= PIEZAS or nLad + nAri > MAXLADO;
     noApto = *on;
+    return;
+  endif;
+  if g(base + C_PAT) >= 0 and g(base) <> teBase;
+    noApto = *on;                // elegido en un formulario con otra matriz: el de dentro no va en el espacio de la celda
     return;
   endif;
   if nLad + nAri > capLad;
@@ -310,6 +315,7 @@ dcl-proc nodoDe;
     g(1) = esLad;
     g(4) = esLad;
     copia(%addr(matBase) : %addr(g) : 48);
+    teBase = baseApunta();
     contenido(datos : tam : dato(pat : '/Resources') : prof + 1);
     desapila();
   endif;

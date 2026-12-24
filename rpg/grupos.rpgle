@@ -178,7 +178,7 @@ dcl-proc vaciaTexturas;      // entre paginas
   gcTex = *null;
 end-proc;
 
-// Estados iguales, sin contar la matriz, el recorte ni lo que se aplica al grupo entero
+// Estados iguales, sin contar la matriz, el recorte, lo que se aplica al grupo entero ni de donde viene un patron heredado
 dcl-proc mismoEstado;
   dcl-pi *n ind;
     pA pointer value;
@@ -186,7 +186,7 @@ dcl-proc mismoEstado;
   dcl-s a float(8) dim(NE) based(pA);
   dcl-s i int(10);
   for i = 11 to NE;
-    if a(i) <> g(i) and i <> G_FUSION and i <> G_RELL + C_ALFA and i <> G_TRAZ + C_ALFA;
+    if a(i) <> g(i) and i <> G_FUSION and i <> G_RELL + C_ALFA and i <> G_TRAZ + C_ALFA and i <> G_RELL and i <> G_TRAZ;
       return *off;
     endif;
   endfor;
@@ -372,6 +372,8 @@ dcl-proc texturaDe;
     g(G_REC + 3) = w + 1;
     g(G_REC + 4) = h + 1;
     copia(%addr(g) : %addr(m) : 48);
+    g(G_RELL) = 0;               // la textura vale para varios sitios: un patron heredado, en el espacio del formulario
+    g(G_TRAZ) = 0;
     interpretaForm(xo : recursos : prof);
     desapila();
     if hoja;

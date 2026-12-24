@@ -1055,9 +1055,7 @@ dcl-proc glifoTipo3;
     multiplica(pM : %addr(g) : %addr(g));
     enTipo3 += 1;
     copia(%addr(baA) : %addr(matBase) : 48);
-    if dato(recursos : '/Pattern') >= 0;         // sus patrones van en el espacio del glifo
-      copia(%addr(matBase) : %addr(g) : 48);
-    endif;
+    copia(%addr(matBase) : %addr(g) : 48);       // los patrones que elija van en el espacio del glifo
     contenido(datos : tam : recursos : prof + 1);
     copia(%addr(matBase) : %addr(baA) : 48);
     enTipo3 -= 1;
