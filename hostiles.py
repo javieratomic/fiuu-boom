@@ -160,6 +160,142 @@ def propios(out):
     o = h.pagina_simple(b"")
     o[4] = h.flujo(zlib.compress(b"[1 1] 0 d 0.1 w 1 J 1 j " + tr + b"S"), fl)
     guarda("curvas_a_guiones", o)
+    propios_topes(h, guarda, bomba, fl, out)
+
+
+def ttf_de_piezas(piezas, puntos):
+    """Una TrueType minima: el glifo 1 (la A) son tantas veces el 2, que tiene esos puntos, todos de control"""
+    from struct import pack
+    simple = pack(">hhhhh", 1, 0, 0, 1000, 1000) + pack(">HH", puntos - 1, 0)
+    marcas = bytearray()
+    quedan = puntos
+    while quedan:                                       # x e y de un byte y positivas; la marca se repite
+        k = min(quedan, 256)
+        marcas += bytes([0x3e, k - 1])
+        quedan -= k
+    simple += bytes(marcas) + bytes((i * 37) % 3 for i in range(2 * puntos))
+    simple += b"\0" * (-len(simple) % 4)
+    junto = pack(">hhhhh", -1, 0, 0, 1000, 1000) + b"".join(
+        pack(">HHbb", 0x0002 | (0x20 if i < piezas - 1 else 0), 2, i % 50, i % 40) for i in range(piezas))
+    junto += b"\0" * (-len(junto) % 4)
+    tablas = {b"glyf": junto + simple, b"loca": pack(">IIII", 0, 0, len(junto), len(junto + simple)),
+              b"head": pack(">IIIIHHQQhhhhHHhhh", 0x10000, 0, 0, 0x5F0F3CF5, 0, 1000, 0, 0, 0, 0, 1000, 1000, 0, 8, 2, 1, 0),
+              b"hhea": pack(">IhhhHhhhhhhhhhhhH", 0x10000, 800, -200, 0, 1000, *[0] * 11, 3), b"hmtx": pack(">HhHhHh", *(1000, 0) * 3),
+              b"maxp": pack(">IH", 0x10000, 3) + b"\0" * 26,
+              b"cmap": pack(">HHHHI", 0, 1, 1, 0, 12) + pack(">HHH", 0, 262, 0) + bytes(65) + b"\1" + bytes(190)}
+    cab, cuerpo = pack(">IHHHH", 0x10000, len(tablas), 0, 0, 0), b""
+    for t in sorted(tablas):
+        cab += pack(">4sIII", t, 0, 12 + 16 * len(tablas) + len(cuerpo), len(tablas[t]))
+        cuerpo += tablas[t] + b"\0" * (-len(tablas[t]) % 4)
+    return cab + cuerpo
+
+
+def arbol_en_streams(malos=0, perdido=False, niveles=60):
+    """Arbol de paginas con cada nodo en su object stream y una tabla de 30.000 entradas: el lector se pone a abrirlos todos.
+    malos: ademas, tantos object streams de 32 MB de blancos que dicen llevar ocho millones de objetos. perdido: la pagina es
+    un objeto de numero altisimo que no esta en la tabla, pero si en el fichero"""
+    out, filas = bytearray(b"%PDF-1.5\n"), {}
+    tope = 7000000
+
+    def stream(num, dic, datos):
+        filas[num] = (1, len(out), 0)
+        c = zlib.compress(datos, 9)
+        out.extend(b"%d 0 obj\n<< %s /Filter /FlateDecode /Length %d >>\nstream\n" % (num, dic, len(c)) + c + b"\nendstream\nendobj\n")
+    for i in range(niveles):
+        num = 2 + i
+        nodo = b"<< /Type /Pages /Count 1 /Kids [%d 0 R] /Resources << >> >>" % (tope if perdido and i == niveles - 1 else num + 1)
+        cab = b"%d 0 " % num
+        stream(1000 + i, b"/Type /ObjStm /N 1 /First %d" % len(cab), cab + nodo)
+        filas[num] = (2, 1000 + i, 0)
+    pagina = 2 + niveles
+    filas[1] = (1, len(out), 0)
+    out += b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+    filas[pagina] = (1, len(out), 0)
+    out += b"%d 0 obj\n<< /Type /Page /Parent %d 0 R /MediaBox [0 0 99 99] >>\nendobj\n" % (pagina, pagina - 1)
+    if perdido:
+        out += b"%d 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 99 99] >>\nendobj\n" % tope
+    for i in range(malos):
+        stream(2000 + i, b"/Type /ObjStm /N 8300000 /First 33500000", b" " * 33500100)
+        filas[3000 + i] = (2, 2000 + i, 0)
+    x = len(out)
+    filas[29999] = (1, x, 0)
+    tabla = b"".join(bytes([t]) + a.to_bytes(4, "big") + bytes([b]) for t, a, b in (filas.get(k, (0, 0, 0)) for k in range(30000)))
+    c = zlib.compress(tabla, 9)
+    out += b"29999 0 obj\n<< /Type /XRef /Size 30000 /Root 1 0 R /W [1 4 1] /Filter /FlateDecode /Length %d >>\nstream\n" % len(c)
+    return bytes(out + c + b"\nendstream\nendobj\nstartxref\n%d\n%%%%EOF" % x)
+
+
+def propios_topes(h, guarda, bomba, fl, out):
+    """Lo que se multiplica: guiones de un trazo gordisimo, puntos de un camino, funciones, canales, piezas de un glifo..."""
+    dos = b"/Filter [/FlateDecode /FlateDecode] "
+    for i, r in enumerate((b"0 J", b"1 J", b"2 J")):
+        for j, (g, w) in enumerate(((b"[3 2]", b"1000000"), (b"[3 2 1]", b"300"), (b"[.01 400 0 1]", b"100000000"))):
+            guarda("guiones_gordos%d%d" % (i, j), h.pagina_simple(b"%s 0 d %s %s w 0 0 m 1000000 500000 l S" % (g, r, w)))
+    lista = lambda a: b"[" + b"%s 1 " % a * 10000 + b"]"
+    guarda("guiones_por_turno", h.pagina_simple(b"/A gs /B gs " * 2000 + b"0 0 m 500 500 l S", b"/ExtGState << /A << /D [%s 0] >> "
+                                                b"/B << /D [%s 0] >> >>" % (lista(b"1"), lista(b"1.0001"))))
+    curvas = b"0 0 900 -900 -900 900 5 5 c " * 37449                        # 1 MB
+    for i, (fin, veces) in enumerate(((b"f", 40), (b"S", 40), (b"W n", 200))):
+        o = h.pagina_simple(b"")
+        o[3] = o[3].replace(b"/Contents 4 0 R", b"/Contents [4 0 R 5 0 R 6 0 R]")
+        o[4], o[5], o[6] = h.flujo(b"9 0 0 9 0 0 cm 0 0 m "), h.flujo(bomba(veces, curvas), fl), h.flujo(b" " + fin)
+        guarda("camino_de_curvas%d" % i, o)
+    o = h.pagina_simple(b"", b"/Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>")
+    o[4] = h.flujo(zlib.compress(b"BT 7 Tr /F 9 Tf 9 9 Td " + (b"(" + b"g&@8" * 250000 + b") Tj ") * 60 + b"ET 0 0 500 500 re f"), fl)
+    guarda("recorte_de_texto", o)
+    # 40 tintas: cada una, una funcion de 100 MB de texto, o una tabla de 50 millones de muestras de un bit y 4 salidas
+    tipo4 = zlib.compress(b"{ " + b"pop .5 " * 14000000 + b"dup dup }", 9)
+    un_bit = zlib.compress(b"\x55" * 25000000, 9)
+    for nombre, tintas, alt, fun, n in (("funciones_de_texto", b"/Separation /A", b"/DeviceRGB", h.flujo(
+            zlib.compress(tipo4), b"/FunctionType 4 /Domain [0 1] /Range [0 1 0 1 0 1] " + dos), 1), (
+            "funciones_de_un_bit", b"/DeviceN [/A /B]", b"/DeviceCMYK", h.flujo(zlib.compress(un_bit), b"/FunctionType 0 /Domain [0 1 0 1] "
+            b"/Range [0 1 0 1 0 1 0 1] /Size [7071 7071] /BitsPerSample 1 " + dos), 2)):
+        o = h.pagina_simple(b"".join(b"/C%d cs %s scn %d 0 9 9 re f " % (i, b".3 " * n, 9 * i) for i in range(40)),
+                            b"/ColorSpace << " + b" ".join(b"/C%d [%s %s %d 0 R]" % (i, tintas, alt, 10 + i) for i in range(40)) + b" >>")
+        for i in range(40):
+            o[10 + i] = fun
+        guarda(nombre, o)
+    from struct import pack
+    for lado, n in ((17000, 64), (17000, 6), (4000, 64)):
+        seg = lambda marca, datos: marca + pack(">H", len(datos) + 2) + datos
+        jpx = (b"\xff\x4f" + seg(b"\xff\x51", pack(">H8IH", 0, lado, lado, 0, 0, lado, lado, 0, 0, n) + bytes([7, 1, 1]) * n)
+               + seg(b"\xff\x52", bytes([0, 0, 0, 1, 0, 1, 4, 4, 0, 1])) + seg(b"\xff\x5c", bytes([0x40, 0x40, 0x48, 0x48, 0x50]))
+               + seg(b"\xff\x90", pack(">HIBB", 0, 14 + 2 * n, 0, 1)) + b"\xff\x93" + b"\0" * 2 * n + b"\xff\xd9")
+        o = h.pagina_simple(b"q 500 0 0 500 0 0 cm /I Do Q", b"/XObject << /I 5 0 R >>")
+        o[5] = h.flujo(jpx, b"/Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceRGB /BitsPerComponent 8 "
+                       b"/Filter /JPXDecode " % (lado, lado))
+        guarda("jpx_canales_%d_%d" % (lado, n), o)
+    for piezas, puntos in ((1900, 20000), (3000, 63), (1, 20000)):
+        o = h.pagina_simple(b"BT /F 300 Tf 9 9 Td (A) Tj ET", b"/Font << /F 5 0 R >>")
+        o[5] = (b"<< /Type /Font /Subtype /TrueType /BaseFont /A /FirstChar 65 /LastChar 65 /Widths [1000] /FontDescriptor << "
+                b"/Type /FontDescriptor /FontName /A /Flags 4 /FontFile2 6 0 R >> >>")
+        o[6] = h.flujo(zlib.compress(ttf_de_piezas(piezas, puntos)), fl)
+        guarda("glifo_de_piezas_%d_%d" % (piezas, puntos), o)
+    # una imagen en linea de 2,4 GB: el largo no cabe en 32 bits
+    o = h.pagina_simple(b"")
+    o[3] = o[3].replace(b"/Contents 4 0 R", b"/Contents [4 0 R 5 0 R 5 0 R 5 0 R 6 0 R]")
+    o[4], o[6] = h.flujo(b"q 99 0 0 99 0 0 cm BI /W 1 /H 1 /BPC 8 /CS /G /F /AHx ID "), h.flujo(b" EI Q")
+    o[5] = h.flujo(bomba(800, b"A" * (1 << 20)), fl)
+    guarda("en_linea_enorme", o)
+    # recursos por niveles: de cada uno se llega al siguiente por 400 nombres
+    o = h.pagina_simple(b"/Pattern cs /P scn 0 0 500 500 re f", b"/Pattern << /P 9 0 R >>")
+    o[9] = h.flujo(b"0 0 60 60 re f", b"/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 70 70] /XStep 80 /YStep 80 /Resources 10 0 R ")
+    for i in range(5):
+        o[10 + i] = b"<< /XObject << " + b" ".join(b"/F%d %d 0 R" % (k, 20 + i) for k in range(400)) + b" >> >>" if i < 4 else b"<< >>"
+        o[20 + i] = h.flujo(b"0 0 5 5 re f", b"/Type /XObject /Subtype /Form /BBox [0 0 9 9] /Resources %d 0 R " % (11 + i))
+    guarda("recursos_por_niveles", o)
+    # un contador que pasa por treinta if seguidos, dentro de otro que se repite
+    dentro = b" ".join(b"2 index .%d gt { 1 add } { 2 add } ifelse" % (100 + 7 * i) for i in range(30))
+    o = h.pagina_simple(b"/S sh", b"/Shading << /S << /ShadingType 1 /ColorSpace /DeviceRGB /Matrix [500 0 0 500 0 0] /Function 5 0 R >> >>")
+    o[5] = h.flujo(b"{ 0 " + (b"1 index .2 gt { " + dentro + b" } if ") * 40 + b"2400 div 3 1 roll }",
+                   b"/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1] ")
+    guarda("contador_por_ramas", o)
+    o = h.pagina_simple(b"BT /F 40 Tf 20 200 Td (AB) Tj ET", b"/Font << /F 5 0 R >>")
+    o[5] = b"<< /Type /Font /Subtype /TrueType /BaseFont /Arial /Encoding << /Differences [" + b"65/B" * 2000000 + b" 66 /A] >> >>"
+    guarda("diferencias_repetidas", o)
+    for nombre, args in (("arbol_streams_huecos", dict(malos=24)), ("arbol_streams_perdido", dict(perdido=True)), ("arbol_streams", {})):
+        with open(os.path.join(out, nombre + ".pdf"), "wb") as f:
+            f.write(arbol_en_streams(**args))
 
 
 GRANDES = [b"1000000000000000", b"-1000000000000000", b"2147483648", b"-2147483649", b"4294967297", b"1099511627776",
@@ -250,7 +386,10 @@ def pequenos():
           ps(b"{ 0 div cvi dup 5 bitshift exch 99999999999 bitshift 0 }"), ps(b"{ 1e30 mul dup mul dup mul dup cvi exch dup }"),
           ps(b"{ -1 ln dup dup }"), ps(b"{ 0 0 atan copy }"), ps(b"{ 0 div index }"), ps(b"{ 0 div 0 roll }"),
           ps(b"{ dup dup }", r=b"[" + b"0 1 " * 32 + b"]"), ps(b"{ " + b"dup " * 32 + b"}", r=b"[" + b"0 1 " * 33 + b"]"),
-          ps(b"{ " + b"dup " * 99 + b"}", r=b"[" + b"0 1 " * 100 + b"]")]
+          ps(b"{ " + b"dup " * 99 + b"}", r=b"[" + b"0 1 " * 100 + b"]"),
+          # el grafo de bucle.rpgle, lleno justo al restar una constante que ya estaba
+          *(ps(b"{ .5 pop " + b"".join(b"%d.25 pop " % k for k in range(n)) + b".5 sub dup .3 gt { .1 add } if dup dup }")
+            for n in range(590, 602))]
     for i, f in enumerate(fs):
         f = f if f.endswith(b"stream") else f
         d2 = f.replace(b"/Domain [0 1]", b"/Domain [0 1 0 1]")
@@ -362,7 +501,8 @@ def pequenos():
              b"BT 1 Tr /F 9 Tf @ 0 0 @ 0 0 Tm (Hola) Tj ET ", b"q @ 0 0 @ 0 0 cm /I Do Q ", b"q 9 @ @ 9 0 0 cm /M Do Q ", b"q 1 0 0 1 @ @ cm /X Do Q ",
              b"q @ 0 0 @ 0 0 cm /X Do Q ", b"/Pattern cs /P scn " + todo, b"1 0 0 1 @ @ cm /Pattern cs /P scn " + todo, b"/S sh ",
              b"@ @ @ rg @ @ @ @ K " + todo, b"0 0 m 9 9 l 50 @ l h B ", b"1 J @ w 9 9 m 9 9 l S ", b"0 0 9 9 re 0 0 @ 1 re f* ",
-             b"99 0 0 99 0 0 cm BI /W @ /H @ /BPC @ /CS /G ID 123 EI "]
+             b"99 0 0 99 0 0 cm BI /W @ /H @ /BPC @ /CS /G ID 123 EI ",
+             b"/Pattern CS /P SCN 0 w 0 0 m @ 99 l S ", b"/Pattern CS /P SCN @ w @ M 0 0 m 99 0 l 9 9 l S "]
     rec = (b"/Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> /XObject << /I 5 0 R /M 6 0 R /X 7 0 R >> /Pattern << /P 8 0 R >> "
            b"/Shading << /S << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 500 500] /Function 9 0 R >> >>")
     base = dict(o5=fj(b"\x80\x20\x55" * 64, im + b"/BitsPerComponent 8 /ColorSpace /DeviceRGB "), o6=fj(b"\x55" * 8, im + b"/ImageMask true "),
