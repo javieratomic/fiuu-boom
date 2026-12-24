@@ -152,6 +152,7 @@ dcl-proc main;
   vgDesde = segundos();
   vgCpu = 0;
   hiloCrear(%addr(id) : *null : %paddr(vigia) : *null);
+  cuadrillaCrea(%min(numHilos : MAXREPARTO) - 1);
 
   t0 = segundos();
   paginas = abrePdf(args(2));

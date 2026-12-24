@@ -86,6 +86,19 @@ dcl-proc rpEstrena;
   endif;
 end-proc;
 
+dcl-proc cuadrillaCrea;              // que haya n hilos, si se puede. El programa crea los suyos al arrancar
+  dcl-pi *n;
+    n int(10) value;
+  end-pi;
+  dcl-s id int(20);
+  dow rpHilos < n;
+    if hiloCrear(%addr(id) : *null : %paddr(cuadrilla) : *null) <> 0;
+      leave;
+    endif;
+    rpHilos += 1;
+  enddo;
+end-proc;
+
 // Pone a hacer el trabajo a n hilos de la cuadrilla, sin contar el que llama. *off si ya tiene otro: la puede pedir mas de un
 // hilo (el capataz de los recortes, por ejemplo).
 dcl-proc cuadrillaToma;
@@ -94,7 +107,6 @@ dcl-proc cuadrillaToma;
     arg     pointer value;
     n       int(10) value;
   end-pi;
-  dcl-s id int(20);
   cierreEcha(%addr(rpTurno));
   if rpOcupada;
     cierreQuita(%addr(rpTurno));
@@ -103,12 +115,7 @@ dcl-proc cuadrillaToma;
   rpOcupada = *on;
   rpObrero = trabajo;
   rpArg = arg;
-  dow rpHilos < n;
-    if hiloCrear(%addr(id) : *null : %paddr(cuadrilla) : *null) <> 0;
-      leave;
-    endif;
-    rpHilos += 1;
-  enddo;
+  cuadrillaCrea(n);
   rpPlazas = %min(n : rpHilos);
   cierreQuita(%addr(rpTurno));
   condAvisaTodos(%addr(rpSale));
