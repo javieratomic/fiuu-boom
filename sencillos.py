@@ -1472,15 +1472,24 @@ def t_fusion(d):
     if r.random() < .5:
         d.pag += "/Group<</S/Transparency/CS/DeviceRGB/I true>>"
     for i in range(4):
-        s, e = franjas(r), []
+        k = r.choice([3, 5, 6])
+        s, e = "".join(f"{rg(r, j % 2)}0 {90 * j // k} 90 {90 // k} re f\n" for j in range(k)), []
+        fondo = pinta_franjas(s)
+        solos = r.random() < .7        # solo modos separables, que se calculan aqui
         for j in range(3):
-            m = r.choice(MODOS)
+            m = r.choice(MODOS[:12] if solos else MODOS)
             bm = f"/{m}" if r.random() < .8 else f"[/{m}/Normal]"
             ca = r.choice(["", "/ca .6"])
             x = 5 + 28 * j
             c = rg(r, r.random() < .5) if r.random() < .8 else f"{n(r.choice([.2, .5, .8]))} g "
+            if solos:
+                v = [float(q) for q in c.split()[:-1]]
+                z = np.s_[5:85, x:x + 24]
+                fondo[z] = compone(fondo[z], 1., np.array(v * (3 // len(v))), .6 if ca else 1., m)[0]
             s += f"q {d.gs(f'<</BM{bm}{ca}>>')}{c}{x} 5 24 80 re f Q "
             e.append(m + ca[4:])
+        if solos:
+            d.espera[i] = fondo
         d.pon(s, " ".join(e))
 
 
