@@ -635,7 +635,7 @@ dcl-proc fpEmpieza;
   fpMasa = *off;
   fpBit = 16;
   fpSuma = 0;
-  fpSitios = 2 * nh;
+  fpSitios = %min(4 * nh : 128);             // mientras un nucleo lento tiene el del frente, los demas siguen
   for i = 1 to fpSitios;
     fpUsa(i) = *off;
     fpP16(i) = *null;
