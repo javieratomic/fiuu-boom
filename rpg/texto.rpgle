@@ -1077,6 +1077,12 @@ dcl-proc glifoTipo3;
   if apila();
     multiplica(pM : %addr(g) : %addr(g));
     enTipo3 += 1;
+    if g(G_RELL + C_PAT) >= 0 and g(G_RELL) = 0;     // heredado en una textura (texturaDe): el del texto no cambia de sitio
+      g(G_RELL) = baseApunta();
+    endif;
+    if g(G_TRAZ + C_PAT) >= 0 and g(G_TRAZ) = 0;
+      g(G_TRAZ) = baseApunta();
+    endif;
     copia(%addr(baA) : %addr(matBase) : 48);
     copia(%addr(matBase) : %addr(g) : 48);       // los patrones que elija van en el espacio del glifo
     contenido(datos : tam : recursos : prof + 1);
