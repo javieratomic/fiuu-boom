@@ -668,7 +668,9 @@ dcl-proc abreCifrado;        // *off si pide contrasena o no se entiende
       rc4(%addr(ciClave) : n : %addr(h) : 32);
       k = 32;
     else;
-      copia(%addr(b) + 32 : pX : %max(nX : 0));
+      if pX <> *null;
+        copia(%addr(b) + 32 : pX : nX);
+      endif;
       md5(%addr(b) : 32 + %max(nX : 0) : %addr(b) + 1024);
       copia(%addr(h) : pU : 16);
       for i = 19 downto 0;
