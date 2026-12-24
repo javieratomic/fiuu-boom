@@ -10,7 +10,8 @@
 // un solo paso por ronda cuadratica, y ninguno por las lineales. s y k salen de componer las rondas al preparar
 // la racha, igual que la cuenta que al acabar devuelve x e y a partir de v y z. Todo es exacto.
 //
-// Cada paso se divide por R = 2**16, como en primo16. Con v y z entre -8192 y 8192, s y k entre -p/2 y p/2 y p
+// Como se hace un paso, y con que R, lo dice pasos_*.rpgle. En el corriente, cada paso se divide por R = 2**16, como
+// en primo16. Con v y z entre -8192 y 8192, s y k entre -p/2 y p/2 y p
 // hasta 4096, sale (z*z + v*s - m*p)/R + k, que no pasa de 1024 + 256 + 4096 + 2048: vuelve a caber sin ajustar nada.
 //
 // Las rondas binarias no se pliegan (con xor no hay algebra que valga), pero van de tres en tres sin pasar por
@@ -82,6 +83,7 @@ dcl-proc pgPrepara;
   dcl-s trio uns(3) dim(1) based(pgTrio);
   dcl-s r    int(10) inz(1);
   dcl-s i    int(10);
+  dcl-s j    int(10);
   dcl-s fin  int(10);
   dcl-s n    int(10) inz(0);
   dcl-s pasos int(10) inz(0);
@@ -130,7 +132,9 @@ dcl-proc pgPrepara;
       iter;
     endif;
     dow fin - r >= PG_MINIMO;           // una racha se puede cortar antes, pero no con menos de dos pasos
-      i = pgPliega(r : fin : %addr(rac) + n * PG_DATOS * 4 : pasos);
+      j = pasos + 1;
+      i = pgPliega(r : fin : %addr(rac) + n * PG_DATOS * 4 : pasos : pgS : pgK : PG_ERRE : PG_UNO);
+      pgAjusta(j : pasos);
       if i - r < PG_MINIMO;
         r = i;
         iter;
@@ -151,6 +155,10 @@ dcl-proc pgPliega;
     fin   int(10) value;
     pD    pointer value;
     pasos int(10);
+    pTs   pointer value;        // donde deja los s y los k, y con que division: por erre, tras sumar uno si uno = 1,
+    pTk   pointer value;        // solo a z*z si uno = 1, y a todo si no
+    erre  int(20) value;
+    uno   int(20) value;
   end-pi;
   dcl-s dest int(10) dim(1) based(pDest);
   dcl-s coA  int(10) dim(1) based(pCoefA);
@@ -158,9 +166,8 @@ dcl-proc pgPliega;
   dcl-s coC  int(10) dim(1) based(pCoefC);
   dcl-s mod  int(10) dim(1) based(pMod);
   dcl-s dat  int(10) dim(PG_DATOS) based(pD);
-  dcl-s ss   int(5) dim(1) based(pgS);
-  dcl-s si   int(5) dim(1) based(pgSi);
-  dcl-s kk   int(5) dim(1) based(pgK);
+  dcl-s ss   int(5) dim(1) based(pTs);
+  dcl-s kk   int(5) dim(1) based(pTk);
   dcl-s inv  int(20) dim(4096);         // inversos mod p
   dcl-s c    int(20) dim(8);
   dcl-s e    int(20) dim(6);            // entrada: v = e1*x + e2*y + e3, z = e4*x + e5*y + e6
@@ -174,16 +181,17 @@ dcl-proc pgPliega;
   dcl-s b    int(20);
   dcl-s h    int(20);
   dcl-s t    int(20);
-  dcl-s gr   int(20);                   // R mod p
+  dcl-s gr   int(20);                   // R mod p, y su inverso
+  dcl-s ig   int(20);
   p = mod(r);
   pasos += 1;
   ss(pasos) = p;
-  si(pasos) = p16Inverso(p);
-  gr = %rem(65536 : p);
+  gr = %rem(erre : p);
   inv(1) = 1;
   for i = 2 to p - 1;
     inv(i) = %rem((p - %div(p : i)) * inv(%rem(p : i)) : p);
   endfor;
+  ig = inv(gr);
   c(1) = 1;
   c(6) = 1;
   e(1) = 1;
@@ -239,9 +247,9 @@ dcl-proc pgPliega;
       endfor;
       n += 1;
       pasos += 1;
-      ss(pasos) = %rem(c(o + 1) * b : p);
+      ss(pasos) = %rem(%rem(c(o + 1) * b : p) * %si(uno = 1 : ig : 1) : p);
       t = %rem(c(o + 4) * b : p);
-      kk(pasos) = %rem(t * inv(gr) : p);
+      kk(pasos) = %rem((t + p - uno) * ig : p);
       c(d + 1) = c(d + 2);
       c(d + 2) = %rem(c(d + 3) * gr : p);
       c(d + 4) = %rem(c(d + 4) + (p - t) * c(d + 3) : p);
@@ -265,44 +273,7 @@ dcl-proc pgPliega;
   for j = 1 to 8;
     dat(9 + j) = c(j);
   endfor;
-  for j = pasos - n + 1 to pasos;
-    ss(j) = p16Centra(ss(j) : p);
-    si(j) = ss(j) * p16Inverso(p);
-    kk(j) = p16Centra(kk(j) : p);
-  endfor;
   return i;
-end-proc;
-
-// (z*z + v*s - m*p) / R + k. Donde hay parte alta de un producto (x86-64) se reduce cada producto por su lado, y
-// en ARM64 los dos juntos, en 32 bits; el resultado es el mismo mod p, con las mismas cotas.
-dcl-proc pgPaso inline;
-  dcl-pi *n int(5);
-    v   int(5) value;
-    z   int(5) value;
-    s   int(5) value;
-    si  int(5) value;
-    k   int(5) value;
-    p   int(5) value;
-    inv int(5) value;
-  end-pi;
-  dcl-s m  int(5);
-  dcl-s mv int(5);
-  dcl-s t  int(10);
-  dcl-s x  int(10);
-  dcl-s y  int(10);
-  if ES_ARM = 0;
-    m = z * z;
-    m = m * inv;
-    mv = v * si;
-    return k + p16Alta(z : z) + p16Alta(v : s) - p16Alta(m : p) - p16Alta(mv : p);
-  endif;
-  x = z;
-  y = v;
-  t = x * z + y * s;
-  m = t;
-  m = m * inv;
-  x = m;
-  return k + %shr(t - x * p : 16);
 end-proc;
 
 // Hace la racha que empieza en la ronda r, con bloques de 64 pixeles, y devuelve la siguiente ronda
@@ -333,19 +304,8 @@ dcl-proc pgRacha aparte;
   dcl-s a    uns(10);
   dcl-s b    uns(10);
   dcl-s q    uns(10);
-  dcl-s pp   int(5) dim(PS_LOTE);       // p, s1 y s2 repetidos: x86-64 solo ve asi productos de 16 por 16 bits
-  dcl-s r1   int(5) dim(PS_LOTE);
-  dcl-s r2   int(5) dim(PS_LOTE);
   dcl-s inv  int(5);                    // leidos de la tabla: si el compilador ve de donde salen, multiplica en 32
   dcl-s p16  int(5);
-  dcl-s s1   int(5);
-  dcl-s s2   int(5);
-  dcl-s si1  int(5);
-  dcl-s si2  int(5);
-  dcl-s k1   int(5);
-  dcl-s k2   int(5);
-  dcl-s vi   int(5);
-  dcl-s zi   int(5);
   n = bloques * 64;
   p = mod(r);
   pD = pgRac + (cual(r) - 1) * PG_DATOS * 4;
@@ -364,47 +324,7 @@ dcl-proc pgRacha aparte;
   j = dat(2);
   p16 = ss(j - 1);
   inv = si(j - 1);
-  if ES_ARM = 0;
-    for i = 1 to n;
-      pp(i) = p16;
-    endfor;
-  endif;
-  dow j < dat(2) + dat(3) - 1;          // de dos en dos, sin pasar por la memoria
-    s1 = ss(j);
-    s2 = ss(j + 1);
-    si1 = si(j);
-    si2 = si(j + 1);
-    k1 = kk(j);
-    k2 = kk(j + 1);
-    if ES_ARM = 0;
-      for i = 1 to n;
-        r1(i) = s1;
-        r2(i) = s2;
-      endfor;
-      for i = 1 to n;
-        vi = pgPaso(v(i) : z(i) : r1(i) : si1 : k1 : pp(i) : inv);
-        zi = pgPaso(z(i) : vi : r2(i) : si2 : k2 : pp(i) : inv);
-        v(i) = vi;
-        z(i) = zi;
-      endfor;
-    else;
-      for i = 1 to n;
-        vi = pgPaso(v(i) : z(i) : s1 : si1 : k1 : p16 : inv);
-        zi = pgPaso(z(i) : vi : s2 : si2 : k2 : p16 : inv);
-        v(i) = vi;
-        z(i) = zi;
-      endfor;
-    endif;
-    j += 2;
-  enddo;
-  if j < dat(2) + dat(3);
-    k1 = kk(j);
-    for i = 1 to n;
-      vi = pgPaso(v(i) : z(i) : ss(j) : si(j) : k1 : p16 : inv);
-      v(i) = z(i);
-      z(i) = vi;
-    endfor;
-  endif;
+  pgPasos(%addr(v) : %addr(z) : n : j : j + dat(3) : p16 : inv);
   for i = 1 to n;
     a = %rem(v(i) + 4 * p : p);
     b = %rem(z(i) + 4 * p : p);

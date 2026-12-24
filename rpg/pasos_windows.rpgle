@@ -1,0 +1,126 @@
+**FREE
+// Fiuu-Boom: los pasos de una racha plegada (ver pliegue.rpgle), sin nada propio de un procesador.
+dcl-c PG_ERRE 65536;
+dcl-c PG_UNO  0;
+
+dcl-proc pgAjusta;              // los numeros de los pasos ini + 1 a fin, como los quiere pgPaso; en ini esta p
+  dcl-pi *n;
+    ini int(10) value;
+    fin int(10) value;
+  end-pi;
+  dcl-s ss  int(5) dim(1) based(pgS);
+  dcl-s si  int(5) dim(1) based(pgSi);
+  dcl-s kk  int(5) dim(1) based(pgK);
+  dcl-s p   int(10);
+  dcl-s j   int(10);
+  p = ss(ini);
+  si(ini) = p16Inverso(p);
+  for j = ini + 1 to fin;
+    ss(j) = p16Centra(ss(j) : p);
+    si(j) = ss(j) * p16Inverso(p);
+    kk(j) = p16Centra(kk(j) : p);
+  endfor;
+end-proc;
+
+// (z*z + v*s - m*p) / R + k. Donde hay parte alta de un producto (x86-64) se reduce cada producto por su lado, y
+// en ARM64 los dos juntos, en 32 bits; el resultado es el mismo mod p, con las mismas cotas.
+dcl-proc pgPaso inline;
+  dcl-pi *n int(5);
+    v   int(5) value;
+    z   int(5) value;
+    s   int(5) value;
+    si  int(5) value;
+    k   int(5) value;
+    p   int(5) value;
+    inv int(5) value;
+  end-pi;
+  dcl-s m  int(5);
+  dcl-s mv int(5);
+  dcl-s t  int(10);
+  dcl-s x  int(10);
+  dcl-s y  int(10);
+  if ES_ARM = 0;
+    m = z * z;
+    m = m * inv;
+    mv = v * si;
+    return k + p16Alta(z : z) + p16Alta(v : s) - p16Alta(m : p) - p16Alta(mv : p);
+  endif;
+  x = z;
+  y = v;
+  t = x * z + y * s;
+  m = t;
+  m = m * inv;
+  x = m;
+  return k + %shr(t - x * p : 16);
+end-proc;
+
+// Los pasos j a fin - 1, con n pixeles
+dcl-proc pgPasos aparte;
+  dcl-pi *n;
+    pVe pointer value;
+    pZe pointer value;
+    n   int(10) value;
+    j   int(10) value;
+    fin int(10) value;
+    p16 int(5) value;
+    inv int(5) value;
+  end-pi;
+  dcl-s ss   int(5) dim(1) based(pgS);
+  dcl-s si   int(5) dim(1) based(pgSi);
+  dcl-s kk   int(5) dim(1) based(pgK);
+  dcl-s v    int(5) dim(PS_LOTE) based(pVe);
+  dcl-s z    int(5) dim(PS_LOTE) based(pZe);
+  dcl-s i    int(10);
+  dcl-s pp   int(5) dim(PS_LOTE);       // p, s1 y s2 repetidos: x86-64 solo ve asi productos de 16 por 16 bits
+  dcl-s r1   int(5) dim(PS_LOTE);
+  dcl-s r2   int(5) dim(PS_LOTE);
+  dcl-s s1   int(5);
+  dcl-s s2   int(5);
+  dcl-s si1  int(5);
+  dcl-s si2  int(5);
+  dcl-s k1   int(5);
+  dcl-s k2   int(5);
+  dcl-s vi   int(5);
+  dcl-s zi   int(5);
+  if ES_ARM = 0;
+    for i = 1 to n;
+      pp(i) = p16;
+    endfor;
+  endif;
+  dow j < fin - 1;          // de dos en dos, sin pasar por la memoria
+    s1 = ss(j);
+    s2 = ss(j + 1);
+    si1 = si(j);
+    si2 = si(j + 1);
+    k1 = kk(j);
+    k2 = kk(j + 1);
+    if ES_ARM = 0;
+      for i = 1 to n;
+        r1(i) = s1;
+        r2(i) = s2;
+      endfor;
+      for i = 1 to n;
+        vi = pgPaso(v(i) : z(i) : r1(i) : si1 : k1 : pp(i) : inv);
+        zi = pgPaso(z(i) : vi : r2(i) : si2 : k2 : pp(i) : inv);
+        v(i) = vi;
+        z(i) = zi;
+      endfor;
+    else;
+      for i = 1 to n;
+        vi = pgPaso(v(i) : z(i) : s1 : si1 : k1 : p16 : inv);
+        zi = pgPaso(z(i) : vi : s2 : si2 : k2 : p16 : inv);
+        v(i) = vi;
+        z(i) = zi;
+      endfor;
+    endif;
+    j += 2;
+  enddo;
+  if j < fin;
+    k1 = kk(j);
+    for i = 1 to n;
+      vi = pgPaso(v(i) : z(i) : ss(j) : si(j) : k1 : p16 : inv);
+      v(i) = z(i);
+      z(i) = vi;
+    endfor;
+  endif;
+end-proc;

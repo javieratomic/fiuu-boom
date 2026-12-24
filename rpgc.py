@@ -10,7 +10,8 @@ sin decimal intermedio ni comprobación de desbordamiento. Extensiones: %shl y %
 uns(20) que no sea 0), %delante(x) (los de la izquierda), %bits(x) (cuántos unos), $SO en un /copy, que vale windows, linux o macos (variable de entorno SO),
 `for i = 1 to N junto;` (N constante, potencia de 2: el bucle entero va en una sola instruccion de N carriles, repartida
 en los registros que hagan falta; sin esto, clang lo desenrolla antes de vectorizar y en ARM lo deja a medias),
-y /copy fuente.rpgle $X=valor..., que cambia $X por ese valor en lo copiado (el mismo código para dos tipos de dato).
+el tipo `ocho` (ocho enteros de 16 bits en un registro NEON) y %neon('nombre' : a : b...), que llama a esa funcion de
+arm_neon.h (solo en fuentes de Mac, que siempre es ARM64), y /copy fuente.rpgle $X=valor..., que cambia $X por ese valor en lo copiado (el mismo código para dos tipos de dato).
 """
 import os
 import re
@@ -39,7 +40,7 @@ def tipo_c(nombre, n):
         return f"uint{ENT[n]}_t"
     if nombre == "float":
         return {4: "float", 8: "double"}[n]
-    return {"pointer": "void *", "ind": "bool", "char": "char"}[nombre]
+    return {"pointer": "void *", "ind": "bool", "char": "char", "ocho": "int16x8_t"}[nombre]
 
 
 class Compilador:
@@ -51,6 +52,7 @@ class Compilador:
         self.ambitos = [{}]
         self.funcs = {}
         self.protos, self.globs, self.cuerpos = [], [], []
+        self.neon = False
         self.firmas_previas()
 
     def lee(self, ruta, cambios=()):
@@ -132,7 +134,7 @@ class Compilador:
     def tipo(self):
         n = self.sig()
         tam = 1
-        if n not in ("pointer", "ind"):
+        if n not in ("pointer", "ind", "ocho"):
             self.pide("(")
             tam = int(self.sig())
             self.pide(")")
@@ -167,7 +169,7 @@ class Compilador:
         pre = "static " if estatica or len(self.ambitos) == 1 else ""
         if dim:
             return f"{pre}_Alignas(64) {c} {nombre}_[{dim}]" + " = {0};"
-        return f"{pre}{c} {nombre}_ = {inz or 0};"
+        return f"{pre}{c} {nombre}_ = {inz or ('{0}' if base == 'ocho' else 0)};"
 
     def constante(self):
         n = self.sig()
@@ -256,6 +258,7 @@ class Compilador:
         if "main" in self.funcs:
             self.cuerpos.append("int main(int argc, char **argv) { return main_(argc, argv); }")
         return "\n".join(["/* Generado por rpgc.py: no editar. */", "#include <stdint.h>", "#include <stdbool.h>",
+                          *(["#include <arm_neon.h>"] if self.neon else []),
                           "#define MIN(a,b) ((a)<(b)?(a):(b))", "#define MAX(a,b) ((a)>(b)?(a):(b))",
                           *self.protos, *[g for g in self.globs if g], *self.cuerpos, ""])
 
@@ -475,6 +478,9 @@ class Compilador:
                "%bits": "((int32_t)__builtin_popcountll(%s))"}
         if f in una:
             return una[f] % a[0]
+        if f == "%neon":                     # extensión: una instrucción de ARM, por su nombre en arm_neon.h
+            self.neon = True
+            return f"{a[0][1:-1]}({', '.join(a[1:])})"
         if f == "%si":                       # extensión: condición ? a : b
             return f"({a[0]} ? {a[1]} : {a[2]})"
         if f in ("%min", "%max"):

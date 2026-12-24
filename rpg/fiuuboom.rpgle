@@ -23,6 +23,7 @@ ctl-opt main(main);
 /copy ps.rpgle
 /copy primo16.rpgle
 /copy pliegue.rpgle
+/copy pasos_$SO.rpgle
 /copy bucle.rpgle
 /copy orbita.rpgle
 /copy ciclos.rpgle
