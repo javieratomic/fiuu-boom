@@ -13,6 +13,7 @@ dcl-c RE_ARI   400000;           // y aristas
 dcl-c RE_MAX   20000;            // aristas de un recorte: con mas, por el camino general
 dcl-c RE_FILAS 8;                // filas de pixeles por banda
 dcl-c RE_LIN   128;              // y lineas: RE_FILAS * SUB
+dcl-c RE_TOCAN 16;               // aristas de un lado que se miran a la vez en una banda
 dcl-c RE_GRUPO 32;               // recortes que prepara un hilo de una vez
 
 dcl-s reEstado int(10);          // 0 nada; 1 contando (se recorta como siempre); 2 guardando
@@ -30,6 +31,7 @@ dcl-s pReC     pointer;          // recortes: primera arista, cuantas, par-impar
 dcl-s nReC     int(20);
 dcl-s reNBan   int(10);
 dcl-s pReBan   pointer;          // por banda: sus tramos (pointer) y sus cuentas (pointer)
+dcl-s pReOrd   pointer;          // en que orden se hacen las bandas, en int(10), o *null: como van
 dcl-s reMal    ind;
 
 // La tanda que se esta aplicando mientras se lee la siguiente
@@ -246,12 +248,15 @@ dcl-proc reSuelta;
   endif;
   libera(pReBan);
   pReBan = *null;
+  libera(pReOrd);
+  pReOrd = *null;
 end-proc;
 
 // ------------------------------------------------------------------ preparar una tanda
 // Deja en el grupo q los nR recortes que hay en pC desde el r0, con sus aristas en pA, partidos por bandas: juntos
-// los de cada banda, en su orden, y sin perder el de las aristas de cada camino. Una arista en una banda son 32
-// bytes: x en su primera linea, avance por linea, primera linea y final (contadas en la banda) y sentido.
+// los de cada banda, en su orden, y sin perder el de las aristas de cada camino. Una arista en una banda son 16
+// bytes, que son muchas y van de un hilo a otro: x en su primera linea, en float(8); avance por linea, en float(4); y,
+// en un entero, primera linea y final (contadas en la banda) y si es de subida.
 dcl-proc reGrupo;
   dcl-pi *n;
     q  int(20) value;
@@ -269,8 +274,10 @@ dcl-proc reGrupo;
   dcl-s pE pointer;
   dcl-s e  int(10) dim(1) based(pE);
   dcl-s t  float(8) dim(1) based(pE);
-  dcl-s pL pointer;
-  dcl-s l  int(10) dim(1) based(pL);
+  dcl-s pB pointer;
+  dcl-s ex float(8) dim(1) based(pB);
+  dcl-s ed float(4) dim(1) based(pB);
+  dcl-s ek int(10) dim(1) based(pB);
   dcl-s r  int(20);
   dcl-s i  int(20);
   dcl-s i0 int(20);
@@ -291,7 +298,7 @@ dcl-proc reGrupo;
   tope = (reCaja(4) - reCaja(2)) * SUB;
   i0 = c(r0 * 8 + 1);
   n = c((r0 + nR - 1) * 8 + 1) + c((r0 + nR - 1) * 8 + 2) - i0;
-  pL = reserva(n * 8 + 8);
+  pE = reserva(n * 32 + 32);     // aqui, 32: x, avance, primera linea, final y sentido
   n = nR * reNBan + 3;
   if n > ca(q * 8 + 3);
     libera(gr(q * 8 + 1));
@@ -299,8 +306,8 @@ dcl-proc reGrupo;
     ca(q * 8 + 3) = n;
   endif;
   pI = gr(q * 8 + 1);
-  if pI = *null or pL = *null;
-    libera(pL);
+  if pI = *null or pE = *null;
+    libera(pE);
     ca(q * 8 + 3) = 0;
     reMal = *on;
     return;
@@ -315,9 +322,14 @@ dcl-proc reGrupo;
     for i = c((r0 + r) * 8 + 1) - i0 to c((r0 + r) * 8 + 1) + c((r0 + r) * 8 + 2) - i0 - 1;
       k0 = %int(cTecho(%max(0 : %min(tope : (a((i + i0) * 5 + 2) - reCaja(2)) * SUB - 0.5))));
       k1 = %int(cTecho(%max(0 : %min(tope : (a((i + i0) * 5 + 4) - reCaja(2)) * SUB - 0.5))));
-      l(i * 2 + 1) = k0;
-      l(i * 2 + 2) = k1;
+      e(i * 8 + 5) = k0;
+      e(i * 8 + 6) = k1;
       if k0 < k1;
+        y0 = a((i + i0) * 5 + 2);
+        dx = (a((i + i0) * 5 + 3) - a((i + i0) * 5 + 1)) / (a((i + i0) * 5 + 4) - y0);
+        t(i * 4 + 1) = a((i + i0) * 5 + 1) + (reCaja(2) + (k0 + 0.5) * INVSUB - y0) * dx;
+        t(i * 4 + 2) = dx * INVSUB;
+        e(i * 8 + 7) = %int(a((i + i0) * 5 + 5));
         for b = %shr(k0 : 7) to %shr(k1 - 1 : 7);
           ix(f + b * nR + 1) = ix(f + b * nR + 1) + 1;
           s += 1;
@@ -328,11 +340,11 @@ dcl-proc reGrupo;
   if s > ca(q * 8 + 4) or gr(q * 8 + 2) = *null;
     libera(gr(q * 8 + 2));
     ca(q * 8 + 4) = s + %shr(s : 2);
-    gr(q * 8 + 2) = reserva(ca(q * 8 + 4) * 32 + 32);
+    gr(q * 8 + 2) = reserva(ca(q * 8 + 4) * 16 + 32);
   endif;
-  pE = gr(q * 8 + 2);
-  if pE = *null;
-    libera(pL);
+  pB = gr(q * 8 + 2);
+  if pB = *null;
+    libera(pE);
     ca(q * 8 + 4) = 0;
     reMal = *on;
     return;
@@ -346,25 +358,46 @@ dcl-proc reGrupo;
   for r = 0 to nR - 1;
     f = r + 2;
     for i = c((r0 + r) * 8 + 1) - i0 to c((r0 + r) * 8 + 1) + c((r0 + r) * 8 + 2) - i0 - 1;
-      k0 = l(i * 2 + 1);
-      k1 = l(i * 2 + 2);
+      k0 = e(i * 8 + 5);
+      k1 = e(i * 8 + 6);
       if k0 < k1;
-        y0 = a((i + i0) * 5 + 2);
-        dx = (a((i + i0) * 5 + 3) - a((i + i0) * 5 + 1)) / (a((i + i0) * 5 + 4) - y0);
         for b = %shr(k0 : 7) to %shr(k1 - 1 : 7);
           s = ix(f + b * nR);
           ix(f + b * nR) = %int(s + 1);
           m0 = %max(k0 : b * RE_LIN);
-          t(s * 4 + 1) = a((i + i0) * 5 + 1) + (reCaja(2) + (m0 + 0.5) * INVSUB - y0) * dx;
-          t(s * 4 + 2) = dx * INVSUB;
-          e(s * 8 + 5) = m0 - b * RE_LIN;
-          e(s * 8 + 6) = %min(k1 - b * RE_LIN : RE_LIN);
-          e(s * 8 + 7) = %int(a((i + i0) * 5 + 5));
+          ex(s * 2 + 1) = t(i * 4 + 1) + (m0 - k0) * t(i * 4 + 2);
+          ed(s * 4 + 3) = t(i * 4 + 2);
+          ek(s * 4 + 4) = m0 - b * RE_LIN + %shl(%min(k1 - b * RE_LIN : RE_LIN) : 8) + %shl(%si(e(i * 8 + 7) > 0 : 1 : 0) : 16);
         endfor;
       endif;
     endfor;
   endfor;
-  libera(pL);
+  libera(pE);
+end-proc;
+
+// Las m aristas de un recorte en una banda, de como las deja reGrupo (pB) a 32 bytes: x en su primera linea y avance,
+// en float(8); primera linea, final y sentido, en int(10)
+dcl-proc reTrae;
+  dcl-pi *n;
+    pB pointer value;
+    m  int(10) value;
+    pE pointer value;
+  end-pi;
+  dcl-s ex float(8) dim(1) based(pB);
+  dcl-s ed float(4) dim(1) based(pB);
+  dcl-s ek int(10) dim(1) based(pB);
+  dcl-s t  float(8) dim(1) based(pE);
+  dcl-s e  int(10) dim(1) based(pE);
+  dcl-s i  int(20);
+  dcl-s k  int(10);
+  for i = 0 to m - 1;
+    k = ek(i * 4 + 4);
+    t(i * 4 + 1) = ex(i * 2 + 1);
+    t(i * 4 + 2) = ed(i * 4 + 3);
+    e(i * 8 + 5) = %bitand(k : 255);
+    e(i * 8 + 6) = %bitand(%shr(k : 8) : 255);
+    e(i * 8 + 7) = %shr(k : 16) * 2 - 1;
+  endfor;
 end-proc;
 
 dcl-proc rePrepara;              // un hilo: grupos de RE_GRUPO recortes
@@ -476,18 +509,85 @@ dcl-proc reEstrena;
   endfor;
 end-proc;
 
-// ¿Ninguna de estas m aristas toca lo vivo de la banda, entre a0 y a1, y queda dentro? 1: si; 0: no toca
-// pero queda fuera; -1: hay que mirarlo linea a linea. Las de la izquierda tienen que entrar y salir por
-// los bordes de la banda, cada una donde acaba la anterior: asi el numero de vueltas es igual en todas
-// las lineas. (Si el camino cruza de lado a lado entre dos lineas, la cadena se rompe y se nota.)
+// Lo vivo de la banda queda, en la linea k, entre li(1) y li(2), y tambien entre las rectas li(3) + k * li(4) y
+// li(5) + k * li(6). Asi un lado curvo o en cuesta que pasa cerca se descarta sin mirarlo linea a linea. Si despues
+// se pierde algo mas, las cotas siguen valiendo. Devuelve si queda algo vivo.
+dcl-proc reCotas;
+  dcl-pi *n ind;
+    pI   pointer value;
+    pD   pointer value;
+    pNum pointer value;          // 0, 1, 2...
+    pL   pointer value;
+  end-pi;
+  dcl-s iz  float(8) dim(1) based(pI);
+  dcl-s de  float(8) dim(1) based(pD);
+  dcl-s num float(8) dim(1) based(pNum);
+  dcl-s li  float(8) dim(6) based(pL);
+  dcl-s w   float(8) dim(32);    // de ocho en ocho: el menor o el mayor de cada cuenta
+  dcl-s k   int(10);
+  dcl-s j   int(10);
+  dcl-s u   int(10) inz(RE_LIN); // primera linea viva y ultima
+  dcl-s v   int(10) inz(1);
+  for j = 1 to 6;
+    li(j) = 0;
+  endfor;
+  li(1) = 1e30;
+  li(2) = -1e30;
+  dow v <= RE_LIN and iz(%min(v : RE_LIN)) >= de(%min(v : RE_LIN));
+    v += 1;
+  enddo;
+  if v > RE_LIN;
+    return *off;
+  endif;
+  dow iz(u) >= de(u);
+    u -= 1;
+  enddo;
+  if u > v;
+    li(4) = (iz(u) - iz(v)) / (u - v);
+    li(6) = (de(u) - de(v)) / (u - v);
+  endif;
+  for j = 1 to 16;
+    w(j) = 1e30;
+    w(j + 16) = -1e30;
+  endfor;
+  for k = 0 to RE_LIN - 8 by 8;
+    for j = 1 to 8;
+      w(j) = %min(w(j) : iz(k + j));
+      w(j + 8) = %min(w(j + 8) : iz(k + j) - num(k + j) * li(4));
+      w(j + 16) = %max(w(j + 16) : de(k + j));
+      w(j + 24) = %max(w(j + 24) : de(k + j) - num(k + j) * li(6));
+    endfor;
+  endfor;
+  li(3) = 1e30;
+  li(5) = -1e30;
+  for j = 1 to 8;
+    li(1) = %min(li(1) : w(j));
+    li(3) = %min(li(3) : w(j + 8));
+    li(2) = %max(li(2) : w(j + 16));
+    li(5) = %max(li(5) : w(j + 24));
+  endfor;
+  li(3) = li(3) - 0.000001;      // que el redondeo no diga que no toca lo que toca
+  li(5) = li(5) + 0.000001;
+  return *on;
+end-proc;
+
+// ¿Ninguna de estas m aristas toca lo vivo de la banda, segun sus cotas (reCotas), y queda dentro? 1: si; 0: no
+// toca pero queda fuera; -1: hay que mirarlo linea a linea; 2 o 3: solo lo tocan las que se dejan en pT, y son el
+// lado izquierdo del recorte (2) o el derecho (3), sin nada mas en medio (reUnLado). Las de la izquierda tienen que
+// entrar y salir por los bordes de la banda, cada una donde acaba la anterior: asi el numero de vueltas es igual en
+// todas las lineas. (Si el camino cruza de lado a lado entre dos lineas, la cadena se rompe y se nota.)
 dcl-proc reFacil;
   dcl-pi *n int(10);
     pE pointer value;
     m  int(10) value;
-    a0 float(8) value;
-    a1 float(8) value;
+    pL pointer value;
     parImpar ind value;
+    pT pointer value;            // sitio para RE_TOCAN numeros de arista
+    nT int(10);                  // y cuantas son
   end-pi;
+  dcl-s li float(8) dim(6) based(pL);
+  dcl-s tocan int(10) dim(RE_TOCAN) based(pT);
+  dcl-s s  int(10) inz(0);       // el sentido de las que tocan
   dcl-s t  float(8) dim(1) based(pE);
   dcl-s e  int(10) dim(1) based(pE);
   dcl-s i  int(10);
@@ -498,10 +598,11 @@ dcl-proc reFacil;
   dcl-s pri int(10) inz(-1);
   dcl-s ult int(10) inz(-1);
   dcl-s v  int(10) inz(0);
+  nT = 0;
   for i = 0 to m - 1;
     x = t(i * 4 + 1);
     z = x + (e(i * 8 + 6) - e(i * 8 + 5) - 1) * t(i * 4 + 2);
-    if %max(x : z) <= a0;
+    if %max(x : z) <= li(1) or (x <= li(3) + e(i * 8 + 5) * li(4) and z <= li(3) + (e(i * 8 + 6) - 1) * li(4));
       de = e(i * 8 + 5);
       a = e(i * 8 + 6);
       if e(i * 8 + 7) < 0;
@@ -515,16 +616,28 @@ dcl-proc reFacil;
       endif;
       ult = a;
       v += a - de;
-    elseif not (%min(x : z) >= a1);
-      return -1;
+    elseif not (%min(x : z) >= li(2) or (x >= li(5) + e(i * 8 + 5) * li(6) and z >= li(5) + (e(i * 8 + 6) - 1) * li(6)));
+      if nT >= RE_TOCAN or (nT > 0 and e(i * 8 + 7) <> s);
+        return -1;
+      endif;
+      nT += 1;
+      tocan(nT) = i;
+      s = e(i * 8 + 7);
     endif;
   endfor;
   if pri <> ult and (%rem(pri : RE_LIN) <> 0 or %rem(ult : RE_LIN) <> 0);
     return -1;
   endif;
   v = %div(v : RE_LIN);
+  s += v;                        // vueltas a la derecha de las que tocan
   if parImpar;
     v = %bitand(v : 1);
+    s = %bitand(s : 1);
+  endif;
+  if nT > 0 and (v = 0 or s = 0);
+    return %si(v = s : -1 : %si(v = 0 : 2 : 3));
+  elseif nT > 1;                 // puede que dos vayan juntas y se salga al pasar la segunda
+    return -1;
   endif;
   return %si(v <> 0 : 1 : 0);
 end-proc;
@@ -652,6 +765,185 @@ dcl-proc rePixel;
   endif;
 end-proc;
 
+// Los trozos [a, b) de las SUB lineas de una fila (pA y pB; a <= b) se quedan con este color
+dcl-proc reLado;
+  dcl-pi *n;
+    pD pointer value;            // fila de la capa
+    pA pointer value;
+    pB pointer value;
+    r1 float(4) value;
+    g1 float(4) value;
+    b1 float(4) value;
+  end-pi;
+  dcl-s a float(8) dim(1) based(pA);
+  dcl-s b float(8) dim(1) based(pB);
+  dcl-s w float(8) dim(8);       // en total, el menor a y el mayor b, doblando por la mitad
+  dcl-s m float(8) dim(8);
+  dcl-s x float(8) dim(8);
+  dcl-s j int(10);
+  dcl-s p int(10);
+  dcl-s q int(10);
+  dcl-s y float(8);
+  dcl-s s float(8);
+  dcl-s antes float(8) inz(0);
+  for j = 1 to 8;
+    w(j) = (b(j) - a(j)) + (b(j + 8) - a(j + 8));
+    m(j) = %min(a(j) : a(j + 8));
+    x(j) = %max(b(j) : b(j + 8));
+  endfor;
+  for j = 1 to 4;
+    w(j) = w(j) + w(j + 4);
+    m(j) = %min(m(j) : m(j + 4));
+    x(j) = %max(x(j) : x(j + 4));
+  endfor;
+  w(1) = w(1) + w(2) + (w(3) + w(4));
+  if not (w(1) > 0);
+    return;
+  endif;
+  p = %int(%min(%min(m(1) : m(2)) : %min(m(3) : m(4))));
+  q = %int(%max(%max(x(1) : x(2)) : %max(x(3) : x(4))));
+  if q - p > 6;                  // muy tumbado: linea a linea
+    for j = 1 to SUB;
+      reMuere(pD : a(j) : b(j) : r1 : g1 : b1);
+    endfor;
+    return;
+  endif;
+  for p = p to q - 1;            // lo que cae a la izquierda del final de cada pixel, menos lo de los anteriores
+    y = p + 1;
+    for j = 1 to 8;
+      m(j) = (%min(b(j) : y) - %min(a(j) : y)) + (%min(b(j + 8) : y) - %min(a(j + 8) : y));
+    endfor;
+    s = (m(1) + m(2)) + (m(3) + m(4)) + ((m(5) + m(6)) + (m(7) + m(8)));
+    rePixel(pD : p : s - antes : r1 : g1 : b1);
+    antes = s;
+  endfor;
+  rePixel(pD : q : w(1) - antes : r1 : g1 : b1);
+end-proc;
+
+// Lo mas corriente: en cada linea un solo tramo vivo [iz, de), y el recorte solo lo toca por un lado, con esas nT
+// aristas. Por la izquierda, la linea que no cruza ninguna se pierde entera; por la derecha, se queda como estaba.
+// Devuelve lo mismo que reSimple.
+dcl-proc reUnLado;
+  dcl-pi *n int(10);
+    pE   pointer value;
+    pT   pointer value;
+    nT   int(10) value;
+    izquierdo ind value;
+    pNum pointer value;
+    pI   pointer value;
+    pD   pointer value;
+    pCap pointer value;          // primera fila de la banda en la capa, o *null si no hay color
+    r1   float(4) value;
+    g1   float(4) value;
+    b1   float(4) value;
+  end-pi;
+  dcl-s t   float(8) dim(1) based(pE);
+  dcl-s e   int(10) dim(1) based(pE);
+  dcl-s tocan int(10) dim(1) based(pT);
+  dcl-s num float(8) dim(1) based(pNum);
+  dcl-s iz  float(8) dim(1) based(pI);
+  dcl-s de  float(8) dim(1) based(pD);
+  dcl-s l   float(8) dim(RE_LIN);
+  dcl-s nu  float(8) dim(SUB);   // el lado nuevo de una fila
+  dcl-s c1  int(20) inz(0);
+  dcl-s c2  int(20) inz(0);
+  dcl-s i   int(10);
+  dcl-s j   int(10);
+  dcl-s k   int(10);
+  dcl-s f   int(10);
+  dcl-s x   float(8);
+  dcl-s dx  float(8);
+  dcl-s pF  pointer;
+  dcl-s vive ind;
+  for k = 1 to RE_LIN;
+    l(k) = 1e30;
+  endfor;
+  for j = 1 to nT;
+    i = tocan(j);
+    dx = t(i * 4 + 2);
+    x = t(i * 4 + 1) - e(i * 8 + 5) * dx;
+    c2 += e(i * 8 + 6) - e(i * 8 + 5);
+    for k = e(i * 8 + 5) + 1 to e(i * 8 + 6);
+      l(k) = x + num(k) * dx;
+    endfor;
+  endfor;
+  if nT > 1;
+    for k = 1 to RE_LIN;
+      c1 += %si(l(k) < 1e30 : 1 : 0);
+    endfor;
+    if c1 <> c2;
+      return -1;                 // dos en la misma linea
+    endif;
+  endif;
+  c1 = 0;
+  if izquierdo;
+    for k = 1 to RE_LIN;
+      c1 += %si(l(k) > iz(k) : 1 : 0);
+    endfor;
+  else;
+    for k = 1 to RE_LIN;
+      c1 += %si(l(k) < de(k) : 1 : 0);
+    endfor;
+  endif;
+  if c1 = 0;
+    return 0;
+  endif;
+  for f = 0 to RE_LIN - SUB by SUB;
+    c1 = 0;
+    if izquierdo;
+      for k = 1 to SUB;
+        nu(k) = %max(iz(f + k) : l(f + k));
+        c1 += %si(nu(k) < de(f + k) : 0 : 1);
+      endfor;
+    else;
+      for k = 1 to SUB;
+        nu(k) = %min(de(f + k) : l(f + k));
+        c1 += %si(iz(f + k) < nu(k) : 0 : 1);
+      endfor;
+    endif;
+    if pCap <> *null;
+      pF = pCap + %shr(f : 4) * ancho * 16;
+    endif;
+    if c1 = 0;
+      if izquierdo;
+        if pCap <> *null;
+          reLado(pF : pI + f * 8 : %addr(nu) : r1 : g1 : b1);
+        endif;
+        copia(pI + f * 8 : %addr(nu) : SUB * 8);
+      else;
+        if pCap <> *null;
+          reLado(pF : %addr(nu) : pD + f * 8 : r1 : g1 : b1);
+        endif;
+        copia(pD + f * 8 : %addr(nu) : SUB * 8);
+      endif;
+      iter;
+    endif;
+    for k = f + 1 to f + SUB;    // alguna linea se pierde entera, o ya no estaba
+      if iz(k) < de(k);
+        x = nu(k - f);
+        if izquierdo;
+          vive = x < de(k);
+          if pCap <> *null;
+            reMuere(pF : iz(k) : %min(x : de(k)) : r1 : g1 : b1);
+          endif;
+          iz(k) = x;
+        else;
+          vive = iz(k) < x;
+          if pCap <> *null;
+            reMuere(pF : %max(x : iz(k)) : de(k) : r1 : g1 : b1);
+          endif;
+          de(k) = x;
+        endif;
+        if not vive;
+          iz(k) = 1e30;
+          de(k) = -1e30;
+        endif;
+      endif;
+    endfor;
+  endfor;
+  return 1;
+end-proc;
+
 // Lo normal: en cada linea, un solo tramo vivo [iz, de) y el recorte, uno solo tambien, con un lado de subida y otro
 // de bajada (o ninguno; el de la derecha puede faltar, porque sobraba). Los lados se apuntan linea a linea, y
 // recortar es quedarse con el mayor de la izquierda y el menor de la derecha. Lo que se pierde va a la capa si hay color.
@@ -695,6 +987,8 @@ dcl-proc reSimple;
   dcl-s i2  int(10);
   dcl-s w1  float(8) inz(0);
   dcl-s w2  float(8) inz(0);
+  dcl-s nl  float(8) dim(SUB);   // los lados nuevos de una fila
+  dcl-s nr  float(8) dim(SUB);
   dcl-s vive ind;
   for k = 1 to RE_LIN;
     su(k) = 1e30;
@@ -726,12 +1020,13 @@ dcl-proc reSimple;
   endif;
   pL = %si(c3 = 0 : %addr(su) : %addr(ba));
   pR = %si(c3 = 0 : %addr(ba) : %addr(su));
-  c1 = 0;
+  c3 = 0;                        // lineas en las que corta por cada lado
+  c4 = 0;
   for k = 1 to RE_LIN;
-    c1 += %si(l(k) > iz(k) : 1 : 0);
-    c1 += %si(r(k) < de(k) : 1 : 0);
+    c3 += %si(l(k) > iz(k) : 1 : 0);
+    c4 += %si(r(k) < de(k) : 1 : 0);
   endfor;
-  if c1 = 0;
+  if c3 + c4 = 0;
     return 0;
   endif;
   if pCap = *null;
@@ -747,6 +1042,23 @@ dcl-proc reSimple;
   // Por filas. En cada lado, lo que se pierde de una linea a otra suele caer en el mismo pixel: se va juntando
   for f = 0 to RE_FILAS - 1;
     pF = pCap + f * ancho * 16;
+    c1 = 0;
+    for k = 1 to SUB;
+      nl(k) = %max(iz(f * SUB + k) : l(f * SUB + k));
+      nr(k) = %min(de(f * SUB + k) : r(f * SUB + k));
+      c1 += %si(nl(k) < nr(k) : 0 : 1);
+    endfor;
+    if c1 = 0;                   // ninguna linea se pierde entera
+      if c3 > 0;
+        reLado(pF : pI + f * SUB * 8 : %addr(nl) : r1 : g1 : b1);
+        copia(pI + f * SUB * 8 : %addr(nl) : SUB * 8);
+      endif;
+      if c4 > 0;
+        reLado(pF : %addr(nr) : pD + f * SUB * 8 : r1 : g1 : b1);
+        copia(pD + f * SUB * 8 : %addr(nr) : SUB * 8);
+      endif;
+      iter;
+    endif;
     i1 = -1;
     i2 = -1;
     for k = f * SUB + 1 to f * SUB + SUB;
@@ -813,6 +1125,47 @@ dcl-proc reGuarda;
   endfor;
 end-proc;
 
+// Las bandas con mas aristas primero, como en raReparto. Despues de preparar los grupos.
+dcl-proc reReparto;
+  dcl-s gr pointer dim(1) based(pReGru);
+  dcl-s ca int(20) dim(1) based(pReGru);
+  dcl-s pI pointer;
+  dcl-s ix int(10) dim(1) based(pI);
+  dcl-s o  int(10) dim(1) based(pReOrd);
+  dcl-s pP pointer;
+  dcl-s p  float(8) dim(1) based(pP);
+  dcl-s q  int(20) inz(0);
+  dcl-s r  int(20) inz(0);
+  dcl-s n  int(20);
+  dcl-s b  int(20);
+  if pReOrd = *null;
+    pReOrd = reserva(reNBan * 4);
+  endif;
+  pP = reservaCeros(reNBan : 8);
+  if pReOrd = *null or pP = *null or reMal;
+    libera(pReOrd);
+    libera(pP);
+    pReOrd = *null;
+    return;
+  endif;
+  dow r < nReW;
+    pI = gr(q * 8 + 1);
+    n = ca(q * 8 + 5);
+    if n > 0 and %bitand(q : 3) = 0;                 // con uno de cada cuatro grupos basta
+      for b = 0 to reNBan - 1;
+        p(b + 1) = p(b + 1) - (ix((b + 1) * n + 1) - ix(b * n + 1));
+      endfor;
+    endif;
+    r += n;
+    q += 1;
+  enddo;
+  for b = 1 to reNBan;
+    o(b) = %int(b) - 1;
+  endfor;
+  raOrdena(pP : pReOrd : reNBan : *off);
+  libera(pP);
+end-proc;
+
 // Un hilo: bandas enteras, cada una con todos los recortes de la tanda en su orden
 dcl-proc reBanda;
   dcl-pi *n pointer;
@@ -821,6 +1174,7 @@ dcl-proc reBanda;
   dcl-s ba pointer dim(1) based(pReBan);
   dcl-s gr pointer dim(1) based(pReGru);
   dcl-s ca int(20) dim(1) based(pReGru);
+  dcl-s ord int(10) dim(1) based(pReOrd);
   dcl-s rFin int(20);              // recortes hasta el final de este grupo
   dcl-s c  float(8) dim(1) based(pReRec);
   dcl-s pV pointer;                // tramos vivos: por linea, RB_CAP parejas
@@ -860,8 +1214,11 @@ dcl-proc reBanda;
   dcl-s i  int(10);
   dcl-s j  int(10);
   dcl-s u  int(10);
-  dcl-s a0 float(8);
-  dcl-s a1 float(8);
+  dcl-s li float(8) dim(6);        // cotas de lo vivo: reCotas
+  dcl-s vive ind;
+  dcl-s tocan int(10) dim(RE_TOCAN);  // lo que dice reFacil
+  dcl-s nT   int(10);
+  dcl-s lado int(10);
   dcl-s x  float(8);
   dcl-s dx float(8);
   dcl-s s  float(8);
@@ -881,7 +1238,10 @@ dcl-proc reBanda;
   pS = *null;
   pU = *null;
   pC = reserva(ancho * 4 + 8);
-  if pC = *null;
+  pE = reserva(RE_MAX * 32 + 32);  // las aristas de un recorte
+  if pC = *null or pE = *null;
+    libera(pC);
+    libera(pE);
     reMal = *on;
     return *null;
   endif;
@@ -893,11 +1253,12 @@ dcl-proc reBanda;
     if b < 0;
       leave;
     endif;
+    if pReOrd <> *null;
+      b = ord(b + 1);
+    endif;
     pV = ba(b * 2 + 1);
     pN = ba(b * 2 + 2);
     y0 = %int(reCaja(2)) + b * RE_FILAS;
-    a0 = 1e30;
-    a1 = -1e30;
     unos = *on;
     cambios = 0;
     for k = 0 to RE_LIN - 1;
@@ -910,9 +1271,8 @@ dcl-proc reBanda;
         izq(k + 1) = v(o * 2 + 1);
         der(k + 1) = v((o + n(k + 1)) * 2);
       endif;
-      a0 = %min(a0 : izq(k + 1));
-      a1 = %max(a1 : der(k + 1));
     endfor;
+    vive = reCotas(%addr(izq) : %addr(der) : %addr(num) : %addr(li));
     q = -1;
     rFin = 0;
     for r = 0 to nReW - 1;
@@ -926,10 +1286,10 @@ dcl-proc reBanda;
       enddo;
       pI = gr(q * 8 + 1);
       o = ix(f + r);
-      pE = gr(q * 8 + 2) + o * 32;
       m = ix(f + r + 1) - o;
+      reTrae(gr(q * 8 + 2) + o * 16 : m : pE);
       par = c(r * 8 + 3) <> 0;
-      k = reFacil(pE : m : a0 : a1 : par);
+      k = reFacil(pE : m : %addr(li) : par : %addr(tocan) : nT);
       if k = 1;
         iter;
       endif;
@@ -957,20 +1317,23 @@ dcl-proc reBanda;
           leave;
         endif;
       endif;
+      lado = k;
       if unos;
-        k = reSimple(pE : m : %addr(num) : %addr(izq) : %addr(der) : %si(color : pCapa + y0 * ancho * 16 : *null) :
-                     r1 : g1 : b1);
+        k = -1;
+        if lado >= 2;
+          k = reUnLado(pE : %addr(tocan) : nT : lado = 2 : %addr(num) : %addr(izq) : %addr(der) :
+                       %si(color : pCapa + y0 * ancho * 16 : *null) : r1 : g1 : b1);
+        endif;
+        if k < 0;
+          k = reSimple(pE : m : %addr(num) : %addr(izq) : %addr(der) : %si(color : pCapa + y0 * ancho * 16 : *null) :
+                       r1 : g1 : b1);
+        endif;
         if k >= 0;
           cambios += k;
-          if cambios >= 8 or m = 0;       // a0 y a1 solo sirven para descartar: pueden ir algo atrasados
+          if cambios >= 8 or m = 0;       // las cotas solo sirven para descartar: pueden ir algo atrasadas
             cambios = 0;
-            a0 = 1e30;
-            a1 = -1e30;
-            for k = 1 to RE_LIN;
-              a0 = %min(a0 : izq(k));
-              a1 = %max(a1 : der(k));
-            endfor;
-            n(RB_VIVA) = %si(a1 > a0 : 1 : 0);
+            vive = reCotas(%addr(izq) : %addr(der) : %addr(num) : %addr(li));
+            n(RB_VIVA) = %si(vive : 1 : 0);
           endif;
           iter;
         endif;
@@ -1097,30 +1460,21 @@ dcl-proc reBanda;
         unos = unos and n(k) <= 1;
       endfor;
       if cambia;
-        a0 = 1e30;
-        a1 = -1e30;
-        for k = 1 to RE_LIN;
-          a0 = %min(a0 : izq(k));
-          a1 = %max(a1 : der(k));
-        endfor;
-        n(RB_VIVA) = %si(a1 > a0 : 1 : 0);
+        vive = reCotas(%addr(izq) : %addr(der) : %addr(num) : %addr(li));
+        n(RB_VIVA) = %si(vive : 1 : 0);
       endif;
     endfor;
     if unos;
       reGuarda(pV : pN : %addr(izq) : %addr(der));
-      a0 = 1e30;
-      a1 = -1e30;
-      for k = 1 to RE_LIN;
-        a0 = %min(a0 : izq(k));
-        a1 = %max(a1 : der(k));
-      endfor;
-      n(RB_VIVA) = %si(a1 > a0 : 1 : 0);
+      vive = reCotas(%addr(izq) : %addr(der) : %addr(num) : %addr(li));
+      n(RB_VIVA) = %si(vive : 1 : 0);
     endif;
   enddo;
   libera(pX);
   libera(pS);
   libera(pU);
   libera(pC);
+  libera(pE);
   return *null;
 end-proc;
 
@@ -1134,6 +1488,7 @@ dcl-proc reCapataz;
     rePrepara(*null);
   endif;
   if not reMal;
+    reReparto();
     reparte(%paddr(reBanda) : reNBan);
     if reSig < reTope and not reMal;
       reBanda(*null);

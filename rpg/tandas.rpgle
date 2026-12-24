@@ -489,6 +489,21 @@ dcl-proc taHilo;
   return *null;
 end-proc;
 
+// Como reparte(), pero con los hilos de siempre (reparto.rpgle), que se llama muchas veces y crearlos a cada vez
+// cuesta; el que llama tambien trabaja. Solo desde el hilo principal.
+dcl-proc taReparte;
+  dcl-pi *n;
+    proc pointer value;
+    n    int(20) value;
+  end-pi;
+  reSig = 0;
+  reTope = n;
+  cierreInicia(%addr(reCierre) : *null);
+  lanzaObreros(proc : 0 : 1 : 1 : numHilos);
+  haceObra(*null);
+  esperaObreros();
+end-proc;
+
 // Con una tanda de recortes en marcha y sin ningun camino empezado, lee de aqui en adelante mientras cunda
 dcl-proc taLee;
   dcl-pi *n;
@@ -505,6 +520,7 @@ dcl-proc taLee;
   dcl-s k   int(10);
   dcl-s nT  int(10);
   dcl-s ini int(20);
+  dcl-s f   float(8);
   dcl-s bien ind;
   taSalto = %max(taSalto : CA_TROZO);
   taSigue = pos + 16 * CA_TROZO;
@@ -519,14 +535,17 @@ dcl-proc taLee;
   dow bien and tam - pos >= 8 * CA_TROZO and pError = *null;
     ini = pos;
     z = %min(tam : pos + TA_BYTES);
-    n = %max(TA_TROZO : %div(z - pos : CA_MAXT) + 1);
+    n = %max(1 : %min(CA_MAXT : %div(z - pos : TA_TROZO)));       // trozos: los ultimos, la mitad que la media,
     caIni(1) = pos;
     nT = 1;
-    for k = 1 to CA_MAXT;
-      if pos + k * n >= z;
+    for k = 1 to %int(n);        // para que no haya que esperar mucho a un nucleo lento
+      f = k;
+      f = f / n;
+      i = pos + %int((z - pos) * (1.5 - f / 2) * f);
+      if i >= z;
         leave;
       endif;
-      if taEmpieza(nT + 1 : pos + k * n : tam);
+      if taEmpieza(nT + 1 : i : tam);
         if caIni(nT + 1) > caIni(nT);
           nT += 1;
         endif;
@@ -541,10 +560,7 @@ dcl-proc taLee;
     endif;
     reEspera();
     nReW = 0;
-    reparte(%paddr(taHilo) : nT);
-    if reSig < reTope;
-      taHilo(*null);
-    endif;
+    taReparte(%paddr(taHilo) : nT);
     for k = 1 to nT;
       if caFin(k) = caIni(k) or pError <> *null;
         bien = *off;
@@ -603,10 +619,8 @@ dcl-proc taLee;
     endfor;
     pReRec = taRec;
     if nReW > 0 and pError = *null;
-      reparte(%paddr(reBanda) : reNBan);
-      if reSig < reTope and not reMal;
-        reBanda(*null);
-      endif;
+      reReparto();
+      taReparte(%paddr(reBanda) : reNBan);
     endif;
     if (pos - ini) * 2 >= z - ini;
       taSalto = CA_TROZO;
