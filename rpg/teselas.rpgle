@@ -1154,7 +1154,7 @@ end-proc;
 // depende del sitio de su centro en la celda. Aqui se calcula para TEXCELDA x TEXCELDA sitios, promediando la textura a lo
 // largo de un lado del pixel y luego del otro; despues basta con interpolar.
 dcl-proc filtraVista;
-  dcl-pi *n ind;
+  dcl-pi *n;
     v int(10) value;
   end-pi;
   dcl-c TOMAS 12;
@@ -1197,7 +1197,7 @@ dcl-proc filtraVista;
     libera(pA);
     libera(pF);
     falla('no hay memoria para un patron');
-    return *off;
+    return;
   endif;
   // la celda dibujada mide c x d trozos de la textura; lo que pase de ahi es el hueco entre celda y celda
   c = k(K_CX) * k(K_PX) * TEXCELDA / LADOM;
@@ -1260,7 +1260,23 @@ dcl-proc filtraVista;
   copia(pF + TEXCELDA * PASO * 16 : pF : PASO * 16);
   libera(pA);
   viFil(v) = pF;
-  return *on;
+end-proc;
+
+dcl-proc filtrador;          // hilo: una vista cada vez
+  dcl-pi *n pointer;
+    arg pointer value;
+  end-pi;
+  dcl-s v int(10);
+  dow *on;
+    v = siguienteFila();
+    if v < 0;
+      leave;
+    endif;
+    if viTipo(v) = V_TEXTURA;
+      filtraVista(v);
+    endif;
+  enddo;
+  return *null;
 end-proc;
 
 // Un pixel que cae en celdas con textura, con el centro en (x, y), en celdas: suma a cor su color por pesa
@@ -2360,14 +2376,10 @@ dcl-proc preparaTeselas;
   if vistaDe(n : teUx : teUy : teVx : teVy : teS) = 0;
     return *off;
   endif;
-  for i = 1 to nVis;
-    if viTipo(i) = V_TEXTURA;
-      if not filtraVista(i);
-        return *off;
-      endif;
-    endif;
-  endfor;
-  return *on;
+  lanzaObreros(%paddr(filtrador) : 1 : nVis + 1 : 1 : %min(nVis : 8));
+  filtrador(*null);
+  esperaObreros();
+  return pError = *null;
 end-proc;
 
 // Si el paso de las celdas son pixeles justos, el dibujo se repite: deja en teLx y teLy lo que hay que
