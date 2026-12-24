@@ -1648,6 +1648,7 @@ dcl-proc contenido;
 end-proc;
 
 // ------------------------------------------------------------------ anotaciones
+dcl-s pgVuelta int(10);      // /Rotate de la pagina, de 0 a 270
 dcl-proc anotaciones;
   dcl-pi *n;
     lista int(20) value;
@@ -1666,11 +1667,25 @@ dcl-proc anotaciones;
   dcl-s u     float(8);
   dcl-s v     float(8);
   dcl-s q     int(20);
-  dow pError = *null;
+  dcl-s sig   int(20);
+  dcl-s r     float(8) dim(6);
+  if not esLista(lista);
+    return;
+  endif;
+  sig = lista;
+  pieza(pPdf : nPdf : sig);
+  dow pError = *null and i < 1000000;
     i += 1;
-    an = elemento(lista : i);
-    if an < 0;
+    q = sig;
+    if pieza(pPdf : nPdf : q) = T_CIERRAL;
       leave;
+    endif;
+    an = valor(sig);
+    if not saltaValor(sig);
+      leave;
+    endif;
+    if an < 0;
+      iter;                      // una que ya no esta en el fichero: las demas, si
     endif;
     marcas = %int(aInt(numero(dato(an : '/F') : 0)));
     if %bitand(marcas : 34) <> 0 or esNombre(dato(an : '/Subtype') : '/Popup')
@@ -1719,6 +1734,17 @@ dcl-proc anotaciones;
     m(3) = 0;
     m(5) = %min(rec1(1) : rec1(3)) - c(1) * m(1);
     m(6) = %min(rec1(2) : rec1(4)) - c(2) * m(4);
+    if %bitand(marcas : 16) <> 0 and pgVuelta <> 0;    // NoRotate: derecha en pantalla, sin mover su esquina de arriba
+      x = %min(rec1(1) : rec1(3));
+      y = %max(rec1(2) : rec1(4));
+      r(1) = %si(pgVuelta = 180 : -1 : 0);
+      r(2) = %si(pgVuelta = 90 : 1 : %si(pgVuelta = 270 : -1 : 0));
+      r(3) = -r(2);
+      r(4) = r(1);
+      r(5) = x - x * r(1) - y * r(3);
+      r(6) = y - x * r(2) - y * r(4);
+      multiplica(%addr(m) : %addr(r) : %addr(m));
+    endif;
     if apila();
       multiplica(%addr(m) : %addr(g) : %addr(g));
       formulario(ap : -1 : 0);
@@ -1913,6 +1939,7 @@ dcl-proc dibuja;
     giro += 360;
   endif;
   giro -= %rem(giro : 90);             // tiene que ser multiplo de 90
+  pgVuelta = giro;
   ptAncho = caja(3) - caja(1);
   ptAlto = caja(4) - caja(2);
   if giro = 90 or giro = 270;

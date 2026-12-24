@@ -1,4 +1,5 @@
 """PDF sencillos y validos sorteados, contra PDFium: python sencillos.py [SEMILLA] [VECES] [TEMA...]
+                                                         python sencillos.py propios
 
 Cada tema (las funciones t_*) hace VECES ficheros (8) de una pagina de 200 x 200 puntos con cuatro celdas, y en cada celda
 algo de ISO 32000 que dibuja cualquier lector: texto de todas las clases, imagenes, transparencia, recortes, formularios,
@@ -6,6 +7,7 @@ anotaciones, contenido opcional, cajas y estructura del fichero. La semilla camb
 combina. Se mira celda a celda, como en la arena: bloques de 8 x 8 que se diferencian en mas de 32 niveles.
 
 PDFium tambien se equivoca: lo que hace a su manera esta apuntado en SABIDO, con el motivo, y no cuenta como fallo.
+propios: un caso por cada fallo corregido, con la respuesta calculada aqui, sin PDFium.
 Deja los PDF, los dos dibujos y las parejas malas en salida/sencillos. EXE: otro lector. GUARDA=1: guarda todas las parejas.
 Necesita pypdfium2, fontTools, Pillow y cryptography, y ARENA (como en pruebas.py), de donde sale la letra.
 """
@@ -31,7 +33,7 @@ SAL = os.path.join(p.AQUI, "salida", "sencillos")
 LADO = 400
 UMBRAL = 0.04                    # parte de los bloques de una celda que se perdona (bordes)
 IMAGENES = {"imagen", "espacios_imagen", "indexado", "mascaras", "plantilla", "en_linea", "jpeg", "jpx", "fax", "jpeg_color", "jpx_raro", "mascara_doble", "partido",
-            "estructura", "cifrado", "longitud"}
+            "estructura", "estructura_rara", "cifrado", "longitud"}
 SABIDO = [                       # (tema, etiqueta, por que se aparta PDFium)
     ("modos", r"^Tr ([4-7]\+|\d\+[4-7])", "si cambia Tr dentro de un BT, olvida el recorte de lo anterior"),
     ("type3", r"^form", "un formulario dentro de un glifo d1 no coge el color del texto"),
@@ -43,6 +45,8 @@ SABIDO = [                       # (tema, etiqueta, por que se aparta PDFium)
     ("fusion", r"ColorDodge|ColorBurn", "con el fondo en 0 o en 1, como en la norma de 2008 y no en la de 2020"),
     ("mascara_suave|mascara_doble", r" SMask-nulo", "una imagen con /SMask null no hace caso de la mascara del estado"),
     ("grupos_hondos|mascara_doble", r"sin grupo(: \[\d|$)", "toma por grupo un formulario que no lo es si hay opacidad o mascara"),
+    ("cifrado", r"Crypt", "descifra tambien lo que /Crypt /Identity deja sin cifrar"),
+    ("espacios_imagen", r"^lab ", "los colores Lab que no caben en sRGB, recortados de otra manera"),
     ("opcional", r"solo", "no mira /P si /OCGs no es una lista"),
     ("jpx", r"SMaskInData", "mezcla con blanco lo que se transparenta"),
 ]
@@ -77,6 +81,7 @@ class Doc:
         self.etq = [""] * 4
         self.espera = {}           # celda: lo que tiene que salir, si se calcula aqui en vez de preguntar a PDFium
         self.celda = 0
+        self.hecho = None          # el fichero ya escrito, si no lo hace escribe()
 
     def obj(self, x):
         self.k += 1
@@ -122,6 +127,8 @@ class Doc:
         self.celda += 1
 
     def bytes(self):
+        if self.hecho:
+            return self.hecho
         return escribe(self)
 
 
@@ -239,6 +246,8 @@ def escribe(d):
             d.conts = "[" + " ".join(refs) + "]"
         else:
             d.conts = d.flujo("", b"".join(cont))
+    for i in range(len(d.annots) // 3):        # alguna que ya no esta
+        d.annots.insert(r.randrange(len(d.annots)), r.choice(["null", "9999 0 R"]))
     annots = f"/Annots[{' '.join(d.annots)}]" if d.annots else ""
     rec = "/Resources" + d.recursos()
     arriba, abajo = (rec, "") if q.get("hereda") else ("", rec)
@@ -2163,6 +2172,146 @@ def t_tintas(d):
         d.pon(s, f"{q} {t}")
 
 
+def t_estructura_rara(d):
+    """Cosas validas del fichero que casi nadie escribe: revisiones en stream, objetos borrados, generaciones, arboles
+    con herencia por niveles, nombres con # en las claves, objetos pegados. Escribe el fichero aqui, no en escribe()."""
+    r = d.r
+    q = r.choice(["revstream", "borrado", "gen", "arbol", "almohadilla", "pegado", "indirecto", "lineal", "xref-uno", "sin-endobj", "size", "extends"])
+    celdas(d, q)
+    o = {i: x for i, x in d.objs.items()}
+    k = d.k + 1
+    o[k] = b(d.recursos())
+    cont = b"".join(d.cont)
+    o[k + 1] = b"<</Length %d>>stream\n" % len(cont) + cont + b"\nendstream"
+    o[1] = b"<</Type/Catalog/Pages 2 0 R>>"
+    o[2] = b"<</Type/Pages/Kids[3 0 R]/Count 1>>"
+    o[3] = b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Resources %d 0 R/Contents %d 0 R>>" % (k, k + 1)
+    malo = b"<</Length 27>>stream\n1 0 0 rg 0 0 200 200 re f  \nendstream"
+    gen = {}
+    rev = {}
+    if q in ("revstream", "borrado"):
+        rev = {k + 1: o[k + 1]}
+        o[k + 1] = malo
+    elif q == "gen":
+        gen = {i: r.choice([0, 1, 3, 65534]) for i in o}
+        for i in o:
+            if b"stream\n" in o[i]:
+                c, z = o[i].split(b"stream\n", 1)
+                o[i] = re.sub(rb"(\d+) 0 R", lambda m: b"%s %d R" % (m[1], gen.get(int(m[1]), 0)), c) + b"stream\n" + z
+            else:
+                o[i] = re.sub(rb"(\d+) 0 R", lambda m: b"%s %d R" % (m[1], gen.get(int(m[1]), 0)), o[i])
+    elif q == "arbol":
+        o[2] = b"<</Type/Pages/Kids[4 0 R 6 0 R]/Count 3/MediaBox[0 0 100 100]/Rotate 90>>"
+        o[4] = b"<</Type/Pages/Parent 2 0 R/Kids[5 0 R]/Count 1/MediaBox[0 0 200 200]/Resources %d 0 R>>" % k
+        o[5] = b"<</Type/Pages/Parent 4 0 R/Kids[3 0 R]/Count 1/Rotate 0>>"
+        o[6] = b"<</Type/Page/Parent 2 0 R>>"
+        o[3] = b"<</Type/Page/Parent 5 0 R/Contents %d 0 R>>" % (k + 1)
+    elif q == "almohadilla":
+        o[3] = o[3].replace(b"/MediaBox", b"/Med#69aBox").replace(b"/Type/Page", b"/Typ#65/P#61ge").replace(b"/Contents", b"/#43ontents")
+        o[k + 1] = o[k + 1].replace(b"/Length", b"/L#65ngth", 1)
+    elif q == "indirecto":
+        o[k + 2] = b"[%d 0 R]" % (k + 1)
+        o[k + 3] = b"[0 0 %d 0 R 200]" % (k + 4)
+        o[k + 4] = b"200"
+        o[k + 5] = b"%d" % len(cont)
+        o[k + 1] = b"<</Length %d 0 R>>stream\r\n" % (k + 5) + cont + b"\r\nendstream"
+        o[3] = b"<</Type/Page/Parent 2 0 R/MediaBox %d 0 R/Resources %d 0 R/Contents %d 0 R>>" % (k + 3, k, k + 2)
+    out, off = b"%PDF-1.5\n", {}
+    tam = max(o) + 1
+    if q in ("lineal",):           # la parte principal de la xref, detras; el trailer, delante, como en los linealizados
+        pass
+    ext = {}
+    if q == "extends":             # dos object streams, el segundo cuelga del primero
+        ids = [i for i in o if b"stream\n" not in o[i]]
+        for parte, padre in ((ids[::2], 0), (ids[1::2], 1)):
+            cab, cue = b"", b""
+            for j, i in enumerate(parte):
+                cab += b"%d %d\n" % (i, len(cue))
+                cue += o.pop(i) + b" "
+                ext[i] = (tam, j)
+            cab = b"% cabecera\n" * 0 + cab
+            o[tam] = b"<</Type/ObjStm/N %d/First %d%s/Length %d>>stream\n" % (len(parte), len(cab), b"/Extends %d 0 R" % (tam - 1) if padre else b"", len(cab + cue)) + cab + cue + b"\nendstream"
+            tam += 1
+    for i, x in o.items():
+        off[i] = len(out)
+        g = gen.get(i, 0)
+        if q == "pegado":
+            out += b"%d %d obj" % (i, g) + x + b"endobj" + r.choice([b" ", b"\n", b"%nada\n"])
+        else:
+            out += b"%d %d obj\n" % (i, g) + x + (b"\n" if q == "sin-endobj" and b"stream\n" in x else b"\nendobj\n")
+
+    def tabla(cuales, mas, libres=()):
+        t = b"xref\n"
+        for i in sorted(set(cuales) | set(libres)):
+            t += b"%d 1\n" % i + (b"0000000000 %05d f \n" % (65535 if i == 0 else 1) if i in libres else b"%010d %05d n \n" % (off[i], gen.get(i, 0)))
+        return t + b"trailer\n<</Size %d/Root 1 %d R%s>>\n" % (tam, gen.get(1, 0), mas)
+
+    def xstm(num, cuales, mas):
+        fil = b"".join(b"\1" + struct.pack(">IB", off[i] if i != num else len(out), 0) if i not in ext else b"\2" + struct.pack(">IB", *ext[i]) for i in sorted(cuales))
+        return b"%d 0 obj\n<</Type/XRef/Size %d/W[1 4 1]/Index[%s]/Root 1 0 R%s/Length %d>>stream\n" % (
+            num, num + 1, b" ".join(b"%d 1" % i for i in sorted(cuales)), mas, len(fil)) + fil + b"\nendstream\nendobj\n"
+    x = len(out)
+    if q in ("revstream", "extends"):
+        out += xstm(tam, [*off, *ext, tam], b"")
+        off[tam] = x
+    elif q == "xref-uno":          # la seccion dice empezar en 1, pero la primera entrada es la 0
+        out += b"xref\n1 %d\n0000000000 65535 f \n" % (tam) + b"".join(b"%010d 00000 n \n" % off[i] if i in off else b"0000000000 00000 f \n" for i in range(1, tam))
+        out += b"trailer\n<</Size %d/Root 1 0 R>>\n" % tam
+    else:
+        out += tabla(off, b"", (0,))
+        if q == "size":
+            out = out.replace(b"/Size %d" % tam, b"/Size 3")
+    out += b"startxref\n%d\n%%%%EOF\n" % x
+    for i, y in rev.items():
+        num = i
+        if q == "borrado":         # el contenido viejo se borra y la pagina apunta a otro
+            off[tam] = len(out)
+            out += b"%d 0 obj\n" % tam + y + b"\nendobj\n"
+            off[3] = len(out)
+            out += b"3 0 obj\n" + o[3].replace(b"/Contents %d 0 R" % (k + 1), b"/Contents[%d 0 R %d 0 R]" % (k + 1, tam)) + b"\nendobj\n"
+            tam += 1
+            x2 = len(out)
+            out += tabla([3, tam - 1], b"/Prev %d" % x, (0, num))
+        else:
+            off[num] = len(out)
+            out += b"%d 0 obj\n" % num + y + b"\nendobj\n"
+            x2 = len(out)
+            out += xstm(tam + 1, [num, tam + 1], b"/Prev %d" % x)
+        out += b"startxref\n%d\n%%%%EOF\n" % x2
+    d.hecho = out
+
+
+def t_anotaciones_giro(d):
+    """Anotaciones en paginas giradas y recortadas; campos de formulario con sus estados."""
+    r = d.r
+    g = r.choice([0, 90, 180, 270])
+    d.media = f"/MediaBox[0 0 200 200]/Rotate {g}" + r.choice(["", "/CropBox[0 0 200 200]"])
+    campos = []
+    for i in range(4):
+        X, Y = 5 + 100 * (i % 2), 105 - 100 * (i // 2)
+        q = r.choice(["boton", "texto", "sello", "padre", "sin-as"])
+        ap = d.form(f"{rg(r)}{camino(r)}f*", "0 0 90 90", r.choice(["", "/Matrix[0 1 -1 0 90 0]"]))
+        ot = d.form(f"{rg(r)}20 20 30 30 re f", "0 0 90 90")
+        re_ = f"/Rect[{X} {Y} {X + 80} {Y + 60}]"
+        if q == "boton":
+            a = f"/Subtype/Widget/FT/Btn/T(b{i})/V/Uno/AS/{r.choice(['Uno', 'Off'])}/AP<</N<</Uno {ap}/Off {ot}>>>>/F 4"
+        elif q == "texto":
+            a = f"/Subtype/Widget/FT/Tx/T(t{i})/V(hola)/DA(/Helv 12 Tf 0 g)/AP<</N {ap}>>/F 4"
+        elif q == "padre":
+            pa = d.obj(f"<</FT/Btn/T(p{i})/V/Uno>>")
+            a = f"/Subtype/Widget/Parent {pa}/AS/Uno/AP<</N<</Uno {ap}>>>>/F 4"
+        elif q == "sin-as":
+            a = f"/Subtype/Stamp/AP<</N {ap}/D<</Uno {ot}>>>>"
+        else:
+            a = f"/Subtype/Stamp/F {r.choice([4, 0, 20])}/AP<</N {ap}>>"
+        x = d.obj(f"<</Type/Annot{re_}{a}>>")
+        d.annots.append(x)
+        if "Widget" in a:
+            campos.append(x)
+        d.pon(f"{rg(r, True)}0 0 90 90 re f", f"{q} R{g}")
+    d.cat = f"/AcroForm<</Fields[{' '.join(campos)}]/DR<<>>>>"
+
+
 TEMAS = {k[2:]: v for k, v in list(globals().items()) if k.startswith("t_")}
 
 
@@ -2170,7 +2319,7 @@ TEMAS = {k[2:]: v for k, v in list(globals().items()) if k.startswith("t_")}
 def hace(tema, semilla, i):
     d = Doc(random.Random(f"sencillos:{semilla}:{tema}:{i}"))
     TEMAS[tema](d)
-    if d.r.random() < .3 and tema not in ("estructura", "cifrado", "longitud", "cajas"):
+    if d.r.random() < .3 and tema not in ("estructura", "estructura_rara", "cifrado", "longitud", "cajas"):
         d.pasos["objstm"] = 1
     z = d.bytes()
     f = os.path.join(SAL, f"{tema}_{semilla}_{i}.pdf")
@@ -2203,12 +2352,153 @@ def nuestro(f):
     return a, "" if a is not None else f"rc {rc}: {sal[-110:].strip()}"
 
 
+# ------------------------------------------------------------------ casos propios, sin PDFium
+def propios():
+    """Un caso por cada fallo corregido: (nombre, celda, celda que tiene que salir igual o color del centro de la celda)."""
+    r = random.Random(7)
+    A = (dibujo(16, 16, 3, r) * .8 + .1)
+    al = np.clip(dibujo(16, 16, 1, r), .25, 1)
+    casos = []
+    sello = "q 88 0 0 88 1 1 cm {}Q"
+
+    def img(d, w, h, bpc, cs, z, mas="", k=""):
+        return sello.format(d.do(d.flujo(f"/Subtype/Image/Width {w}/Height {h}/BitsPerComponent {bpc}/ColorSpace {cs}{mas}{k}", z, False)))
+    for bpc in (1, 2, 4, 16):
+        for cual in (2, 14):
+            m = empaca(cuantiza(A, bpc), bpc)
+            k = f"/Filter/FlateDecode/DecodeParms<</Predictor {cual}/Colors 3/Columns 16/BitsPerComponent {bpc}>>"
+            casos.append((f"predictor {cual} de {bpc} bits", lambda d, m=m, k=k, b_=bpc, c=cual: img(d, 16, 16, b_, "/DeviceRGB", zlib.compress(predice(m, 16, 3, b_, c, r)), "", k),
+                          lambda d, m=m, b_=bpc: img(d, 16, 16, b_, "/DeviceRGB", m)))
+
+    def matte(d, nc, cs, quita):
+        a = np.concatenate([A, A[:, :, :1]], 2)[:, :, :nc]
+        t = np.array([.2, .6, .4, .1][:nc])
+        z = empaca(cuantiza(a if quita else t + al * (a - t), 16), 16)
+        s = d.flujo(f"/Subtype/Image/Width 16/Height 16/BitsPerComponent 16/ColorSpace/DeviceGray{'' if quita else f'/Matte[{ns(*t)}]'}", empaca(cuantiza(al, 16), 16))
+        return img(d, 16, 16, 16, cs, z, f"/SMask {s}")
+    for nc, cs in ((3, "/DeviceRGB"), (4, "/DeviceCMYK")):
+        casos.append((f"/Matte de {nc}", lambda d, x=(nc, cs): matte(d, *x, False), lambda d, x=(nc, cs): matte(d, *x, True)))
+
+    def cid(d, mas="", v=False):
+        o, w, nom = datos()
+        t = truetype(((3, 1, None),))
+        g = [o.index(nom[c]) for c in "HOLA"]
+        cm = "begincmap\n%s1 begincodespacerange\n<00> <FF>\nendcodespacerange\n4 begincidchar\n" % ("/WMode 1 def\n" if v else "")
+        cm += "".join(f"<{c}> {k}\n" for c, k in zip(("20", "41", "42", "43"), g)) + "endcidchar\nendcmap\n"
+        fd = descriptor(d, 4, "FontFile2", t, f"/Length1 {len(t)}")
+        h = d.obj(f"<</Type/Font/Subtype/CIDFontType2/BaseFont/X/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>/FontDescriptor {fd}/DW 600{mas}/CIDToGIDMap/Identity>>")
+        return d.res("Font", d.obj(f"<</Type/Font/Subtype/Type0/BaseFont/X/Encoding {d.flujo('/Type/CMap/CMapName/X', cm)}/DescendantFonts[{h}]>>")), g
+    casos.append(("Tw con codigos de un octeto", lambda d: f"BT /{cid(d)[0]} 30 Tf 15 Tw 2 30 Td <20414243> Tj ET", lambda d: f"BT /{cid(d)[0]} 30 Tf 2 30 Td [<20> -500 <414243>] TJ ET"))
+
+    def w2(d, lista):
+        k = datos()
+        g = [k[0].index(k[2][c]) for c in "HOLA"]
+        m = "".join(f" {x}[-700 200 650]" if lista else f" {x} {x} -700 200 650" for x in g)
+        return f"BT /{cid(d, f'/DW2[880 -1000]/W2[{m}]', True)[0]} 28 Tf 30 84 Td <414243> Tj ET"
+    casos += [("/W2 con listas y con tramos", lambda d: w2(d, True), lambda d: w2(d, False)),
+              ("/W2 y /DW2", lambda d: w2(d, True), lambda d: f"BT /{cid(d, '/DW2[650 -700]', True)[0]} 28 Tf {n(30 - 5.6 + 8.4)} 84 Td <414243> Tj ET")]
+
+    def ko(d):
+        x = d.form("/A gs 1 0 0 rg 0 0 90 90 re f /B gs 0 .4 1 rg 0 0 90 90 re f", mas="/Group<</S/Transparency/K true>>",
+                   rec={"ExtGState": {"A": "<</ca 1>>", "B": "<</BM/Multiply/ca .5>>"}})
+        return ".5 .5 .5 rg 0 0 90 90 re f " + d.do(x)
+    # solo cuenta el ultimo: medio multiplicado (0 .2 .5) y medio fondo (.5 .5 .5)
+    casos.append(("knockout con fusion", ko, (64, 89, 128)))
+    f1 = "<</FunctionType 2/Domain[0 1]/C0[0 0 0 0]/C1[0 1 1 0]/N 1>>"
+    gs0 = lambda d: d.gs(f"<</SMask<</S/Luminosity/G {d.form('0 g 0 0 90 90 re f', mas='/Group<</S/Transparency/CS/DeviceGray>>')}>>>>")
+
+    def t3(d):
+        q = d.obj(f"<</Type/Font/Subtype/Type3/FontBBox[0 0 1 1]/FontMatrix[1 0 0 1 0 0]/CharProcs<</a {d.flujo('', '1 0 0 0 1 1 d1 1 w 0 .5 m 1 .5 l S')}>>"
+                  "/Encoding<</Differences[97/a]>>/FirstChar 97/LastChar 97/Widths[1]>>")
+        return f"BT /{d.res('Font', q)} 90 Tf 0 1 0 rg (a) Tj ET"
+    fila = lambda d, x: d.do(d.flujo("/Subtype/Image/Width 1/Height 1/BitsPerComponent 8/ColorSpace/DeviceRGB" + x, b"\x00\xff\x00", False))
+    casos += [
+        ("trazo en un glifo d1", t3, (0, 255, 0)),
+        ("ICC de 4: empieza sin tinta", lambda d: f"/{d.res('ColorSpace', espacio(d, 'icc4')[0])} cs 0 0 90 90 re f", (255, 255, 255)),
+        ("tinta /None", lambda d: f"/{d.res('ColorSpace', f'[/Separation/None/DeviceCMYK {f1}]')} cs 1 scn 0 0 90 90 re f", (255, 255, 255)),
+        ("claves con null", lambda d: sello.format(fila(d, "/SMask null/Mask 9999 0 R/Decode null")), (0, 255, 0)),
+        ("la /SMask de la imagen manda", lambda d: gs0(d) + sello.format(fila(d, "/SMask " + d.flujo("/Subtype/Image/Width 1/Height 1/BitsPerComponent 8/ColorSpace/DeviceGray", b"\xff", False))), (0, 255, 0)),
+    ]
+
+    def fax_alineado(d, alinea):
+        # tres filas de 16: blancas, 8 blancos y 8 negros; con EOL acabado en octeto o sin EOL
+        fila_ = "10011" + "000101" + "00110101" * 0
+        eol, s = "000000000001", ""
+        for _ in range(8):
+            if alinea:
+                s += "0" * (-(len(s) + 12) % 8) + eol
+            s += fila_
+        s += "0" * (-len(s) % 8)
+        z = int(s, 2).to_bytes(len(s) // 8, "big")
+        return img(d, 16, 8, 1, "/DeviceGray", z, "", f"/Filter/CCITTFaxDecode/DecodeParms<</K 0/Columns 16/Rows 8{'/EndOfLine true/EncodedByteAlign true' if alinea else ''}>>")
+    casos.append(("fax con EOL alineado", lambda d: fax_alineado(d, True), lambda d: fax_alineado(d, False)))
+
+    def capa(d, dic):
+        on, off, ver = d.obj("<</Type/OCG/Name(a)>>"), d.obj("<</Type/OCG/Name(b)>>"), d.obj("<</Type/OCG/Name(c)/Usage<</View<</ViewState/OFF>>>>>>")
+        d.cat = f"/OCProperties<</OCGs[{on} {off} {ver}]/D<</OFF[{off}]/AS[<</Event/View/Category[/View]/OCGs[{ver}]>>]>>>>"
+        return f"0 0 1 rg 0 0 90 90 re f /OC /{d.res('Properties', d.obj(dic.format(on=on, off=off, ver=ver)))} BDC 1 0 0 rg 0 0 90 90 re f EMC"
+    casos += [("OCMD con null", lambda d: capa(d, "<</Type/OCMD/OCGs[{off} null]>>"), (0, 0, 255)),
+              ("OCMD y /AS", lambda d: capa(d, "<</Type/OCMD/OCGs[{ver}]>>"), (0, 0, 255)),
+              ("OCMD con una que no esta", lambda d: capa(d, "<</Type/OCMD/OCGs[9999 0 R {on}]>>"), (255, 0, 0))]
+    # primarios girados (el rojo del perfil es el azul de sRGB) y curva 1.8: .5 da .5 ** 1.8 lineal
+    v = .5 ** 1.8
+    v = round(255 * (1.055 * v ** (1 / 2.4) - .055))
+    for k in ("cs", "imagen"):
+        casos.append((f"ICC de matriz, {k}", lambda d, k=k: f"/{d.res('ColorSpace', '[/ICCBased ' + d.flujo('/N 3', perfil('vuelta')) + ']')} cs .5 0 0 scn 0 0 90 90 re f" if k == "cs" else
+                      img(d, 1, 1, 8, "[/ICCBased " + d.flujo("/N 3", perfil("vuelta")) + "]", b"\x80\0\0"), (0, 0, v)))
+    casos.append(("ICC de grises", lambda d: f"/{d.res('ColorSpace', '[/ICCBased ' + d.flujo('/N 1', perfil('gris1.0')) + ']')} cs .5 scn 0 0 90 90 re f", (188, 188, 188)))
+
+    def cm(d, tablas):
+        t = truetype(tablas, False)
+        fd = descriptor(d, 4, "FontFile2", t, f"/Length1 {len(t)}")
+        q = d.obj(f"<</Type/Font/Subtype/TrueType/BaseFont/X/FirstChar 65/LastChar 90/Widths[{'700 ' * 26}]/FontDescriptor {fd}>>")
+        return f"BT /{d.res('Font', q)} 40 Tf 2 30 Td (ABZ) Tj ET"
+    casos.append(("simbolica con cmap 0,3 y nada mas", lambda d: cm(d, ((0, 3, None),)), lambda d: cm(d, ((3, 0, 0),))))
+    for nc, k in ((4, "cmyk2"), (3, "mab")):       # la imagen, por la rejilla; el color suelto, por la tabla entera
+        c = [.3, .7, .2, .1][:nc]
+        casos.append((f"ICC de tabla, {k}", lambda d, nc=nc, k=k, c=c: img(d, 40, 40, 8, f"[/ICCBased {d.flujo(f'/N {nc}', perfil(k))}]", bytes(round(x * 255) for x in c) * 1600),
+                      lambda d, nc=nc, k=k, c=c: f"/{d.res('ColorSpace', f'[/ICCBased {d.flujo(chr(47) + f'N {nc}', perfil(k))}]')} cs {ns(*c)} scn 1 1 88 88 re f"))
+
+    def derecha(d, marcas):
+        d.media = "/MediaBox[0 0 200 200]/Rotate 180"
+        x = d.form("0 0 1 rg 0 0 10 10 re f", "0 0 10 10")
+        d.annots = ["9999 0 R", d.obj(f"<</Type/Annot/Subtype/Stamp/Rect[195 -85 285 5]/F {marcas}/AP<</N {x}>>>>")]
+        return ""
+    # a 180 grados, su esquina de arriba (195, 5) sale en (5, 5) y ella queda debajo, a la derecha: en la primera celda
+    casos.append(("anotacion NoRotate, detras de una que no esta", lambda d: derecha(d, 20), (0, 0, 255)))
+    os.makedirs(SAL, exist_ok=True)
+    mal = 0
+    for i, (nom, x, y) in enumerate(casos):
+        d = Doc(random.Random(i))
+        d.pon(x(d))
+        if callable(y):
+            d.pon(y(d))
+        f = os.path.join(SAL, f"propio_{i}.pdf")
+        with open(f, "wb") as g:
+            g.write(d.bytes())
+        a, m = nuestro(f)
+        if a is not None:
+            u = a[12:188, 12:188]
+            if callable(y):
+                k = np.abs(u - a[12:188, 212:388]).max()
+                m = f"se aparta {k}" if k > 6 else "nada pintado" if u.min() == 255 else ""
+            else:
+                m = f"sale {tuple(int(q) for q in u[88, 88])}, no {y}" if np.abs(u[88, 88] - np.array(y)).max() > 3 else ""
+        if m:
+            print("MAL", i, nom, m)
+            mal += 1
+    print(f"propios: {len(casos)} pruebas, {mal} mal")
+    return mal
+
+
 def main():
-    from PIL import Image
     ar = sys.argv[1:]
+    if ar == ["propios"]:
+        return propios()
     semilla = int(ar.pop(0)) if ar and ar[0].isdigit() else 1
     veces = int(ar.pop(0)) if ar and ar[0].isdigit() else 8
     temas = ar or list(TEMAS)
+    from PIL import Image
     os.makedirs(SAL, exist_ok=True)
     casos = [(t, i, *hace(t, semilla, i)) for t in temas for i in range(veces)]
     with ThreadPoolExecutor(3) as ex:
