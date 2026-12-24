@@ -328,7 +328,7 @@ dcl-proc fiLejos;
          + %abs(a(j * 5 + 3) - a(i * 5 + 3)) + %abs(a(j * 5 + 4) - a(i * 5 + 4));
 end-proc;
 
-// Un hilo: por que bandas de la tanda pasa cada arista (de una que no pasa por ninguna, la primera es mayor), y
+// Un hilo: por que bandas de la tanda pasa cada arista, al menos (de una que no pasa por ninguna, la primera es mayor), y
 // cuales van de dos en dos: de distinto sentido, con los extremos juntos para lo largas que son y sin cruzarse
 dcl-proc fiEmpareja;
   dcl-pi *n pointer;
@@ -342,6 +342,7 @@ dcl-proc fiEmpareja;
   dcl-s i   int(20);
   dcl-s i1  int(20);
   dcl-s j   int(20);
+  dcl-s j2  int(20);
   dcl-s k   int(10);
   dcl-s p   int(10);
   dcl-s f0  float(8);
@@ -391,6 +392,7 @@ dcl-proc fiEmpareja;
       l = (%abs(a(i * 5 + 3) - a(i * 5 + 1)) + a(i * 5 + 4) - a(i * 5 + 2)) * 0.25;
       for k = 1 to %si(i + 2 <= i1 : 2 : 1);
         j = (i + k) * 5;
+        j2 = (i + k) * 2;
         c = fiLejos(i : i + k);
         if c < l and c < 8 and par(i + k + 1) = 0;
           // si a esa le va mucho mejor con otra de despues, esta se queda sola
@@ -413,6 +415,15 @@ dcl-proc fiEmpareja;
           if y0 < y1 and w0 > -0.0000001 and w1 > -0.0000001;
             par(i + 1) = p * k;
             par(i + k + 1) = 9;
+            if ban(j2 + 1) <= ban(j2 + 2);       // las bandas de la primera, las de las dos: raFina solo mira esas
+              if ban(i * 2 + 1) > ban(i * 2 + 2);
+                ban(i * 2 + 1) = ban(j2 + 1);
+                ban(i * 2 + 2) = ban(j2 + 2);
+              else;
+                ban(i * 2 + 1) = %min(ban(i * 2 + 1) : ban(j2 + 1));
+                ban(i * 2 + 2) = %max(ban(i * 2 + 2) : ban(j2 + 2));
+              endif;
+            endif;
             if pFiCla <> *null;
               cl(i + 1) = fiClave(i : i + k);
             endif;
@@ -820,25 +831,23 @@ dcl-proc raFina;
   nL = (y1 - y0) * SUB;
   fin = (xb - xa) * CELDAS;
   for i = 0 to nAri - 1;
+    if ban(i * 2 + 1) > ba or ban(i * 2 + 2) < ba;     // primero esto, que va por rachas y se acierta
+      iter;
+    endif;
     k = par(i + 1);
     if k = 9;
       iter;
     endif;
     if k = 0;
-      if ban(i * 2 + 1) <= ba and ban(i * 2 + 2) >= ba;
-        fiArista(i : l0 : nL : xa : a1 : b1 : x1 : d1);
-        nS = fiSuelta(pE : nS : a1 : b1 : x1 : d1 : %int(a(i * 5 + 5)));
-      endif;
+      fiArista(i : l0 : nL : xa : a1 : b1 : x1 : d1);
+      nS = fiSuelta(pE : nS : a1 : b1 : x1 : d1 : %int(a(i * 5 + 5)));
       iter;
     endif;
     k = %abs(k);
     igual = k > 2;
     j = i + k - %si(igual : 2 : 0);
-    if igual and ban(i * 2 + 1) < ba and ban(j * 2 + 1) < ba and ban(i * 2 + 2) > ba and ban(j * 2 + 2) > ba;
-      iter;
-    endif;
-    if %min(ban(i * 2 + 1) : ban(j * 2 + 1)) > ba or %max(ban(i * 2 + 2) : ban(j * 2 + 2)) < ba;
-      iter;
+    if igual and a(i * 5 + 2) <= y0 and a(j * 5 + 2) <= y0 and a(i * 5 + 4) >= y1 and a(j * 5 + 4) >= y1;
+      iter;                      // pasan las dos de parte a parte: no sobresale nada
     endif;
     fiArista(i : l0 : nL : xa : a1 : b1 : x1 : d1);
     fiArista(j : l0 : nL : xa : a2 : b2 : x2 : d2);
