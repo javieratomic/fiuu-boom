@@ -2486,6 +2486,11 @@ def propios():
         return f"/Pattern cs /{d.res('Pattern', franjas_p(d, paso))} scn "
     hereda = "/Matrix[1 0 0 1 7 3]"
 
+    def control(d):
+        q = d.obj(f"<</Type/Font/Subtype/Type1/BaseFont/Mano/FirstChar 13/LastChar 13/Widths[600]/Encoding/MacRomanEncoding"
+                  f"/FontDescriptor {descriptor(d, 32, 'FontFile3', cff_a_mano(), '/Subtype/Type1C')}>>")
+        return f"0 g BT /{d.res('Font', q)} 60 Tf 4 8 Td <0D> Tj ET 60 60 9 9 re f"
+
     def notdef(d, nombre):
         q = d.obj(f"<</Type/Font/Subtype/Type1/BaseFont/Mano/FirstChar 65/LastChar 65/Widths[600]/Encoding<</Differences[65/{nombre}]>>"
                   f"/FontDescriptor {descriptor(d, 32, 'FontFile3', cff_a_mano(), '/Subtype/Type1C')}>>")
@@ -2523,6 +2528,7 @@ def propios():
         ("raya dentro de una caja", lambda d: "0 .5 0 rg 5 5 80 80 re 10 45.1 70 0 re f", lambda d: "0 .5 0 rg 5 5 80 80 re f"),
         ("nombre que no esta en la fuente", lambda d: notdef(d, "noesta"), lambda d: "0 g 7 8 24 36 re f"),      # la caja de su .notdef
         ("espacio que no esta en la fuente", lambda d: notdef(d, "space") + " 0 g 60 60 9 9 re f", lambda d: "0 g 60 60 9 9 re f"),
+        ("codigo de control en MacRoman", control, lambda d: "0 g 60 60 9 9 re f"),
         ("patron de un glifo d0", lambda d: letra(d, "1 0 d0 /Pattern cs /Q scn 0 0 1 1 re f", f"/Pattern<</Q {franjas_p(d, .5)}>>"),
          lambda d: d.do(d.form("/Pattern cs /Q scn 0 0 1 1 re f", "0 0 1 1", "/Matrix[60 0 0 60 7 3]", {"Pattern": {"Q": franjas_p(d, .5)}}))),
     ]

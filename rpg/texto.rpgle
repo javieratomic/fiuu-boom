@@ -353,11 +353,16 @@ end-proc;
 // Un nombre que la fuente incrustada (CFF o Type 1) no tiene se dibuja con su .notdef; el espacio, con nada. -1 si no hay
 dcl-proc gidNotdef;
   dcl-pi *n int(10);
+    c   int(10) value;
     nom pointer value;
   end-pi;
   dcl-s u int(10);
   if nom = *null;
     return -1;
+  endif;
+  nombresListos();
+  if (c < 32 or c = 127) and nom = nombreEn(3 : c);
+    return -1;                                   // la tabla de MacRoman nombra los de control, y en un PDF no tienen nombre
   endif;
   u = aUnicode(nom);
   if u = 32 or u = 160;
@@ -366,7 +371,6 @@ dcl-proc gidNotdef;
   if foTipo(fA) = FU_CFF;
     return %si(ft(X_ROS) = 0 : 0 : -1);          // en una CFF por CID no hay nombres
   endif;
-  nombresListos();
   return t1PorNombre(nomTab(1));                 // el primero es .notdef
 end-proc;
 
@@ -470,7 +474,7 @@ dcl-proc cargaSimple;
         endif;
       endif;
       if dentro and gi(i + 1) < 0 and (foTipo(fA) = FU_CFF or foTipo(fA) = FU_T1);
-        gi(i + 1) = gidNotdef(nom(i + 1));
+        gi(i + 1) = gidNotdef(i : nom(i + 1));
       endif;
       if foTipo(fA) = FU_TT and gi(i + 1) >= 0;
         an(i + 1) = ttAncho(gi(i + 1));
