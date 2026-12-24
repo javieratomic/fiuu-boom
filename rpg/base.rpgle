@@ -124,6 +124,7 @@ end-pr;
 
 // Primer error encontrado: se queda el primero, que es el que explica el resto.
 dcl-s pError pointer;
+dcl-s pAviso pointer;        // algo que no se ha podido leer, pero no impide dibujar lo demas
 
 dcl-proc falla;
   dcl-pi *n;

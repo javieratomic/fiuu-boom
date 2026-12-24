@@ -40,7 +40,7 @@ dcl-proc leeForm;            // como leeStream, pero se devuelve con sueltaForm
       return fcDatos(i);
     endif;
   endfor;
-  datos = leeStream(xo : tam);
+  datos = leeOperadores(xo : tam);
   if datos <> *null and tam <= MAXFORM and hayForms < TOPEFORM;
     hayForms += 1;
     fcXo(hayForms) = xo;

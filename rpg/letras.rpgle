@@ -313,7 +313,7 @@ dcl-proc t3Programa;
     if v < 0;
       return *null;
     endif;
-    pro(c + 1) = leeStream(v : tam);
+    pro(c + 1) = leeOperadores(v : tam);
     num(4 * c + 1) = tam;
     t3Total += tam;
     if t3Total > MAXT3;
