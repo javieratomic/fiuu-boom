@@ -1248,6 +1248,50 @@ def prueba_recortes(sem):
     return n + c + d + e + f + h + u, mal + m + k + l + o + q + v, 0
 
 
+def prueba_papel(sem):
+    """La página es un grupo aislado y el papel se pone al final: con cualquier modo de fusión sale igual que metiendo el
+    contenido en un formulario que ya es un grupo aislado, pinte o no su fondo."""
+    n = mal = 0
+    modos = ("Multiply", "Screen", "Overlay", "Darken", "Lighten", "ColorDodge", "ColorBurn", "HardLight", "SoftLight",
+             "Difference", "Exclusion", "Hue", "Saturation", "Color", "Luminosity")
+    for i in range(45):
+        r = random.Random(f"papel:{sem}:{i}")
+        c = lambda: "%.3f %.3f %.3f" % tuple(r.random() for _ in range(3))
+        p = lambda: f"{r.uniform(-10, 50):.2f} {r.uniform(-10, 50):.2f}"
+        tri = lambda: f"{c()} rg {p()} m {p()} l {p()} l f"
+        fondo = r.choice(("", "", f"{c()} rg 0 0 40 40 re f", f"{c()} rg 40 0 m 40 41 l -1 40 l 0 0 l f", "1 g 0 0 40 40 re f",
+                          f"{c()} rg 0 0 40 39 re f", f"/A gs {c()} rg 0 0 40 40 re f /N gs", f"{c()} rg 0 0 m 40 40 l 40 0 l 0 40 l f"))
+        dentro = r.choice((f"/M gs {tri()} {tri()} /N gs", "/M gs /F Do /N gs", "/G Do", "/M gs /G Do /N gs", "/M gs /I Do /N gs",
+                           f"q 20 0 m 40 20 l 20 40 l 0 20 l h W n /M gs {tri()} {tri()} {tri()} Q",
+                           f"/M gs {c()} RG 6 w {p()} m {p()} l S /N gs", f"/M gs /Pattern cs /P scn 3 3 30 34 re f /N gs"))
+        t = f"{fondo} {tri()} {dentro} {tri()} /M gs {tri()} /N gs"
+        if i % 15 == 14:
+            t += "\n" + "0.5 g 1 1 .1 .1 re f\n" * 60000 + f"/M gs {tri()}"
+        gs = f"/ExtGState<</M<</BM/{modos[i % 15]}>>/N<</BM/Normal/ca 1>>/A<</ca .5>>>>"
+        caja = "/Type/XObject/Subtype/Form/BBox[0 0 40 40]"
+        otros = {5: (f"{caja}/Resources<<{gs}>>", f"{tri()} {tri()}"),
+                 6: (f"{caja}/Group<</S/Transparency>>/Resources<<{gs}>>", f"{tri()} /M gs {tri()} {tri()}"),
+                 7: (f"{caja}/Group<</S/Transparency/I true>>/Resources<<{gs}>>", f"{tri()} /M gs {tri()} {tri()}"),
+                 8: (f"/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 9 9]/XStep 9/YStep 9/Resources<<{gs}>>",
+                     f"{c()} rg 1 1 5 5 re f /M gs {c()} rg 3 3 5 5 re f")}
+        rec = f"{gs}/XObject<</F 5 0 R/G 6 0 R/I 7 0 R>>/Pattern<</P 8 0 R>>"
+        fuera = {**otros, 9: (f"{caja}/Group<</S/Transparency/I true>>/Resources<<{rec}>>", t)}
+        for exe in (EXE, UB):
+            n += 1
+            ims = []
+            for k, x in enumerate((varios(otros, t, rec), varios(fuera, "/Z Do", "/XObject<</Z 9 0 R>>"))):
+                ruta = os.path.join(TMP, f"papel{k}.pdf")
+                open(ruta, "wb").write(x)
+                ims.append(dibuja(ruta, 200, exe, f"papel{k}"))
+            (_, sa, u), (_, sb, v) = ims
+            dif = None if u is None or v is None else np.abs(u.astype(int) - v)
+            if dif is None or dif.max() > 24 or dif.mean() > 0.3:
+                mal += 1
+                print("MAL: papel", sem, i, os.path.basename(exe), modos[i % 15], fondo[:40], "|", dentro[:40],
+                      (sa + sb)[-200:] if dif is None else (int(dif.max()), round(float(dif.mean()), 3)))
+    return n, mal, 0
+
+
 def aplazados_en_serie(sem):
     """Páginas de varios tamaños con recortes curvos, algunas con un error dentro de ellos: seguidas en el mismo proceso, y al
     revés, salen igual que cada una por su cuenta."""

@@ -4097,7 +4097,8 @@ dcl-proc menudoVale;
   if meFallos > 3 or numHilos < 2 or oculto > 0 or sinColor or enTipo3 > 0 or capaKo
      or g(G_RELL + C_PAT) >= 0 or g(G_TRAZ + C_PAT) >= 0 or g(G_FUSION) > 2
      or (g(G_FUSION) = 1 and pCapa <> liCapa) or (g(G_FUSION) <> 0 and fondoPara = pCapa)
-     or nivel > 512 or nivel < suelo;      // cada trozo copia todos los niveles
+     or nivel > 512 or nivel < suelo       // cada trozo copia todos los niveles
+     or (g(G_FUSION) > 1 and not papelTapa and not papelAparte);     // que lo mire papelMira
     return *off;
   endif;
   return pRecorte(nivel) = *null or apDueno() > 0;

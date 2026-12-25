@@ -1621,6 +1621,15 @@ dcl-proc contenido;
       gcVuelca();                // grupos ya dibujados que esperan (grupos.rpgle): van debajo
     endif;
 
+    if not papelTapa and not papelAparte;
+      if apPinta(cl);
+        papelMira(cl);
+        if papelPide;
+          leave;
+        endif;
+      endif;
+    endif;
+
     if pRecorte(nivel) <> *null and oculto = 0;
       if (corte > 0 and not esMio(nivel)) or apPinta(cl);
         apMira(pBuf : tam : pos : cl : suelo);
@@ -2206,12 +2215,93 @@ end-proc;
 dcl-s pImCabe pointer;       // sitio para pImagen, y cuanto
 dcl-s imCabe  int(20);
 
+// La pagina es un grupo aislado: empieza transparente, y el papel se pone al final (ISO 32000-1, 11.4.7). Donde no hay nada
+// pintado, los modos de fusion no actuan. Solo se nota si algo se funde sin que la pagina haya pintado antes su fondo, y es
+// raro: se empieza sobre blanco, y si pasa eso (papelMira) se vuelve a empezar, esta vez en una capa aparte.
+dcl-s papelAparte ind;       // ya va en una capa aparte
+dcl-s papelTapa   ind;       // algo opaco cubre toda la pagina: el papel no se ve
+dcl-s papelPide   ind;
+
+// Antes de un operador que pinta
+dcl-proc papelMira;
+  dcl-pi *n;
+    cl int(20) value;
+  end-pi;
+  dcl-s cx float(8) dim(1) based(pCx);
+  dcl-s cy float(8) dim(1) based(pCy);
+  dcl-s cm uns(3) dim(1) based(pCm);
+  dcl-s i  int(20);
+  dcl-s x  float(8);
+  dcl-s y  float(8);
+  dcl-s esq int(10) inz(0);  // las esquinas de la pagina por las que pasa, un bit cada una
+  dcl-s va int(10) inz(0);
+  dcl-s n  int(10);
+  if oculto > 0 or apuntando;
+    return;
+  endif;
+  if g(G_FUSION) > 1;        // con Multiply da lo mismo que haya un blanco o que no haya nada
+    if pCapa = liCapa or (fondoPara = pCapa and pFondo <> *null);
+      papelPide = *on;
+      falla('hay que poner el papel al final');
+    endif;
+    return;
+  endif;
+  if g(G_FUSION) <> 0 or pCapa <> liCapa or nCam < 4 or nCam > 6 or not (cl = c_f or cl = c_Fmay or cl = c_fast)
+     or g(G_RELL + C_ALFA) <> 1 or g(G_RELL + C_PAT) >= 0 or g(G_RELL + C_ESP) = E_PATRON or capaKo
+     or pRecorte(nivel) <> *null or pSuave(nivel) <> *null
+     or g(G_REC + 1) > 0 or g(G_REC + 2) > 0 or g(G_REC + 3) < ancho or g(G_REC + 4) < alto;
+    return;
+  endif;
+  // una caja derecha que contiene la pagina: va de esquina en esquina, siempre por fuera
+  if g(2) <> 0 or g(3) <> 0;
+    if g(1) <> 0 or g(4) <> 0;
+      return;
+    endif;
+  endif;
+  for i = 1 to nCam;
+    if cm(i) = 3;
+      iter;
+    endif;
+    x = cx(i) * g(1) + cy(i) * g(3) + g(5);
+    y = cx(i) * g(2) + cy(i) * g(4) + g(6);
+    if cm(i) > 3 or (x > 0.001 and x < ancho - 0.001) or (y > 0.001 and y < alto - 0.001);
+      return;
+    endif;
+    n = %si(x > 0.001 : 1 : 0) + %si(y > 0.001 : 2 : 0);
+    if i > 1 and n = 3 - va;             // de una esquina a la de enfrente
+      return;
+    endif;
+    va = n;
+    esq = %bitor(esq : %shl(1 : va));
+  endfor;
+  papelTapa = esq = 15;
+end-proc;
+
 // Dibuja la pagina en pImagen, que vale hasta la siguiente. *off si hay error.
 dcl-proc dibuja;
   dcl-pi *n ind;
     cual int(20) value;
     lado int(10) value;
   end-pi;
+  dcl-s bien ind;
+  papelAparte = *off;
+  papelPide = *off;
+  bien = dibujaUna(cual : lado);
+  if papelPide;
+    papelPide = *off;
+    papelAparte = *on;
+    pError = *null;
+    bien = dibujaUna(cual : lado);
+  endif;
+  return bien;
+end-proc;
+
+dcl-proc dibujaUna;
+  dcl-pi *n ind;
+    cual int(20) value;
+    lado int(10) value;
+  end-pi;
+  dcl-s capa  pointer inz(*null);
   dcl-s caja  float(8) dim(4);
   dcl-s corte float(8) dim(4);
   dcl-s x     int(20);
@@ -2366,6 +2456,14 @@ dcl-proc dibuja;
     falla('no hay memoria para la imagen');
     return *off;
   endif;
+  papelTapa = *off;
+  if papelAparte;
+    capa = nuevaCapa();
+    if capa = *null;
+      return *off;
+    endif;
+    pCapa = capa;
+  endif;
   datos = leeContenido(dato(pgPos : '/Contents') : x);
   if datos <> *null;
     tubDic = %si(fpVivo : tubDic : -1);
@@ -2386,6 +2484,20 @@ dcl-proc dibuja;
   endif;
   if pError = *null;
     anotaciones(dato(pgPos : '/Annots'));
+  endif;
+  if capa <> *null;
+    franjasVuelca();
+    gcVuelca();
+    pCapa = liCapa;
+    if pError = *null;               // y ahora, el papel
+      fuente = F_CAPA;
+      pFuCapa = capa;
+      fuAlfa = 1;
+      pintaTodo();
+      quitaFuente();                 // libera la capa
+    else;
+      libera(capa);
+    endif;
   endif;
   if pError = *null;
     if not colaAcaba();

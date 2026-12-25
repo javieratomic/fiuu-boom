@@ -49,7 +49,8 @@ def respuesta(m, pag, s, calcula=True):
          "guiones": lambda: r.ref_guiones(s), "ovillo": lambda: r.ref_ovillo(s), "cebolla": lambda: r.ref_cebolla(semilla=s),
          "helipuerto": lambda: r.ref_helipuerto(semilla=s), "infinito": lambda: r.ref_infinito(s, pag),
          "fractal": lambda: r.ref_fractal(s), "gigapixel": lambda: r.ref_gigapixel(s)}[m]()
-    a = r.con_sueltas(a, s, m, pag)          # con las figuras sueltas, si las lleva
+    a, alfa = a if isinstance(a, tuple) else (a, None)      # la del infinito dice también dónde hay algo pintado
+    a = r.con_sueltas(a, s, m, pag, alfa)    # con las figuras sueltas, si las lleva
     a = (np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8)
     np.save(f, a)
     print(f"   (respuesta de {m} calculada en {time.time() - t:.0f} s)", flush=True)
