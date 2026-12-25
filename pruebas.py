@@ -675,13 +675,63 @@ def prueba_forma(_):
             f = r.choice(("{x} {y} m {x} {y} l S", "{x}. {y} m\n{x}.0 {y} l\nS", "{x} {y} m {u} {v} l S",
                           "{x} {y} 340 270 re f", "{x} {y} m {x} {v}.00 l {u} {v} l {u} {y} l h f", "{x} {y} m {u} {v} l {x} {v} l f"))
             filas.append([f.format(x=x + 12 * i, y=y, u=x + 12 * i + d * e, v=y + e) for i in range(r.choice((3, 40, 90)))])
-        ops = sum(filas, [])
+        # (con triángulos al principio, ninguna cuenta como zona de puntos, que es lo que se prueba después)
+        ops = ["100 100 m 400 500 l 100 500 l f"] * 60 + sum(filas, [])
         cab += " .2 .6 .9 rg .2 .6 .9 RG "
         ims = [parecida(cab + s.join(ops)) for s in ("\n", " %\n")]
         n += 1
         if len("\n".join(ops)) < 530000 or ims[0] is None or ims[1] is None or np.abs(ims[0] - ims[1]).max() > 1:
             mal += 1
             print("MAL: en masa y con moldes no sale lo mismo", cab)
+    # zonas sembradas de puntos que se pisan, contra la unión exacta de los puntos; de un solo hilo y repartidas
+    for k, (x0, y0, nx, ny) in enumerate(((103, 84, 240, 216), (55, 61, 200, 7), (55, 61, 12, 200))):
+        for forma in ("{x} {y} m {x} {y} l S", "{x} {y} m {u} {y} l S", "{l} {b} 24 24 re f"):
+            filas = [[forma.format(x=8 * i, y=8 * j, u=8 * i + 1, l=8 * i - 12, b=8 * j - 12) for i in range(x0, x0 + nx)]
+                     for j in range(y0, y0 + ny)]
+            r.shuffle(filas)
+            ops = sum(filas, [])
+            img = parecida("1 J 24 w .01 0 0 .01 0 0 cm 0 g 0 G " + "\n".join(ops))
+            m = (np.arange(40 * 24) + .5) / 24 * 100        # muestras, en unidades
+            dx = m - np.clip(np.round(m / 8), x0, x0 + nx - 1) * 8
+            dy = m - np.clip(np.round(m / 8), y0, y0 + ny - 1) * 8
+            if "re" in forma:
+                tapa = (np.abs(dx) <= 12)[None] & (np.abs(dy) <= 12)[:, None]
+            else:
+                tapa = dx[None] ** 2 + dy[:, None] ** 2 <= 144
+            esp = 255 * (1 - tapa.reshape(40, 24, 40, 24).mean((1, 3)))[::-1]
+            n += 1
+            e = None if img is None else np.abs(img[..., 0] - esp)
+            # los primeros puntos van por el camino general, y tocan algún píxel del borde
+            if e is None or (e > 16).sum() > 8 or e.mean() > 1:
+                mal += 1
+                print("MAL: zona de puntos", k, forma, None if e is None else ((e > 16).sum(), e.max(), e.mean()))
+    # miles de grupos de puntos, cada uno de su color y repartido por toda la página: que no cueste una página cada uno
+    ops = ["1 J .5 w"]
+    for k in range(3000):
+        ops.append("%.2f %.2f %.2f RG" % (r.random(), r.random(), r.random()))
+        for i in range(40):
+            x, y = r.randrange(5, 590), i * 15 + r.randrange(10)
+            ops += [f"{x + .05 * j:.2f} {y} m {x + .05 * j:.2f} {y} l S" for j in range(8)]
+    ruta = os.path.join(TMP, "grupos_puntos.pdf")
+    open(ruta, "wb").write(varios({}, "\n".join(ops), "", "0 0 600 600"))
+    n += 1
+    try:
+        img = dibuja(ruta, 1008, limite=9)[2]            # medio segundo; componiendo la página cada vez, más de doce
+    except subprocess.TimeoutExpired:
+        img = None
+    if img is None:
+        mal += 1
+        print("MAL: grupos de puntos de muchos colores")
+    # una curva partida en rectas no encoge
+    for radio in (3, 9, 18):
+        c = 0.5522847498 * radio
+        img = parecida(f"0 g 1 0 0 1 20 20 cm {radio} 0 m {radio} {c} {c} {radio} 0 {radio} c {-c} {radio} {-radio} {c} {-radio} 0 c "
+                       f"{-radio} {-c} {-c} {-radio} 0 {-radio} c {c} {-radio} {radio} {-c} {radio} 0 c f")
+        n += 1
+        area = None if img is None else (255 - img[..., 0]).sum() / 255
+        if area is None or abs(area / (np.pi * radio * radio) - 1) > 0.02 / radio:
+            mal += 1
+            print("MAL: el área de un círculo de radio", radio, area)
     # trazos de un tramo, guardados y pintados juntos, contra los mismos partidos en dos, que van por el camino general
     for k in range(12):
         uno, dos = [], []

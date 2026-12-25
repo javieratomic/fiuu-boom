@@ -1303,6 +1303,7 @@ dcl-proc meCurva;
   dcl-s dy float(8);
   dcl-s t  float(8);
   dcl-s s  float(8);
+  dcl-s z  float(8);
   dcl-s n  int(10);
   dcl-s i  int(10);
   if ((x1 = x0 and y1 = y0) or (x1 = x3 and y1 = y3)) and ((x2 = x0 and y2 = y0) or (x2 = x3 and y2 = y3));
@@ -1313,11 +1314,14 @@ dcl-proc meCurva;
   dy = %abs(y0 - 2 * y1 + y2) + %abs(y1 - 2 * y2 + y3);
   dx = dx * (%abs(e(1)) + %abs(e(2))) + dy * (%abs(e(3)) + %abs(e(4)));
   n = %int(entre(%sqrt(entre(dx : 0 : 1e9) * 8) : 0 : 400)) + 1;
+  z = 0.5 / n / n;               // como en curvaPuntos
   for i = 1 to n - 1;
     t = i / n;
     s = 1 - t;
-    if not mePunto(pC : s * s * s * x0 + 3 * s * s * t * x1 + 3 * s * t * t * x2 + t * t * t * x3 :
-                   s * s * s * y0 + 3 * s * s * t * y1 + 3 * s * t * t * y2 + t * t * t * y3 : 2);
+    if not mePunto(pC : s * s * s * x0 + 3 * s * s * t * x1 + 3 * s * t * t * x2 + t * t * t * x3
+                   - z * (s * (x0 - 2 * x1 + x2) + t * (x1 - 2 * x2 + x3)) :
+                   s * s * s * y0 + 3 * s * s * t * y1 + 3 * s * t * t * y2 + t * t * t * y3
+                   - z * (s * (y0 - 2 * y1 + y2) + t * (y1 - 2 * y2 + y3)) : 2);
       return *off;
     endif;
   endfor;
