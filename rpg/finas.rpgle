@@ -902,6 +902,7 @@ dcl-proc raFina;
   dcl-s cs   float(4);
   dcl-s am   float(4);
   dcl-s cre  float(4);
+  dcl-s vf   float(8);
   dcl-s uu   float(4);                      // lo que tapan las tiras
   dcl-s u    float(4);
   dcl-s cob  float(4) dim(1) based(pC);
@@ -1065,12 +1066,12 @@ dcl-proc raFina;
       rm(q) = 0;
       u = n;
       u = u / FI_LLENO;
-      v = r(q) + st * FI_LINPT;
+      vf = r(q) + st * 1.0 * FI_LINPT;     // en un monton de miles de anchas no cabe en un entero
       r(q) = 0;
-      if v <> 0 or ss <> 0;
+      if vf <> 0 or ss <> 0;
         // De lo que falta o sobra de las tiras se ve lo que no tapa nada, o bastante menos si, por lo marcado (am), estan
         // amontonadas (fiCrece; f, lo que deja ver lo suelto); de lo suelto, lo que no tapan las tiras
-        am = (ra(q) * 64.0 + sta * 1.0 * FI_LINPT - v) * 0.000000014901161193847656;
+        am = (ra(q) * 64.0 + sta * 1.0 * FI_LINPT - vf) * 0.000000014901161193847656;
         cre = 1 - u;
         cs = ss * FI_LINPT;
         if sm < FI_LLENO;
@@ -1080,11 +1081,13 @@ dcl-proc raFina;
           uu = 1 - cre / f;
           if uu > 0 and am > 0;
             cre = %min(cre : 2 * f * fiCrece(%si(am <= uu : 257 : %int(uu / am * 256) + 1)));
+          elseif am > 0;         // donde ya esta lo suelto
+            cre = cre * %max(0 : 1 - am);
           endif;
         elseif am > 0;           // lo suelto tapa todo lo marcado, y de las tiras no se sabe mas que el area
           cs = cs * cPotencia(2.718281828459045 : -am);
         endif;
-        u = %max(0 : %min(1 : u + (cre * v + cs) * 0.000000014901161193847656));
+        u = %max(0 : %min(1 : u + (cre * vf + cs) * 0.000000014901161193847656));
       endif;
       ra(q) = 0;
       cob(i) = u;
