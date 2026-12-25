@@ -8,6 +8,7 @@
 // deja la capa y la mascara como si se hubiera hecho paso a paso, y se sigue por el camino general.
 
 dcl-c RE_MIN   8;                // a partir de cuantos recortes seguidos se guardan
+dcl-c RE_VER   16384;            // letras que se miran por delante, como mucho
 dcl-c RE_LOTE  4096;             // recortes por tanda
 dcl-c RE_ARI   400000;           // y aristas
 dcl-c RE_MAX   20000;            // aristas de un recorte: con mas, por el camino general
@@ -20,6 +21,11 @@ dcl-s reEstado int(10);          // 0 nada; 1 contando (se recorta como siempre)
 dcl-s reNivel  int(10);
 dcl-s reVirgen ind;              // antes del primero no se habia pintado nada en la pagina
 dcl-s reTotal  int(20);
+dcl-s reBuf    pointer;          // por donde va el contenido, y hasta donde se puede leer
+dcl-s rePos    int(20);
+dcl-s reTam    int(20);
+dcl-s reAntes  ind;              // se guardan sin haber llegado a RE_MIN (reVienen)
+dcl-s reNoVer  ind;              // en esta pagina ya no ha servido: no se mira mas
 dcl-s reCaja   float(8) dim(4);  // el recorte rectangular antes del primero
 dcl-s reHay    ind;              // hay color pendiente
 dcl-s reR      float(8);
@@ -158,6 +164,53 @@ dcl-proc reRepasa;
   reHay = *off;
 end-proc;
 
+// Vienen detras de este, en el mismo nivel, bastantes recortes como para guardarlos desde el primero? Si no, se pintaria
+// media docena de veces la pagina para nada. Solo se mira por encima, y poco.
+dcl-proc reVienen;
+  dcl-pi *n ind;
+  end-pi;
+  dcl-s b    uns(3) dim(1) based(reBuf);
+  dcl-s i    int(20);
+  dcl-s tope int(20);
+  dcl-s t    int(10);
+  dcl-s cl   int(20);
+  dcl-s j    int(20);
+  dcl-s n    int(10) inz(1);
+  dcl-s niv  int(10) inz(0);
+  if reBuf = *null;
+    return *off;
+  endif;
+  i = rePos;
+  tope = %min(reTam : rePos + RE_VER);
+  dow i < tope and n < RE_MIN;
+    t = pieza(reBuf : tope : i);
+    if t = T_FIN or t = T_NOMBRE and tkFin >= tope;
+      leave;
+    elseif t = T_PALABRA;
+      if tkFin >= tope or tkFin - tkIni > 7;
+        leave;
+      endif;
+      cl = 0;
+      for j = 1 to tkFin - tkIni;
+        cl = cl * 256 + b(tkIni + j);
+      endfor;
+      if cl = c_q;
+        niv += 1;
+      elseif cl = c_Qmay;
+        niv -= 1;
+        if niv < 0;
+          leave;
+        endif;
+      elseif not reNeutro(cl);
+        leave;
+      elseif niv = 0 and (cl = c_Wmay or cl = c_Wmayast);
+        n += 1;
+      endif;
+    endif;
+  enddo;
+  return n >= RE_MIN;
+end-proc;
+
 // Un recorte con las aristas que hay. *on si queda guardado; si no, hay que hacerlo como siempre.
 dcl-proc reRecorta;
   dcl-pi *n ind;
@@ -198,13 +251,24 @@ dcl-proc reRecorta;
     if nReA > RE_ARI;
       reEstado = 0;
     endif;
-    if reTotal < RE_MIN or reEstado = 0;
+    if reEstado = 0;
       return *off;
+    elseif reTotal < RE_MIN;
+      reAntes = reTotal = 1 and not reNoVer and reVienen();
+      if not reAntes;
+        return *off;
+      endif;
     endif;
     if not reEmpieza();
       reEstado = 0;
       return *off;
     endif;
+    if not recorteSuyo();        // reAcaba la llenara
+      reSuelta();
+      reEstado = 0;
+      return *off;
+    endif;
+    czApunta(*off);
     reRepasa();
     reEstado = 2;
   endif;
@@ -1997,6 +2061,7 @@ end-proc;
 // Deja la capa y la mascara al dia. Hay que llamarlo antes de cualquier cosa que las use.
 dcl-proc reCierra;
   if reEstado = 2;
+    reNoVer = reNoVer or (reAntes and reTotal < RE_MIN);
     if pError = *null;
       reAplica();
     endif;

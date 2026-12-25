@@ -1074,8 +1074,6 @@ dcl-proc recorta;
   dcl-pi *n;
     parImpar ind value;
   end-pi;
-  dcl-s p   pointer;
-  dcl-s n   int(20);
   dcl-s x0  float(8);
   dcl-s y0  float(8);
   dcl-s x1  float(8);
@@ -1106,27 +1104,39 @@ dcl-proc recorta;
   if caja and pReDe <> *null;
     caja = czCaja(nivel * 8 - 7) = 1;
   endif;
-  if not esMio(nivel);
-    n = ancho;
-    n = n * alto;
-    if nMias >= MAXMASC;
-      falla('demasiados recortes anidados');
-      return;
-    endif;
-    p = recortePide(n);           // solo se escribe lo que cae en el recorte rectangular
-    if p = *null;
-      falla('no hay memoria para un recorte');
-      return;
-    endif;
-    pRecorte(nivel) = p;
-    esMio(nivel) = *on;
-    tamMio(nivel) = n;
-    nMias += 1;
-    apCuenta(nivel) = 0;
+  if not recorteSuyo();
+    return;
   endif;
   encoge(cSuelo(x0) : cSuelo(y0) : cTecho(x1) : cTecho(y1));
   rasteriza(parImpar : 2);
   czApunta(caja);
+end-proc;
+
+dcl-proc recorteSuyo;        // que el nivel tenga una mascara suya, sin nada aun. *off si no puede ser
+  dcl-pi *n ind;
+  end-pi;
+  dcl-s p   pointer;
+  dcl-s n   int(20);
+  if esMio(nivel);
+    return *on;
+  endif;
+  n = ancho;
+  n = n * alto;
+  if nMias >= MAXMASC;
+    falla('demasiados recortes anidados');
+    return *off;
+  endif;
+  p = recortePide(n);             // solo se escribe lo que cae en el recorte rectangular
+  if p = *null;
+    falla('no hay memoria para un recorte');
+    return *off;
+  endif;
+  pRecorte(nivel) = p;
+  esMio(nivel) = *on;
+  tamMio(nivel) = n;
+  nMias += 1;
+  apCuenta(nivel) = 0;
+  return *on;
 end-proc;
 
 dcl-proc czApunta;           // la mascara del nivel acaba de hacerse
