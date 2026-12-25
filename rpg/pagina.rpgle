@@ -1346,7 +1346,7 @@ dcl-proc tuboEmpieza;
   dcl-s tam int(20);
   dcl-s d   int(20);
   ini = sitioStream(dic : tam);
-  if ini < 0 or not mapeado or n > tam;
+  if ini < 0 or not mapeado or n > tam * 3;      // copiar lo de delante cuesta menos que copiar luego lo que salga
     return *off;
   endif;
   if not soloFlate(dic : tam : d);
