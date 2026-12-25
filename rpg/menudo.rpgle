@@ -379,7 +379,79 @@ dcl-proc meConLista;         // hay numeros entre corchetes en [i, z)?
   return *off;
 end-proc;
 
-// Los numeros no se miran: se salta de operador en operador (o nombre, cadena...), de ocho en ocho letras
+// Lo mismo, si lo normal: una cadena corta sin parentesis ni barras dentro. Se buscan de ocho en ocho letras
+dcl-proc meCadenaCorta inline;
+  dcl-pi *n int(20);
+    i int(20) value;
+  end-pi;
+  dcl-s u uns(20) inz(ME_UNOS);
+  dcl-s h uns(20) inz(ME_ALTOS);
+  dcl-s b uns(3) dim(1) based(meBuf);
+  dcl-s w uns(20);
+  dcl-s m uns(20);
+  dcl-s q int(20);
+  q = i + 1;
+  if b(i + 1) = 40 and i + 40 < meTam;
+    dow q < i + 32;
+      w = fzLee8(meBuf + q);
+      m = %bitand(w : %bitnot(h));         // un 128 donde no hay ni 40, 41 ni 92
+      m = %bitand(%bitand(%bitxor(m : u * 40) + u * 126 : %bitxor(m : u * 92) + u * 127) : h);
+      if m <> h;
+        q += %shr(%ceros(%bitxor(m : h)) : 3);
+        if b(q + 1) = 41;
+          return q + 1;
+        endif;
+        leave;
+      endif;
+      q += 8;
+    enddo;
+  endif;
+  return meCadena(i);
+end-proc;
+
+// De 64 letras, un bit en las raras (como meRaras) y otro en las que son un lado de un camino: l, c, v, y o h, sola entre
+// blancos corrientes. Mira tambien la letra de antes y la de despues
+dcl-proc meMapa inline;
+  dcl-pi *n;
+    pB pointer value;
+    r  uns(20);
+    l  uns(20);
+  end-pi;
+  dcl-s b  uns(3) dim(66) based(pB);
+  dcl-s x  uns(3) dim(64);
+  dcl-s y  uns(3) dim(64);
+  dcl-s pW pointer;
+  dcl-s w  uns(20) dim(8) based(pW);
+  dcl-s i  int(20);
+  dcl-s u  uns(20);
+  dcl-s c  uns(3);
+  dcl-s d  uns(3);
+  for i = 1 to 64 junto;
+    c = b(i + 1);
+    d = c - 43;
+    x(i) = %bitand(%bitand(%si(c > 32 : 1 : 0) : %si(d > 14 : 1 : 0) + %si(c = 44 : 1 : 0) + %si(c = 47 : 1 : 0)) : 1);
+    d = %bitor(%si(c = 108 : 1 : 0) : %bitor(%si(c = 99 : 1 : 0) : %bitor(%si(c = 104 : 1 : 0)
+        : %bitor(%si(c = 118 : 1 : 0) : %si(c = 121 : 1 : 0)))));
+    d = %bitand(d : %bitor(%si(b(i) = 32 : 1 : 0) : %si(b(i) = 10 : 1 : 0)));
+    y(i) = %bitand(d : %bitor(%si(b(i + 2) = 32 : 1 : 0) : %si(b(i + 2) = 10 : 1 : 0)));
+  endfor;
+  pW = %addr(x);
+  u = 0;
+  for i = 0 to 7;
+    u = %bitor(u : %shl(%shr(w(i + 1) * ME_JUNTA : 56) : 8 * i));
+  endfor;
+  r = u;
+  pW = %addr(y);
+  u = 0;
+  for i = 0 to 7;
+    u = %bitor(u : %shl(%shr(w(i + 1) * ME_JUNTA : 56) : 8 * i));
+  endfor;
+  l = u;
+end-proc;
+dcl-c ME_JUNTA 72624976668147840;        // ocho bytes de 0 o 1 por esto: sus bits, juntos en el byte de arriba
+
+// Los numeros no se miran: se salta de operador en operador (o nombre, cadena...), de 64 en 64 letras. Los lados de un
+// camino, todos los seguidos de una vez
 dcl-proc meMiraUna;          // *off si se para a medias de algo
   dcl-pi *n ind;
     k int(10) value;
@@ -408,6 +480,10 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
   dcl-s sucio  ind inz(*off);        // cambios de estado despues de «seguro»
   dcl-s para   ind inz(*off);
   dcl-s w      uns(20);
+  dcl-s q      uns(20);
+  dcl-s mapa   int(20) inz(-64);     // donde empiezan las 64 letras de raras y lados
+  dcl-s raras  uns(20) inz(0);
+  dcl-s lados  uns(20) inz(0);
   i = meIni(k);
   fin = meFin(k);
   seguro = i;
@@ -417,7 +493,29 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
   meNLis(k) = 0;
   meNLar(k) = 0;
   dow *on;
-    if i + 8 <= meTam;
+    if i >= mapa + 64 and i > 0 and i + 65 <= meTam;
+      mapa = i;
+      meMapa(meBuf + i - 1 : raras : lados);
+    endif;
+    if i < mapa + 64;
+      w = %shl(%shr(raras : i - mapa) : i - mapa);
+      if cam >= 0 and nomFin = 0 and mapa + 64 <= fin;
+        q = %bitand(w : %bitnot(lados));
+        w = %bitand(w : lados);
+        if q <> 0;
+          w = %bitand(w : %bitand(q : -q) - 1);
+        endif;
+        if w <> 0;
+          antes = mapa + 64 - %delante(w);
+        endif;
+        w = q;
+      endif;
+      if w = 0;
+        i = mapa + 64;
+        iter;
+      endif;
+      i = mapa + %ceros(w);
+    elseif i + 8 <= meTam;
       copia(%addr(w) : meBuf + i : 8);
       w = meRaras(w);
       if w = 0;
@@ -466,7 +564,7 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
         enddo;
         nomFin = i;
       elseif c = 40 or (c = 60 and i + 1 < meTam and b(i + 2) <> 60);
-        i = meCadena(i);
+        i = meCadenaCorta(i);
         if i < 0;
           para = *on;
           leave;
@@ -501,9 +599,23 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
       cl = b(i + 1);                     // lo normal: una letra
       i += 1;
     else;
-      cl = mePalabra(i);
+      if i + 2 < meTam;
+        j = %bitand(meCl(b(i + 3) + 1) : 5);
+      endif;
+      if j <> 0;                         // o dos
+        cl = b(i + 1) * 256 + b(i + 2);
+        i += 2;
+      else;
+        cl = mePalabra(i);
+      endif;
     endif;
     h = 0;
+    if texto1 and (cl = c_Tmayj or cl = c_TmayJmay or cl = c_Tmayd or cl = c_Tmaym);
+      antes = i;
+      nomIni = 0;
+      nomFin = 0;
+      iter;
+    endif;
     if cl = c_l or cl = c_c or cl = c_v or cl = c_y or cl = c_h;
       para = cam < 0;
     elseif cl = c_m or cl = c_re;
@@ -593,7 +705,7 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
       if not para;
         for j = 1 to ME_HUECOS;
           if hZ(j) > 0;
-            para = para or not meApunta(k : hA(j) : hZ(j));
+            para = para or not meApunta(k : meSaltaBlancos(hA(j)) : hZ(j));
             hZ(j) = 0;
           endif;
         endfor;
@@ -606,8 +718,7 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
       leave;
     endif;
     if h > 0;
-      op = meSaltaBlancos(antes);
-      hA(h) = op;
+      hA(h) = antes;
       hZ(h) = i;
       sucio = *on;
       if h = 1 or h = 3;                 // un espacio nuevo borra el color de antes
@@ -624,7 +735,7 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
     endif;
   enddo;
   for j = 1 to ME_HUECOS;
-    if hZ(j) > 0 and not meApunta(k : hA(j) : %max(hZ(j) : 1));
+    if hZ(j) > 0 and not meApunta(k : meSaltaBlancos(hA(j)) : %max(hZ(j) : 1));
       meQue(k) = 3;
       return *on;
     endif;
