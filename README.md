@@ -53,7 +53,7 @@ el RPG de IBM i:
 | `rpg/pinta.rpgle` | Composición rápida de una fila en los casos corrientes |
 | `rpg/raster.rpgle`, `rpg/finas.rpgle` | Rasterizador por líneas de muestreo y por bandas entre hilos; las agujas más finas que un píxel, por parejas de lados y en bits |
 | `rpg/recortes.rpgle`, `rpg/tandas.rpgle` | Recortes encadenados, sin repintar, y su lectura entre todos los hilos |
-| `rpg/aplaza.rpgle` | Recortes de forma libre aplazados: lo de dentro se pinta sin máscara, por las vías rápidas, y se mezcla una vez al quitarlos |
+| `rpg/aplaza.rpgle` | Recortes de forma libre aplazados: si dentro se pinta más de una cosa, se hace sin máscara, por las vías rápidas, y se mezcla una vez al quitarlos |
 | `rpg/camino.rpgle` | Caminos de muchísimos puntos: lectura y aristas entre todos los hilos |
 | `rpg/color.rpgle` | Funciones de tipo 0, 2 y 3, y espacios de color |
 | `rpg/icc.rpgle` | Perfiles ICC: grises, matriz con curvas y tablas de 3 o 4 componentes; los que son como sRGB no cuestan nada |
