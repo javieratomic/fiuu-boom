@@ -420,10 +420,7 @@ dcl-proc meMapa inline;
   dcl-s b  uns(3) dim(66) based(pB);
   dcl-s x  uns(3) dim(64);
   dcl-s y  uns(3) dim(64);
-  dcl-s pW pointer;
-  dcl-s w  uns(20) dim(8) based(pW);
   dcl-s i  int(20);
-  dcl-s u  uns(20);
   dcl-s c  uns(3);
   dcl-s d  uns(3);
   for i = 1 to 64 junto;
@@ -435,20 +432,23 @@ dcl-proc meMapa inline;
     d = %bitand(d : %bitor(%si(b(i) = 32 : 1 : 0) : %si(b(i) = 10 : 1 : 0)));
     y(i) = %bitand(d : %bitor(%si(b(i + 2) = 32 : 1 : 0) : %si(b(i + 2) = 10 : 1 : 0)));
   endfor;
-  pW = %addr(x);
-  u = 0;
-  for i = 0 to 7;
-    u = %bitor(u : %shl(%shr(w(i + 1) * ME_JUNTA : 56) : 8 * i));
-  endfor;
-  r = u;
-  pW = %addr(y);
-  u = 0;
-  for i = 0 to 7;
-    u = %bitor(u : %shl(%shr(w(i + 1) * ME_JUNTA : 56) : 8 * i));
-  endfor;
-  l = u;
+  r = meBits(%addr(x));
+  l = meBits(%addr(y));
 end-proc;
+
 dcl-c ME_JUNTA 72624976668147840;        // ocho bytes de 0 o 1 por esto: sus bits, juntos en el byte de arriba
+dcl-proc meBits inline;                  // los bits de 64 bytes de 0 o 1
+  dcl-pi *n uns(20);
+    pW pointer value;
+  end-pi;
+  dcl-s w uns(20) dim(8) based(pW);
+  dcl-s u uns(20) inz(0);
+  dcl-s i int(20);
+  for i = 0 to 7;
+    u = %bitor(u : %shl(%shr(w(i + 1) * ME_JUNTA : 56) : 8 * i));
+  endfor;
+  return u;
+end-proc;
 
 // Los numeros no se miran: se salta de operador en operador (o nombre, cadena...), de 64 en 64 letras. Los lados de un
 // camino, todos los seguidos de una vez
@@ -2664,6 +2664,31 @@ dcl-proc meNumero;
   return q;
 end-proc;
 
+// De 64 letras, un bit en cada blanco y otro en lo que no es una cifra
+dcl-proc meMapaNum inline;
+  dcl-pi *n;
+    pB pointer value;
+    r  uns(20);
+    l  uns(20);
+  end-pi;
+  dcl-s b  uns(3) dim(64) based(pB);
+  dcl-s x  uns(3) dim(64);
+  dcl-s y  uns(3) dim(64);
+  dcl-s i  int(20);
+  dcl-s c  uns(3);
+  dcl-s d  uns(3);
+  for i = 1 to 64 junto;
+    c = b(i);
+    d = c - 48;
+    y(i) = %si(d > 9 : 1 : 0);
+    d = c - 9;
+    d = %bitand(%si(d < 5 : 1 : 0) : %si(d <> 2 : 1 : 0));
+    x(i) = %bitor(d : %bitor(%si(c = 32 : 1 : 0) : %si(c = 0 : 1 : 0)));
+  endfor;
+  r = meBits(%addr(x));
+  l = meBits(%addr(y));
+end-proc;
+
 // ------------------------------------------------------------------ segunda vuelta
 
 dcl-proc meMueve;            // Td
@@ -2782,6 +2807,14 @@ dcl-proc meTramo;
   dcl-s j    int(10);
   dcl-s q    int(20);
   dcl-s bien ind inz(*on);
+  dcl-s mapa int(20) inz(-64);           // de donde son los mapas
+  dcl-s blancos uns(20) inz(0);
+  dcl-s nocif uns(20) inz(0);
+  dcl-s w    uns(20);
+  dcl-s v    float(8);
+  dcl-s signo int(20);
+  dcl-s punto int(20);
+  dcl-s ceros8 uns(20) inz(3472328296227680304);     // ocho veces 48
   pI = pC + 128;
   pF = pC + 384;
   pri = meOtroTrozo(t);
@@ -2823,6 +2856,59 @@ dcl-proc meTramo;
       fin = meFin(k);
       lar = 0;
       iter;
+    endif;
+    // Lo corriente, numeros entre blancos: donde empieza y acaba cada uno se sabe por los mapas, sin esperar a haber leido
+    // el de antes
+    if i >= mapa + 64 and i + 80 <= meTam;
+      mapa = i;
+      meMapaNum(meBuf + i : blancos : nocif);
+    endif;
+    if i < mapa + 64;
+      w = %shr(%bitnot(blancos) : i - mapa);
+      if w = 0;
+        i = mapa + 64;
+        iter;
+      endif;
+      i += %ceros(w);
+      if i >= fin;
+        iter;
+      endif;
+      c = b(i + 1);
+      if meCl(c + 1) = 2 and not dentro and n < 64;
+        w = %shr(blancos : i - mapa);
+        if w = 0 and mapa < i and i + 80 <= meTam;
+          mapa = i;
+          meMapaNum(meBuf + i : blancos : nocif);
+          w = blancos;
+        endif;
+        if w <> 0;
+          q = %ceros(w);                 // letras del numero
+          w = %bitand(%shr(nocif : i - mapa) : %shl(fzUno : q) - 1);
+          signo = %si(c = 45 or c = 43 : 1 : 0);
+          w = %bitand(w : %bitnot(signo));
+          punto = q;
+          if w <> 0;
+            punto = %ceros(w);
+          endif;
+          if punto - signo >= 1 and punto - signo <= 7 and q - punto <> 1 and q - punto <= 8 and %bitand(w : w - 1) = 0;
+            if w = 0 or b(i + punto + 1) = 46;
+              v = meValor8(%bitxor(fzLee8(meBuf + i + signo) : ceros8) : punto - signo);
+              if w <> 0;
+                j = q - punto;
+                v = v * mePot(j) + meValor8(%bitxor(fzLee8(meBuf + i + punto + 1) : ceros8) : j - 1);
+                v = v / mePot(j);
+              endif;
+              n += 1;
+              num(n) = %si(c = 45 : -v : v);
+              if op < 0;
+                op = i;
+              endif;
+              i += q;
+              iter;
+            endif;
+          endif;
+        endif;
+      endif;
     endif;
     c = b(i + 1);
     cl = meCl(c + 1);
