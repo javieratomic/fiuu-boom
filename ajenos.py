@@ -404,6 +404,9 @@ def nuestro(d, f):
         q = subprocess.run([os.environ.get("EXE", p.EXE), ruta + ".pdf", str(LADO), ruta, "1"], capture_output=True, timeout=60)
     except subprocess.TimeoutExpired:
         return None, "cuelgue"
+    for x in (q.stdout + q.stderr).decode("latin1").split("\n"):
+        if "runtime error" in x or "Sanitizer" in x:
+            return None, x[-120:]
     if not os.path.exists(ruta + "_p1.ppm"):
         return None, q.stdout.decode("latin1").strip().split("\n")[-1][-90:]
     a = p.ppm(ruta + "_p1.ppm")
