@@ -1795,6 +1795,8 @@ dcl-c JX_ANCHO   2;
 dcl-c JX_ALTO    3;
 dcl-c JX_COLOR   4;
 dcl-c JX_MUESTRA 5;
+dcl-c JX_JUNTA   6;
+dcl-s jxJuntos    pointer dim(3);            // los planos de los tres canales de color
 dcl-s jxQue     int(10);
 
 dcl-proc jxTrabaja;                        // lo llama cada hilo de fiReparte
@@ -1820,6 +1822,10 @@ dcl-proc jxTrabaja;                        // lo llama cada hilo de fiReparte
     jxAlto(a : b);
   elseif jxQue = JX_COLOR;
     jxColorFilas(a : b);
+  elseif jxQue = JX_JUNTA;
+    for i = a to b - 1;
+      jxJunta(fSal + i * jW * 3 : jxJuntos(1) + i * jW : jxJuntos(2) + i * jW : jxJuntos(3) + i * jW : jW);
+    endfor;
   else;
     jxMuestras(a : b);
   endif;
@@ -2310,6 +2316,27 @@ dcl-proc jxLimpia;
   jxCapTro = 0;
 end-proc;
 
+// Tres planos de n bytes, seguidos de tres en tres
+dcl-proc jxJunta;
+  dcl-pi *n;
+    pO pointer value;
+    pA pointer value;
+    pB pointer value;
+    pC pointer value;
+    n  int(20) value;
+  end-pi;
+  dcl-s o uns(3) dim(1) based(pO);
+  dcl-s a uns(3) dim(1) based(pA);
+  dcl-s b uns(3) dim(1) based(pB);
+  dcl-s c uns(3) dim(1) based(pC);
+  dcl-s x int(20);
+  for x = 0 to n - 1;
+    o(3 * x + 1) = a(x + 1);
+    o(3 * x + 2) = b(x + 1);
+    o(3 * x + 3) = c(x + 1);
+  endfor;
+end-proc;
+
 // Filtro JPXDecode: deja en fSal los componentes de color, de 8 bits y seguidos, y sus medidas en jW, jH y jNc
 dcl-proc fJpx;
   dcl-pi *n;
@@ -2347,6 +2374,7 @@ dcl-proc fJpx;
   dcl-s s     uns(3) dim(1) based(pI);
   dcl-s paso  int(10);
   dcl-s k     int(20);
+  dcl-s junta ind;
   dcl-s v1    float(8);
   dcl-s v2    float(8);
   dcl-s v3    float(8);
@@ -2472,7 +2500,19 @@ dcl-proc fJpx;
           jxAlfa = reserva(w * h + 1);
         endif;
       endif;
-      for i = 1 to nSal + 1;
+      junta = nSal = 3 and fSal <> *null;  // lo corriente: tres canales de las mismas medidas y sin paleta
+      for i = 1 to 3;
+        if junta;
+          c = can(sale(i));
+          junta = col(sale(i)) < 0 and jxPW(c) = w and jxPH(c) = h;
+          jxJuntos(i) = jxPlano(c);
+        endif;
+      endfor;
+      if junta;
+        jW = w;
+        jxHaz(JX_JUNTA : h : 16 : w * h * 3);
+      endif;
+      for i = %si(junta : 4 : 1) to nSal + 1;
         pO = fSal + i - 1;
         paso = nSal;
         c = 0;
