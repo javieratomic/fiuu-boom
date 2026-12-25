@@ -559,6 +559,7 @@ def prueba_bucles(sem):
 
 
 def prueba_semillas(_):
+    import figuras
     import generar as g
     import referencia as ref
     mal = n = 0
@@ -573,7 +574,15 @@ def prueba_semillas(_):
         esp = np.concatenate([ref.enigma_filas((0, 40, rr, s, 1008)), ref.enigma_filas((968, 1008, rr, s, 1008))])
         rc, sal, img = dibuja(ruta, 1008, nombre="s")
         n += 1
-        if img is None or np.abs(np.concatenate([img[:40], img[968:]]) - esp * 255).max() > 0.51:
+        if img is not None:                      # sin las figuras sueltas, que esta respuesta no lleva
+            dif = np.abs(np.concatenate([img[:40], img[968:]]) - esp * 255)
+            for fig in figuras.todas(s, "enigma", 1, None, 1008) if figuras.con_figuras(s) else ():
+                x, y, q = (max(0, int(v)) for v in (fig.caja()[0], fig.caja()[1], fig.caja()[2]))
+                for f0, f1, de in ((0, 40, 0), (968, 1008, 40)):
+                    a, b = max(f0, y), min(f1, y + q)
+                    if a < b:
+                        dif[a - f0 + de:b - f0 + de, x:x + q] = 0
+        if img is None or dif.max() > 0.51:
             mal += 1
             print("MAL semilla", s, rr, sal[-150:])
     print("orientaciones vistas:", len(vistos), "de 8")
