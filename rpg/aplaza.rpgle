@@ -50,7 +50,7 @@ dcl-proc apDueno;
   dcl-pi *n int(10);
   end-pi;
   dcl-s k int(10);
-  if pRecorte(nivel) = *null or capaKo or enTextura or apuntando or oculto > 0 or reEstado > 0 or apN >= AP_MAX
+  if pRecorte(nivel) = *null or capaKo or enTextura or apuntando or oculto > 0 or reEstado > 1 or apN >= AP_MAX
      or g(G_REC + 3) <= g(G_REC + 1) or g(G_REC + 4) <= g(G_REC + 2);
     return 0;
   endif;
@@ -168,6 +168,7 @@ dcl-proc apAplaza;
     libera(pF);
     return *off;
   endif;
+  reEstado = 0;                                    // si se estaban contando recortes, estos ya se quedan aqui
   apN += 1;
   apNivel(apN) = k;
   apCapa(apN) = pCapa;

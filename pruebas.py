@@ -2026,6 +2026,19 @@ def prueba_envueltos(sem):
         pone = ("/S gs ", "/M gs ", "/P gs ")[i % 3]
         objs = {**suave, 21: ("/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Resources << >> /Group << /S /Transparency /I true >>", t)}
         mira(f"trazos {i} {pone}", objs, gs + " /XObject << /G 21 0 R >>", f"{tinte} q {pone} {t} Q", f"{tinte} q {pone} /G Do Q", 8, 3)
+
+    for i in range(4):                                  # una imagen enorme que no va derecha, y la misma ya reducida
+        r = random.Random(f"envueltos:imagen:{sem}:{i}")
+        x = np.linspace(0, r.uniform(9, 30), 4200)
+        a = (127 + 80 * np.sin(x)[None] * np.cos(x * r.uniform(0.3, 1))[:, None]
+             + 40 * ((np.arange(4200) // 350) % 2)[None] * ((np.arange(4200) // 420) % 2)[:, None]).astype(np.uint8)
+        im = lambda t: ("/Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode"
+                        % t.shape[::-1], zlib.compress(t.tobytes(), 1))
+        g = math.radians(r.choice((90, 180, r.uniform(1, 89), r.uniform(100, 350))))
+        c, z = 130 * math.cos(g), 130 * math.sin(g)
+        pone = f"{tinte} q {num(c, z, -z, c, 100 - c / 2 + z / 2, 100 - z / 2 - c / 2)} cm "
+        objs = {**suave, 21: im(a), 22: im(a.reshape(700, 6, 700, 6).mean((1, 3)).round().astype(np.uint8))}
+        mira(f"imagen {i}", objs, gs + " /XObject << /G 21 0 R /P 22 0 R >>", pone + "/G Do Q", pone + "/P Do Q", 5, 1)
     return n, mal, 0
 
 
