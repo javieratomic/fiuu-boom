@@ -356,9 +356,7 @@ dcl-proc apAplaza;
   mascara();
   gcVuelca();                                      // lo que espera, con su mascara, va debajo
   franjasVuelca();
-  if pCapa = liCapa;
-    colaVuelca();
-  endif;
+  colaVuelca();
   apN += 1;                                        // de momento, para los hilos
   apX0(apN) = %int(gd(G_REC + 1));
   apY0(apN) = %int(gd(G_REC + 2));
@@ -424,9 +422,7 @@ dcl-proc apCierra;
   endif;
   franjasVuelca();
   gcVuelca();
-  if apCapa(apN) = liCapa;
-    colaVuelca();
-  endif;
+  colaVuelca();
   if pError = *null;
     apReparte(AP_MEZCLA : apN1(apN));
   endif;

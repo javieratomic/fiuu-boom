@@ -397,6 +397,7 @@ dcl-proc texturaDe;
   libera(pFila);
   ancho = wAn;
   alto = hAn;
+  colaDeja();
   pCapa = antes;
   pCob = cobAn;
   pFila = filAn;

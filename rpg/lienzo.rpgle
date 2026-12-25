@@ -10,6 +10,8 @@ dcl-c LIGUARDA 67108864;     // la capa se guarda para la pagina siguiente si no
 
 dcl-s liCapa pointer;        // la capa de la pagina, en float(4) como todas
 dcl-s liCabe int(20);        // bytes que tiene
+dcl-s liAncho int(10);       // y lo que mide
+dcl-s liAlto int(10);
 dcl-s liPA   pointer;
 dcl-s liPB   pointer;
 dcl-s liA    int(10) dim(1) based(liPA);
@@ -35,6 +37,8 @@ dcl-proc liNueva;
   dcl-s n int(20);
   n = ancho;
   n = n * alto * 16;
+  liAncho = ancho;
+  liAlto = alto;
   if liCapa <> *null and liCabe < n;
     libera(liCapa);
     liCapa = *null;
@@ -285,10 +289,12 @@ dcl-proc liPrepara;
     a int(10);
     z int(10);
   end-pi;
+  if quN > 0 and quLona = pCapa;
+    colaVuelca();
+  endif;
   if pCapa <> liCapa;
     return *on;
   endif;
-  colaVuelca();
   if fuente = F_LISO and fuR = 1 and fuG = 1 and fuB = 1 and g(G_FUSION) = 0 and not capaKo;
     a = %max(a : liA(y + 1));
     z = %min(z : liB(y + 1));
@@ -311,6 +317,8 @@ dcl-proc liVale;
   if p = liCapa;
     colaVuelca();            // en un hilo no hay nada: lo pinto quien lo lanza
     liFila(y : a : z);
+  elseif quN > 0;
+    colaDeja();
   endif;
 end-proc;
 
@@ -319,10 +327,12 @@ dcl-proc liCaja;             // que valga todo lo que deja el recorte rectangula
   dcl-s z int(10);
   dcl-s a int(10);
   dcl-s b int(10);
+  if quLona = pCapa;
+    colaVuelca();
+  endif;
   if pCapa <> liCapa;
     return;
   endif;
-  colaVuelca();
   y = %int(g(G_REC + 2));
   z = %int(g(G_REC + 4));
   a = %int(g(G_REC + 1));
@@ -349,10 +359,12 @@ dcl-proc liCubre;
   dcl-s y int(10);
   dcl-s a int(10);
   dcl-s z int(10);
+  if quLona = pCapa;
+    colaVuelca();
+  endif;
   if pCapa <> liCapa;
     return;
   endif;
-  colaVuelca();
   a = %int(g(G_REC + 1));
   z = %int(g(G_REC + 3));
   for y = %int(g(G_REC + 2)) to %int(g(G_REC + 4)) - 1;

@@ -8,12 +8,16 @@
 //
 // Quien pinte en la capa de la pagina por su cuenta llama antes a colaVuelca(). Ya lo hacen por el pintaFila,
 // liVale, liCaja y lanzaObreros.
+//
+// La capa de un grupo o de una mascara suave, si mide lo que la pagina, va igual. Quien cambia de capa llama a colaDeja():
+// en ella no se queda nada a medias.
 
 dcl-c CO_MAX  4096;          // rellenos apuntados
 dcl-c CO_ARI  262144;        // aristas entre todos
 dcl-c CO_UNO  16384;         // y en uno solo
 
 dcl-s quN     int(10);
+dcl-s quLona  pointer;       // donde van
 dcl-s quNAri  int(20);
 dcl-s pQuAri  pointer;       // como en pAri: 40 bytes por arista
 dcl-s quCapA  int(20);
@@ -54,12 +58,21 @@ dcl-proc colaPon;
   dcl-s p pointer;
   dcl-s n int(20);
   dcl-s caja ind;
-  if pCapa <> liCapa or fuente <> F_LISO or g(G_FUSION) <> 0 or capaKo or oculto > 0 or reEstado > 1 or (reEstado = 1 and reVirgen)
+  if fuente <> F_LISO or g(G_FUSION) <> 0 or capaKo or oculto > 0 or reEstado > 1 or (reEstado = 1 and reVirgen)
      or pSuave(nivel) <> *null or nAri > CO_UNO;
     return *off;
   endif;
+  if pCapa <> liCapa and (enTextura or moHay > 0 or ancho <> liAncho or alto <> liAlto);
+    return *off;
+  endif;
+  if quN > 0 and quLona <> pCapa;
+    colaVuelca();
+  endif;
   caja = pRecorte(nivel) <> *null and czCaja(nivel * 8 - 7) = 1;
   if pRecorte(nivel) <> *null and not caja;
+    if pCapa <> liCapa;
+      return *off;
+    endif;
     if not apPide(AP_VECES);
       return *off;
     endif;
@@ -80,6 +93,7 @@ dcl-proc colaPon;
     return *on;
   endif;
   copia(pQuAri + quNAri * 40 : pAri : nAri * 40);
+  quLona = pCapa;
   quN += 1;
   quIni(quN) = quNAri;
   quCua(quN) = %int(nAri);
@@ -101,6 +115,13 @@ dcl-proc colaPon;
   return *on;
 end-proc;
 
+// Se cambia de capa
+dcl-proc colaDeja;
+  if quN > 0 and quLona <> liCapa;
+    colaVuelca();
+  endif;
+end-proc;
+
 // Pinta en la capa lo apuntado
 dcl-proc colaVuelca;
   if quN = 0;
@@ -115,7 +136,7 @@ dcl-proc colaAcaba;
   dcl-pi *n ind;
   end-pi;
   dcl-s y int(10);
-  if quN = 0;
+  if quN = 0 or quLona <> liCapa;
     return *off;
   endif;
   for y = 1 to alto;
@@ -438,6 +459,12 @@ dcl-proc quCompon;
   s(2) = quG(i);
   s(3) = quB(i);
   s(4) = 1;
+  if pO = *null and quLona <> liCapa;
+    if z <= a;
+      return;
+    endif;
+    pO = quLona + aEnt64(y) * ancho * 16;
+  endif;
   if pO = *null;
     if s(1) = 1 and s(2) = 1 and s(3) = 1;       // blanco sobre blanco, como en liPrepara
       a = %max(a : liA(y + 1));
