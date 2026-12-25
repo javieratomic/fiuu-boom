@@ -243,7 +243,7 @@ dcl-proc mReticula;          // tipo 5
   dcl-s hay ind inz(*off);
   dcl-s i   int(20);
   if col < 2 or col > 10000000;
-    falla('malla con /VerticesPerRow no valido');
+    omite('malla con /VerticesPerRow no valido');
     return;
   endif;
   p1 = reservaCeros(col : 40);
@@ -507,7 +507,7 @@ dcl-proc mallaCapa;
   n = numeros(dato(sh : '/Decode') : %addr(mDec) : 72);
   if mBc < 1 or mBk < 1 or (mBf < 1 and tipo <> 5) or mComp < 1 or n < 6;
     if mComp < 1;
-      falla('malla mal escrita');
+      omite('malla mal escrita');
     endif;                       // si no dice cuantos bits lleva cada cosa, no tiene ningun vertice
     return *null;
   endif;
@@ -543,7 +543,7 @@ dcl-proc mallaCapa;
     endfor;
     n = fnColor(dato(sh : '/Function') : pLote : pLote + BYTESV);
     if n < mComp or not aRgb(mEsp : pLote + BYTESV : pTabla : 0);
-      falla('funcion de malla no soportada');
+      omite('funcion de malla no soportada');
       libera(mCapa);
       return *null;
     endif;

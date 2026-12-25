@@ -32,7 +32,7 @@ dcl-proc jbRoto;
     motivo pointer value options(*string);
   end-pi;
   jbMal = *on;
-  falla(motivo);
+  omite(motivo);
 end-proc;
 
 // Memoria a cero que se suelta con jbSuelta()
@@ -2941,7 +2941,7 @@ dcl-proc fJbig2;
   glob = dato(parms : '/JBIG2Globals');
   if glob >= 0;
     if jbDentro;                        // unos globales que son a su vez JBIG2
-      falla('JBIG2: globales no validos');
+      omite('JBIG2: globales no validos');
       return;
     endif;
     jbDentro = *on;
@@ -2986,7 +2986,7 @@ dcl-proc fJbig2;
   jbSuelta();
   libera(pGl);
   if jbMal;
-    falla('JBIG2 roto');
+    omite('JBIG2 roto');
     fSal = *null;
   endif;
 end-proc;

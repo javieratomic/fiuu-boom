@@ -56,6 +56,7 @@ ctl-opt main(main);
 /copy gigante.rpgle
 /copy nombres.rpgle
 /copy fuentes.rpgle
+/copy pistas.rpgle
 /copy letras.rpgle
 /copy texto.rpgle
 /copy cmaps.rpgle

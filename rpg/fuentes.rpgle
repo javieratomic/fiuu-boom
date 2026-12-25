@@ -247,6 +247,7 @@ dcl-c X_T1N  11;                        // Type 1: cuantos glifos y subrutinas
 dcl-c X_T1S  12;
 dcl-c X_DEFW 13;                        // CFF: /defaultWidthX y /nominalWidthX
 dcl-c X_NOMW 14;
+dcl-c X_PIS  15;                        // TrueType: puede que haga falta ejecutar sus instrucciones (pistas.rpgle)
 
 dcl-s fA      int(10);                  // fuente activa
 dcl-s pFt     pointer;
@@ -460,6 +461,8 @@ dcl-proc ttAbre;
   endif;
   ponFt(X_HMTX : ttTabla(dir : clave('hmtx') : l));
   ponFt(X_POST : ttTabla(dir : clave('post') : l));
+  ttTabla(dir : clave('fpgm') : l);
+  ponFt(X_PIS : %si(l >= TI_MINPROG : 1 : 0));
   t = ttTabla(dir : clave('cmap') : l);
   if t > 0 and fw(t + 2) * 8 + 4 <= l;
     lc = l;
@@ -1994,6 +1997,11 @@ dcl-proc contorno;
   if foTipo(fA) = FU_TT;
     m(1) = 1;
     m(4) = 1;
+    if ft(X_PIS) > 0;
+      if tiGlifo(gid);
+        return;
+      endif;
+    endif;
     ttGlifo(gid : %addr(m) : 0);
   elseif foTipo(fA) = FU_CFF;
     cffGlifo(gid : 0 : 0 : 0);

@@ -668,7 +668,7 @@ dcl-proc abreCifrado;        // *off si pide contrasena o no se entiende
       b(i) = hexa(pad(2 * i - 1)) * 16 + hexa(pad(2 * i));
     endfor;
     copia(%addr(b) + 32 : pO : 32);
-    per = aInt(numero(dato(enc : '/P') : 0));
+    per = numero(dato(enc : '/P') : 0);          // hay quien lo escribe sin signo
     for i = 0 to 3;
       b(65 + i) = %bitand(%shr(per : 8 * i) : 255);
     endfor;

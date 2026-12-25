@@ -408,7 +408,7 @@ dcl-proc losas;
     endif;
     cual = patronLosa(pat : recursos : pM : %addr(uno));
   elseif (aEnt64(i1 - i0) + 1) * (j1 - j0 + 1) > MAXTESELAS;
-    falla('patron con demasiadas teselas: todavia no soportado');
+    omite('patron con demasiadas teselas: todavia no soportado');
     return;
   endif;
   for j = j0 to j1;

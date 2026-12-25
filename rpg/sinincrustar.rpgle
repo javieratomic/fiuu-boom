@@ -570,7 +570,7 @@ dcl-proc cidSistema;
       return foUni(fA) <> *null;
     endif;
   endfor;
-  falla('fuente china, japonesa o coreana sin incrustar, y no encuentro una del sistema');
+  omite('fuente china, japonesa o coreana sin incrustar, y no encuentro una del sistema');
   return *off;
 end-proc;
 
@@ -648,7 +648,7 @@ dcl-proc simbolos;
     endif;
   endfor;
   if i > 4;
-    falla('fuente de simbolos sin incrustar, y no encuentro una del sistema');
+    omite('fuente de simbolos sin incrustar, y no encuentro una del sistema');
     return *off;
   endif;
   siListos();

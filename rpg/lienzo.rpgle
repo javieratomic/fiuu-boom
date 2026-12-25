@@ -127,7 +127,7 @@ dcl-proc liConSumas;         // se van a poner filas con sumas
     n = ancho;
     liSumas = reserva(n * alto * 6);
     if liSumas = *null;
-      falla('no hay memoria para una imagen');
+      omite('no hay memoria para una imagen');
     endif;
   endif;
 end-proc;

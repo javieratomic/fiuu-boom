@@ -205,7 +205,7 @@ dcl-proc trozoSuma;
   v0 = cTecho((-mt(6) / mt(4) - %max(caja(2) : caja(4))) / py1 - 1e-9);
   v1 = cSuelo(((h - mt(6)) / mt(4) - %min(caja(2) : caja(4))) / py1 + 1e-9);
   if not ((u1 - u0 + 1) * (v1 - v0 + 1) <= MAXTESELAS) or %abs(u0) > 1e8 or %abs(v0) > 1e8;
-    falla('patron con demasiadas teselas unas encima de otras: no soportado');
+    omite('patron con demasiadas teselas unas encima de otras: no soportado');
     return;
   endif;
   trozo = reservaCeros(aEnt64(w) * h : 16);

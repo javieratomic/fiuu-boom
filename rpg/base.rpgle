@@ -152,6 +152,7 @@ end-proc;
 
 // Primer error encontrado: se queda el primero, que es el que explica el resto.
 dcl-s pError pointer;
+dcl-s pLeve pointer;         // el ultimo error de los que solo estropean un operador
 dcl-s pAviso pointer;        // algo que no se ha podido leer, pero no impide dibujar lo demas
 
 dcl-proc falla;
@@ -160,6 +161,25 @@ dcl-proc falla;
   end-pi;
   if pError = *null;
     pError = motivo;
+  endif;
+end-proc;
+
+// Algo que no se sabe dibujar, o esta mal escrito: se deja sin dibujar, pero la pagina sigue
+dcl-proc omite;
+  dcl-pi *n;
+    motivo pointer value options(*string);
+  end-pi;
+  pLeve = motivo;
+  falla(motivo);
+end-proc;
+
+// Despues de cada operador: si el error es de esos, se queda en un aviso
+dcl-proc perdona;
+  if pError <> *null and pError = pLeve;
+    if pAviso = *null;
+      pAviso = pError;
+    endif;
+    pError = *null;
   endif;
 end-proc;
 
