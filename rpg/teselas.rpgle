@@ -1154,6 +1154,9 @@ dcl-s teLx    int(10);
 dcl-s teLy    int(10);
 dcl-s teRepite ind;              // cada celda mide pixeles justos
 dcl-s teOpaca ind;               // y es opaco del todo
+dcl-s teHayFondo ind;            // se empieza en un patron de dentro, y por sus huecos se ve este color
+dcl-s teFondo float(4) dim(3);
+dcl-s teBajo  int(10);           // la pieza que hay debajo de la que da zonaEn, o 0
 
 // Un nodo visto a un tamano y con un giro: los pixeles que llegan a el por el mismo camino son todos
 // iguales, asi que todo lo que no depende del sitio se calcula una vez.
@@ -2421,7 +2424,13 @@ dcl-proc zonaEn;
       return -1;
     endif;
   endfor;
-  return laDeArriba(n : %addr(v));
+  k = laDeArriba(n : %addr(v));
+  teBajo = 0;
+  if k > 0;
+    v(k) = 0;
+    teBajo = laDeArriba(n : %addr(v));
+  endif;
+  return k;
 end-proc;
 
 dcl-proc sueltaNodos;
@@ -2569,6 +2578,8 @@ dcl-proc preparaTeselas;
   dcl-s q    int(10);
   dcl-s y0   int(10);
   dcl-s y1   int(10);
+  dcl-s tapa ind inz(*off);      // debajo del patron en el que se empieza hay otro
+  teHayFondo = *off;
   m(1) = 1;
   m(4) = 1;
   matrizPatron(pat : %addr(m));
@@ -2592,7 +2603,8 @@ dcl-proc preparaTeselas;
   teY = (teRx + 0.5 - m(5)) * teUy + (teRy + 0.5 - m(6)) * teVy;
   s = %sqrt(%abs(teUx * teVy - teUy * teVx));
   n = nodoDe(pat : %abs(numero(dato(pat : '/XStep') : 0)) / s : 0);
-  // mientras toda la zona caiga dentro de una pieza llena de otro patron, se empieza en ese
+  // mientras toda la zona caiga dentro de una pieza llena de otro patron, se empieza en ese. Si tiene huecos, por ellos se
+  // ve la pieza de debajo; y si no la hay, lo que se viera por los de fuera
   dow n > 0;
     teNodo = n;
     z = cSuelo((teX - noX0(n)) / noPx(n));
@@ -2613,7 +2625,16 @@ dcl-proc preparaTeselas;
     if pzHijo(q) < 0;
       leave;
     endif;
-    s = %sqrt(%abs(teUx * teVy - teUy * teVx));
+    if teBajo > 0;
+      i = noPieza(n) + teBajo - 1;
+      tapa = pzHijo(i) >= 0;
+      if not tapa;
+        teHayFondo = *on;
+        teFondo(1) = pzR(i);
+        teFondo(2) = pzG(i);
+        teFondo(3) = pzB(i);
+      endif;
+    endif;
     if not hijoDe(q : 20000);
       return *off;
     endif;
@@ -2632,6 +2653,7 @@ dcl-proc preparaTeselas;
   if n = 0;
     return *off;
   endif;
+  tapa = tapa and q <= 0;        // si se ve un color liso y nada mas, los huecos dan igual
   s = %sqrt(%abs(teUx * teVy - teUy * teVx)) / MUESTRAS;
   if %min(noPx(n) : noPy(n)) < s * CELDAMIN;
     return *off;                 // hasta las celdas de fuera son diminutas
@@ -2644,7 +2666,7 @@ dcl-proc preparaTeselas;
   if not prepara(n : s : 0);
     return *off;
   endif;
-  // las que se veran por trozos, y que ninguna de dentro tenga huecos
+  // las que se veran por trozos, y que ninguna de dentro tenga huecos, ni la primera si debajo hay otro patron
   q = nNodo;
   for i = 1 to q;
     if noVisto1(i) > 0 and %min(noPx(i) : noPy(i)) < noVisto1(i) * CELDAMIN;
@@ -2654,7 +2676,7 @@ dcl-proc preparaTeselas;
     endif;
   endfor;
   for i = 1 to q;
-    if noVisto1(i) > 0 and i <> n;
+    if noVisto1(i) > 0 and (i <> n or tapa);
       if not mediaDe(i : PESOMIN : 1);
         return *off;
       endif;
@@ -2716,12 +2738,44 @@ dcl-proc miraCeldas;
     x1 int(10) value;
   end-pi;
   dcl-s fin int(10);
+  dcl-s y   int(10);
   fin = teX1;
   teX1 = x1;
   lanzaObreros(%paddr(mirador) : y0 : y1 : 4 : %int(%min(aEnt64(y1 - y0) * (x1 - teX0) / 5000 + 1 : MAXREPARTO)));
   mirador(*null);
   esperaObreros();
   teX1 = fin;
+  if teHayFondo;
+    for y = y0 to y1 - 1;
+      ponFondo(teCapa + (aEnt64(y - teOy) * tePaso + teX0 - teOx) * 16 : x1 - teX0 : *null);
+    endfor;
+  endif;
+end-proc;
+
+// Pone teFondo debajo de n pixeles, menos en los que no se ven (pCo, como en filaTeselas)
+dcl-proc ponFondo;
+  dcl-pi *n;
+    pD  pointer value;
+    n   int(20) value;
+    pCo pointer value;
+  end-pi;
+  dcl-s d  float(4) dim(1) based(pD);
+  dcl-s co float(4) dim(1) based(pCo);
+  dcl-s uno float(4) inz(1);
+  dcl-s q  float(4);
+  dcl-s i  int(20);
+  for i = 0 to n - 1;
+    if pCo <> *null;
+      if co(i + 1) <= 0;
+        iter;
+      endif;
+    endif;
+    q = %max(uno - d(4 * i + 4) : 0);
+    d(4 * i + 1) = d(4 * i + 1) + q * teFondo(1);
+    d(4 * i + 2) = d(4 * i + 2) + q * teFondo(2);
+    d(4 * i + 3) = d(4 * i + 3) + q * teFondo(3);
+    d(4 * i + 4) = uno;
+  endfor;
 end-proc;
 
 dcl-proc pintaTeselas;
@@ -2894,4 +2948,7 @@ dcl-proc filaTeselas;
     endfor;
     x += n;
   enddo;
+  if teHayFondo;
+    ponFondo(pD : z - a : %si(pCo = *null : pCo : pCo + a * 4));
+  endif;
 end-proc;

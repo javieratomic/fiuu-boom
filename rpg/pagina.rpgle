@@ -582,7 +582,7 @@ dcl-proc mosaico;
   endfor;
   m(1) = 1;
   m(4) = 1;
-  numeros(dato(pat : '/Matrix') : %addr(m) : 6);
+  matrizPatron(pat : %addr(m));
   multiplica(%addr(m) : %addr(matBase) : %addr(m));
   if numeros(dato(pat : '/BBox') : %addr(caja) : 4) = 4 and (dato(pat : '/XStep') < 0 or dato(pat : '/YStep') < 0);
     return *null;                  // sin paso no hay mosaico
@@ -664,7 +664,7 @@ dcl-proc mosaico;
   colaVuelca();
   fonP = fondoPara;
   fon = pFondo;
-  if not chica and not capaKo and usaFusion(pat : 0);   // la celda es un grupo no aislado; las diminutas van por su media
+  if not chica and not capaKo and usaFusion(recursos : 0);   // la celda es un grupo no aislado; las diminutas van por su media
     pFondo = fondoDeGrupo(propio);
     fondoPara = capa;
   endif;
@@ -1102,7 +1102,7 @@ dcl-proc formulario;
   fon = pFondo;
   propio = *off;
   if not solo and not capaKo;
-    if usaFusion(xo : 0);
+    if usaFusion(%si(dato(xo : '/Resources') >= 0 : dato(xo : '/Resources') : recursos) : 0);
       pFondo = fondoDeGrupo(propio);
       fondoPara = capa;
     endif;
@@ -2202,6 +2202,7 @@ dcl-proc dibuja;
   vaciaTexturas();
   vaciaLosas();
   vaciaCeldillas();
+  vaciaGuiones();
   baN = 0;
   pCapa = liNueva();
   quN = 0;

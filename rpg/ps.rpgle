@@ -15,6 +15,8 @@ dcl-c BYTESV  8192;     // una tanda en float(8)
 dcl-c PS_LOTE 4096;     // pixeles que hacen juntos las rondas, como mucho (SO_LOTE tandas)
 dcl-c MAXPILA 100;
 dcl-c MAXLLAVES 200;    // una dentro de otra
+dcl-c MAXIFS  32;       // if a medias, uno dentro de otro, por tandas; con mas, punto a punto, que no guarda pilas
+dcl-c PS_TIPOS 128;     // sitio de los tipos de una pila: el que sigue a los suyos cuenta los if a medias
 
 dcl-c O_ENT     1;
 dcl-c O_REAL    2;
@@ -1631,7 +1633,7 @@ dcl-proc psCondicion;
   dcl-s pTsi  pointer;
   dcl-s tSi   int(10) dim(MAXPILA) based(pTsi);
   dcl-s pAnt  pointer;
-  dcl-s pSi   pointer;
+  dcl-s pSi   pointer inz(*null);
   dcl-s nAnt  int(10);
   dcl-s nSi   int(10);
   dcl-s i     int(10);
@@ -1655,26 +1657,39 @@ dcl-proc psCondicion;
   if sies = 0;
     return psEjecuta(pV : pIdx : pTip : n : b2 : c2);
   endif;
+  if tip(MAXPILA + 1) >= MAXIFS;
+    return *off;
+  endif;
   nAnt = n;
   pAnt = tomaBloque();
-  pSi = tomaBloque();
-  if pAnt = *null or pSi = *null;
-    dejaBloque(pAnt);
-    dejaBloque(pSi);
+  if pAnt = *null;
     falla('no hay memoria para un if');
     return *off;
   endif;
+  tip(MAXPILA + 1) += 1;
   // la condicion y los tipos van detras de la pila guardada, y no en la del hilo: puede haber muchos if, uno dentro de otro
   copia(pAnt + MAXPILA * BYTESV : pCo : psN * 8);
   pCo = pAnt + MAXPILA * BYTESV;
-  pTsi = pSi + MAXPILA * BYTESV;
   guarda(pV : pIdx : pTip : n : pAnt : pCo + BYTESV : *off);
   bien = psEjecuta(pV : pIdx : pTip : n : b1 : c1);
   if bien;
+    pSi = tomaBloque();
+    if pSi = *null;
+      falla('no hay memoria para un if');
+      bien = *off;
+    endif;
+  endif;
+  if bien;
     nSi = n;
+    pTsi = pSi + MAXPILA * BYTESV;
     guarda(pV : pIdx : pTip : n : pSi : pTsi : *off);
     n = nAnt;
     guarda(pV : pIdx : pTip : n : pAnt : pCo + BYTESV : *on);
+    // la pila de antes ya no hace falta: que la rama del no tenga guardada una sola, y no dos
+    copia(pTsi + BYTESV : pCo : psN * 8);
+    pCo = pTsi + BYTESV;
+    dejaBloque(pAnt);
+    pAnt = *null;
     bien = psEjecuta(pV : pIdx : pTip : n : b2 : c2);
   endif;
   if bien and n <> nSi;
@@ -1696,6 +1711,7 @@ dcl-proc psCondicion;
   endif;
   dejaBloque(pAnt);
   dejaBloque(pSi);
+  tip(MAXPILA + 1) -= 1;
   return bien;
 end-proc;
 

@@ -586,7 +586,7 @@ dcl-proc sombraPuntos;
   dcl-s t   float(8) dim(TANDA) based(pT);
   dcl-s hay float(4) dim(TANDA);
   dcl-s idx int(10) dim(MAXPILA);
-  dcl-s tip int(10) dim(MAXPILA);
+  dcl-s tip int(10) dim(PS_TIPOS);
   dcl-s m   float(8) dim(6);
   dcl-s i   int(20);
   dcl-s k   int(10);

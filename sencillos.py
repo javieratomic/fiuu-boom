@@ -2509,6 +2509,34 @@ def propios():
                 s += f"{ns(x, y, w, h)} re " + ("" if como in ("juntas", "f*") else "f " if como != "menudas" else f"f {ns(0, .3, .6)} rg ")
         return s + ("f" if como == "juntas" else ("f*" if cero else "f") if como == "f*" else "")
 
+    def multiplica(d, donde):
+        """Un grupo no aislado con amarillo multiplicado, sobre cian: verde."""
+        bm = {"ExtGState": {"G": "<</BM/Multiply>>"}}
+        s = "/G gs 1 1 0 rg 0 0 90 90 re f"
+        gr = "/Group<</S/Transparency>>"
+        if donde == "con recursos heredados":
+            x = d.flujo(f"/Type/XObject/Subtype/Form/BBox[0 0 90 90]{gr}", s.replace("/G gs ", d.gs("<</BM/Multiply>>")))
+        elif donde == "en un mosaico":
+            q = d.flujo(f"/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 200 200]/XStep 200/YStep 200/Resources{d.recursos(bm)}", s.replace("90 90", "200 200"))
+            x = d.form("/Pattern cs /Q scn 0 0 90 90 re f", mas=gr, rec={"Pattern": {"Q": q}})
+        else:
+            x = d.form("/X59 Do", mas=gr, rec={"XObject": {f"X{i}": d.form(s, rec=bm) if i == 59 else d.form(f"{i} w") for i in range(60)}})
+        return "0 1 1 rg 0 0 90 90 re f " + d.gs("<</ca .998>>") + d.do(x)
+
+    def huecos(d, sobre, dentro):
+        celda = "/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 {0} {1}]/XStep {1}/YStep {1}/Resources<<{2}>>"
+        claros = d.flujo(celda.format(10, 20, ""), "1 0 0 rg 0 0 10 20 re f")
+        s = {"un color": "0 1 0 rg 0 0 {0} {0} re f ", "otro mosaico": "/Pattern cs /F scn 0 0 {0} {0} re f ", "nada": ""}
+        fondo = s.get(sobre, s["un color"])
+        rec = f"/Pattern<</F {franjas_p(d, 50)}/Q {claros}>>"
+        encima = "/Pattern cs /Q scn 0 0 {0} {0} re f"
+        if not dentro:
+            return (fondo + encima).format(90).replace("/F ", f"/{d.res('Pattern', franjas_p(d, 50))} ").replace("/Q ", f"/{d.res('Pattern', claros)} ")
+        if sobre == "un color de mas afuera":
+            medio = d.flujo(celda.format(200, 200, rec), encima.format(200))
+            rec = f"/Pattern<</Q {medio}>>"
+        return "/Pattern cs /" + d.res("Pattern", d.flujo(celda.format(200, 200, rec), (fondo + encima).format(200))) + " scn 0 0 90 90 re f"
+
     def letra(d, prog, rec):
         q = d.obj(f"<</Type/Font/Subtype/Type3/FontBBox[0 0 1 1]/FontMatrix[1 0 0 1 0 0]/CharProcs<</a {d.flujo('', prog)}>>/Resources<<{rec}>>"
                   "/Encoding<</Differences[97/a]>>/FirstChar 97/LastChar 97/Widths[1]>>")
@@ -2523,7 +2551,18 @@ def propios():
         *((f"fusion en una celda de {q}", lambda d, q=q: "0 1 1 rg 0 0 90 90 re f /Pattern cs /" + d.res("Pattern", d.flujo(
             f"/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 {q} {q}]/XStep {q}/YStep {q}/Resources<</ExtGState<</G<</BM/Multiply>>>>>>",
             f"/G gs 1 1 0 rg 0 0 {q} {q} re f")) + " scn 0 0 90 90 re f", (0, 255, 0)) for q in (200, 60)),
+        # guiones que no se distinguen, en tramos que no llegan a acabar el primero: el trazo entero, y no su media
+        ("tramos mas cortos que un guion", lambda d: "0 1 0 RG 90 w [.02 .01] 0 d " + "".join(f"{i * .015:.3f} 45 m {(i + 1) * .015:.3f} 45 l " for i in range(6000)) + "S", (0, 255, 0)),
+        # 40 ifelse, uno dentro de otro, con mucha pila: cada pixel sale por el suyo, y todos dan verde
+        ("muchos ifelse con la pila casi llena", lambda d: "/" + d.res("Shading", d.obj(
+            "<</ShadingType 1/ColorSpace/DeviceRGB/Domain[0 200 0 200]/Function " + d.flujo(
+                "/FunctionType 4/Domain[0 200 0 200]/Range[0 1 0 1 0 1]",
+                "{ " + "dup " * 90 + "".join(f"91 index 7 mul cvi 41 mod {i + 1} lt {{ pop 1 }} {{ " for i in range(40)) + "pop 1 " + "} ifelse " * 40 + "0 exch 0 }") + ">>")) + " sh", (0, 255, 0)),
+        *((f"grupo que multiplica, {q}", lambda d, q=q: multiplica(d, q), (0, 255, 0)) for q in ("con recursos heredados", "en el XObject 60", "en un mosaico")),
         *((f"rayas sin ancho, {q}", lambda d, q=q: rayas(q, True), lambda d, q=q: rayas(q, False)) for q in ("sueltas", "en masa", "menudas", "juntas", "f*")),
+        # la celda pinta algo y encima un mosaico con huecos: por ellos se ve lo de la celda, y no la pagina
+        *((f"mosaico con huecos en una celda, sobre {q}", lambda d, q=q: huecos(d, q, True), lambda d, q=q: huecos(d, q, False))
+          for q in ("un color", "otro mosaico", "un color de mas afuera", "nada")),
         # dentro de otro con cuerpo no hacen un hueco, y una letra no las lleva
         ("raya dentro de una caja", lambda d: "0 .5 0 rg 5 5 80 80 re 10 45.1 70 0 re f", lambda d: "0 .5 0 rg 5 5 80 80 re f"),
         ("nombre que no esta en la fuente", lambda d: notdef(d, "noesta"), lambda d: "0 g 7 8 24 36 re f"),      # la caja de su .notdef

@@ -99,7 +99,7 @@ dcl-proc fnPostScript;
     nOut int(10) value;
   end-pi;
   dcl-s idx   int(10) dim(MAXPILA);
-  dcl-s tip   int(10) dim(MAXPILA);
+  dcl-s tip   int(10) dim(PS_TIPOS);
   dcl-s datos pointer;
   dcl-s tam   int(20);
   dcl-s nueva ind;
