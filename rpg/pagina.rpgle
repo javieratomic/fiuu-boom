@@ -1319,6 +1319,7 @@ dcl-proc tuboEmpieza;
   tubNIni = n;
   tubPos = 0;
   tubBuf = *null;
+  meTuVez = *off;
   return *on;
 end-proc;
 

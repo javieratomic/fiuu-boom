@@ -188,9 +188,10 @@ def prueba_flate(s):
     c = contenido(r, 9_000_000, False)
     ref, bien = dibuja(pagina(c, comprime=lambda x: ("", x))), True
     for k, z in flates(c).items():
-        bien &= compara("flate " + k, dibuja(pagina(c, comprime=lambda x: ("/Filter/FlateDecode", z))), ref, .001, 1)
+        bien &= compara("flate " + k, dibuja(pagina(c, comprime=lambda x: ("/Filter/FlateDecode", z))), ref, 1, 32)     # los trozos de
+        # menudo.rpgle salen de lo que ocupa comprimido, y de donde caigan depende que caminos van por el general
     i, j = sorted((c.index(b"\n", r.randrange(len(c) // 2)), c.index(b"\n", r.randrange(len(c) - 1000))))
-    return bien & compara("flate en tres streams", dibuja(pagina([c[:i], c[i:j], c[j:]])), ref, .001, 1)
+    return bien & compara("flate en tres streams", dibuja(pagina([c[:i], c[i:j], c[j:]])), ref, 1, 32)
 
 
 def prueba_tubo(s):

@@ -3608,6 +3608,7 @@ end-proc;
 // Parte el contenido desde pos en trozos, a partir del n. Buscar cada corte puede ser leer 64 KB: entre todos los hilos
 dcl-s mePaDe  int(20);              // desde donde, cada cuanto y cuantos
 dcl-s mePaso  int(20);
+dcl-s mePaT   int(10);              // el primero, si los sitios son los de meTuA
 dcl-s mePaN   int(20);
 dcl-s mePaQ   int(20) dim(513);     // los cortes y su operador
 dcl-s mePaOp  int(20) dim(513);
@@ -3623,7 +3624,7 @@ dcl-proc meCortan;
       leave;
     endif;
     i = 0;
-    mePaQ(k) = meCorta(mePaDe + mePaso * (k - 1) : i);
+    mePaQ(k) = meCorta(%si(meTu : meTuA(mePaT + %int(k) - 1) : mePaDe + mePaso * (k - 1)) : i);
     mePaOp(k) = i;
   enddo;
   return *null;
@@ -3637,7 +3638,14 @@ dcl-proc meParte;
   dcl-s cont int(20) dim(8) based(meCont);
   dcl-s q int(20);
   dcl-s k int(10);
-  mePaN = %max(1 : %min(%si(n > 2 : ME_MAXT : %min(48 * numHilos : ME_MAXT)) - n + 1 : %div(meTam - pos : 262144) + 1));
+  mePaN = %min(%min(48 * numHilos : ME_MAXT) - n + 1 : %div(meTam - pos : 262144) + 1);
+  mePaT = n;
+  if meTu;
+    mePaN = 1;
+    dow n + mePaN <= ME_MAXT and meTuA(%int(%min(n + mePaN : ME_MAXT))) < meTam;
+      mePaN += 1;
+    enddo;
+  endif;
   mePaDe = pos;
   mePaso = %div(meTam - pos : mePaN);
   for k = 1 to %int(mePaN);
@@ -3696,13 +3704,13 @@ end-proc;
 
 // Si el contenido se esta descomprimiendo entre hilos (flatepar.rpgle), la primera vuelta la van dando ellos mismos segun sale:
 // cada trozo, en cuanto esta entero, que aun anda por la cache. Aqui solo vale lo que no ha tenido que mirar mas alla de su
-// final; en cuanto uno no sale asi, de ahi en adelante se mira despues, con todo el contenido.
+// final; en cuanto uno no sale asi, de ahi en adelante se mira despues, con todo el contenido. Los sitios donde se parte se
+// saben desde el principio, y son los mismos si ya habia salido todo: que el dibujo no dependa de quien llegue antes.
 dcl-c ME_TUMAX 448;          // trozos como mucho; pasados estos, cada vez mas largos
 dcl-s meTu     ind;          // se esta en ello, o ya se ha hecho
-dcl-s meTuSig  int(10);      // el siguiente trozo, donde se le busca el comienzo y cuanto se le da
-dcl-s meTuPos  int(20);
-dcl-s meTuPaso int(20);
+dcl-s meTuSig  int(10);      // el siguiente trozo
 dcl-s meTuA    int(20) dim(513);    // donde se busca el comienzo de cada uno
+dcl-s meTuVez  ind;          // con este contenido ya se ha empezado una vez
 dcl-s meTuPara ind;          // ya no se miran mas
 
 dcl-proc meTuEmpieza;        // pos: donde va a empezar menudo()
@@ -3711,18 +3719,30 @@ dcl-proc meTuEmpieza;        // pos: donde va a empezar menudo()
     pos  int(20) value;
   end-pi;
   dcl-s t int(20);
-  if meHay > 0 or meTu or not fpVivo or pBuf <> fpTodo or meFallos > 0;
+  dcl-s k int(10);
+  if meHay > 0 or meTu or meTuVez or pBuf <> %si(fpVivo : fpTodo : tubBuf);
     return;
   endif;
+  meTuVez = *on;
   t = fpHueco + fpN * 4;      // lo que saldra, a ojo: que los trozos sean siempre los mismos
   if t - pos < ME_ADEL or not meEmpieza(pBuf : pos);
     return;
   endif;
-  cierreEcha(%addr(fpCierre));
+  t = %max(262144 : %div(t - pos : %min(48 * numHilos : ME_TUMAX)));
+  for k = 1 to ME_MAXT;
+    meTuA(k) = pos;
+    if k >= ME_TUMAX and %rem(k : 16) = 0;
+      t *= 2;
+    endif;
+    pos += t;
+  endfor;
   meTuSig = 1;
-  meTuPos = pos;
-  meTuPaso = %max(262144 : %div(t - pos : %min(48 * numHilos : ME_TUMAX)));
   meTuPara = *off;
+  if not fpVivo;
+    meTu = *on;
+    return;
+  endif;
+  cierreEcha(%addr(fpCierre));
   meTu = *on;
   fpAvisa();
   cierreQuita(%addr(fpCierre));
@@ -3732,18 +3752,14 @@ dcl-proc meTuCoge;           // un trozo que ya se pueda mirar, o 0. Con fpCierr
   dcl-pi *n int(10);
   end-pi;
   dcl-s k int(10);
-  if meTuPara or meTuSig > ME_MAXT - 8 or fpHueco + fpHay < meTuPos + meTuPaso + 131072;
+  if meTuPara or meTuSig >= ME_MAXT;
+    return 0;
+  elseif fpHueco + fpHay < meTuA(meTuSig + 1) + 131072;
     return 0;
   endif;
   meTam = %max(meTam : fpHueco + fpHay);
   k = meTuSig;
-  meTuA(k) = meTuPos;
-  meTuPos += meTuPaso;
-  meTuA(k + 1) = meTuPos;
   meTuSig += 1;
-  if meTuSig > ME_TUMAX and %rem(meTuSig : 16) = 0;
-    meTuPaso *= 2;
-  endif;
   return k;
 end-proc;
 
@@ -3834,7 +3850,7 @@ dcl-proc mePinta;
     k = 1;
     q = pos;
     if meTu;                             // lo que ya se ha mirado mientras salia
-      dow k < meTuSig and meQue(k) = 0;
+      dow k < meTuSig and meQue(%int(k)) = 0;
         q = meFin(k);
         k += 1;
       enddo;
@@ -4028,6 +4044,9 @@ dcl-proc menudo;
   endif;
   hasta = tam;
   antes = pos;
+  if tubDic >= 0;
+    meTuEmpieza(pBuf : pos);
+  endif;
   dow meFallos < 3 and hasta - pos >= ME_MIN;
     if mePinta(pBuf : hasta : pos : recursos : suelo);
       if hasta < tam;
