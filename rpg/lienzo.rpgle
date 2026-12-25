@@ -331,6 +331,7 @@ dcl-proc liPrepara;
     z int(10);
   end-pi;
   if pCapa <> liCapa;
+    capaMarca(pCapa : y : a : z);
     return *on;
   endif;
   colaVuelca();
@@ -356,7 +357,16 @@ dcl-proc liVale;
   if p = liCapa;
     colaVuelca();            // en un hilo no hay nada: lo pinto quien lo lanza
     liFila(y : a : z);
+  else;
+    capaMarca(p : y : a : z);
   endif;
+end-proc;
+
+dcl-proc capaMarcaCaja;       // todo lo que deja el recorte rectangular
+  dcl-s y int(10);
+  for y = %int(g(G_REC + 2)) to %int(g(G_REC + 4)) - 1;
+    capaMarca(pCapa : y : %int(g(G_REC + 1)) : %int(g(G_REC + 3)));
+  endfor;
 end-proc;
 
 dcl-proc liCaja;             // que valga todo lo que deja el recorte rectangular
@@ -365,6 +375,7 @@ dcl-proc liCaja;             // que valga todo lo que deja el recorte rectangula
   dcl-s a int(10);
   dcl-s b int(10);
   if pCapa <> liCapa;
+    capaMarcaCaja();
     return;
   endif;
   colaVuelca();
@@ -395,6 +406,7 @@ dcl-proc liCubre;
   dcl-s a int(10);
   dcl-s z int(10);
   if pCapa <> liCapa;
+    capaMarcaCaja();
     return;
   endif;
   colaVuelca();

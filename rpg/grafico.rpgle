@@ -127,72 +127,168 @@ dcl-proc czEntera;
   czFalta(czDueno(nivel)) = *off;
 end-proc;
 
-// Las capas de grupo que ya no hacen falta y de las que se sabe que parte se ha pintado se quedan para la siguiente, que solo tiene
-// que limpiar esa parte: devolverlas y estrenar otras costaba mas que componerlas.
-dcl-c MAXCASUE 2;
-dcl-c CA_TOPE  536870912;    // bytes de las que se guardan
-dcl-s caSue  pointer dim(MAXCASUE);
-dcl-s caCaja int(10) dim(8);
-dcl-s caTam  int(20);        // todas miden esto
-dcl-s nCaSue int(10);
-
-dcl-proc capaSuelta;         // salio de nuevaCapa, y solo se ha tocado de (x0, y0) a (x1, y1), sin llegar
-  dcl-pi *n;
-    p  pointer value;
-    x0 float(8) value;
-    y0 float(8) value;
-    x1 float(8) value;
-    y1 float(8) value;
-  end-pi;
-  dcl-s n int(20);
-  if p = *null;
-    return;
-  endif;
-  n = ancho;
-  n = n * alto * 16;
-  if nCaSue >= MAXCASUE or n > CA_TOPE or (nCaSue > 0 and n <> caTam);
-    libera(p);
-    return;
-  endif;
-  caTam = n;
-  nCaSue += 1;
-  caSue(nCaSue) = p;
-  caCaja(nCaSue * 4 - 3) = %int(x0);
-  caCaja(nCaSue * 4 - 2) = %int(y0);
-  caCaja(nCaSue * 4 - 1) = %int(x1);
-  caCaja(nCaSue * 4) = %int(y1);
-end-proc;
-
 dcl-proc nuevaCapa;
   dcl-pi *n pointer;
   end-pi;
   dcl-s n int(20);
   dcl-s p pointer;
-  dcl-s libre ind;
   n = ancho;
-  n = n * alto * 16;
-  if nCaSue > 0 and n <> caTam;          // de otro tamano de pagina
+  p = reservaCeros(n * alto : 16);
+  if p = *null;
+    falla('no hay memoria para una capa');
+  endif;
+  return p;
+end-proc;
+
+// La de un grupo suele quedarse casi entera sin tocar. Detras de sus pixeles lleva, por fila, de que columna a que columna se ha
+// pintado (dos int(10)): fuera de ahi es transparente, y no hace falta ni leerla. Lo apunta capaMarca(), que llaman liVale,
+// liPrepara, liCaja y liCubre. Cuando ya no hace falta se queda para la siguiente, que solo limpia lo tocado: devolverla y
+// estrenar otra costaba mas que componerla.
+dcl-c MAXCASUE 2;
+dcl-c CA_TOPE  536870912;    // bytes de las que se guardan
+dcl-c MAXVIVA  16;
+dcl-s caSue    pointer dim(MAXCASUE);
+dcl-s nCaSue   int(10);
+dcl-s caAncho  int(10);      // todas miden esto
+dcl-s caAlto   int(10);
+dcl-s caViva   pointer dim(MAXVIVA);   // las que se estan usando
+dcl-s nCaViva  int(10);
+
+dcl-proc capaDeGrupo;
+  dcl-pi *n pointer;
+  end-pi;
+  dcl-s n int(20);
+  dcl-s p pointer;
+  dcl-s libre ind;
+  if nCaViva >= MAXVIVA;
+    return nuevaCapa();
+  endif;
+  if nCaSue > 0 and (caAncho <> ancho or caAlto <> alto);
     dow nCaSue > 0;
       libera(caSue(nCaSue));
       nCaSue -= 1;
     enddo;
   endif;
   if nCaSue > 0;
+    p = caSue(nCaSue);
     nCaSue -= 1;
-    cpDe = caSue(nCaSue + 1);
-    cpX0 = caCaja(nCaSue * 4 + 1);
-    cpX1 = caCaja(nCaSue * 4 + 3);
+    cpDe = p;
     libre = coLibre;
     coLibre = *on;                       // no toca la pagina
-    obra(OB_CERO : caCaja(nCaSue * 4 + 2) : caCaja(nCaSue * 4 + 4) : cpX1 - cpX0 : 16);
+    obra(OB_CERO : 0 : alto : %int(%div(capaTocado(p) : alto)) + 1 : 16);
     coLibre = libre;
-    return caSue(nCaSue + 1);
+  else;
+    n = ancho;
+    p = reservaCeros((n * 16 + 8) * alto : 1);
+    if p = *null;
+      falla('no hay memoria para una capa');
+      return p;
+    endif;
   endif;
-  p = reservaCeros(n : 1);
-  if p = *null;
-    falla('no hay memoria para una capa');
-  endif;
+  nCaViva += 1;
+  caViva(nCaViva) = p;
   return p;
+end-proc;
+
+dcl-proc capaTocado;         // pixeles tocados
+  dcl-pi *n int(20);
+    p pointer value;
+  end-pi;
+  dcl-s pV pointer;
+  dcl-s v  int(10) dim(1) based(pV);
+  dcl-s y  int(10);
+  dcl-s n  int(20) inz(0);
+  pV = p + aEnt64(ancho) * alto * 16;
+  for y = 0 to alto - 1;
+    n += v(2 * y + 2) - v(2 * y + 1);
+  endfor;
+  return n;
+end-proc;
+
+dcl-proc capaCero;           // limpia lo tocado de la fila y
+  dcl-pi *n;
+    p pointer value;
+    y int(10) value;
+  end-pi;
+  dcl-s pV pointer;
+  dcl-s v  int(10) dim(2) based(pV);
+  pV = p + aEnt64(ancho) * alto * 16 + aEnt64(y) * 8;
+  llena(p + (aEnt64(y) * ancho + v(1)) * 16 : 0 : aEnt64(v(2) - v(1)) * 16);
+  v(1) = 0;
+  v(2) = 0;
+end-proc;
+
+dcl-proc capaSuelta;         // la que salio de capaDeGrupo ya no hace falta
+  dcl-pi *n;
+    p  pointer value;
+  end-pi;
+  dcl-s i int(10);
+  if p = *null;
+    return;
+  endif;
+  for i = nCaViva downto 1;
+    if caViva(i) = p;
+      nCaViva -= 1;
+      caViva(i) = caViva(nCaViva + 1);
+      if nCaSue < MAXCASUE and aEnt64(ancho) * alto * 16 <= CA_TOPE and (nCaSue = 0 or (caAncho = ancho and caAlto = alto));
+        nCaSue += 1;
+        caSue(nCaSue) = p;
+        caAncho = ancho;
+        caAlto = alto;
+        return;
+      endif;
+      leave;
+    endif;
+  endfor;
+  libera(p);
+end-proc;
+
+dcl-proc capaMarca;          // se van a pintar los pixeles [a, z) de la fila y. Vale entre hilos si cada fila es de uno
+  dcl-pi *n;
+    p pointer value;
+    y int(10) value;
+    a int(10) value;
+    z int(10) value;
+  end-pi;
+  dcl-s i  int(10);
+  dcl-s pV pointer;
+  dcl-s v  int(10) dim(2) based(pV);
+  for i = nCaViva downto 1;
+    if caViva(i) = p;
+      if z <= a;
+        return;
+      endif;
+      pV = p + aEnt64(ancho) * alto * 16 + aEnt64(y) * 8;
+      if v(2) <= v(1);
+        v(1) = a;
+        v(2) = z;
+      else;
+        v(1) = %min(v(1) : a);
+        v(2) = %max(v(2) : z);
+      endif;
+      return;
+    endif;
+  endfor;
+end-proc;
+
+dcl-proc capaAcota;          // deja [a, z) en lo tocado de esa fila, si se sabe
+  dcl-pi *n;
+    p pointer value;
+    y int(10) value;
+    a int(10);
+    z int(10);
+  end-pi;
+  dcl-s i  int(10);
+  dcl-s pV pointer;
+  dcl-s v  int(10) dim(2) based(pV);
+  for i = nCaViva downto 1;
+    if caViva(i) = p;
+      pV = p + aEnt64(ancho) * alto * 16 + aEnt64(y) * 8;
+      a = %max(a : v(1));
+      z = %max(a : %min(z : v(2)));
+      return;
+    endif;
+  endfor;
 end-proc;
 
 // r = a x b (primero a, luego b), los tres en formato PDF

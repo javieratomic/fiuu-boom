@@ -787,6 +787,7 @@ dcl-proc quCompon;
     if z <= a;
       return;
     endif;
+    capaMarca(quLienzo : y : a : z);
     pO = quLienzo + aEnt64(y) * ancho * 16;
   elseif pO = *null;
     if s(1) = 1 and s(2) = 1 and s(3) = 1;       // blanco sobre blanco, como en liPrepara
