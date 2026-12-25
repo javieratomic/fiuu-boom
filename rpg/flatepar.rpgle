@@ -274,7 +274,6 @@ dcl-proc fpResuelve;
   dcl-s s uns(5) dim(128) based(pS);
   dcl-s d uns(3) dim(128) based(pD);
   dcl-s t uns(3) dim(1) based(pT);
-  dcl-s o8 uns(20) dim(16) based(pD);
   dcl-s w uns(20);
   dcl-s x uns(20);
   dcl-s i int(20);
@@ -296,7 +295,8 @@ dcl-proc fpResuelve;
             : %bitor(%shl(uns8(t(%bitand(%shr(w : 32) : 65535) + 1)) : 16) : %shl(uns8(t(%shr(w : 48) + 1)) : 24)));
         x = %bitor(%bitor(t(%bitand(x : 65535) + 1) : %shl(uns8(t(%bitand(%shr(x : 16) : 65535) + 1)) : 8))
             : %bitor(%shl(uns8(t(%bitand(%shr(x : 32) : 65535) + 1)) : 16) : %shl(uns8(t(%shr(x : 48) + 1)) : 24)));
-        o8(i + 1) = %bitor(w : %shl(x : 32));
+        w = %bitor(w : %shl(x : 32));
+        copia(pD + 8 * i : %addr(w) : 8);
       endfor;
     endif;
     pS += 256;
