@@ -914,7 +914,10 @@ dcl-proc sombraHilos;
   dcl-s n     int(10);
   dcl-s bien  ind;
   if apuntando or shTipo <> 1 or shHayCaja or shHayFondo or (shEsp <> E_RGB and shEsp <> E_GRIS) or fuAlfa <> 1
-     or g(G_FUSION) <> 0 or capaKo or oculto > 0 or pRecorte(nivel) <> *null or pSuave(nivel) <> *null;
+     or g(G_FUSION) <> 0 or capaKo or oculto > 0 or pSuave(nivel) <> *null;
+    return *off;
+  endif;
+  if pRecorte(nivel) <> *null and apDueno() = 0;
     return *off;
   endif;
   if esLista(shFn) or numero(dato(shFn : '/FunctionType') : -1) <> 4;
@@ -959,6 +962,13 @@ dcl-proc sombraHilos;
       if bien;
         psRondas(%addr(shDom));
       endif;
+    endif;
+  endif;
+  if bien and pRecorte(nivel) <> *null;   // mirarla en cada punto sale mucho mas caro que quitarla
+    bien = apAplaza();
+    if not bien;
+      psSuelta();
+      nRondas = 0;
     endif;
   endif;
   if not bien;

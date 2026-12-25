@@ -33,6 +33,7 @@ ctl-opt main(main);
 /copy ciclos.rpgle
 /copy operadores.rpgle
 /copy grafico.rpgle
+/copy aplaza.rpgle
 /copy raster.rpgle
 /copy finas.rpgle
 /copy recortes.rpgle

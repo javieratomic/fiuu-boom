@@ -3503,6 +3503,21 @@ dcl-proc meEspera;
   enddo;
 end-proc;
 
+// ¿El operador que acaba en z es un Q que vuelve a un nivel con otro recorte u otra mascara, o cierra uno aplazado?
+dcl-proc meQuitaRec;
+  dcl-pi *n ind;
+    z int(20) value;
+  end-pi;
+  dcl-s b uns(3) dim(1) based(meBuf);
+  if b(z) <> 81 or nivel <= meSuelo or nivel < 2;
+    return *off;
+  endif;
+  if pRecorte(nivel - 1) <> pRecorte(nivel) or pSuave(nivel - 1) <> pSuave(nivel);
+    return *on;
+  endif;
+  return apN > 0 and apNivel(%max(apN : 1)) >= nivel;
+end-proc;
+
 // Pinta lo que pueda del contenido desde pos hasta tam y deja pos detras. *off si no ha pintado nada; entonces
 // deja en meMal donde empieza lo que no sabe pintar (o -1).
 dcl-proc mePinta;
@@ -3526,6 +3541,7 @@ dcl-proc mePinta;
   dcl-s bien ind inz(*on);
   dcl-s ord  float(8) dim(16);
   dcl-s adel ind;
+  dcl-s corta int(20) inz(-1);
   adel = meHay > 0;
   meEspera();
   if adel and (tam <> meTam or pos >= meIni(2));
@@ -3622,14 +3638,37 @@ dcl-proc mePinta;
       copia(meEst(k) : %addr(estados) : nivel * 512);
       pL = meLis(k);
       for i = 0 to meNLis(k) - 1;
+        if meQuitaRec(l(2 * i + 2));
+          corta = l(2 * i + 1);
+          leave;
+        endif;
         if not meAplica(l(2 * i + 1) : l(2 * i + 2));
           bien = *off;
           leave;
         endif;
       endfor;
     endif;
+    if corta >= 0;
+      leave;
+    endif;
   endfor;
   bien = bien and nivel >= 1 and pError = *null;
+  if bien and corta >= 0;                // ahi cambia el recorte: hasta ese Q
+    meN = k;
+    meFin(k) = corta;
+    if corta > meIni(k);
+      meMira(k);
+    endif;
+    if corta <= meIni(k) or meQue(k) = 2;
+      meN = k - 1;
+    else;
+      meQue(k) = 1;
+      bien = meFin(k) = corta;
+    endif;
+    if bien;
+      bien = meN > 0 and corta - pos >= %div(ME_MIN : 4);
+    endif;
+  endif;
 
   // --- que operador pinta los caminos que pasan de un trozo a otro
   q = 0;
@@ -3701,18 +3740,15 @@ dcl-proc menudoVale;
   dcl-pi *n ind;
     suelo int(10) value;
   end-pi;
-  dcl-s k int(10);
   if meFallos > 3 or numHilos < 2 or oculto > 0 or sinColor or enTipo3 > 0 or capaKo
      or g(G_FUSION) <> 0 or g(G_RELL + C_PAT) >= 0 or g(G_TRAZ + C_PAT) >= 0
-     or nivel > 512;                       // cada trozo copia todos los niveles
+     or nivel > 512 or nivel < suelo;      // cada trozo copia todos los niveles
     return *off;
   endif;
-  for k = suelo to nivel;
-    if pRecorte(k) <> *null or pSuave(k) <> *null;
-      return *off;
-    endif;
-  endfor;
-  return *on;
+  if pSuave(nivel) <> *null;
+    return *off;
+  endif;
+  return pRecorte(nivel) = *null or apDueno() > 0;
 end-proc;
 
 // Lo llama el interprete entre operador y operador, sin camino ni texto a medias. Devuelve desde donde merece la
@@ -3732,6 +3768,11 @@ dcl-proc menudo;
   endif;
   if tam - pos < ME_MIN or not menudoVale(suelo);
     return pos + 65536;
+  endif;
+  if pRecorte(nivel) <> *null;
+    if not apAplaza();
+      return pos + 65536;
+    endif;
   endif;
   hasta = tam;
   antes = pos;

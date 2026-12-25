@@ -2064,6 +2064,7 @@ dcl-proc masa;
   if not msTrazos and not msRellenos;
     return;
   endif;
+  apPide(1);
   if msFigs = *null;
     q = MS_TROZOS;
     msFigs = reserva(q * MS_FIGS);

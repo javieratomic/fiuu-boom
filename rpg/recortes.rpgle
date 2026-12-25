@@ -168,8 +168,10 @@ dcl-proc reRecorta;
     reCierra();
   endif;
   if reEstado = 0;
-    if pRecorte(nivel) <> *null or nAri = 0 or nAri > RE_MAX or esCaja() or g(G_REC + 3) <= g(G_REC + 1)
-       or g(G_REC + 4) <= g(G_REC + 2);
+    if nAri = 0 or nAri > RE_MAX or esCaja() or g(G_REC + 3) <= g(G_REC + 1) or g(G_REC + 4) <= g(G_REC + 2);
+      return *off;
+    endif;
+    if not apPide(AP_VECES);
       return *off;
     endif;
     reEstado = 1;

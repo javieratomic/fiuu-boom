@@ -2148,6 +2148,7 @@ dcl-proc dibuja;
   esMio(1) = *off;
   suaveMio(1) = *off;
   nMias = 0;
+  apEstrena();
   capaKo = *off;
   sinColor = *off;
   oculto = 0;
