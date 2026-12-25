@@ -526,6 +526,76 @@ dcl-proc diABytes;                     // y a bytes de la pagina, con las cuenta
   endfor;
 end-proc;
 
+// Lo de liOpaca en [i0, i1), y tambien a bytes los pocos pixeles de los lados, [a, i0) e [i1, z), que se mezclan con lo que hay:
+// llevarlos a la capa es estrenar una pagina de memoria por fila y lado. *off, sin hacer nada, si no es el caso.
+dcl-proc diConBordes;
+  dcl-pi *n ind;
+    y    int(10) value;
+    a    int(10) value;
+    i0   int(10) value;
+    i1   int(10) value;
+    z    int(10) value;
+    pCo  pointer value;
+    pFil pointer value;                // los colores de los lados, por la x de la pagina
+    pB   pointer value;
+    pS   pointer value;
+    t    int(10) value;
+    inv  float(4) value;
+  end-pi;
+  dcl-s co  float(4) dim(1) based(pCo);
+  dcl-s fil float(4) dim(1) based(pFil);
+  dcl-s pR  pointer;
+  dcl-s rec uns(3) dim(1) based(pR);
+  dcl-s d   float(4) dim(32);          // cuatro de cada lado
+  dcl-s f   float(4);
+  dcl-s x   int(10);
+  dcl-s k   int(10);
+  dcl-s c   int(10);
+  dcl-s o   int(20);
+  if i0 - a > 4 or z - i1 > 4;
+    return *off;
+  endif;
+  if pS = *null;
+    t = 0;
+  endif;
+  liLee(y : a : i0 : %addr(d) - aEnt64(a) * 16);
+  liLee(y : i1 : z : %addr(d) + 64 - aEnt64(i1) * 16);
+  if cpRec <> *null;
+    pR = cpRec + czFila(nivel : y) * ancho;
+  endif;
+  for k = 0 to 7;
+    x = %si(k < 4 : a + k : i1 + k - 4);
+    if x >= %si(k < 4 : i0 : z);
+      iter;
+    endif;
+    f = 1;
+    if pCo <> *null;
+      f = %min(co(x + 1) : 1);
+    endif;
+    if cpRec <> *null;
+      f = f * (rec(x + 1) * ENTRE255);
+    endif;
+    f = f * fil(4 * x + 4);
+    for c = 1 to 4;
+      d(4 * k + c) = d(4 * k + c) * (UNO - f) + %si(c = 4 : UNO : fil(4 * x + c)) * f;
+    endfor;
+  endfor;
+  if t = 1;
+    if not liGris(%addr(d) : i0 - a) or not liGris(%addr(d) + 64 : z - i1);
+      return *off;
+    endif;
+  endif;
+  liEnBytes(y : a : z : t : inv);
+  o = aEnt64(y) * ancho;
+  copia(pImagen + (o + i0) * 3 : pB : aEnt64(i1 - i0) * 3);
+  if t > 0;
+    copia(liSumas + o * 6 + aEnt64(i0) * t * 2 : pS : aEnt64(i1 - i0) * t * 2);
+  endif;
+  liEscribe(y : a : i0 - a : %addr(d) : t : inv);
+  liEscribe(y : i1 : z - i1 : %addr(d) + 64 : t : inv);
+  return *on;
+end-proc;
+
 // La fila y de la imagen en [a, z), con cobertura pCo (*null: toda). pF: el sitio del hilo; al principio, lo que
 // hay hecho de la fila anterior
 dcl-c DI_HAY  1;
@@ -701,6 +771,9 @@ dcl-proc diFila;
           diColores(pS : a : a : i0 : t : inv : pFil);
           diColores(pS : a : i1 : z : t : inv : pFil);
           h(DI_COL) = 2;               // solo los bordes
+        endif;
+        if diConBordes(y : a : i0 : i1 : z : pCo : pFil : pB : %si(diNx * diNy = 1 : *null : pS + (i0 - a) * t * 2) : t : inv);
+          return;
         endif;
         diMezcla(y : a : i0 : pCo : pFil : pP);
         diMezcla(y : i1 : z : pCo : pFil : pP);
