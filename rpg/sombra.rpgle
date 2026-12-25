@@ -296,7 +296,9 @@ dcl-proc sombraLote;
         fil(o + k) = shFondo(k);
       endfor;
     else;
-      fil(o + 4) = 0;
+      for k = 1 to 4;                    // el color tambien: lo que hubiera ahi podria no ser ni un numero
+        fil(o + k) = 0;
+      endfor;
     endif;
   endfor;
 end-proc;

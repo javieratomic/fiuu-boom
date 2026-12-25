@@ -701,6 +701,35 @@ dcl-proc icFila;
 end-proc;
 
 // Una imagen de 3 o 4 componentes de 8 bits con su perfil, a pImRgb: 1 si lo ha hecho, 0 si no es de esas, -1 si hay un error
+dcl-s icLi  float(4) dim(768);          // curvas de una imagen de 8 bits, su matriz por 4096 y, de lineal a 8 bits, ya redondeado
+dcl-s icM   float(4) dim(9);
+dcl-s icGa  uns(3) dim(4097);
+
+dcl-proc icFilaMat;                     // n pixeles
+  dcl-pi *n;
+    pD pointer value;
+    pR pointer value;
+    n  int(20) value;
+  end-pi;
+  dcl-s d uns(3) dim(1) based(pD);
+  dcl-s r uns(3) dim(1) based(pR);
+  dcl-s i int(20);
+  dcl-s c int(10);
+  dcl-s x float(4);
+  dcl-s y float(4);
+  dcl-s z float(4);
+  dcl-s v float(4);
+  for i = 0 to n - 1;
+    x = icLi(d(3 * i + 1) + 1);
+    y = icLi(d(3 * i + 2) + 257);
+    z = icLi(d(3 * i + 3) + 513);
+    for c = 0 to 2;
+      v = icM(3 * c + 1) * x + icM(3 * c + 2) * y + icM(3 * c + 3) * z + 0.5;
+      r(3 * i + c + 1) = icGa(%int(%min(%max(v : 0) : 4096)) + 1);
+    endfor;
+  endfor;
+end-proc;
+
 dcl-proc icImagen;
   dcl-pi *n int(10);
     datos pointer value;
@@ -710,18 +739,9 @@ dcl-proc icImagen;
     pDec  pointer value;
   end-pi;
   dcl-s dec float(8) dim(8) based(pDec);
-  dcl-s d   uns(3) dim(1) based(datos);
-  dcl-s r   uns(3) dim(1) based(pImRgb);
-  dcl-s li  float(4) dim(768);
-  dcl-s m   float(4) dim(9);
-  dcl-s ga  uns(3) dim(4097);          // de lineal a 8 bits, ya redondeado
   dcl-s k   int(10);
   dcl-s c   int(10);
   dcl-s i   int(20);
-  dcl-s x   float(4);
-  dcl-s y   float(4);
-  dcl-s z   float(4);
-  dcl-s v   float(4);
   dcl-s u   float(8);
   dcl-s j   int(10);
   if not esNombre(elemento(esp : 1) : '/ICCBased');
@@ -768,23 +788,25 @@ dcl-proc icImagen;
   nIc = icTam(k);
   for c = 0 to 2;
     for i = 0 to 255;
-      li(c * 256 + i + 1) = icCurva(icEt(4 * k - 3 + c) : entre(dec(2 * c + 1) + i * (dec(2 * c + 2) - dec(2 * c + 1)) / 255 : 0 : 1));
+      icLi(c * 256 + i + 1) = icCurva(icEt(4 * k - 3 + c) : entre(dec(2 * c + 1) + i * (dec(2 * c + 2) - dec(2 * c + 1)) / 255 : 0 : 1));
     endfor;
   endfor;
   for i = 1 to 9;
-    m(i) = icMat((k - 1) * 9 + i) * 4096;
+    icM(i) = icMat((k - 1) * 9 + i) * 4096;
   endfor;
-  for i = 0 to 4096;
-    ga(i + 1) = %int(gammaSrgb(i / 4096.0) * 255 + 0.5);
-  endfor;
-  for i = 0 to %min(imW * imH : %div(tam : 3)) - 1;
-    x = li(d(3 * i + 1) + 1);
-    y = li(d(3 * i + 2) + 257);
-    z = li(d(3 * i + 3) + 513);
-    for c = 0 to 2;
-      v = m(3 * c + 1) * x + m(3 * c + 2) * y + m(3 * c + 3) * z + 0.5;
-      r(3 * i + c + 1) = ga(%int(%min(%max(v : 0) : 4096)) + 1);
+  if icGa(4097) = 0;                   // es siempre la misma
+    for i = 0 to 4096;
+      icGa(i + 1) = %int(gammaSrgb(i / 4096.0) * 255 + 0.5);
     endfor;
-  endfor;
+  endif;
+  fiDatos = datos;
+  fiFila = imW * 3;
+  fiAncho = imW;
+  fiB = pImRgb;
+  i = %min(imH : %div(tam : imW * 3));
+  fiReparte(FI_MATRIZ : i : 16 : i * imW * 8);
+  if i < imH;                          // la ultima, a medias
+    icFilaMat(datos + i * imW * 3 : pImRgb + i * imW * 3 : %div(tam - i * imW * 3 : 3));
+  endif;
   return 1;
 end-proc;
