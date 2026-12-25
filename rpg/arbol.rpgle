@@ -287,6 +287,7 @@ dcl-c AR_TRAMOS 512;
 dcl-c AR_PASO   4096;            // los object streams se descomprimen de tanto en tanto,
 dcl-c AR_VACIO  4096;            // y se dejan si en esto no sale ningun nodo, ni en 16 veces lo que venia siendo normal,
 dcl-c AR_VISTOS 32;              // cuando ya se han visto estos
+dcl-c AR_ENTRA  73728;           // bytes del fichero que se traen por object stream
 
 dcl-s arListo ind;
 dcl-s arHecho ind;               // ya se ha intentado
@@ -758,7 +759,10 @@ dcl-proc arAbre;
   dcl-s pT    pointer;
   dcl-s pS    pointer;
   dcl-s pI    pointer;
-  dcl-s f     uns(3) dim(1) based(pPdf);
+  dcl-s pM    pointer inz(*null);           // un object stream, traido del fichero,
+  dcl-s pF    pointer;                      // donde estaria el principio de el,
+  dcl-s lim   int(20);                      // y hasta donde se puede leer
+  dcl-s f     uns(3) dim(1) based(pF);
   dcl-s s     uns(3) dim(1) based(pS);
   dcl-s idx   int(20) dim(1) based(pI);
   dcl-s pN    pointer;
@@ -799,6 +803,9 @@ dcl-proc arAbre;
   pT = reserva(IN_ZONA);
   pS = reserva(cap);
   pI = reserva(capI * 48 + 64);          // detras del indice, los nodos
+  if MAPA_LEE = 1 and mapeado;
+    pM = reserva(AR_ENTRA);
+  endif;
   dow pT <> *null and pS <> *null and pI <> *null;
     if arg = *null;
       arg = pT;
@@ -819,47 +826,59 @@ dcl-proc arAbre;
     if q < 0 or q >= nFich or e >= EN_STM;
       iter;
     endif;
+    // se trae entero de una vez, si cabe: tocando el mapa del fichero seria una parada cada 16 KB
+    pF = pPdf;
+    lim = nFich;
+    if pM <> *null;
+      lim = %min(q + AR_ENTRA : nFich);
+      mapaLee(pPdf : q : pM : lim - q);
+      pF = pM - q;
+    endif;
     // n g obj << ... >> stream
-    if enteroEn(pPdf : q : nFich) <> num;
+    if enteroEn(pF : q : lim) <> num;
       iter;
     endif;
-    if enteroEn(pPdf : q : nFich) < 0;
+    if enteroEn(pF : q : lim) < 0;
       iter;
     endif;
-    dow q < nFich and claseC(f(q + 1) + 1) = 1;
+    dow q < lim and claseC(f(q + 1) + 1) = 1;
       q += 1;
     enddo;
-    if q + 3 >= nFich;
+    if q + 3 >= lim;
       iter;
     endif;
-    if iguales(pPdf + q : 'obj' : 3) <> 0;
+    if iguales(pF + q : 'obj' : 3) <> 0;
       iter;
     endif;
-    q = leeDic(pPdf : q + 3 : %min(q + 65536 : nFich) : %addr(v));
+    q = leeDic(pF : q + 3 : %min(q + 65536 : lim) : %addr(v));
     if q < 0 or v(D_N) < 0 or v(D_FIRST) < 0 or v(D_LARGO) < 0 or v(D_FILTRO) < 0 or v(D_PARMS) >= 0;
       iter;
     endif;
-    n = enteroEn(pPdf : v(D_N) : nFich);
-    prim = enteroEn(pPdf : v(D_FIRST) : nFich);
+    n = enteroEn(pF : v(D_N) : lim);
+    prim = enteroEn(pF : v(D_FIRST) : lim);
     j = v(D_LARGO);
-    largo = enteroEn(pPdf : j : nFich);
+    largo = enteroEn(pF : j : lim);
     j = v(D_LARGO);
-    if refEn(pPdf : j : nFich) >= 0 or n < 1 or prim < 1 or largo < 1;
+    if refEn(pF : j : lim) >= 0 or n < 1 or prim < 1 or largo < 1;
       iter;
     endif;
-    if v(D_FILTRO) + 12 >= nFich;
+    if v(D_FILTRO) + 12 >= lim;
       iter;
     endif;
-    if iguales(pPdf + v(D_FILTRO) : '/FlateDecode' : 12) <> 0 or claseC(f(v(D_FILTRO) + 13) + 1) = 0;
+    if iguales(pF + v(D_FILTRO) : '/FlateDecode' : 12) <> 0 or claseC(f(v(D_FILTRO) + 13) + 1) = 0;
       iter;
     endif;
-    dow q < nFich and claseC(f(q + 1) + 1) = 1;
+    dow q < lim and claseC(f(q + 1) + 1) = 1;
       q += 1;
     enddo;
-    if q + 8 + largo + 16 > nFich;
+    if q + 8 + largo + 64 > lim;
+      pF = pPdf;                         // no cabe
+      lim = nFich;
+    endif;
+    if q + 8 + largo + 16 > lim;
       iter;
     endif;
-    if iguales(pPdf + q : 'stream' : 6) <> 0;
+    if iguales(pF + q : 'stream' : 6) <> 0;
       iter;
     endif;
     q += 6;
@@ -870,20 +889,20 @@ dcl-proc arAbre;
       q += 1;
     endif;
     j = q + largo;
-    dow j < nFich and claseC(f(j + 1) + 1) = 1;
+    dow j < lim and claseC(f(j + 1) + 1) = 1;
       j += 1;
     enddo;
-    if j + 9 > nFich;
+    if j + 9 > lim;
       iter;
     endif;
-    if iguales(pPdf + j : 'endstream' : 9) <> 0;
+    if iguales(pF + j : 'endstream' : 9) <> 0;
       iter;
     endif;
     // cada pareja del indice son cuatro letras, como poco: si no caben, es que /N miente, y no se reserva por el
-    if 4 * n > prim + 1 or prim > AR_TEXTO or not fzZlib(pPdf + q : largo);
+    if 4 * n > prim + 1 or prim > AR_TEXTO or not fzZlib(pF + q : largo);
       iter;
     endif;
-    fzEstrena(pT : pPdf + q : largo : 16);
+    fzEstrena(pT : pF + q : largo : 16);
     if not arMas(pT : pS : cap : prim + AR_PASO : hecho);
       iter;
     endif;
@@ -1047,6 +1066,7 @@ dcl-proc arAbre;
   libera(pT);
   libera(pS);
   libera(pI);
+  libera(pM);
   return *null;
 end-proc;
 

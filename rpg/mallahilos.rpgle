@@ -8,7 +8,8 @@
 // Soltar cientos de MB cuesta decenas de milisegundos. Lo grande que ya no hace falta espera a la pagina siguiente,
 // que muchas veces no la hay: entonces lo suelta el sistema al acabar.
 dcl-c LU_TOPE  2147483648;   // bytes que pueden esperar
-dcl-s luego    pointer dim(32);
+dcl-c LU_MAX   256;          // de los contenidos menudos quedan hasta tres por capa
+dcl-s luego    pointer dim(LU_MAX);
 dcl-s luN      int(10);
 dcl-s luTam    int(20);
 
@@ -19,7 +20,7 @@ dcl-proc liberaLuego;
   end-pi;
   if p = *null;
     return;
-  elseif luN >= 32 or tam > LU_TOPE - luTam;
+  elseif luN >= LU_MAX or tam > LU_TOPE - luTam;
     libera(p);
     return;
   endif;

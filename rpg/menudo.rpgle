@@ -12,7 +12,7 @@
 // el contenido al interprete general.
 
 dcl-c ME_MIN   1048576;      // bytes de contenido para que compense
-dcl-c ME_MAXT  256;          // trozos: que el ultimo no haga esperar, que hay nucleos lentos
+dcl-c ME_MAXT  512;          // trozos: que el ultimo no haga esperar, que hay nucleos lentos
 dcl-c ME_CAPAS 24;           // capas, como mucho
 dcl-c ME_LARGO 262144;       // un camino mas largo que esto se pinta segun se lee
 dcl-c ME_NLAR  64;
@@ -25,25 +25,25 @@ dcl-s mePot    float(8) dim(20);
 dcl-s meBuf    pointer;
 dcl-s meTam    int(20);
 dcl-s meN      int(10);             // trozos
-dcl-s meIni    int(20) dim(257);
-dcl-s meFin    int(20) dim(257);
-dcl-s meTipo   int(20) dim(257);     // operador con el que empieza
-dcl-s mePrim   int(20) dim(257);     // primer operador que pinta el camino, o 0
-dcl-s meAbre   int(20) dim(257);     // donde empieza el camino que queda abierto al final, o -1
-dcl-s meQue    int(10) dim(257);     // 0 llega al final, 1 se para antes, 2 no puede ni empezar, 3 no encaja
-dcl-s meLis    pointer dim(257);     // cambios de estado: pares desde, hasta
-dcl-s meNLis   int(20) dim(257);
-dcl-s meLar    int(20) dim(32896);   // caminos largos de cada trozo: desde y operador
-dcl-s meNLar   int(10) dim(257);
+dcl-s meIni    int(20) dim(513);
+dcl-s meFin    int(20) dim(513);
+dcl-s meTipo   int(20) dim(513);     // operador con el que empieza
+dcl-s mePrim   int(20) dim(513);     // primer operador que pinta el camino, o 0
+dcl-s meAbre   int(20) dim(513);     // donde empieza el camino que queda abierto al final, o -1
+dcl-s meQue    int(10) dim(513);     // 0 llega al final, 1 se para antes, 2 no puede ni empezar, 3 no encaja
+dcl-s meLis    pointer dim(513);     // cambios de estado: pares desde, hasta
+dcl-s meNLis   int(20) dim(513);
+dcl-s meLar    int(20) dim(65664);   // caminos largos de cada trozo: desde y operador
+dcl-s meNLar   int(10) dim(513);
 dcl-s meFuIni  int(20) dim(32);     // nombres de fuente
 dcl-s meFuFin  int(20) dim(32);
 dcl-s meFuIdx  int(10) dim(32);
 dcl-s meNFu    int(10);
-dcl-s meAb     ind dim(257);         // empieza con un camino abierto
-dcl-s meOpAb   int(20) dim(257);     // que lo pinta
-dcl-s meOpFin  int(20) dim(257);     // y al que queda abierto al final
-dcl-s meEst    pointer dim(257);     // niveles de estado al empezar
-dcl-s meNiv    int(10) dim(257);
+dcl-s meAb     ind dim(513);         // empieza con un camino abierto
+dcl-s meOpAb   int(20) dim(513);     // que lo pinta
+dcl-s meOpFin  int(20) dim(513);     // y al que queda abierto al final
+dcl-s meEst    pointer dim(513);     // niveles de estado al empezar
+dcl-s meNiv    int(10) dim(513);
 dcl-s meNivMax int(10);            // sitio para niveles
 dcl-s meSuelo  int(10);
 dcl-s meNT     int(10);             // tramos: siguiente trozo, detras del ultimo y si ya tiene hilo
@@ -52,13 +52,13 @@ dcl-s meTIni   int(10) dim(64);     // con cual empieza
 dcl-s meTSig   int(10) dim(64);
 dcl-s meTFin   int(10) dim(64);
 dcl-s meTHilo  ind dim(64);
-dcl-s meCapY0  int(20) dim(257);     // filas de la capa con algo pintado
-dcl-s meCapY1  int(20) dim(257);
-dcl-s meCapa   pointer dim(257);     // lo pintado
-dcl-s meA      pointer dim(257);     // cobertura del camino abierto al empezar, en incrementos
-dcl-s meZ      pointer dim(257);     // y del que se queda abierto
-dcl-s meOrdA   float(8) dim(4112);  // el orden de sus piezas (ver meOrden), 16 por trozo
-dcl-s meOrdZ   float(8) dim(4112);
+dcl-s meCapY0  int(20) dim(513);     // filas de la capa con algo pintado
+dcl-s meCapY1  int(20) dim(513);
+dcl-s meCapa   pointer dim(513);     // lo pintado
+dcl-s meA      pointer dim(513);     // cobertura del camino abierto al empezar, en incrementos
+dcl-s meZ      pointer dim(513);     // y del que se queda abierto
+dcl-s meOrdA   float(8) dim(8208);  // el orden de sus piezas (ver meOrden), 16 por trozo
+dcl-s meOrdZ   float(8) dim(8208);
 dcl-s meMal    int(20);             // donde empieza lo primero que no se sabe pintar, o -1
 dcl-s meCont   pointer;             // contador que se reparten los hilos
 dcl-s meCierre int(20) dim(16);
@@ -440,6 +440,16 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
       if i >= meTam;                     // operandos sin operador
         i = meTam;
         leave;
+      endif;
+    endif;
+    if cam >= 0 and nomFin = 0 and i > antes and i + 1 < meTam;
+      c = b(i + 1);                      // casi todo son lados: una letra sola, entre blancos corrientes
+      if (c = 108 or c = 99 or c = 104 or c = 118 or c = 121) and (b(i) = 32 or b(i) = 10)
+         and (b(i + 2) = 32 or b(i + 2) = 10);
+        antes = i + 1;
+        op = -1;
+        i += 2;
+        iter;
       endif;
     endif;
     c = meCl(b(i + 1) + 1);
@@ -3393,26 +3403,55 @@ dcl-proc meEmpieza;
   return meCont <> *null;
 end-proc;
 
-// Parte el contenido desde pos en trozos, a partir del n
+// Parte el contenido desde pos en trozos, a partir del n. Buscar cada corte puede ser leer 64 KB: entre todos los hilos
+dcl-s mePaDe  int(20);              // desde donde, cada cuanto y cuantos
+dcl-s mePaso  int(20);
+dcl-s mePaN   int(20);
+dcl-s mePaQ   int(20) dim(513);     // los cortes y su operador
+dcl-s mePaOp  int(20) dim(513);
+dcl-proc meCortan;
+  dcl-pi *n pointer;
+    arg pointer value;
+  end-pi;
+  dcl-s k int(20);
+  dcl-s i int(20);
+  dow *on;
+    k = meCoge(1);
+    if k > mePaN;
+      leave;
+    endif;
+    i = 0;
+    mePaQ(k) = meCorta(mePaDe + mePaso * (k - 1) : i);
+    mePaOp(k) = i;
+  enddo;
+  return *null;
+end-proc;
+
 dcl-proc meParte;
   dcl-pi *n;
     pos int(20) value;
     n   int(10) value;
   end-pi;
-  dcl-s t int(20);
+  dcl-s cont int(20) dim(8) based(meCont);
   dcl-s q int(20);
-  dcl-s i int(20);
   dcl-s k int(10);
-  t = %min(%min(32 * numHilos : ME_MAXT) - n + 1 : %div(meTam - pos : 262144) + 1);
+  mePaN = %min(%min(48 * numHilos : ME_MAXT) - n + 1 : %div(meTam - pos : 262144) + 1);
+  mePaDe = pos;
+  mePaso = %div(meTam - pos : mePaN);
+  for k = 1 to %int(mePaN);
+    mePaQ(k) = -1;
+  endfor;
+  cont(1) = 2;
+  enHilos(%paddr(meCortan) : %int(%min(%min(numHilos : 64) : %div(mePaN : 8) + 1)) : meCont);
   meN = n;
   meIni(n) = pos;
-  for k = 2 to %int(t);
-    q = meCorta(pos + %div(meTam - pos : t) * (k - 1) : i);
+  for k = 2 to %int(mePaN);
+    q = mePaQ(k);
     if q > meIni(meN) + 65536 and q < meTam;
       meFin(meN) = q;
       meN += 1;
       meIni(meN) = q;
-      meTipo(meN) = i;
+      meTipo(meN) = mePaOp(k);
     endif;
   endfor;
   meFin(meN) = meTam;

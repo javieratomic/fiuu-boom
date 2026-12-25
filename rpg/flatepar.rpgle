@@ -112,6 +112,74 @@ dcl-proc fzMarcas;
   return o >= FZ_MARCA;
 end-proc;
 
+// ------------------------------------------------------------------ la entrada, por trozos
+// En un fichero mapeado, la entrada de cada hilo no se lee del mapa: se trae a un trozo de memoria suyo, siempre el mismo, y
+// FZ_ENT apunta a donde estaria el byte 0. Asi no hay que estrenar una pagina de memoria cada 16 KB (ver mapaLee), y si el
+// fichero no esta en la cache del sistema se le pide de cientos en cientos de KB.
+dcl-c FZ_HOLGURA 4096;       // bytes que tiene que haber por delante: cabe la cabecera de un bloque
+
+// Que haya entrada por delante de donde va el descompresor. En FZ_MEM caben pieza + FZ_HOLGURA + 128 bytes
+dcl-proc fzTrae;
+  dcl-pi *n;
+    pE    pointer value;
+    sitio int(20) value;     // donde empieza el stream en el fichero
+    pieza int(20) value;     // cuanto se trae
+  end-pi;
+  dcl-s e    int(20) dim(64) based(pE);
+  dcl-s ep   pointer dim(64) based(pE);
+  dcl-s de   int(20);
+  dcl-s hay  int(20) inz(0);
+  dcl-s n    int(20);
+  if ep(FZ_MEM) = *null
+     or (e(FZ_POS) >= e(FZ_DESDE) + 16 or e(FZ_DESDE) = 0) and (e(FZ_VISTO) - e(FZ_POS) >= FZ_HOLGURA or e(FZ_VISTO) = e(FZ_N));
+    return;
+  endif;
+  de = %max(e(FZ_POS) - 64 : 0);             // los bits que quedan en el deposito se pueden volver a leer
+  if de >= e(FZ_DESDE) and de < e(FZ_VISTO);
+    hay = e(FZ_VISTO) - de;
+    if hay > FZ_HOLGURA + 64;
+      hay = 0;
+    else;
+      copia(ep(FZ_MEM) : ep(FZ_MEM) + de - e(FZ_DESDE) : hay);
+    endif;
+  endif;
+  n = %min(pieza : e(FZ_N) - de - hay);
+  if n > 0;
+    mapaLee(pPdf : sitio + de + hay : ep(FZ_MEM) + hay : n);
+  endif;
+  e(FZ_DESDE) = de;
+  e(FZ_VISTO) = de + hay + n;
+  ep(FZ_ENT) = ep(FZ_MEM) - de;
+end-proc;
+
+// fzBusca, trayendo la entrada que haga falta
+dcl-proc fzBuscaTrae;
+  dcl-pi *n int(20);
+    pE    pointer value;
+    desde int(20) value;
+    hasta int(20) value;
+    sitio int(20) value;
+    pieza int(20) value;
+  end-pi;
+  dcl-s e    int(20) dim(64) based(pE);
+  dcl-s bit  int(20);
+  dcl-s tope int(20);
+  dow desde < hasta;
+    fzPonBit(pE : desde);
+    fzTrae(pE : sitio : pieza);
+    tope = hasta;
+    if e(FZ_VISTO) < e(FZ_N);
+      tope = %min(hasta : (e(FZ_VISTO) - %shr(FZ_HOLGURA : 1)) * 8);
+    endif;
+    bit = fzBusca(pE : desde : tope);
+    if bit >= 0;
+      return bit;
+    endif;
+    desde = tope;
+  enddo;
+  return -1;
+end-proc;
+
 // ------------------------------------------------------------------ un stream entero, por trozos
 // La entrada se parte en trozos, que los hilos cogen en orden. De cada uno se busca un comienzo de bloque y se
 // descomprime sin saber lo de antes, en un sitio aparte; al acabar no se espera a nadie: se coge otra cosa. El frente es
@@ -131,9 +199,13 @@ dcl-c FP_TROZO2 262144;      // de cada uno van con marcas y luego se pasan: si 
 dcl-c FP_GRANDE 33554432;    // muchos trozos (el stream ocupa esto), mejor mas largos
 dcl-c FP_MAXSIM 33554432;    // simbolos que caben sin saber lo de antes: lo que crece mas se hace directamente
 dcl-c FP_HILOS  64;
+dcl-c FP_PIEZA  65536;       // lo que se trae de la entrada cuando ya se ha pasado del final del trozo
 
 dcl-s fpEnt   pointer;
 dcl-s fpN     int(20);
+dcl-s fpSitio int(20);       // donde esta en el fichero, o -1: entonces se lee donde esta
+dcl-s fpNoEnt pointer;       // el ultimo que no ha salido: si se vuelve a pedir, directamente en serie
+dcl-s fpNoN   int(20);
 dcl-s fpNum   int(20);       // trozos
 dcl-s fpTrozo int(20);       // y lo que ocupan
 dcl-s fpToca  int(20);       // el siguiente que repartir
@@ -241,6 +313,36 @@ dcl-proc fpCrece;
   return *on;
 end-proc;
 
+// pE va a empezar en otro sitio: que no cuente con lo que hay en la memoria de entrada del hilo, que comparten dos
+dcl-proc fpEstrena;
+  dcl-pi *n;
+    pE pointer value;
+    pM pointer;
+  end-pi;
+  dcl-s e  int(20) dim(64) based(pE);
+  dcl-s ep pointer dim(64) based(pE);
+  if fpSitio >= 0 and pM = *null;
+    pM = reserva(fpTrozo + FP_PIEZA + FZ_HOLGURA + 128);
+  endif;
+  if pM <> *null;                            // si no, del mapa
+    ep(FZ_MEM) = pM;
+    e(FZ_DESDE) = 0;
+    e(FZ_VISTO) = 0;
+  endif;
+end-proc;
+
+// Que haya entrada por delante, si puede ser hasta un poco mas alla del final del trozo k
+dcl-proc fpTrae;
+  dcl-pi *n;
+    pE pointer value;
+    k  int(20) value;
+  end-pi;
+  dcl-s e  int(20) dim(64) based(pE);
+  if fpSitio >= 0;
+    fzTrae(pE : fpSitio : %max(FP_PIEZA : %min(k * fpTrozo + %div(FP_PIEZA : 2) - e(FZ_POS) : fpTrozo + FP_PIEZA)));
+  endif;
+end-proc;
+
 // Descomprime el trozo k sin conocer lo de antes, en el sitio de trabajo z. *off si no ha podido.
 dcl-proc fpAdivina;
   dcl-pi *n ind;
@@ -248,6 +350,7 @@ dcl-proc fpAdivina;
     z    int(10) value;
     pE16 pointer value;
     pE8  pointer value;
+    pM   pointer;            // la memoria de entrada del hilo
   end-pi;
   dcl-s pT  pointer;
   dcl-s t   int(20) dim(FP_CAMPOS) based(pT);
@@ -277,8 +380,9 @@ dcl-proc fpAdivina;
   ep(FZ_SAL) = fpP16(z);
   bit = (k - 1) * fpTrozo * 8;
   fin = bit + fpTrozo * 8;
+  fpEstrena(pE16 : pM);
   dow *on;
-    bit = fzBusca(pE16 : bit : fin);
+    bit = fzBuscaTrae(pE16 : bit : fin : fpSitio : fpTrozo + %div(FP_PIEZA : 2));
     if bit < 0;
       return *off;
     endif;
@@ -304,6 +408,7 @@ dcl-proc fpAdivina;
         fpP16(z) = ep(FZ_SAL);
       endif;
       e(FZ_TOPE) = fpC16(z) - FZ_MARGEN;
+      fpTrae(pE16 : k);
       if e(FZ_EST) = 0;
         fzCabecera(pE16);
       endif;
@@ -341,6 +446,10 @@ dcl-proc fpAdivina;
   e8(FZ_TAM) = FZ_VENTANA;
   e8(FZ_EST) = 0;
   fzPonBit(pE8 : t(3));
+  ep8(FZ_ENT) = ep(FZ_ENT);                  // con la entrada que ya se ha traido
+  ep8(FZ_MEM) = ep(FZ_MEM);
+  e8(FZ_DESDE) = e(FZ_DESDE);
+  e8(FZ_VISTO) = e(FZ_VISTO);
   dow e8(FZ_EST) < 3 and not (e8(FZ_EST) = 0 and fzBit(pE8) >= fin);
     if e8(FZ_TAM) > fpC8(z) - 131072;
       if not fpCrece(pE8 : fpC8(z) : 1);
@@ -349,6 +458,7 @@ dcl-proc fpAdivina;
       fpP8(z) = ep8(FZ_SAL);
     endif;
     e8(FZ_TOPE) = fpC8(z) - FZ_MARGEN;
+    fpTrae(pE8 : k);
     fzSigue(pE8);
     if fpMal or fpFin;
       return *off;
@@ -366,6 +476,7 @@ dcl-proc fpColoca;
     k    int(20) value;
     pE8  pointer value;
     pTab pointer value;      // para fpResuelve
+    pM   pointer;            // la memoria de entrada del hilo
   end-pi;
   dcl-s pT  pointer;
   dcl-s t   int(20) dim(FP_CAMPOS) based(pT);
@@ -397,7 +508,9 @@ dcl-proc fpColoca;
   e8(FZ_TOPE) = fpCap - FZ_MARGEN;
   e8(FZ_EST) = 0;
   fzPonBit(pE8 : fpBit);
+  fpEstrena(pE8 : pM);
   dow e8(FZ_EST) < 3 and not (e8(FZ_EST) = 0 and fzBit(pE8) >= k * fpTrozo * 8);
+    fpTrae(pE8 : k);
     fzSigue(pE8);
     if e8(FZ_TAM) > e8(FZ_TOPE);
       return FP_NOSALE;                      // no cabe
@@ -467,6 +580,7 @@ dcl-proc fpTrabaja;
   dcl-s adivina ind;
   dcl-s pL   pointer inz(*null);  // para msTanda
   dcl-s capL int(20) inz(0);
+  dcl-s pM   pointer inz(*null);  // entrada traida del fichero
   pTab = reserva(65536);
   pE16 = fzNuevo(fpEnt : fpN : 16);
   pE8 = fzNuevo(fpEnt : fpN : 16);
@@ -498,7 +612,7 @@ dcl-proc fpTrabaja;
       if t(1) <> FP_COGIDO;
         fpAvanza = *on;
         cierreQuita(%addr(fpCierre));
-        est = fpColoca(k : pE8 : pTab);
+        est = fpColoca(k : pE8 : pTab : pM);
         cierreEcha(%addr(fpCierre));
         fpAvanza = *off;
         if est = FP_NOSALE;
@@ -587,7 +701,7 @@ dcl-proc fpTrabaja;
       t(1) = FP_COGIDO;
       t(8) = z;
       cierreQuita(%addr(fpCierre));
-      bien = fpAdivina(k : z : pE16 : pE8);
+      bien = fpAdivina(k : z : pE16 : pE8 : pM);
       cierreEcha(%addr(fpCierre));
       t(1) = %si(bien : FP_LISTO : FP_NOSALE);
       bien = *on;
@@ -602,6 +716,7 @@ dcl-proc fpTrabaja;
   libera(pE16);
   libera(pE8);
   libera(pL);
+  libera(pM);
   libera(pTab);
 end-proc;
 
@@ -657,7 +772,7 @@ dcl-proc fpEmpieza;
   end-pi;
   dcl-s i  int(20);
   dcl-s nh int(10);
-  if n < FP_MIN or numHilos < 2 or fpVivo;
+  if n < FP_MIN or numHilos < 2 or fpVivo or (entrada = fpNoEnt and n = fpNoN);
     return *off;
   endif;
   fzPrepara();
@@ -666,6 +781,13 @@ dcl-proc fpEmpieza;
   endif;
   fpEnt = entrada;
   fpN = n;
+  fpSitio = -1;
+  if MAPA_LEE = 1 and mapeado;
+    fpSitio = entrada - pPdf;
+    if fpSitio < 0 or fpSitio + n > nFich;
+      fpSitio = -1;
+    endif;
+  endif;
   nh = %int(%min(numHilos : FP_HILOS));
   fpTrozo = trozo;
   fpNum = %div(n + fpTrozo - 1 : fpTrozo);
@@ -772,6 +894,8 @@ dcl-proc fpTermina;
   libera(pFpT);
   fpVivo = *off;
   if fpMal;
+    fpNoEnt = fpEnt;
+    fpNoN = fpN;
     libera(fpTodo);
     return *null;
   endif;

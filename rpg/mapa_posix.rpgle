@@ -88,6 +88,7 @@ end-proc;
 
 // Copia n bytes del fichero mapeado en p, desde donde. Lo que se lee de corrido una sola vez sale mejor asi que tocando
 // el mapa: cada pagina nueva es una parada en el sistema, y con todos los hilos a la vez se estorban.
+dcl-c MAPA_LEE 1;             // compensa tambien para lo que se descomprime (flatepar)
 dcl-proc mapaLee;
   dcl-pi *n;
     p     pointer value;
