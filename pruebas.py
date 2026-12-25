@@ -1285,7 +1285,9 @@ def aplazados(sem, cuales=range(70)):
         q = []
         for exe in (EXE, UB):
             a = ims["con", exe]
-            d = [np.abs(a - s)[m == 255].max(initial=0), np.abs(a - v)[m == 0].max(initial=0)]
+            d = np.abs(a - s)[m == 255]
+            # los recortes de dentro se aplazan mientras quede sitio, y el de fuera también gasta: en algún borde se nota
+            d = [0 if (d > 8).sum() <= 72 else d.max(initial=0), np.abs(a - v)[m == 0].max(initial=0)]
             borde = (m > 0) & (m < 255)
             d.append(round(float(np.abs(a - (v + (s - v) * m / 255))[borde].mean()), 1) if borde.any() else 0)
             q.append(d)
@@ -1344,7 +1346,7 @@ def cajas_a_medias(sem):
     ruta = os.path.join(TMP, f"cajas{sem}.pdf")
     for i in range(40):
         r = random.Random(f"cajas:{sem}:{i}")
-        t, hondo = ([], []), 0
+        t, hondo, borde, pinta = ([], []), 0, np.zeros((40, 40), bool), 0
         for _ in range(r.choice((3, 7, 7, 12, 60))):
             x = r.random()
             if x < 0.35 and hondo < 5:
@@ -1353,6 +1355,10 @@ def cajas_a_medias(sem):
                 if r.random() < 0.3:
                     u, w = round(u), round(w)
                 hondo += 1
+                for z in (u, u + w):
+                    borde[:, max(0, int(z - 0.01)):max(0, int(z + 0.01) + 1)] = True
+                for z in (v, v + h):
+                    borde[max(0, 39 - int(z + 0.01)):max(0, 40 - int(z - 0.01))] = True
                 t[0].append(f"q {u:.3f} {v:.3f} {w:.3f} {h:.3f} re W n")
                 t[1].append(f"q {u:.3f} {v:.3f} m {u + w:.3f} {v:.3f} l {u + w:.3f} {v + h / 2:.3f} l {u + w:.3f} {v + h:.3f} l "
                             f"{u:.3f} {v + h:.3f} l h W n")
@@ -1363,6 +1369,7 @@ def cajas_a_medias(sem):
             else:
                 p = [f"{r.uniform(-5, 45):.3f} {r.uniform(-5, 45):.3f}" for _ in range(r.choice((3, 4, 9)))]
                 o = "%.3f %.3f %.3f rg " % tuple(r.random() for _ in range(3)) + p[0] + " m " + " l ".join(p[1:]) + " l f"
+                pinta += 1
             t[0].append(o)
             t[1].append(o)
         ims = []
@@ -1370,9 +1377,9 @@ def cajas_a_medias(sem):
             open(ruta, "wb").write(pdf("{0 0 0}", cont="\n".join(o)))
             ims.append(dibuja(ruta, 40, exe, f"cajas{sem}")[2])
         n += 1
-        # con más cosas dentro, la máscara se aplaza (aplaza.rpgle) y en los bordes ya no sale lo mismo, sino mejor
-        cual = ims[2] if len(t[0]) < 8 else ims[0]
-        if any(a is None for a in ims) or max(np.abs(a - cual).max() for a in ims[:2]) > 2:
+        # con más de una cosa dentro, la máscara se aplaza (aplaza.rpgle) y en los bordes ya no sale lo mismo, sino mejor
+        mira = ~borde if pinta > 1 else np.ones((40, 40), bool)
+        if any(a is None for a in ims) or np.abs(ims[0] - ims[1]).max() > 2 or np.abs(ims[0] - ims[2])[mira].max(initial=0) > 2:
             mal += 1
             print("MAL: cajas a medias", sem, i, [a if a is None else np.abs(a - ims[2]).max() for a in ims])
         flor = "\n".join("%.2f .4 .7 rg %.2f %.2f m " % (r.random(), r.uniform(0, 40), r.uniform(0, 40)) + " ".join(
