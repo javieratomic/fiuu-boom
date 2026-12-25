@@ -480,6 +480,7 @@ dcl-s frAlto0 float(8) dim(FR_TODAS);
 dcl-s frAlto1 float(8) dim(FR_TODAS);
 dcl-s frAlfa  float(8) dim(FR_TODAS);
 dcl-s frTinta float(8) dim(98304);     // r g b
+dcl-s frCaja  int(10) dim(262144);     // y el de bordes a medias, como en czCaja, o un 0
 dcl-s frRec   int(10) dim(131072);     // recorte rectangular
 dcl-s frModo  int(10);                 // con que fusion, y a traves de que mascara suave (o *null)
 dcl-s frSua   pointer;
@@ -528,6 +529,7 @@ dcl-proc franjaGuarda;
   dcl-s sy   int(10);
   dcl-s q    float(8);
   dcl-s n    int(10);
+  dcl-s caja ind;                    // a traves de un recorte de bordes a medias, de los de czCaja
   if nCam <> 2 or capaKo or g(G_TRAZ + C_PAT) >= 0 or g(G_TRAZ + C_ESP) = E_PATRON
      or g(G_REMATE) = 1;
     return *off;
@@ -535,8 +537,14 @@ dcl-proc franjaGuarda;
   if cm(2) <> 2;
     return *off;
   endif;
-  if not apPide(AP_VECES);
-    return *off;
+  caja = pRecorte(nivel) <> *null and pCapa = liCapa and g(G_FUSION) = 0 and pSuave(nivel) = *null;
+  if caja;
+    caja = czCaja(nivel * 8 - 7) = 1;
+  endif;
+  if not caja;
+    if not apPide(AP_VECES);
+      return *off;
+    endif;
   endif;
   al = 1;
   if g(G_NGUION) > 0;
@@ -598,6 +606,10 @@ dcl-proc franjaGuarda;
   frSua = pSuave(nivel);
   n = frIni + frN;
   frAlfa(n) = al;
+  frCaja(8 * n - 7) = 0;
+  if caja;
+    copia(%addr(frCaja) + (n - 1) * 32 : %addr(czCaja) + (nivel - 1) * 32 : 32);
+  endif;
   frAlto0(n) = %min(%min(frY(k + 1) : frY(k + 2)) : %min(frY(k + 3) : frY(k + 4)));
   frAlto1(n) = %max(%max(frY(k + 1) : frY(k + 2)) : %max(frY(k + 3) : frY(k + 4)));
   for i = 1 to 3;
@@ -702,6 +714,10 @@ dcl-proc franjasVuelca;
       for j = 1 to 4;
         igual = igual and frRec(4 * i - 4 + j) = frRec(4 * i - 8 + j);
       endfor;
+      igual = igual and frCaja(8 * i - 7) = frCaja(8 * i - 15);
+      if igual and frCaja(8 * i - 7) = 1;
+        igual = compara(%addr(frCaja) + aEnt64(i - 1) * 32 : %addr(frCaja) + aEnt64(i - 2) * 32 : 32) = 0;
+      endif;
     endif;
     if not igual;
       frNGru += 1;
