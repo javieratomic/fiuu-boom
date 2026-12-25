@@ -458,6 +458,18 @@ caso("Type 3 con Tr 7: no recorta", pdf("BT /T 60 Tf 7 Tr 20 100 Td (a) Tj ET" +
 # un fondo girado, o una imagen, que tapan la pagina entera, y luego una fusion que se nota si debajo no hubiera nada
 FUSION = "/D gs .2 .9 .6 rg 40 40 100 100 re f"
 GSD = "/ExtGState<</D<</BM/Difference>>>>"
+# un mosaico de una sola tesela, que se dibuja como un formulario; y muchos grupos repetidos dentro de otro que no llega a todo
+SOLA = "/Pattern cs /P scn "
+arbol = {20 + k: (forma("0 0 100 100", "/Group<</S/Transparency/I true>>/Resources<</XObject<</X %d 0 R>>/ExtGState<</M<</BM/Multiply/ca .8>>>>>>" % (21 + k)),
+                  "/M gs " + "".join(f"q .45 0 0 .45 {x} {y} cm /X Do Q " for x in (2, 53) for y in (2, 53))) for k in range(6)}
+arbol[26] = (forma("0 0 100 100"), ".2 .6 .3 rg 10 10 80 60 re f .8 .3 .3 rg 40 30 50 60 re f")
+hojas = "q 2 0 0 2 0 0 cm /X Do Q"
+for nom, donde, corte in (("la pagina", "-5 -5 210 210 re f", "-5 -5 210 210"), ("casi toda", "10 10 180 180 re f", "10 10 180 180")):
+    caso("grupos hondos en un mosaico que cubre " + nom, pdf(SOLA + donde, "/Pattern<</P 90 0 R>>", {**arbol, 90: (baldosa("0 0 200 200", 200, 200, "/Resources<</XObject<</X 20 0 R>>>>"), hojas)}),
+         pdf(f"q {corte} re W n {hojas} Q", "/XObject<</X 20 0 R>>", arbol))
+    caso("una tesela con de todo que cubre " + nom, pdf(SOLA + donde, "/Pattern<</P 90 0 R>>", {90: (baldosa("0 0 200 200", 900, 900, "/Matrix[.8 .1 -.1 .8 20 10]/Resources<</Font<</F 4 0 R>>/ExtGState<</D<</BM/Difference>>>>>>"),
+         FONDO + "1 0 0 RG 9 w 20 20 m 180 90 l S /D gs .2 .9 .6 rg 40 40 100 100 re f BT /F 60 Tf 30 80 Td (Ag) Tj ET")}),
+         pdf(f"q {corte} re W n .8 .1 -.1 .8 20 10 cm 0 0 200 200 re W n " + FONDO + "1 0 0 RG 9 w 20 20 m 180 90 l S /D gs .2 .9 .6 rg 40 40 100 100 re f BT /F 60 Tf 30 80 Td (Ag) Tj ET Q", "/ExtGState<</D<</BM/Difference>>>>"))
 caso("fondo girado y Difference", pdf("q .8 .6 -.6 .8 60 -40 cm .9 .6 .2 rg -200 -200 600 600 re f Q " + FUSION, GSD), pdf(".9 .6 .2 rg " + TODA + ".7 .3 .4 rg 40 40 100 100 re f"))
 caso("fondo girado que no llega y Difference", pdf("q .8 .6 -.6 .8 60 -40 cm .9 .6 .2 rg 20 20 160 160 re f Q " + FUSION, GSD), tope=0.02)
 caso("imagen que tapa la pagina y Difference", pdf("q 200 0 0 200 0 0 cm /I Do Q " + FUSION, "/XObject<</I 10 0 R>>" + GSD, {10: imagen(1, 1, bytes((230, 153, 51)))}), pdf(".9 .6 .2 rg " + TODA + ".7 .3 .4 rg 40 40 100 100 re f"))
