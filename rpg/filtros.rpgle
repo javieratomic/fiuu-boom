@@ -299,6 +299,9 @@ dcl-proc fPredice;
   dcl-s pa    int(10);
   dcl-s pb    int(10);
   dcl-s pc    int(10);
+  dcl-s pG    pointer;
+  dcl-s primera int(20) dim(2) based(pG);
+  dcl-s tipo  uns(3) dim(1) based(fpTipos);
   pred = entero(dato(parms : '/Predictor') : 1);
   if pred < 2;
     return n;
@@ -331,22 +334,45 @@ dcl-proc fPredice;
   if n >= 400000;                // grande: si muchas filas no miran a la de encima, entre todos los hilos
     m = %div(n + fila : fila + 1);
     b = 0;
-    for r = 0 to m - 1;
-      t = d(r * (fila + 1) + 1);
-      b += %si(t < 2 or t > 4 : 1 : 0);
-    endfor;
-    if b * 16 >= m;
+    fpTipos = reserva(m);
+    if fpTipos <> *null;
+      for r = 0 to m - 1;
+        t = d(r * (fila + 1) + 1);
+        tipo(r + 1) = t;
+        b += %si(t < 2 or t > 4 : 1 : 0);
+      endfor;
+    endif;
+    if fpTipos <> *null and b * 16 >= m;
       fpDatos = p;
       fpFila = fila;
       fpBytes = n;
       fpCuantas = m;
       fpBpp = bpp;
-      fiReparte(FI_PRED : %div(m + FI_GRUPO - 1 : FI_GRUPO) : 1 : n);
-      for r = 0 to m - 1;                       // y fuera los bytes de los filtros
-        mueve(p + r * fila : p + r * (fila + 1) + 1 : %min(fila : n - r * (fila + 1) - 1));
+      fpAparta = %div(m : fila) + 1;
+      i = %div(m + FI_GRUPO - 1 : FI_GRUPO);
+      fpGuarda = *null;
+      if fpAparta <= FI_GRUPO / 2;
+        fpGuarda = reserva(i * (fpAparta * fila + 16));
+      endif;
+      fiReparte(FI_PRED : i : 1 : n);
+      if fpGuarda = *null;
+        for r = 0 to m - 1;                     // y fuera los bytes de los filtros
+          mueve(p + r * fila : p + r * (fila + 1) + 1 : %min(fila : n - r * (fila + 1) - 1));
+        endfor;
+        libera(fpTipos);
+        return n - m;
+      endif;
+      for i = i - 1 downto 0;                   // lo apartado, a su sitio
+        pG = fpGuarda + i * (fpAparta * fila + 16);
+        if primera(2) > 0;
+          copia(p + primera(1) * fila : pG + 16 : %min(primera(2) * fila : n - m - primera(1) * fila));
+        endif;
       endfor;
+      libera(fpGuarda);
+      libera(fpTipos);
       return n - m;
     endif;
+    libera(fpTipos);
   endif;
   o = 0;
   de = 0;
@@ -416,6 +442,12 @@ dcl-s fpFila    int(20);
 dcl-s fpBytes   int(20);
 dcl-s fpCuantas int(20);
 dcl-s fpBpp     int(20);
+// Quitar los bytes de los filtros adelanta cada fila tantos bytes como filas tiene encima. Cada hilo mueve las suyas segun
+// las acaba, menos las primeras, que caen donde el de antes todavia lee: esas se apartan. De cada grupo, un sitio con el
+// numero de la primera fila, cuantas son y hasta fpAparta filas
+dcl-s fpGuarda  pointer;
+dcl-s fpAparta  int(20);
+dcl-s fpTipos   pointer;         // los filtros, aparte: puede que ya haya otra cosa donde estaban
 
 dcl-pr mueve pointer extproc('memmove');
   a      pointer value;
@@ -423,7 +455,7 @@ dcl-pr mueve pointer extproc('memmove');
   bytes  int(20) value;
 end-pr;
 
-// Quita el predictor, sin mover los bytes, desde la primera fila de [r0, r1) que no mira a la de encima hasta la siguiente
+// Quita el predictor desde la primera fila de [r0, r1) que no mira a la de encima hasta la siguiente
 // asi a partir de r1
 dcl-proc fpFilas;
   dcl-pi *n;
@@ -445,12 +477,27 @@ dcl-proc fpFilas;
   dcl-s pb   int(10);
   dcl-s pc   int(10);
   dcl-s hay  ind inz(*off);
+  dcl-s ini  int(20);
+  dcl-s pG   pointer;
+  dcl-s primera int(20) dim(2) based(pG);
+  dcl-s tipo uns(3) dim(1) based(fpTipos);
+  if fpGuarda <> *null;
+    pG = fpGuarda + %div(r0 : FI_GRUPO) * (fpAparta * fpFila + 16);
+    primera(2) = 0;
+  endif;
+  pU = *null;
   for r = r0 to fpCuantas - 1;
     pD = fpDatos + r * (fpFila + 1);
-    t = d(1);
+    t = tipo(r + 1);
     if r = 0 or t < 2 or t > 4;
       if r >= r1;
         return;
+      endif;
+      if not hay;
+        ini = r;
+        if fpGuarda <> *null;
+          primera(1) = r;
+        endif;
       endif;
       hay = *on;
     elseif not hay;
@@ -459,7 +506,9 @@ dcl-proc fpFilas;
       endif;
       iter;                                     // la hace quien lleva las de antes
     endif;
-    pU = pD - fpFila;
+    if fpGuarda = *null;
+      pU = pD - fpFila;                         // si no, donde se dejo la anterior
+    endif;
     pD += 1;
     m = %min(fpFila : fpBytes - r * (fpFila + 1) - 1);
     if t = 1;
@@ -500,6 +549,14 @@ dcl-proc fpFilas;
         endif;
         d(i) = d(i) + pa;
       endfor;
+    endif;
+    if fpGuarda <> *null;
+      pU = fpDatos + r * fpFila;
+      if r < ini + fpAparta;
+        pU = pG + 16 + (r - ini) * fpFila;
+        primera(2) = r - ini + 1;
+      endif;
+      mueve(pU : pD : m);
     endif;
   endfor;
 end-proc;
