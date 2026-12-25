@@ -154,11 +154,11 @@ dcl-proc colaReparte;
   quMal = *off;
   h = %int(%min(pesa / 40000 + 1 : %min(MAXREPARTO : %max(1 : numHilos))));
   quPasoS = %div(aEnt64(ancho + 16) * (8 + FILASB * 4) + 4095 : 4096) * 4096;     // primero, lo que tiene que estar a cero
-  if quPasoS <> quAncho1;
-    quAncho1 = quPasoS;
+  quTam = quPasoS + aEnt64(ancho + 16) * FILASB * 16;
+  if quTam <> quAncho1;                          // con otro reparto, lo que tiene que estar a cero cae en otro lado
+    quAncho1 = quTam;
     quCapS = 0;
   endif;
-  quTam = quPasoS + aEnt64(ancho + 16) * FILASB * 16;
   if h * quTam > quCapS;
     libera(pQuSit);
     quCapS = h * quTam;
