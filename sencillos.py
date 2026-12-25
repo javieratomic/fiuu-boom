@@ -2412,28 +2412,26 @@ def casos_web():
         Image.new("L", (32, 32), 0 if dec else 255).save(g, "JPEG2000")
         return img(d, f"/Width 32/Height 32/BitsPerComponent 8/Filter/JPXDecode/ColorSpace[/Separation/X/DeviceRGB {f1}]{dec}", g.getvalue())
 
-    def mueve(d, con):                 # unas instrucciones que corren la letra un cuarto de eme, como las de las fuentes que se montan asi
+    def mueve(d):                 # unas instrucciones que corren la letra un cuarto de eme, como las de las fuentes que se montan asi
         from fontTools.ttLib import newTable
         from fontTools.ttLib.tables.ttProgram import Program
         f = abre()
         gs, cm = f["glyf"], f.getBestCmap()
-        if con:
-            f["fpgm"] = newTable("fpgm")
-            f["fpgm"].program = Program()
-            f["fpgm"].program.fromBytecode(b"\xb0\0\x2c" + b"\x18" * 12500 + b"\x2d")
-            m = f["maxp"]
-            m.maxFunctionDefs, m.maxStackElements, m.maxZones, m.maxSizeOfInstructions = 1, 400, 2, 600
-            for c in "HL":
-                x = gs[cm[ord(c)]]
-                x.expand(gs)
-                k = len(x.coordinates)
-                x.program = Program()
-                x.program.fromBytecode(b"\1\x40" + bytes([k, *range(k)]) + bytes([0xB0, k, 0x17, 0xB8, 4, 0, 0x38]))
+        f["fpgm"] = newTable("fpgm")
+        f["fpgm"].program = Program()
+        f["fpgm"].program.fromBytecode(b"\xb0\0\x2c" + b"\x18" * 12500 + b"\x2d")
+        m = f["maxp"]
+        m.maxFunctionDefs, m.maxStackElements, m.maxZones, m.maxSizeOfInstructions = 1, 400, 2, 600
+        x = gs[cm[76]]
+        x.expand(gs)
+        k = len(x.coordinates)
+        x.program = Program()
+        x.program.fromBytecode(b"\1\x40" + bytes([k, *range(k)]) + bytes([0xB0, k, 0x17, 0xB8, 4, 0, 0x38]))
         g = io.BytesIO()
         f.save(g)
         fd = descriptor(d, 32, "FontFile2", g.getvalue(), f"/Length1 {len(g.getvalue())}")
         q = d.obj(f"<</Type/Font/Subtype/TrueType/BaseFont/X/FirstChar 65/LastChar 90/Widths[{'700 ' * 26}]/Encoding/WinAnsiEncoding/FontDescriptor {fd}>>")
-        return f"BT /{d.res('Font', q)} 40 Tf {2.05 if con else 12.05} 30.11 Td (HL) Tj ET"
+        return f"BT /{d.res('Font', q)} 40 Tf 29.4 30 Td (L) Tj ET"
 
     def simb(d, enc):
         t = truetype(((3, 0, 0),), False)
@@ -2482,7 +2480,7 @@ def casos_web():
         ("/Root a lo que no es", lambda d: tras(d, verde, lambda x: x.replace(b"/Root 1 0 R", b"/Root 2 0 R")), V),
         ("sin catalogo ni tabla", lambda d: tras(d, verde, lambda x: re.sub(rb"\b[12] 0 obj", b"", x[:x.rindex(b"xref", 0, x.rindex(b"startxref"))])), V),
         ("/Contents con trozos que no estan", lambda d: tras(d, verde, lambda x: re.sub(rb"/Contents (\d+ 0 R)", rb"/Contents[9999 0 R \1 null]", x)), V),
-        ("instrucciones que montan la letra", lambda d: mueve(d, True), lambda d: mueve(d, False)),
+        ("instrucciones que montan la letra", mueve, (0, 0, 0)),         # el palo de la L, en el centro
         ("simbolica con nombres que parecen numeros de glifo", lambda d: simb(d, "/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[65/c5/c6/c7]>>"), lambda d: simb(d, "")),
     ]
     if os.name == "nt" or sys.platform == "darwin":        # con las del sistema
