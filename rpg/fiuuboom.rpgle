@@ -148,7 +148,7 @@ dcl-proc main;
     di('uso: fiuuboom FICHERO.pdf LADO_PX PREFIJO PAGINA [PAGINA...]');
     return 2;
   endif;
-  di('{"paso":"motor","nombre":"Fiuu-Boom","version":"0.2.0"}');
+  di('{"paso":"motor","nombre":"Fiuu-Boom","version":"0.3.0"}');
   vacia(*null);
   lado = aEntero(args(3));
   if lado < 1 or lado > 20000;
