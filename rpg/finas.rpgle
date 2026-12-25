@@ -1,47 +1,95 @@
 **FREE
-// Fiuu-Boom: bandas con muchisimas tiras mas finas que un pixel (agujas, pelos), por puntos y en bits.
-// Las aristas vienen casi siempre de dos en dos: los dos lados de una tira, uno de subida y otro de
-// bajada, seguidos en el camino o con otra en medio (fiEmpareja). Cada pareja cubre, de cada linea de muestreo, los puntos que caen entre las dos, que suelen ser
-// ninguno o uno: se marcan en un mapa de bits. Las aristas sin pareja se cruzan ordenadas, linea a linea.
+// Fiuu-Boom: bandas con muchisimas tiras mas finas que un pixel (agujas, pelos), por lineas y en bits.
+// Las aristas vienen casi siempre de dos en dos: los dos lados de una tira, uno de subida y otro de bajada, seguidos en
+// el camino o con otra en medio (fiEmpareja). Cada pareja cubre, de cada linea de muestreo, lo que cae entre las dos: se
+// marca en un mapa de bits. Las aristas sin pareja se cruzan ordenadas, linea a linea.
 // Las vueltas de un punto son las de las sueltas mas las tiras que lo tapan, todas del mismo signo; si las
 // sueltas no dan nunca el signo contrario, es distinto de cero justo donde hay marca o donde lo son las
 // sueltas. Si alguna vez lo dan, o hay demasiadas sueltas, se devuelve *off y lo hace raDensa.
-// Mapa: por columna de pixeles, FI_LIN numeros de 64 bits, uno por linea de la banda, con sus CELDAS puntos.
+// Con tiras tan finas importa mas saber cuanto cubre cada una de una linea que tener muchas lineas: se marcan FI_SUBL
+// de las SUB de cada fila, a FI_PTS puntos por pixel, y lo que se pierde se corrige con el area de cada tira y con las
+// SUB lineas de lo suelto.
+// Mapa: por columna de pixeles, FI_BLOQ numeros de 64 bits: 16 filas de FI_SUBL lineas de FI_PAL numeros.
 
-dcl-c FI_UNO   65536;            // una celda, en la coma fija de fiTira; en lo demas es PASOX
+dcl-c FI_SUBL  8;                // lineas que se marcan de cada fila: 4, 8 o 16
+dcl-c FI_LOG   9;                // de esto salen las siguientes: 7, 8 o 9
+dcl-c FI_PTS   %shl(1 : FI_LOG);        // puntos por pixel en cada linea
+dcl-c FI_PAL   %shl(1 : FI_LOG - 6);    // numeros de 64 bits por pixel y linea
+dcl-c FI_BITQ  (32 - FI_LOG);           // de la coma fija (2^32 por pixel) a puntos
+dcl-c FI_MEDIO %shl(1 : 31 - FI_LOG);   // y medio punto
+dcl-c FI_LINPT %shl(1 : 22 - FI_LOG);   // un punto de una de las SUB lineas, en partes de fiResto (2^26 por pixel)
+dcl-c FI_LLENO (FI_SUBL * FI_PTS);      // puntos por pixel
+dcl-c FI_PESO  (FI_LINPT * %div(16 : FI_SUBL));  // un punto marcado, en partes de fiResto
+dcl-c FI_BLOQ  (16 * FI_SUBL * FI_PAL);
+dcl-c FI_ANCHO (FI_BLOQ + 48);   // y, detras de los mapas, seis cuentas de 16 filas de int(10) por columna
+dcl-c FI_UNO   65536;            // una celda (1/64 de pixel), en la coma fija de fiResto; en lo demas es PASOX
 dcl-c FI_DEPRISA 2e16;           // avance por linea con el que las cuentas de fiTira podrian no caber
-dcl-c FI_LIN   256;              // lineas de una banda: FILASB * SUB
-dcl-c FI_ANCHO 264;              // numeros de 64 bits por columna de pixeles: el mapa y 16 enteros de fiResto
+dcl-c FI_TUMBA 1073741824;       // avance por linea de una tira casi horizontal: 4 pixeles por cada uno que baja
 dcl-c FI_LINEA 4294967296;       // una linea, en la coma fija de fiResto
 dcl-c FI_MEDIA 2147483648;       // y media
 dcl-c FI_NUNCA 4611686018427387904;
 dcl-c FI_TOPE  200000;           // cruces de aristas sueltas en una banda
 dcl-c FI_TROZO 16384;            // aristas que empareja un hilo de una vez
+dcl-c FI_LARGAS 65536;           // sueltas largas que se buscan del reves
 
 dcl-s pFiPar   pointer;          // por arista, en int(3): 0 suelta; 1 o 2, su pareja esta a esa distancia (mas 2, si es igual a otra), y negativo
 dcl-s pFiCla   pointer;          // y en uns(10), una clave de sus coordenadas si es la primera de una pareja, o 0
 dcl-s pFiTab   pointer;          // para buscar las iguales: 16 tablas de fiHuecos
 dcl-s fiHuecos int(20);
+dcl-s pFiLar   pointer;          // las sueltas largas, y detras, las de tiras que son una de ellas del reves
+dcl-s nFiLar   int(20);
+dcl-s nFiRev   int(20);
+dcl-s pFiTul   pointer;          // para buscar las sueltas largas: su numero, mas uno, por la clave
+dcl-s fiTulM   int(20);
+dcl-s fiCriba  uns(20) dim(1024); // un bit por cada clave de la y de arriba
 dcl-s fiMas    int(20);          // si el lado izquierdo es de bajada; 9, pareja de una de antes
 dcl-s fiMenos  int(20);          // cuantas hay de cada signo
 dcl-s fiSigno  int(10);          // el de las que se usan
-dcl-s fiNum    uns(5) dim(256);  // por linea de la banda: 0, 1, 2...
-dcl-s fiDe     uns(5) dim(256);  // cuanto se adelantan sus puntos, en partes de celda
-dcl-s fiBit    uns(5) dim(256);  // su bit en la fila
+dcl-s fiPri    int(10) dim(257); // cuantas lineas marcadas hay antes de cada una de las de la banda
+dcl-s fiLin    int(10) dim(256); // que linea es cada marcada
+dcl-s fiCrece  float(4) dim(257); // cuanto crece la union si crece el area, segun lo que hay de una en la otra (1/256)
+dcl-s fiVale   int(10) dim(256); // lo que cuenta un punto de una linea en lo que falta por marcar: 1, y si es de las
+                                 // marcadas, menos lo que vale su marca
 
+// Si unas tiras repartidas al azar, a l capas, cubren una parte del pixel, por cada area dan (1 - e^-l) / l de union, y
+// una mas anade e^-l: de lo primero sale l, y de ahi lo segundo. Asi vale tambien para un pixel a medio llenar por
+// muchas, como la orilla de una zona tupida.
 dcl-proc fiPrepara;
   dcl-s i int(10);
+  dcl-s j int(10);
+  dcl-s n int(10) inz(0);
+  dcl-s p int(10);
+  dcl-s l float(8) inz(0.001);
+  dcl-s e float(8);
+  if fiPri(257) > 0;
+    return;                      // ya esta
+  endif;
+  p = %div(16 : FI_SUBL);
   for i = 0 to 255;
-    fiNum(i + 1) = i;
-    fiDe(i + 1) = 63488 - %bitand(i : 15) * 4096;     // los mismos puntos que en raDensa
-    fiBit(i + 1) = %shl(1 : %bitand(i : 15));
+    fiPri(i + 1) = n;
+    j = %bitand(i : 15);
+    fiVale(i + 1) = 1;
+    // una de cada p, repartidas igual hacia arriba que hacia abajo
+    if %rem(j : p) = %si(j < 8 : %div(p - 1 : 2) : %div(p : 2));
+      fiVale(i + 1) = 1 - p;
+      fiLin(n + 1) = i;
+      n += 1;
+    endif;
   endfor;
+  fiPri(257) = n;
+  fiCrece(257) = 1;
+  dow l < 300;                   // con estos pasos no se salta ninguna
+    e = cPotencia(2.718281828459045 : -l);
+    fiCrece(%int((1 - e) / l * 256) + 1) = e;
+    l *= 1.005;
+  enddo;
 end-proc;
 
-// Marca los puntos [q0, q1) de una linea; pB es el primer numero de esa linea
+// Marca los puntos [q0, q1) de la linea marcada j
 dcl-proc fiMarca;
   dcl-pi *n;
     pB pointer value;
+    j  int(20) value;
     q0 int(20) value;
     q1 int(20) value;
   end-pi;
@@ -49,21 +97,43 @@ dcl-proc fiMarca;
   dcl-s u  uns(20) inz(0);
   dcl-s i  int(20);
   dcl-s i1 int(20);
+  dcl-s p  int(20);
   if q0 >= q1;
     return;
   endif;
   u = %bitnot(u);
+  j = j * FI_PAL + 1;
   i = %shr(q0 : 6);
   i1 = %shr(q1 - 1 : 6);
+  p = %div(i : FI_PAL) * FI_BLOQ + j + %bitand(i : FI_PAL - 1);
   if i = i1;
-    b(i * FI_LIN + 1) = %bitor(b(i * FI_LIN + 1) : %shl(%shr(u : 64 - (q1 - q0)) : %bitand(q0 : 63)));
+    b(p) = %bitor(b(p) : %shl(%shr(u : 64 - (q1 - q0)) : %bitand(q0 : 63)));
     return;
   endif;
-  b(i * FI_LIN + 1) = %bitor(b(i * FI_LIN + 1) : %shl(u : %bitand(q0 : 63)));
+  b(p) = %bitor(b(p) : %shl(u : %bitand(q0 : 63)));
   for i = i + 1 to i1 - 1;
-    b(i * FI_LIN + 1) = u;
+    b(%div(i : FI_PAL) * FI_BLOQ + j + %bitand(i : FI_PAL - 1)) = u;
   endfor;
-  b(i1 * FI_LIN + 1) = %bitor(b(i1 * FI_LIN + 1) : %shr(u : 63 - %bitand(q1 - 1 : 63)));
+  p = %div(i1 : FI_PAL) * FI_BLOQ + j + %bitand(i1 : FI_PAL - 1);
+  b(p) = %bitor(b(p) : %shr(u : 63 - %bitand(q1 - 1 : 63)));
+end-proc;
+
+// En la fila f, todo lo que hay a la derecha del punto q cuenta w mas. Cada pixel lleva lo que cambia respecto al de
+// su izquierda
+dcl-proc fiEscalon;
+  dcl-pi *n;
+    pD pointer value;
+    f  int(10) value;
+    q  int(20) value;
+    w  int(10) value;
+  end-pi;
+  dcl-s d int(10) dim(1) based(pD);
+  dcl-s i int(20);
+  dcl-s p int(10);
+  i = %shr(q : FI_LOG) * 16 + f + 1;
+  p = %int(%bitand(q : FI_PTS - 1));
+  d(i) = d(i) + (FI_PTS - p) * w;
+  d(i + 16) = d(i + 16) + p * w;
 end-proc;
 
 // Ordena n enteros
@@ -100,8 +170,8 @@ dcl-proc fiOrdena;
   enddo;
 end-proc;
 
-// Una tira entre las lineas [ka, kb) de la banda: xi y xd, sus lados en la linea 0 (una celda menos), y lo que
-// avanzan por linea. pB: el mapa de la banda; fin: puntos por linea.
+// Una tira entre las lineas [ka, kb) de la banda: xi y xd, sus lados en la linea 0, y lo que avanzan por linea.
+// pB: el mapa de la banda; fin: puntos por linea; pR: lo que falta por marcar, y pT, lo mismo por cambios.
 dcl-proc fiTira;
   dcl-pi *n;
     xi  int(20) value;
@@ -113,37 +183,88 @@ dcl-proc fiTira;
     fin int(20) value;
     pB  pointer value;
     pR  pointer value;
+    pT  pointer value;
   end-pi;
   dcl-s b   uns(20) dim(1) based(pB);
-  dcl-s v   uns(5) dim(256);
-  dcl-s ms  uns(5) dim(16);
-  dcl-s pMs pointer;
-  dcl-s mg  uns(20) dim(4) based(pMs);
-  dcl-s f0  uns(5);
-  dcl-s w0  uns(5);
-  dcl-s df  uns(5);
-  dcl-s dw  uns(5);
-  dcl-s t   uns(5);
-  dcl-s w   uns(5);
-  dcl-s s   uns(5);
+  dcl-s r   int(10) dim(1) based(pR);
   dcl-s m   uns(20);
   dcl-s uno uns(20) inz(1);
   dcl-s x   int(20);
   dcl-s y   int(20);
   dcl-s ya  int(20);
-  dcl-s f   int(10);
-  dcl-s k   int(10);
-  dcl-s l   int(10);
-  dcl-s dentro ind;
-  // de una celda a cuatro, en dos mitades: sale antes que linea a linea
-  x = %max(xd - xi + ka * (dd - di) : xd - xi + (kb - 1) * (dd - di));
-  if x >= PASOX - 65536 and x < 4 * PASOX;
-    x = %shr(xi + xd : 1);
-    y = %shr(di + dd : 1);
-    fiTira(xi : di : x : y : ka : kb : fin : pB : pR);
-    fiTira(x : y : xd : dd : ka : kb : fin : pB : pR);
+  dcl-s q0  int(20);
+  dcl-s q1  int(20);
+  dcl-s i   int(20);
+  dcl-s l   int(20);
+  dcl-s j   int(10);
+  dcl-s jf  int(10);
+  dcl-s n   int(10);
+  dcl-s s   int(10);
+  dcl-s plana ind;
+  ya = xd + ka * dd;
+  y = xd + (kb - 1) * dd;
+  q1 = %max(ya : y);
+  ya = ya - (xi + ka * di);
+  y = y - (xi + (kb - 1) * di);
+  q0 = %min(xi + ka * di : xi + (kb - 1) * di);
+  if q1 <= 0 or q0 >= %shl(fin : FI_BITQ);
+    return;                      // toda a un lado
+  endif;
+  x = %max(ya : y);              // lo mas ancha que es
+  // casi horizontal: cada linea la corta a lo largo de muchos pixeles, pero de alto es fina y su area se sabe igual
+  l = %min(%abs(di) : %abs(dd));
+  plana = kb - ka > 1 and l > FI_TUMBA and x < %shr(l : 2)
+          and q0 > -%shl(fin : FI_BITQ) and q1 < %shl(2 * fin : FI_BITQ);    // sin pasear lejos de la pagina
+  if plana and (q0 < 0 or q1 >= %shl(fin - 1 : FI_BITQ) or x >= PASOX);
+    fiAncha(xi : di : xd : dd : ka : kb : fin : pB : pT : *off);
+    fiArea(xi : di : xd : dd : ka : kb : fin : pR);
     return;
   endif;
+  // si se sale, o es ancha, o solo tiene una linea y el avance o la anchura son enormes, linea a linea
+  if q0 < 0 or q1 >= %shl(fin - 1 : FI_BITQ) or x >= 4 * PASOX
+     or kb - ka = 1 and (%abs(dd) >= %shl(fin : FI_BITQ) or %abs(dd - di) >= 2 * PASOX);
+    fiAncha(xi : di : xd : dd : ka : kb : fin : pB : pT : *on);
+    return;
+  endif;
+  if x >= PASOX;                 // de una celda a cuatro, en dos mitades: su area se apunta al pixel de su centro
+    x = %shr(xi + xd : 1);
+    y = %shr(di + dd : 1);
+    fiTira(xi : di : x : y : ka : kb : fin : pB : pR : pT);
+    fiTira(x : y : xd : dd : ka : kb : fin : pB : pR : pT);
+    return;
+  endif;
+  jf = fiPri(kb + 1) - 1;
+  for j = fiPri(ka + 1) to jf;
+    l = fiLin(j + 1);
+    q0 = %shr(xi + l * di + FI_MEDIO : FI_BITQ);
+    q1 = %shr(xd + l * dd + FI_MEDIO : FI_BITQ);
+    n = %int(%max(0 : q1 - q0));           // en la punta, el redondeo puede cruzar los lados
+    m = %shl(uno : n) - 1;
+    s = %int(%bitand(q0 : 63));
+    i = %shr(q0 : FI_LOG) * FI_BLOQ + j * FI_PAL + %bitand(%shr(q0 : 6) : FI_PAL - 1) + 1;
+    b(i) = %bitor(b(i) : %shl(m : s));
+    if s + n > 64;                         // lo que pasa al siguiente numero
+      i = %shr(q1 - 1 : FI_LOG) * FI_BLOQ + j * FI_PAL + %bitand(%shr(q1 - 1 : 6) : FI_PAL - 1) + 1;
+      b(i) = %bitor(b(i) : %shr(m : 64 - s));
+    endif;
+    i = %shr(q0 + q1 : FI_LOG + 1) * 16 + %shr(l : 4) + 1;
+    r(i) = r(i) - n * FI_PESO;
+  endfor;
+  fiArea(xi : di : xd : dd : ka : kb : fin : pR);
+end-proc;
+
+// Apunta el area de una tira
+dcl-proc fiArea;
+  dcl-pi *n;
+    xi  int(20) value;
+    di  int(20) value;
+    xd  int(20) value;
+    dd  int(20) value;
+    ka  int(10) value;
+    kb  int(10) value;
+    fin int(20) value;
+    pR  pointer value;
+  end-pi;
   // con menos decimales, exacta en mitad de la banda
   xi = %shr(xi + 128 * di + 512 : 10);
   di = %shr(di + 512 : 10);
@@ -151,73 +272,52 @@ dcl-proc fiTira;
   xd = %shr(xd + 128 * dd + 512 : 10);
   dd = %shr(dd + 512 : 10);
   xd -= 128 * dd;
-  ya = xd - xi + ka * (dd - di);
-  y = xd - xi + (kb - 1) * (dd - di);
-  xi += %min(0 : %min(y : ya));  // en la punta de una aguja, el redondeo podria cruzar los lados
-  if %max(y : ya) >= FI_UNO;     // de mas de una celda: linea a linea
-    for l = ka to kb - 1;
-      x = %shr(xi + l * di + fiDe(l + 1) : 16) + 1;
-      y = %shr(xd + l * dd + fiDe(l + 1) : 16) + 1;
-      fiMarca(pB + l * 8 : %max(x : 0) : %min(y : fin));
-    endfor;
-    return;
-  endif;
-  // Hay un punto dentro si la parte fraccionaria del lado derecho es menor que la anchura
-  df = dd;
-  dw = dd - di;
-  f0 = xd;
-  w0 = xd - xi;
-  for k = 1 to 256;
-    t = fiNum(k) * df + fiDe(k) + f0;
-    w = fiNum(k) * dw + w0;
-    v(k) = %si(t < w : fiBit(k) : 0);
-  endfor;
-  pMs = %addr(ms);
-  for f = 0 to 15;
-    s = 0;
-    for k = 1 to 16;
-      s += v(f * 16 + k);
-    endfor;
-    ms(f + 1) = s;
-  endfor;
-  x = xd + ka * dd;
-  y = xd + (kb - 1) * dd;
-  dentro = %min(x : y) >= 0 and %max(x : y) < (fin - 1) * FI_UNO;
-  // si solo tiene una linea, el avance o la anchura pueden ser enormes: un resto de un punto no vale millones de vueltas
-  if dentro and (kb - ka > 1 or %abs(dd) < fin * FI_UNO and %abs(dd - di) < 2 * FI_UNO);
-    fiResto(%shr(xi + xd : 1) + 65536 : %shr(di + dd : 1) : xd - xi : dd - di : ka : kb : fin : pMs : pR);
-  endif;
-  for f = 0 to 3;
-    m = mg(f + 1);
-    if ka > f * 64;
-      m = %si(ka >= f * 64 + 64 : 0 : %shl(%shr(m : %bitand(ka : 63)) : %bitand(ka : 63)));
-    endif;
-    if kb < f * 64 + 64;
-      m = %si(kb <= f * 64 : 0 : %bitand(m : %shl(uno : %bitand(kb : 63)) - 1));
-    endif;
-    if dentro;
-      dow m <> 0;
-        l = f * 64 + %ceros(m);
-        m = %bitand(m : m - 1);
-        y = %shr(xd + l * dd + fiDe(l + 1) : 16);
-        ya = %shr(y : 6) * FI_LIN + l + 1;
-        b(ya) = %bitor(b(ya) : %shl(uno : %bitand(y : 63)));
-      enddo;
-    else;
-      dow m <> 0;
-        l = f * 64 + %ceros(m);
-        m = %bitand(m : m - 1);
-        ya = %shr(xd + l * dd + fiDe(l + 1) : 16);
-        if ya >= 0 and ya < fin;
-          fiMarca(pB + l * 8 : ya : ya + 1);
-        endif;
-      enddo;
+  fiResto(%shr(xi + xd : 1) : %shr(di + dd : 1) : xd - xi : dd - di : ka : kb : fin : pR);
+end-proc;
+
+// Una tira de cualquier anchura, linea a linea: marca las que tocan, y en pT apunta lo que cuentan las otras (todas), o
+// solo quita lo marcado, si su area va aparte
+dcl-proc fiAncha;
+  dcl-pi *n;
+    xi  int(20) value;
+    di  int(20) value;
+    xd  int(20) value;
+    dd  int(20) value;
+    ka  int(10) value;
+    kb  int(10) value;
+    fin int(20) value;
+    pB  pointer value;
+    pT  pointer value;
+    todas ind value;
+  end-pi;
+  dcl-s q0 int(20);
+  dcl-s q1 int(20);
+  dcl-s l  int(10);
+  dcl-s v  int(10);
+  dcl-s pTa pointer;
+  pTa = pT + aEnt64(%shr(fin : FI_LOG) + 2) * 256;    // toda su area
+  for l = ka to kb - 1;
+    q0 = %shr(xi + l * di + FI_MEDIO : FI_BITQ);
+    q1 = %shr(xd + l * dd + FI_MEDIO : FI_BITQ);
+    q0 = %max(q0 : 0);
+    q1 = %min(q1 : fin);
+    if q0 < q1;
+      if fiPri(l + 2) > fiPri(l + 1);
+        fiMarca(pB : fiPri(l + 1) : q0 : q1);
+      endif;
+      v = fiVale(l + 1) - %si(todas : 0 : 1);
+      fiEscalon(pT : %shr(l : 4) : q0 : v);
+      fiEscalon(pT : %shr(l : 4) : q1 : -v);
+      if todas;
+        fiEscalon(pTa : %shr(l : 4) : q0 : 1);
+        fiEscalon(pTa : %shr(l : 4) : q1 : -1);
+      endif;
     endif;
   endfor;
 end-proc;
 
-// Lo que una tira tendria que marcar, por su area, menos lo que ha marcado, en cada pixel (pR: 16 filas por columna;
-// en partes de punto). c y dc: su centro en la linea 0 y lo que avanza; w y dw, su anchura; pMs: lo marcado.
+// El area de una tira, en cada pixel (pR: 16 filas por columna; 2^26 por pixel). c y dc: su centro en la linea 0 y lo
+// que avanza; w y dw, su anchura.
 // Las lineas van en enteros: un M1 solo hace una comparacion de coma flotante por ciclo, y aqui hay varias por trozo.
 dcl-proc fiResto;
   dcl-pi *n;
@@ -228,15 +328,12 @@ dcl-proc fiResto;
     ka  int(10) value;
     kb  int(10) value;
     fin int(20) value;
-    pMs pointer value;
     pR  pointer value;
   end-pi;
-  dcl-s mg  uns(20) dim(4) based(pMs);
   dcl-s r   int(10) dim(1) based(pR);
-  dcl-s h   uns(20) dim(5);              // las marcas, y cuantas hay antes de cada 64 lineas
-  dcl-s cu  int(10) dim(5);
+  dcl-s pAr pointer;
+  dcl-s ra  int(10) dim(1) based(pAr);
   dcl-s f   int(10);
-  dcl-s l   int(10);
   dcl-s p   int(10);
   dcl-s s   int(10);
   dcl-s tope int(10);
@@ -252,14 +349,10 @@ dcl-proc fiResto;
   dcl-s u   float(8);                // t, en lineas
   dcl-s fw  float(8);
   dcl-s fdw float(8);
-  dcl-s uno uns(20) inz(1);
-  for l = 1 to 4;
-    h(l) = mg(l);
-    cu(l + 1) = cu(l) + %bits(mg(l));
-  endfor;
+  pAr = pR + aEnt64(%shr(fin : FI_LOG) + 2) * 256;
   fw = w;
   fdw = dw * 0.5;
-  tope = %int(%shr(fin : 6)) - 1;
+  tope = %int(%shr(fin : FI_LOG)) - 1;
   // de trozo en trozo de su centro: hasta que cambia de fila (tr) o de columna (tb)
   t = ka * FI_LINEA - FI_MEDIA;
   tf = kb * FI_LINEA - FI_MEDIA;
@@ -273,19 +366,17 @@ dcl-proc fiResto;
   endif;
   u = ka - 0.5;
   van = u * (fw + u * fdw);
-  van = van - (cu(%shr(ka : 6) + 1)
-        + %bits(%bitand(h(%shr(ka : 6) + 1) : %shl(uno : %bitand(ka : 63)) - 1))) * 65536;
   dow t < tf;
     salta = tb <= tr;
     t = %min(%si(salta : tb : tr) : tf);
-    l = %int(%shr(t + FI_LINEA : 32));   // las lineas que quedan antes
     u = t;
     u *= 0.00000000023283064365386962890625;
     v = u * (fw + u * fdw);
-    v = v - (cu(%shr(l : 6) + 1)
-        + %bits(%bitand(h(%shr(l : 6) + 1) : %shl(uno : %bitand(l : 63)) - 1))) * 65536;
-    i = %max(0 : %min(p : tope)) * 16 + f + 1;
-    r(i) = r(i) + %int(v - van);
+    if p >= 0 and p <= tope;
+      i = p * 16 + f + 1;
+      r(i) = r(i) + %int(v - van);
+      ra(i) = ra(i) + %shr(%int(v - van) : 6);
+    endif;
     van = v;
     p += %si(salta : s : 0);
     tb += %si(salta : cor : 0);
@@ -321,7 +412,7 @@ dcl-proc fiLejos;
          + %abs(a(j * 5 + 3) - a(i * 5 + 3)) + %abs(a(j * 5 + 4) - a(i * 5 + 4));
 end-proc;
 
-// Un hilo: por que bandas de la tanda pasa cada arista (de una que no pasa por ninguna, la primera es mayor), y
+// Un hilo: por que bandas de la tanda pasa cada arista, al menos (de una que no pasa por ninguna, la primera es mayor), y
 // cuales van de dos en dos: de distinto sentido, con los extremos juntos para lo largas que son y sin cruzarse
 dcl-proc fiEmpareja;
   dcl-pi *n pointer;
@@ -335,6 +426,7 @@ dcl-proc fiEmpareja;
   dcl-s i   int(20);
   dcl-s i1  int(20);
   dcl-s j   int(20);
+  dcl-s j2  int(20);
   dcl-s k   int(10);
   dcl-s p   int(10);
   dcl-s f0  float(8);
@@ -384,6 +476,7 @@ dcl-proc fiEmpareja;
       l = (%abs(a(i * 5 + 3) - a(i * 5 + 1)) + a(i * 5 + 4) - a(i * 5 + 2)) * 0.25;
       for k = 1 to %si(i + 2 <= i1 : 2 : 1);
         j = (i + k) * 5;
+        j2 = (i + k) * 2;
         c = fiLejos(i : i + k);
         if c < l and c < 8 and par(i + k + 1) = 0;
           // si a esa le va mucho mejor con otra de despues, esta se queda sola
@@ -406,6 +499,15 @@ dcl-proc fiEmpareja;
           if y0 < y1 and w0 > -0.0000001 and w1 > -0.0000001;
             par(i + 1) = p * k;
             par(i + k + 1) = 9;
+            if ban(j2 + 1) <= ban(j2 + 2);       // las bandas de la primera, las de las dos: raFina solo mira esas
+              if ban(i * 2 + 1) > ban(i * 2 + 2);
+                ban(i * 2 + 1) = ban(j2 + 1);
+                ban(i * 2 + 2) = ban(j2 + 2);
+              else;
+                ban(i * 2 + 1) = %min(ban(i * 2 + 1) : ban(j2 + 1));
+                ban(i * 2 + 2) = %max(ban(i * 2 + 2) : ban(j2 + 2));
+              endif;
+            endif;
             if pFiCla <> *null;
               cl(i + 1) = fiClave(i : i + k);
             endif;
@@ -419,12 +521,172 @@ dcl-proc fiEmpareja;
         endif;
       endfor;
     endfor;
+    for i = b * FI_TROZO to i1;
+      if par(i + 1) = 0 and nFiLar <= FI_LARGAS;
+        if %abs(a(i * 5 + 3) - a(i * 5 + 1)) + a(i * 5 + 4) - a(i * 5 + 2) > 1;
+          fiApunta(pFiLar : nFiLar : i);
+        endif;
+      endif;
+    endfor;
   enddo;
   cierreEcha(%addr(reCierre));
   fiMas += mas;
   fiMenos += menos;
   cierreQuita(%addr(reCierre));
   return *null;
+end-proc;
+
+// Apunta una arista en una lista de FI_LARGAS; si no cabe, queda n en FI_LARGAS + 1
+dcl-proc fiApunta;
+  dcl-pi *n;
+    pL pointer value;
+    n  int(20);
+    i  int(20) value;
+  end-pi;
+  dcl-s l int(10) dim(1) based(pL);
+  cierreEcha(%addr(reCierre));
+  if n < FI_LARGAS;
+    l(n + 1) = %int(i);
+  endif;
+  n = %min(n + 1 : FI_LARGAS + 1);
+  cierreQuita(%addr(reCierre));
+end-proc;
+
+// Donde esta en pFiTul la suelta con las mismas coordenadas que la arista i y el sentido s, o el hueco donde iria
+dcl-proc fiHueco;
+  dcl-pi *n int(20);
+    i int(20) value;
+    s float(8) value;
+  end-pi;
+  dcl-s a int(20) dim(1) based(pAri);
+  dcl-s f float(8) dim(1) based(pAri);
+  dcl-s t int(10) dim(1) based(pFiTul);
+  dcl-s z uns(20) inz(0);
+  dcl-s c int(10);
+  dcl-s p int(20);
+  dcl-s j int(20);
+  for c = 1 to 4;
+    z = %bitxor(z : a(i * 5 + c)) * 11400714819323198485;
+    z = %bitxor(z : %shr(z : 32));
+  endfor;
+  p = %bitand(z : fiTulM);
+  dow t(p + 1) <> 0;
+    j = t(p + 1) - 1;
+    if a(j * 5 + 1) = a(i * 5 + 1) and a(j * 5 + 2) = a(i * 5 + 2) and a(j * 5 + 3) = a(i * 5 + 3)
+       and a(j * 5 + 4) = a(i * 5 + 4) and f(j * 5 + 5) = s;
+      leave;
+    endif;
+    p = %bitand(p + 1 : fiTulM);
+  enddo;
+  return p;
+end-proc;
+
+// Un hilo: que lados de las tiras son una suelta larga recorrida al reves
+dcl-proc fiReveses;
+  dcl-pi *n pointer;
+    nada pointer value;
+  end-pi;
+  dcl-s a   uns(20) dim(1) based(pAri);
+  dcl-s f   float(8) dim(1) based(pAri);
+  dcl-s par int(3) dim(1) based(pFiPar);
+  dcl-s t   int(10) dim(1) based(pFiTul);
+  dcl-s z   uns(20);
+  dcl-s uno uns(20) inz(1);
+  dcl-s b   int(20);
+  dcl-s i   int(20);
+  dow *on;
+    b = otraTarea();
+    if b < 0;
+      leave;
+    endif;
+    for i = b * FI_TROZO to %min((b + 1) * FI_TROZO : nAri) - 1;
+      z = %shr(a(i * 5 + 2) * 11400714819323198485 : 48);
+      if %bitand(fiCriba(%shr(z : 6) + 1) : %shl(uno : %bitand(z : 63))) <> 0;
+        if par(i + 1) <> 0;
+          if t(fiHueco(i : -f(i * 5 + 5)) + 1) <> 0;
+            fiApunta(pFiLar + FI_LARGAS * 4 : nFiRev : i);
+          endif;
+        endif;
+      endif;
+    endfor;
+  enddo;
+  return *null;
+end-proc;
+
+// Un tramo recorrido de ida y de vuelta no encierra nada. Si la vuelta ha quedado de lado de una tira y la ida suelta,
+// la tira se marcaria y las sueltas darian el signo contrario, que echa a perder la banda: se quitan las dos, y el otro
+// lado de esa tira queda suelto. Por orden, para que no dependa de los hilos.
+dcl-proc fiAnula;
+  dcl-s a   uns(20) dim(1) based(pAri);
+  dcl-s f   float(8) dim(1) based(pAri);
+  dcl-s par int(3) dim(1) based(pFiPar);
+  dcl-s cl  uns(10) dim(1) based(pFiCla);
+  dcl-s l   int(10) dim(1) based(pFiLar);
+  dcl-s t   int(10) dim(1) based(pFiTul);
+  dcl-s z   uns(20);
+  dcl-s uno uns(20) inz(1);
+  dcl-s i   int(20);
+  dcl-s j   int(20);
+  dcl-s o   int(20);
+  dcl-s n   int(20);
+  dcl-s p   int(20);
+  if nFiLar = 0 or nFiLar > FI_LARGAS;
+    return;
+  endif;
+  n = 1024;
+  dow n < nFiLar * 4;
+    n *= 2;
+  enddo;
+  fiTulM = n - 1;
+  pFiTul = reservaCeros(n : 4);
+  if pFiTul = *null;
+    return;
+  endif;
+  for i = 1 to 1024;
+    fiCriba(i) = 0;
+  endfor;
+  fiOrdena(pFiLar : %int(nFiLar));
+  for n = 1 to nFiLar;
+    i = l(n);
+    p = fiHueco(i : f(i * 5 + 5));
+    if t(p + 1) = 0;             // de varias iguales, basta una
+      t(p + 1) = %int(i + 1);
+      z = %shr(a(i * 5 + 2) * 11400714819323198485 : 48);
+      fiCriba(%shr(z : 6) + 1) = %bitor(fiCriba(%shr(z : 6) + 1) : %shl(uno : %bitand(z : 63)));
+    endif;
+  endfor;
+  nFiRev = 0;
+  reparte(%paddr(fiReveses) : %div(nAri + FI_TROZO - 1 : FI_TROZO));
+  if reSig < reTope;
+    fiReveses(*null);
+  endif;
+  if nFiRev <= FI_LARGAS;
+    fiOrdena(pFiLar + FI_LARGAS * 4 : %int(nFiRev));
+    for n = 1 to nFiRev;
+      i = l(FI_LARGAS + n);
+      j = t(fiHueco(i : -f(i * 5 + 5)) + 1) - 1;
+      if par(j + 1) <> 0;        // ya se ha ido con otra
+        iter;
+      endif;
+      par(j + 1) = 9;
+      if par(i + 1) <> 0;        // si es 0, su pareja se ha quitado antes
+        o = i;
+        if par(i + 1) <> 9;
+          o = i + %abs(par(i + 1));
+        elseif i > 0 and %abs(par(%max(i : 1))) = 1;
+          o = i - 1;
+        elseif i > 1 and %abs(par(%max(i - 1 : 1))) = 2;
+          o = i - 2;
+        endif;
+        if pFiCla <> *null;
+          cl(%min(i : o) + 1) = 0;
+        endif;
+        par(o + 1) = 0;
+      endif;
+      par(i + 1) = 9;
+    endfor;
+  endif;
+  libera(pFiTul);
 end-proc;
 
 // Una clave de los dos lados de una tira, que no es 0
@@ -538,8 +800,8 @@ dcl-proc fiBuscaRepetidas;
   libera(pFiTab);
 end-proc;
 
-// Lineas [ka, kb) de la banda (desde l0, y no mas de n) que cruza la arista i, y su recta: x en la linea 0, con
-// una celda menos, y lo que avanza por linea; todo desde la columna xa.
+// Lineas [ka, kb) de la banda (desde l0, y no mas de n) que cruza la arista i, y su recta: x en la linea 0 y lo que
+// avanza por linea; todo desde la columna xa.
 dcl-proc fiArista;
   dcl-pi *n;
     i   int(20) value;
@@ -570,7 +832,7 @@ dcl-proc fiArista;
   k = ka;                        // si solo cruza una linea, el avance no importa y podria no caber
   x = %max(%min(a(i * 5 + 1) - xa + (k - y0) * dx : TOPEDX) : -TOPEDX) * 4294967296.0;
   d = %si(kb - ka > 1 : %max(-TOPEDX : %min(TOPEDX : dx)) : 0) * 4294967296.0;
-  x = x - PASOX - ka * d;
+  x = x - ka * d;
 end-proc;
 
 dcl-proc fiSuelta;               // apunta el trozo [ka, kb) de una arista sin pareja
@@ -597,7 +859,7 @@ dcl-proc fiSuelta;               // apunta el trozo [ka, kb) de una arista sin p
 end-proc;
 
 // Filas [y0, y1) entre las columnas [xa, xb): la banda ba de la tanda. pE: 32 bytes por arista de las que pasan
-// por ella (y 64 mas); pB: FI_LIN * (xb - xa) numeros de 64 bits a cero, que se dejan a cero; pK: sitio para
+// por ella (y 64 mas); pB: FI_ANCHO * (xb - xa + 2) numeros de 64 bits a cero, que se dejan a cero; pK: sitio para
 // FI_TOPE enteros. *off si no se puede asi.
 dcl-proc raFina;
   dcl-pi *n ind;
@@ -622,6 +884,26 @@ dcl-proc raFina;
   dcl-s pC   pointer;
   dcl-s pR   pointer;                       // por pixel, lo que las tiras tendrian que marcar de mas (fiResto)
   dcl-s r    int(10) dim(1) based(pR);
+  dcl-s pT   pointer;                       // lo mismo de las anchas, por cambios (fiEscalon)
+  dcl-s rt   int(10) dim(1) based(pT);
+  dcl-s pS   pointer;                       // y de lo suelto
+  dcl-s rs   int(10) dim(1) based(pS);
+  dcl-s pM   pointer;                       // y lo que ha marcado lo suelto
+  dcl-s rm   int(10) dim(1) based(pM);
+  dcl-s pA   pointer;                       // y el area de las tiras (2^20 por pixel)
+  dcl-s ra   int(10) dim(1) based(pA);
+  dcl-s pTa  pointer;                       // y el de las anchas, por cambios
+  dcl-s rta  int(10) dim(1) based(pTa);
+  dcl-s sta  int(10);
+  dcl-s f    float(4);
+  dcl-s st   int(10);
+  dcl-s ss   int(10);
+  dcl-s sm   int(10);
+  dcl-s cs   float(4);
+  dcl-s am   float(4);
+  dcl-s cre  float(4);
+  dcl-s vf   float(8);
+  dcl-s uu   float(4);                      // lo que tapan las tiras
   dcl-s u    float(4);
   dcl-s cob  float(4) dim(1) based(pC);
   dcl-s lims int(10) dim(1) based(pLim);
@@ -648,30 +930,33 @@ dcl-proc raFina;
   dcl-s v    int(10);
   dcl-s n    int(20);
   dcl-s igual ind;
-  pR = pB + aEnt64(xb - xa) * FI_LIN * 8;
+  pR = pB + aEnt64(xb - xa + 2) * FI_BLOQ * 8;
+  pT = pR + aEnt64(xb - xa + 2) * 64;
+  pS = pT + aEnt64(xb - xa + 2) * 64;
+  pM = pS + aEnt64(xb - xa + 2) * 64;
+  pA = pM + aEnt64(xb - xa + 2) * 64;
+  pTa = pA + aEnt64(xb - xa + 2) * 64;
   l0 = y0 * SUB;
   nL = (y1 - y0) * SUB;
-  fin = (xb - xa) * CELDAS;
+  fin = (xb - xa) * FI_PTS;
   for i = 0 to nAri - 1;
+    if ban(i * 2 + 1) > ba or ban(i * 2 + 2) < ba;     // primero esto, que va por rachas y se acierta
+      iter;
+    endif;
     k = par(i + 1);
     if k = 9;
       iter;
     endif;
     if k = 0;
-      if ban(i * 2 + 1) <= ba and ban(i * 2 + 2) >= ba;
-        fiArista(i : l0 : nL : xa : a1 : b1 : x1 : d1);
-        nS = fiSuelta(pE : nS : a1 : b1 : x1 : d1 : %int(a(i * 5 + 5)));
-      endif;
+      fiArista(i : l0 : nL : xa : a1 : b1 : x1 : d1);
+      nS = fiSuelta(pE : nS : a1 : b1 : x1 : d1 : %int(a(i * 5 + 5)));
       iter;
     endif;
     k = %abs(k);
     igual = k > 2;
     j = i + k - %si(igual : 2 : 0);
-    if igual and ban(i * 2 + 1) < ba and ban(j * 2 + 1) < ba and ban(i * 2 + 2) > ba and ban(j * 2 + 2) > ba;
-      iter;
-    endif;
-    if %min(ban(i * 2 + 1) : ban(j * 2 + 1)) > ba or %max(ban(i * 2 + 2) : ban(j * 2 + 2)) < ba;
-      iter;
+    if igual and a(i * 5 + 2) <= y0 and a(j * 5 + 2) <= y0 and a(i * 5 + 4) >= y1 and a(j * 5 + 4) >= y1;
+      iter;                      // pasan las dos de parte a parte: no sobresale nada
     endif;
     fiArista(i : l0 : nL : xa : a1 : b1 : x1 : d1);
     fiArista(j : l0 : nL : xa : a2 : b2 : x2 : d2);
@@ -686,9 +971,9 @@ dcl-proc raFina;
     if igual;
       // ya esta marcada
     elseif s = k;                // el de subida, a la izquierda si el signo es positivo
-      fiTira(x1 : d1 : x2 : d2 : %max(a1 : a2) : %min(b1 : b2) : fin : pB : pR);
+      fiTira(x1 : d1 : x2 : d2 : %max(a1 : a2) : %min(b1 : b2) : fin : pB : pR : pT);
     else;
-      fiTira(x2 : d2 : x1 : d1 : %max(a1 : a2) : %min(b1 : b2) : fin : pB : pR);
+      fiTira(x2 : d2 : x1 : d1 : %max(a1 : a2) : %min(b1 : b2) : fin : pB : pR : pT);
     endif;
     // lo que sobresale una de otra, por arriba y por abajo
     if a1 <> a2;
@@ -705,7 +990,7 @@ dcl-proc raFina;
   for i = 0 to nS - 1;
     n += e(i * 8 + 6) - e(i * 8 + 5);
     if n > FI_TOPE;
-      return fiBorra(pB : (xb - xa) * FI_ANCHO);
+      return fiBorra(pB : (xb - xa + 2) * FI_ANCHO);
     endif;
     for l = e(i * 8 + 5) + 2 to e(i * 8 + 6) + 1;
       cu(l) = cu(l) + 1;
@@ -718,7 +1003,7 @@ dcl-proc raFina;
     x1 = x(i * 4 + 1);
     d1 = x(i * 4 + 2);
     for l = e(i * 8 + 5) to e(i * 8 + 6) - 1;
-      q = %shr(x1 + l * d1 + %shl(fiDe(l + 1) : 10) : BITSC) + 1;
+      q = %shr(x1 + l * d1 + FI_MEDIO : FI_BITQ);
       q = %max(0 : %min(fin : q));
       cu(l + 1) = cu(l + 1) + 1;
       c(cu(l + 1)) = %int(q * 4 + e(i * 8 + 7) + 1);
@@ -740,9 +1025,16 @@ dcl-proc raFina;
           endif;
           if q < w1;
             if v * fiSigno < 0;
-              return fiBorra(pB : (xb - xa) * FI_ANCHO);
+              return fiBorra(pB : (xb - xa + 2) * FI_ANCHO);
             endif;
-            fiMarca(pB + l * 8 : q : w1);
+            k = %shr(l : 4);
+            fiEscalon(pS : k : q : fiVale(l + 1));
+            fiEscalon(pS : k : w1 : -fiVale(l + 1));
+            if fiPri(l + 2) > fiPri(l + 1);
+              fiMarca(pB : fiPri(l + 1) : q : w1);
+              fiEscalon(pM : k : q : 1);
+              fiEscalon(pM : k : w1 : -1);
+            endif;
           endif;
         endif;
       endfor;
@@ -751,21 +1043,64 @@ dcl-proc raFina;
   endfor;
   for k = 0 to y1 - y0 - 1;
     pC = pSal + k * ancho * 4;
-    j = k * SUB;
+    j = k * FI_SUBL * FI_PAL;
+    st = 0;
+    sta = 0;
+    ss = 0;
+    sm = 0;
+    q = k + 1;
     for i = xa + 1 to xb;
       n = 0;
-      for l = 1 to SUB;
+      for l = 1 to FI_SUBL * FI_PAL;
         n += %bits(b(j + l));
         b(j + l) = 0;
       endfor;
-      j += FI_LIN;
-      u = n * 0.0009765625;      // 1 / (SUB * CELDAS)
-      q = (i - xa - 1) * 16 + k + 1;
-      if r(q) <> 0;              // de lo que falta o sobra se ve la parte que no tapan las demas
-        u = %max(0 : %min(1 : u + (1 - u) * r(q) * 0.000000014901161193847656));
-        r(q) = 0;
+      j += FI_BLOQ;
+      st += rt(q);
+      sta += rta(q);
+      rta(q) = 0;
+      ss += rs(q);
+      sm += rm(q);
+      rt(q) = 0;
+      rs(q) = 0;
+      rm(q) = 0;
+      u = n;
+      u = u / FI_LLENO;
+      vf = r(q) + st * 1.0 * FI_LINPT;     // en un monton de miles de anchas no cabe en un entero
+      r(q) = 0;
+      if vf <> 0 or ss <> 0;
+        // De lo que falta o sobra de las tiras se ve lo que no tapa nada, o bastante menos si, por lo marcado (am), estan
+        // amontonadas (fiCrece; f, lo que deja ver lo suelto); de lo suelto, lo que no tapan las tiras
+        am = (ra(q) * 64.0 + sta * 1.0 * FI_LINPT - vf) * 0.000000014901161193847656;
+        cre = 1 - u;
+        cs = ss * FI_LINPT;
+        if sm < FI_LLENO;
+          f = sm;
+          f = 1 - f / FI_LLENO;
+          cs = cs * cre / f;
+          uu = 1 - cre / f;
+          if uu > 0 and am > 0;
+            cre = %min(cre : 2 * f * fiCrece(%si(am <= uu : 257 : %int(uu / am * 256) + 1)));
+          elseif am > 0;         // donde ya esta lo suelto
+            cre = cre * %max(0 : 1 - am);
+          endif;
+        elseif am > 0;           // lo suelto tapa todo lo marcado, y de las tiras no se sabe mas que el area
+          cs = cs * cPotencia(2.718281828459045 : -am);
+        endif;
+        u = %max(0 : %min(1 : u + (cre * vf + cs) * 0.000000014901161193847656));
       endif;
+      ra(q) = 0;
       cob(i) = u;
+      q += 16;
+    endfor;
+    for i = 1 to 2;              // y las dos columnas de mas
+      r(q) = 0;
+      rt(q) = 0;
+      rta(q) = 0;
+      rs(q) = 0;
+      rm(q) = 0;
+      ra(q) = 0;
+      q += 16;
     endfor;
     lims(k * 2 + 1) = xa;
     lims(k * 2 + 2) = xb;

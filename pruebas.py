@@ -1531,7 +1531,8 @@ def un_hilo(orden):
 
 def prueba_largos(sem):
     """Caminos y series de recortes de cientos de KB, que se leen por trozos: tienen que salir igual con un hilo. Y miles
-    de agujas más finas que un píxel (raFina), contra una cuenta por muestras."""
+    de agujas más finas que un píxel (raFina), contra una cuenta por muestras: las amontonadas (4, 8 y 9),
+    casi exactas, y con más margen las que van por raDensa (3, 6 y 7)."""
     n = mal = 0
     L = 200
     for i in range(9):
@@ -1586,25 +1587,29 @@ def prueba_largos(sem):
                 print("MAL", sem, i, os.path.basename(exe), dif, hex(rc & 0xffffffff), sal[-90:].strip())
                 open(os.path.join(AQUI, "salida", f"largo_{sem}_{i}.pdf"), "wb").write(open(ruta, "rb").read())
     L, S = 48, 24
-    for i in range(10):
+    for i in range(12):                              # las dos últimas, con cuadros enganchados por un tramo de ida y vuelta
         r = np.random.default_rng((sem, i))
         N = 20000
         a, b = r.uniform(-6, L + 6, (N, 2)), r.uniform(-6, L + 6, (N, 2))
-        ancho = 10 ** r.uniform(-3.5, -2 if i < 8 else 0, N)
+        ancho = 10 ** r.uniform(-3.5, -2 if i < 8 else 0 if i < 10 else -2.5, N)
         if i % 5 == 4:                                # casi todas iguales
             a, b = a[:1] + np.arange(N)[:, None] * 1e-3, b[:1] + np.arange(N)[:, None] * 7e-4
         b += np.where(abs(b - a) < 0.1, 0.2, 0)       # las verticales y horizontales se ven aunque no tengan anchura
         d = b - a
         nor = np.stack([-d[:, 1], d[:, 0]], 1) / np.maximum(np.hypot(*d.T), 1e-9)[:, None] * ancho[:, None]
+        cuadros = []
+        if i > 9:                                     # de dos en dos, casi iguales
+            a[1::2], b[1::2], nor[1::2] = a[::2] + 0.02, b[::2] + 0.02, nor[::2]
+            cu = r.uniform(4, L - 12, (6, 1, 2)).round(2) + np.array([(0, 0), (8, 0), (8, 8), (0, 8)])
+            cuadros = [(cu[:, j], cu[:, (j + 1) % 4]) for j in range(4)]
         q = np.stack([a - nor, b, a + nor] if i % 2 else [a - nor, b - nor, b + nor, a + nor], 1)
-        if i % 4 == 3:                                # con sentidos mezclados
+        if i % 4 == 3 and i < 10:                                # con sentidos mezclados
             q[::7] = q[::7, ::-1]
         q = np.round(q, 4)
         par = i == 6
         v = np.zeros((L * S, L * S + 1), int)
         c = (np.arange(L * S) + 0.5) / S
-        for j in range(q.shape[1]):
-            p0, p1 = q[:, j], q[:, (j + 1) % q.shape[1]]
+        for p0, p1 in [(q[:, j], q[:, (j + 1) % q.shape[1]]) for j in range(q.shape[1])] + cuadros:
             for f, y in enumerate(c):
                 z = (p0[:, 1] > y) != (p1[:, 1] > y)
                 x = p0[z, 0] + (y - p0[z, 1]) * (p1[z, 0] - p0[z, 0]) / (p1[z, 1] - p0[z, 1])
@@ -1612,13 +1617,18 @@ def prueba_largos(sem):
         v = np.cumsum(v, 1)[::-1, :-1]
         v = (v % 2 != 0 if par else v != 0).reshape(L, S, L, S).mean((1, 3))
         ruta = os.path.join(TMP, f"agujas{sem}_{i}.pdf")
-        open(ruta, "wb").write(pdf("{0 0 0}", caja=f"0 0 {L} {L}", cont="\n".join(
-            " ".join(f"{x:.4f} {y:.4f} {'l' if j else 'm'}" for j, (x, y) in enumerate(p)) for p in q) + (" f*" if par else " f")))
+        trazos = [" ".join(f"{x:.4f} {y:.4f} {'l' if j else 'm'}" for j, (x, y) in enumerate(p)) for p in q]
+        for j in range(6 if cuadros else 0):          # aguja, cuadro, aguja de al lado, y vuelta por los mismos puntos
+            p, o = q[j * 600], q[j * 600 + 1]
+            trazos[j * 600] = " ".join(f"{x:.4f} {y:.4f} {'l' if k else 'm'}" for k, (x, y) in enumerate(
+                [*p, p[0], *cu[j], cu[j][0], *o, o[0], cu[j][0], p[0]])) + " h"
+            trazos[j * 600 + 1] = ""
+        open(ruta, "wb").write(pdf("{0 0 0}", caja=f"0 0 {L} {L}", cont="\n".join(trazos) + (" f*" if par else " f")))
         for exe in (EXE, UB):
             n += 1
             rc, sal, im = dibuja(ruta, L, exe, f"largo{sem}")
             dif = 999 if im is None else np.abs(im[..., 0] - 255 * (1 - v)).mean()
-            if dif > 7 or im is not None and any((dibuja(ruta, L, exe, f"largo{sem}")[2] != im).any() for _ in range(3)):
+            if dif > (1 if i in (4, 8, 9) else 7 if i in (3, 6, 7) else 5) or im is not None and any((dibuja(ruta, L, exe, f"largo{sem}")[2] != im).any() for _ in range(3)):
                 mal += 1
                 print("MAL agujas", sem, i, os.path.basename(exe), f"{dif:.2f}", hex(rc & 0xffffffff), sal[-90:].strip())
     c, m = menudos(sem)
