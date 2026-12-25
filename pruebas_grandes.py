@@ -1,9 +1,10 @@
-"""Pruebas de las rutas por hilos: python pruebas_grandes.py contenido|malla|flate|roto [SEMILLA]
+"""Pruebas de las rutas por hilos: python pruebas_grandes.py contenido|malla|flate|tubo|roto [SEMILLA]
 
 Cada PDF se dibuja dos veces, por la ruta rapida y por el camino general, y se comparan:
   contenido  contenidos de varios MB al azar (menudo.rpgle). El general se fuerza con un recorte que abarca la pagina
   malla      reticulas plegadas (mallahilos.rpgle) contra la misma con coordenadas de 32 bits
   flate      el mismo contenido con otras formas de Deflate: sin comprimir, codigos fijos, niveles, varios streams
+  tubo       un stream grande detras de otros pequenos: se lee mientras se descomprime. Contra lo mismo sin comprimir
   roto       streams estropeados, contra el binario con comprobaciones: puede dar error, nunca caerse ni colgarse
 """
 import math
@@ -192,6 +193,29 @@ def prueba_flate(s):
     return bien & compara("flate en tres streams", dibuja(pagina([c[:i], c[i:j], c[j:]])), ref, .001, 1)
 
 
+def prueba_tubo(s):
+    r, bien = random.Random(s), True
+    c = b"".join(contenido(r, 4_000_000, False) for _ in range(2)) * 4       # con la ventana de 32 KB, no se nota que se repite
+    cruda = lambda x: ("", x)
+    casos = {"normal": [contenido(r, 90_000, False), c],
+             "tres delante": [contenido(r, 9_000, True), b"q 1 0 0 1 3 3 cm ", contenido(r, 300_000, False), c],
+             "delante no cabe": [b" " * 60_000_000 + b"1 0 0 rg 10 10 50 50 re f", c],
+             "piezas muy largas": [b"0 0 1 rg", c[:len(c) // 2] + b"\nBT /F1 2 Tf 5 5 Td (" + b"abc " * 100_000 + b") Tj ET\n%" + b"x" * 700_000 + b"\n" + c[len(c) // 2:]],
+             "algo raro en medio": [b"0 g ", c[:len(c) // 3] + b"\nq 100 100 700 600 re W n\n" + contenido(r, 90_000, True) + b"\nQ\n" + c[len(c) // 3:]]}
+    for k, partes in casos.items():
+        bien &= compara(f"tubo {s} {k}", dibuja(pagina(partes)), dibuja(pagina(b"\n".join(partes), comprime=cruda)), .3, 8)      # segun donde empiece la ruta rapida
+    # cortado: vale lo que se pudo leer
+    z = zlib.compress(c, 6)[:-3_000_000]
+    n = 0
+    def media(x):
+        nonlocal n
+        n += 1
+        return ("/Filter/FlateDecode", zlib.compress(x) if n == 1 else z)
+    a = dibuja(pagina([b"0 g ", c], comprime=media))
+    b = dibuja(pagina(b"0 g \n" + zlib.decompressobj().decompress(z), comprime=cruda))
+    return bien & compara(f"tubo {s} cortado", a, b, .01, 2)
+
+
 def prueba_roto(s):
     r = random.Random(s)
     c = contenido(r, 2_500_000, r.random() < .5)
@@ -237,6 +261,6 @@ def prueba_roto(s):
 
 if __name__ == "__main__":
     que, base = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 1
-    res = [globals()["prueba_" + que](s) for s in range(base, base + (1 if que == "flate" else 6))]
+    res = [globals()["prueba_" + que](s) for s in range(base, base + ({"flate": 1, "tubo": 2}.get(que, 6)))]
     print(f"{que}: {len(res)} pruebas, {res.count(False)} mal")
     sys.exit(False in res)
