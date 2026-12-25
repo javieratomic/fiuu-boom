@@ -477,6 +477,8 @@ dcl-s frAlto1 float(8) dim(FR_MAX);
 dcl-s frAlfa  float(8) dim(FR_MAX);
 dcl-s frTinta float(8) dim(12288);     // r g b
 dcl-s frRec   int(10) dim(16384);      // recorte rectangular
+dcl-s frModo  int(10);                 // con que fusion, y a traves de que mascara suave (o *null)
+dcl-s frSua   pointer;
 dcl-s frGru   int(10) dim(4097);       // primera de cada grupo del mismo color
 dcl-s frSuma  ind dim(FR_MAX);         // el grupo se suma
 dcl-s frNGru  int(10);
@@ -521,8 +523,8 @@ dcl-proc franjaGuarda;
   dcl-s sx   int(10);
   dcl-s sy   int(10);
   dcl-s q    float(8);
-  if nCam <> 2 or capaKo or g(G_FUSION) <> 0 or g(G_TRAZ + C_PAT) >= 0 or g(G_TRAZ + C_ESP) = E_PATRON
-     or g(G_REMATE) = 1 or pSuave(nivel) <> *null;
+  if nCam <> 2 or capaKo or g(G_TRAZ + C_PAT) >= 0 or g(G_TRAZ + C_ESP) = E_PATRON
+     or g(G_REMATE) = 1;
     return *off;
   endif;
   if cm(2) <> 2;
@@ -552,7 +554,7 @@ dcl-proc franjaGuarda;
   if m * esc < 0.00001;
     m = 0.5 * finoPix / esc;                   // como en aristasTrazo
   endif;
-  if frN > 0 and (frN >= FR_MAX or frCapa <> pCapa);
+  if frN > 0 and (frN >= FR_MAX or frCapa <> pCapa or frModo <> g(G_FUSION) or frSua <> pSuave(nivel));
     franjasVuelca();
   endif;
   q = %si(g(G_REMATE) = 2 : m : 0);
@@ -579,6 +581,8 @@ dcl-proc franjaGuarda;
   endfor;
   frN += 1;
   frCapa = pCapa;
+  frModo = %int(g(G_FUSION));
+  frSua = pSuave(nivel);
   frAlfa(frN) = al;
   frAlto0(frN) = %min(%min(frY(k + 1) : frY(k + 2)) : %min(frY(k + 3) : frY(k + 4)));
   frAlto1(frN) = %max(%max(frY(k + 1) : frY(k + 2)) : %max(frY(k + 3) : frY(k + 4)));
@@ -792,7 +796,7 @@ dcl-proc franjasHilo;
         if not aqui;
           liVale(frCapa : y : cA : cB);
         endif;
-        franjaCompon(frGru(i) : %si(aqui : pL : frCapa + aEnt64(y) * ancho * 16) : pA : cA : cB);
+        franjaCompon(frGru(i) : %si(aqui : pL : frCapa + aEnt64(y) * ancho * 16) : pA : cA : cB : y);
         a = %min(a : cA);
         z = %max(z : cB);
       endfor;
@@ -916,8 +920,12 @@ dcl-proc franjaCompon;
     pA pointer value;
     cA int(10) value;
     cB int(10) value;
+    y  int(10) value;
   end-pi;
   dcl-s a  float(4) dim(1) based(pA);
+  dcl-s pM pointer;
+  dcl-s su float(4) dim(1) based(pM);
+  dcl-s c  float(4) dim(4);
   dcl-s pD pointer;
   dcl-s d  float(4) dim(4) based(pD);
   dcl-s r  float(4);
@@ -929,7 +937,26 @@ dcl-proc franjaCompon;
   g1 = frTinta(3 * i - 1);
   b = frTinta(3 * i);
   pD = pO + cA * 16;
+  if frSua <> *null;
+    pM = frSua + aEnt64(y) * ancho * 4;
+    for x = cA + 1 to cB;
+      a(x) = %min(%max(a(x) : 0) : 1) * su(x);
+    endfor;
+  endif;
   for x = cA + 1 to cB;
+    if frModo <> 0;
+      f = %min(%max(a(x) : 0) : 1);
+      a(x) = 0;
+      if f > 0;
+        c(1) = r * f;
+        c(2) = g1 * f;
+        c(3) = b * f;
+        c(4) = f;
+        fundeFila(pD : %addr(c) : 1 : frModo);
+      endif;
+      pD = pD + 16;
+      iter;
+    endif;
     f = %min(%max(a(x) : 0) : 1);
     a(x) = 0;
     d(1) = d(1) + (r - d(1)) * f;

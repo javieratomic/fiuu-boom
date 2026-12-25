@@ -65,6 +65,13 @@ dcl-s meCierre int(20) dim(16);
 dcl-s meFallos int(10);
 dcl-s meSalto  int(20);             // cuanto se espera para volver a probar; crece si no cunde
 
+// Con una mascara suave, la cobertura se multiplica por ella en cada pixel. Y fundir con Multiply o Screen es, como
+// componer sin fusion, quedarse con una parte de lo de debajo (otra en cada color) y sumar algo: tambien es asociativo.
+// La capa de un trozo guarda por color cuanto quita (y en Screen, que es lo mismo, cuanto pone). Con Multiply eso solo
+// vale si lo de debajo es opaco.
+dcl-s meModo int(10);                // 0, 1 (Multiply) o 2 (Screen)
+dcl-s meSua  pointer;                // o *null
+
 dcl-proc meCoge;
   dcl-pi *n int(20);
     n int(20) value;
@@ -1033,6 +1040,7 @@ dcl-proc meCompon;
   dcl-s e  float(8) dim(NE) based(pE);
   dcl-s v  float(4) dim(1) based(pV2);
   dcl-s d  float(4) dim(1) based(pD);
+  dcl-s su float(4) dim(1) based(meSua);
   dcl-s y  int(20);
   dcl-s x  int(20);
   dcl-s cx0 int(20);
@@ -1052,6 +1060,11 @@ dcl-proc meCompon;
   g1 = e(base + 2);
   b1 = e(base + 3);
   al = e(base + C_ALFA);
+  if meModo = 1;
+    r1 = 1 - r1;
+    g1 = 1 - g1;
+    b1 = 1 - b1;
+  endif;
   cx0 = %int(e(G_REC + 1));
   cx1 = %int(e(G_REC + 3));
   for y = y0 to y0 + h - 1;
@@ -1068,6 +1081,16 @@ dcl-proc meCompon;
       if f > ME_NADA and x >= cx0 and x < cx1 and y >= e(G_REC + 2) and y < e(G_REC + 4);
         f = %si(f > 1 : al : f * al);
         i = x * 4;
+        if meSua <> *null;
+          f = f * su(y * ancho + x + 1);
+        endif;
+        if meModo <> 0;
+          d(i + 1) = d(i + 1) * (1 - f * r1) + r1 * f;
+          d(i + 2) = d(i + 2) * (1 - f * g1) + g1 * f;
+          d(i + 3) = d(i + 3) * (1 - f * b1) + b1 * f;
+          d(i + 4) = d(i + 4) * (1 - f) + f;
+          iter;
+        endif;
         d(i + 1) = d(i + 1) * (1 - f) + r1 * f;
         d(i + 2) = d(i + 2) * (1 - f) + g1 * f;
         d(i + 3) = d(i + 3) * (1 - f) + b1 * f;
@@ -2296,6 +2319,7 @@ dcl-proc mePon;
   dcl-s d  float(4) dim(4) based(pD);
   dcl-s i  int(10);
   dcl-s s  float(4) dim(4);
+  dcl-s su float(4) dim(1) based(meSua);
   dcl-s a  float(4);
   pE = p(P_EST);
   if x < e(G_REC + 1) or x >= e(G_REC + 3) or y < e(G_REC + 2) or y >= e(G_REC + 4);
@@ -2310,8 +2334,14 @@ dcl-proc mePon;
   s(3) = e(G_RELL + 3);
   s(4) = 1;
   a = f;
+  if meSua <> *null;
+    a = a * su(y * ancho + x + 1);
+  endif;
   for i = 1 to 4;
-    d(i) = d(i) * (1 - a) + s(i) * a;
+    if meModo = 1 and i < 4;
+      s(i) = 1 - s(i);
+    endif;
+    d(i) = d(i) * (1 - a * %si(meModo = 0 : 1 : s(i))) + s(i) * a;
   endfor;
 end-proc;
 
@@ -3397,6 +3427,7 @@ dcl-proc meFilaAcum;
   dcl-s d  float(4) dim(1) based(pD);
   dcl-s x  int(20);
   dcl-s c  int(10);
+  dcl-s su float(4) dim(1) based(meSua);
   dcl-s base int(10);
   dcl-s s  float(4) inz(0);
   dcl-s f  float(4);
@@ -3412,8 +3443,15 @@ dcl-proc meFilaAcum;
       f = %si(s < 0 : -s : s);
       if f > ME_NADA and x >= e(G_REC + 1) and x < e(G_REC + 3);
         f = %min(f : 1) * e(base + C_ALFA);
+        if meSua <> *null;
+          f = f * su(y * ancho + x + 1);
+        endif;
         for c = 1 to 3;
-          d(x * 4 + c) = d(x * 4 + c) * (1 - f) + e(base + c) * f;
+          if meModo = 1;                 // aqui, directamente sobre lo de debajo
+            d(x * 4 + c) = d(x * 4 + c) * (1 - f * (1 - e(base + c)));
+          else;
+            d(x * 4 + c) = d(x * 4 + c) * (1 - f * %si(meModo = 2 : e(base + c) : 1)) + e(base + c) * f;
+          endif;
         endfor;
         d(x * 4 + 4) = d(x * 4 + 4) * (1 - f) + f;
       endif;
@@ -3478,6 +3516,13 @@ dcl-proc meJuntan;
         pO = meCapa(k) + y * ancho * 16;
         for x = 0 to ancho - 1;
           f = 1 - o(x * 4 + 4);
+          if meModo > 0;
+            for c = 1 to 3;
+              d(x * 4 + c) = d(x * 4 + c) * (1 - o(x * 4 + c)) + %si(meModo = 1 : 0 : o(x * 4 + c));
+            endfor;
+            d(x * 4 + 4) = d(x * 4 + 4) * f + o(x * 4 + 4);
+            iter;
+          endif;
           for c = 1 to 4;
             d(x * 4 + c) = d(x * 4 + c) * f + o(x * 4 + c);
           endfor;
@@ -4050,11 +4095,9 @@ dcl-proc menudoVale;
     suelo int(10) value;
   end-pi;
   if meFallos > 3 or numHilos < 2 or oculto > 0 or sinColor or enTipo3 > 0 or capaKo
-     or g(G_FUSION) <> 0 or g(G_RELL + C_PAT) >= 0 or g(G_TRAZ + C_PAT) >= 0
+     or g(G_RELL + C_PAT) >= 0 or g(G_TRAZ + C_PAT) >= 0 or g(G_FUSION) > 2
+     or (g(G_FUSION) = 1 and pCapa <> liCapa) or (g(G_FUSION) <> 0 and fondoPara = pCapa)
      or nivel > 512 or nivel < suelo;      // cada trozo copia todos los niveles
-    return *off;
-  endif;
-  if pSuave(nivel) <> *null;
     return *off;
   endif;
   return pRecorte(nivel) = *null or apDueno() > 0;
@@ -4083,6 +4126,8 @@ dcl-proc menudo;
       return pos + 65536;
     endif;
   endif;
+  meModo = %int(g(G_FUSION));
+  meSua = pSuave(nivel);
   hasta = tam;
   antes = pos;
   if tubDic >= 0;

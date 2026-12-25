@@ -75,6 +75,9 @@ dcl-proc desapila;
     nMias -= 1;
   endif;
   if suaveMio(nivel);
+    if frN > 0;
+      franjasVuelca();           // que aun la necesitan
+    endif;
     sueltaMascara(pSuave(nivel) : 0);
     nMias -= 1;
   endif;

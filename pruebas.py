@@ -1,4 +1,4 @@
-"""Pruebas de Fiuu-Boom: python pruebas.py semillas|funciones|bucles|forma|estado|lectura|recortes|patrones|largos|roto|jbig2 [SEMILLA]
+"""Pruebas de Fiuu-Boom: python pruebas.py semillas|funciones|bucles|forma|estado|lectura|recortes|patrones|largos|envueltos|roto|jbig2 [SEMILLA]
 
 Necesitan numpy y un clon de https://github.com/devruso-php-caca/pdf-arena en la carpeta ARENA (variable de entorno;
 por defecto, ./pdf-arena), de donde salen el generador y las respuestas calculadas.
@@ -2060,6 +2060,131 @@ def prueba_jbig2(sem):
             mal += 1
             print("MAL", nombre, sem, i, rc if isinstance(rc, str) else hex(rc & 0xffffffff))
             open(os.path.join(AQUI, "salida", f"cae_jbig2_{sem}_{i}.pdf"), "wb").write(datos)
+    return n, mal, 0
+
+
+def prueba_envueltos(sem):
+    """Las vías rápidas con algo puesto encima (opacidad, fusión, máscara suave, la página girada...), contra lo mismo escrito
+    de forma que vaya por el camino general: con el recorte partido en franjas, o con un gs que no existe entre medias."""
+    n = mal = 0
+    L = 200
+    ruta = os.path.join(TMP, f"env{sem}.pdf")
+    nulos = {k: "null" for k in range(5, 24)}
+
+    def mira(que, objs, rec, a, b, tope, media):
+        """a y b, dibujados, difieren como mucho en `tope` en el 98 % de los píxeles y en `media` de media."""
+        nonlocal n, mal
+        n += 1
+        im = []
+        for exe, t in ((EXE, a), (UB, a), (EXE, b)):
+            open(ruta, "wb").write(varios({**nulos, **objs}, t, rec, f"0 0 {L} {L}"))
+            im.append(dibuja(ruta, L, exe, f"env{sem}")[2])
+        if any(x is None for x in im):
+            mal += 1
+            print("MAL: envueltos", sem, que, [x is None for x in im])
+        else:
+            for x in im[:2]:
+                d = np.abs(x - im[2]).max(2)
+                if np.percentile(d, 98) > tope or d.mean() > media:
+                    mal += 1
+                    print("MAL: envueltos", sem, que, np.percentile(d, 98), d.max(), round(float(d.mean()), 3))
+                    open(os.path.join(AQUI, "salida", f"envuelto_{sem}_{n}.pdf"), "wb").write(varios({**nulos, **objs}, a, rec, f"0 0 {L} {L}"))
+                    break
+
+    suave = {20: ("/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Resources << /Shading << /E << /ShadingType 2 /ColorSpace "
+                  "/DeviceGray /Coords [20 0 170 60] /Extend [true true] /Function << /FunctionType 2 /N 1 /Domain [0 1] /C0 [0] "
+                  "/C1 [1] >> >> >> >> /Group << /S /Transparency /CS /DeviceGray >>", "/E sh")}
+    gs = ("/ExtGState << /A << /ca 0.6 /CA 0.6 >> /M << /BM /Multiply >> /P << /BM /Screen >> /D << /BM /Difference >> "
+          "/B << /BM /Multiply /ca 0.7 /CA 0.7 >> /S << /SMask << /S /Luminosity /G 20 0 R >> >> "
+          "/T << /BM /Screen /SMask << /S /Luminosity /G 20 0 R >> >> >>")
+    tinte = "0.7 0.9 0.4 rg 0 0 200 200 re f 0.2 0.5 0.9 rg 0 0 90 200 re f "
+    num = lambda *v: " ".join("%.4f" % x for x in v)
+    for i in range(36):                                 # sombreados con una función PostScript
+        r = random.Random(f"envueltos:{sem}:{i}")
+        k = "%.3f %.3f" % (r.uniform(0.2, 3), r.uniform(0.2, 3))
+        base = ["{ 2 copy mul 3 1 roll %s 3 -1 roll mul exch pop sin abs exch 1 index mul }" % k,
+                "{ 2 copy mul %s mul mul 57 mul sin abs 3 1 roll 2 copy sub abs 3 1 roll add 2 div }" % k,
+                "{ 2 copy add 2 div 3 1 roll }"][i % 3]
+        esp, comp, f1 = r.choice([("/DeviceRGB", 3, None), ("/DeviceRGB", 3, "lista"), ("/DeviceCMYK", 4, None), ("/DeviceGray", 1, None),
+                                  ("[/CalRGB << /WhitePoint [0.95 1 1.09] /Gamma [1.8 1.8 1.8] >>]", 3, None)])
+        fn = base[:-1] + {3: "}", 4: " 0.1 }", 1: " pop pop }"}[comp]
+        d = "/FunctionType 4 /Domain [0 1 0 1] /Range [%s]"
+        objs = dict(suave)
+        objs[21] = (d % " ".join(["0 1"] * comp), fn)
+        cual = "21 0 R"
+        if f1:
+            for q, t in enumerate((" pop pop }", " pop exch pop }", " exch pop exch pop }")):
+                objs[22 + q] = (d % "0 1", base[:-1] + t)
+            cual = "[22 0 R 23 0 R 24 0 R]"
+        m = num(r.uniform(120, 260), r.uniform(-60, 60), r.uniform(-60, 60), r.uniform(120, 260), r.uniform(-30, 40), r.uniform(-30, 40))
+        caja = "/BBox [15 25 180 170]" if i % 4 == 1 else ""
+        fondo = "/Background [%s]" % " ".join("0.3" for _ in range(comp)) if i % 2 else ""
+        rec = (f"{gs} /Shading << /Z << /ShadingType 1 /ColorSpace {esp} /Domain [0 1 0 1] /Matrix [{m}] /Function {cual} {caja} {fondo} >> >> "
+               f"/Pattern << /Q << /PatternType 2 /Shading << /ShadingType 1 /ColorSpace {esp} /Domain [0 1 0 1] /Matrix [{m}] /Function {cual} {fondo} >> >> >>")
+        pone = "/%s gs " % r.choice("AMPDBST")
+        if i % 3 == 2:                                  # como patrón, en un camino cualquiera
+            pts = [num(r.uniform(-10, 210), r.uniform(-10, 210)) for _ in range(r.randint(4, 7))]
+            que = "/Pattern cs /Q scn " + pts[0] + " m " + " ".join(p + " l" for p in pts[1:]) + r.choice((" f", " f*"))
+        else:
+            que = "/Z sh"
+        franjas = " ".join(f"q 0 {y} 200 40 re W n {que} Q" for y in range(0, 200, 40))
+        mira(f"sombreado {i} {esp} {f1} {pone}", objs, rec, f"{tinte} q {pone} {que} Q", f"{tinte} q {pone} {franjas} Q", 2, 0.3)
+
+    for i in range(18):                                 # recortes seguidos, con la página girada o sin girar
+        r = random.Random(f"envueltos:recortes:{sem}:{i}")
+        g = math.radians(r.choice((0, 7, 30, 45, 100)))
+        c, z = math.cos(g) * 0.8, math.sin(g) * 0.8
+        cm = num(c, z, -z, c, 100 - 100 * c + 100 * z, 100 - 100 * z - 100 * c)
+        pone = ("", "/A gs ", "/M gs ", "/P gs ", "/B gs ", "/D gs ")[i % 6]
+        t = []
+        for j in range(40):
+            a, R = r.uniform(0, 7), 130 - 2.4 * j
+            q = [(100 + R * math.cos(a + b * 2 * math.pi / 9), 100 + R * math.sin(a + b * 2 * math.pi / 9)) for b in range(9)]
+            t.append(" ".join(num(*p) + (" l" if b else " m") for b, p in enumerate(q)) + " h W n")
+            pag = r.choice(("0 0 200 200 re f", "0 0 m 200 0 l 200 200 l 0 200 l h f", "-9 -5 230 220 re f", "-90 100 m 100 290 l 290 100 l 100 -90 l f*"))
+            t.append(num(*(r.random() for _ in range(3))) + " rg " + pag)
+            if j % 13 == 12 and i % 2:
+                t.append("0.9 0.2 0.1 rg 90 90 7 7 re f")
+        mira(f"recortes {i} {pone}", suave, gs, f"{tinte} q {cm} cm 0 0 200 200 re W n {pone}" + "\n".join(t) + " Q",
+             f"{tinte} q {cm} cm 0 0 200 200 re W n {pone}" + "\nBT ET\n".join(t) + " Q", 40, 2)      # paso a paso, los bordes dejan ver los de debajo
+
+    for i in range(12):                                 # contenidos de más de un MB, y muchos puntos de un color
+        r = random.Random(f"envueltos:largo:{sem}:{i}")
+        pone = "/%s gs " % "SMPTBA"[i % 6]
+        t = []
+        puntos = i >= 6
+        for j in range(26000 if not puntos else 45000):
+            x, y = r.uniform(0, 198), r.uniform(0, 198)
+            if puntos:
+                t.append(f"{x:.3f} {y:.3f} m {x + 1:.3f} {y + r.random():.3f} l S")
+            else:
+                t.append(f"{r.random():.3f} {r.random():.3f} {r.random():.3f} rg {x:.3f} {y:.3f} m {x + 6:.3f} {y + 1:.3f} l {x + 2:.3f} {y + 5:.3f} l f")
+        ini = f"{tinte} q {pone} 0.8 0.3 0.6 RG 0.7 w 1 J "
+        b = "\n".join(v + ("\n/Nada gs" if j % 12 == 11 else "") for j, v in enumerate(t))
+        mira(f"largo {i} {pone}", suave, gs, ini + "\n".join(t) + " Q", ini + b + " Q", 6, 2)
+
+    for i in range(12):                                 # trazos paralelos que no se pisan: la máscara y la fusión, por fuera
+        r = random.Random(f"envueltos:trazos:{sem}:{i}")
+        g, w = r.uniform(0, 3), r.uniform(1.5, 5)
+        ux, uy = math.cos(g), math.sin(g)
+        t = "0 J " + " ".join(f"{num(*(r.random() for _ in range(3)))} RG {w:.3f} w {num(100 + j * (w + 2) * -uy - 200 * ux, 100 + j * (w + 2) * ux - 200 * uy)} m "
+                              f"{num(100 + j * (w + 2) * -uy + 200 * ux, 100 + j * (w + 2) * ux + 200 * uy)} l S" for j in range(-90, 90))
+        pone = ("/S gs ", "/M gs ", "/P gs ")[i % 3]
+        objs = {**suave, 21: ("/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Resources << >> /Group << /S /Transparency /I true >>", t)}
+        mira(f"trazos {i} {pone}", objs, gs + " /XObject << /G 21 0 R >>", f"{tinte} q {pone} {t} Q", f"{tinte} q {pone} /G Do Q", 8, 3)
+
+    for i in range(4):                                  # una imagen enorme que no va derecha, y la misma ya reducida
+        r = random.Random(f"envueltos:imagen:{sem}:{i}")
+        x = np.linspace(0, r.uniform(9, 30), 4200)
+        a = (127 + 80 * np.sin(x)[None] * np.cos(x * r.uniform(0.3, 1))[:, None]
+             + 40 * ((np.arange(4200) // 350) % 2)[None] * ((np.arange(4200) // 420) % 2)[:, None]).astype(np.uint8)
+        im = lambda t: ("/Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode"
+                        % t.shape[::-1], zlib.compress(t.tobytes(), 1))
+        g = math.radians(r.choice((90, 180, r.uniform(1, 89), r.uniform(100, 350))))
+        c, z = 130 * math.cos(g), 130 * math.sin(g)
+        pone = f"{tinte} q {num(c, z, -z, c, 100 - c / 2 + z / 2, 100 - z / 2 - c / 2)} cm "
+        objs = {**suave, 21: im(a), 22: im(a.reshape(700, 6, 700, 6).mean((1, 3)).round().astype(np.uint8))}
+        mira(f"imagen {i}", objs, gs + " /XObject << /G 21 0 R /P 22 0 R >>", pone + "/G Do Q", pone + "/P Do Q", 5, 1)
     return n, mal, 0
 
 

@@ -355,12 +355,14 @@ dcl-proc taHilo;
             leave;
           endif;
           m = taAristas(pP : nP : pF : %addr(lim));              // tiene que taparlo todo, como en rePinta
-          if m <> 2;
+          if m < 2;
             leave;
           endif;
-          if af(1) <> af(3) or af(6) <> af(8) or af(2) <> af(7) or af(4) <> af(9) or af(5) = af(10)
+          if m > 2 or af(1) <> af(3) or af(6) <> af(8) or af(2) <> af(7) or af(4) <> af(9) or af(5) = af(10)
              or lim(1) > g(G_REC + 1) or lim(3) < g(G_REC + 3) or lim(2) > g(G_REC + 2) or lim(4) < g(G_REC + 4);
-            leave;
+            if not reTapa(pF : m : lim(2) : lim(4));
+              leave;
+            endif;
           endif;
           cual = %si(esp = E_NADA : 3 : 1);
           pr = r1;

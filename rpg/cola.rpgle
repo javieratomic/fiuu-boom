@@ -54,7 +54,7 @@ dcl-proc colaPon;
   dcl-s p pointer;
   dcl-s n int(20);
   dcl-s caja ind;
-  if pCapa <> liCapa or fuente <> F_LISO or g(G_FUSION) <> 0 or capaKo or oculto > 0 or reEstado > 0
+  if pCapa <> liCapa or fuente <> F_LISO or g(G_FUSION) <> 0 or capaKo or oculto > 0 or reEstado > 1 or (reEstado = 1 and reVirgen)
      or pSuave(nivel) <> *null or nAri > CO_UNO;
     return *off;
   endif;
