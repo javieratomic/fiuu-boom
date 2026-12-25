@@ -2557,6 +2557,14 @@ def propios():
             c0, c1 = 1 - c0, 1 - c1
         f = f"<</FunctionType 2/Domain[0 1]/C0[{c0:.5f}]/C1[{c1:.5f}]/N 1>>"
         return marco + f"0 0 50 50 re W n /{d.res('Shading', f'<</ShadingType 2/ColorSpace/DeviceGray/Coords[0 0 50 0]/Extend[true true]/Function {f}>>')} sh Q"
+
+    def debit(d, antes):
+        x = "/" + d.res("XObject", d.flujo("/Subtype/Image/Width 64/Height 64/BitsPerComponent 1/ColorSpace/DeviceGray", random.Random(3).randbytes(512), False))
+        return (f"q 9 9 -9 9 40 40 cm {x} Do Q 1 g 20 20 50 50 re f " if antes else "") + f"q 88 0 0 88 1 1 cm {x} Do Q"
+
+    def basta(d):                      # 64 x 64 muestras verdes, y una opacidad de 4 x 4 a cuadros
+        m = d.flujo("/Subtype/Image/Width 4/Height 4/BitsPerComponent 8/ColorSpace/DeviceGray", bytes([255, 0, 0, 255, 0, 255, 255, 0] * 2), False)
+        return img(d, 64, 64, 8, "/DeviceRGB", bytes([0, 255, 0]) * 4096, f"/SMask {m}")
     derecho = lambda d: elige(d) + "7 3 60 60 re f"
     casos += [
         ("patron heredado por un formulario", lambda d: elige(d) + d.do(d.form("0 0 60 60 re f", mas=hereda)), derecho),
@@ -2584,6 +2592,10 @@ def propios():
         ("nombre que no esta en la fuente", lambda d: notdef(d, "noesta"), lambda d: "0 g 7 8 24 36 re f"),      # la caja de su .notdef
         # una rampa de 8 muestras con /Interpolate: como el degradado, sin escalones
         *((f"imagen que se suaviza, {q}", lambda d, q=q: rampa(d, q, True), lambda d, q=q: rampa(d, q, False)) for q in ("recta", "girada", "con opacidad")),
+        # la misma imagen de un bit, ya convertida por haberse pintado antes girada, y recien leida
+        ("imagen de un bit pintada antes girada", lambda d: debit(d, True), lambda d: debit(d, False)),
+        ("opacidad basta en una imagen fina", basta, lambda d: "0 1 0 rg " + "".join(
+            f"{1 + 22 * x} {1 + 22 * y} 22 22 re " for y in range(4) for x in range(4) if (x in (0, 3)) == (y % 2 == 1)) + "f"),
         ("espacio que no esta en la fuente", lambda d: notdef(d, "space") + " 0 g 60 60 9 9 re f", lambda d: "0 g 60 60 9 9 re f"),
         ("codigo de control en MacRoman", control, lambda d: "0 g 60 60 9 9 re f"),
         ("patron de un glifo d0", lambda d: letra(d, "1 0 d0 /Pattern cs /Q scn 0 0 1 1 re f", f"/Pattern<</Q {franjas_p(d, .5)}>>"),

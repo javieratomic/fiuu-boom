@@ -8,7 +8,9 @@ dcl-s pImA    pointer;       // opacidad, un byte por pixel; puede tener otro ta
 dcl-s imAW    int(20);
 dcl-s imAH    int(20);
 dcl-s imInv   float(8) dim(6);
-dcl-s imSuave ind;           // se amplia poco: cada pixel, entre las cuatro muestras mas cercanas
+dcl-s imSuave ind;           // se amplia poco: cada pixel, entre las cuatro muestras mas cercanas,
+dcl-s imSuaRgb ind;          // las del color
+dcl-s imSuaA  ind;           // o las de la opacidad, que puede tener otras medidas
 dcl-c SUAVEPIX 40000;        // y no ocupa mas que esto en la pagina
 dcl-c MAXPIX  300000000;
 dcl-c MAXPIXG 4000000000;    // con mas de MAXPIX se reducen nada mas descomprimirlas
@@ -670,26 +672,51 @@ end-proc;
 // suavizar (ISO 32000-1, 8.9.5.3), y PDFium lo hace mientras el dibujo no pase de ocho veces el area de la imagen: los
 // cuadros, entonces, salen de medidas distintas y se notan. Aqui, igual, y solo las que ocupan poco: las grandes se
 // amplian copiando filas (directa.rpgle), que es mucho mas rapido.
+// Va por medidas, la imagen por un lado y su opacidad por otro: una mascara basta sigue a cuadros sobre una foto fina.
 dcl-proc imVaSuave;
   dcl-pi *n ind;
     im int(20) value;
   end-pi;
-  if pGz <> *null or pImRgb = *null or diBits or imPxW <= imW * 1.001 or imPxH <= imH * 1.001;
+  dcl-s pide ind;
+  if pGz <> *null or pImRgb = *null or imPxW * imPxH > SUAVEPIX or not suaveCabe(imW : imH);
     return *off;
   endif;
-  if pImA <> *null and (imPxW <= imAW * 1.001 or imPxH <= imAH * 1.001);
+  if pImA <> *null and not suaveCabe(imAW : imAH);
     return *off;
   endif;
-  return imPxW * imPxH <= SUAVEPIX
-         and (imPxW * imPxH < 8.0 * imW * imH or esVerdad(clave2(im : '/Interpolate' : '/I') : *off));
+  pide = esVerdad(clave2(im : '/Interpolate' : '/I') : *off);
+  imSuaRgb = pide or imPxW * imPxH < 8.0 * imW * imH;
+  imSuaA = pImA <> *null and (pide or imPxW * imPxH < 8.0 * imAW * imAH);
+  if not imSuaRgb and not imSuaA;
+    return *off;
+  endif;
+  if diBits;                 // que este en bits depende de lo ya pintado, y el dibujo no puede cambiar por eso
+    diDesbita();
+  endif;
+  return *on;
 end-proc;
 
-// Donde cae x, en muestras: la de su izquierda y, de 0 a 256, cuanto pesa la siguiente
+// Unas muestras de w x h, se amplian en las dos direcciones? Sesgada puede ser larga de lados y aun asi estrecha: tampoco
+// se puede andar mas de una muestra por pixel
+dcl-proc suaveCabe;
+  dcl-pi *n ind;
+    w int(20) value;
+    h int(20) value;
+  end-pi;
+  return imPxW > w * 1.001 and imPxH > h * 1.001
+         and %abs(imInv(1)) * w <= 1 and %abs(imInv(2)) * h <= 1 and %abs(imInv(3)) * w <= 1 and %abs(imInv(4)) * h <= 1;
+end-proc;
+
+// Donde cae x, en muestras: la de su izquierda y, de 0 a 256, cuanto pesa la siguiente (nada, si va a cuadros)
 dcl-proc suaveSitio inline;
   dcl-pi *n int(10);
     u float(8) value;        // de 0 a 1
     n int(20) value;
+    suave ind value;
   end-pi;
+  if not suave;
+    return %int(entre(u : 0 : 0.999999999) * n) * 256;
+  endif;
   return %int(entre(u * n - 0.5 : 0 : n - 1) * 256 + 0.5);
 end-proc;
 
@@ -726,17 +753,16 @@ dcl-proc suaveFila;
     endif;
     return;
   endif;
-  igual = pImA <> *null and imAW = imW and imAH = imH;
+  igual = imAW = imW and imAH = imH;
   c2 = %div(imPaso : 2) + 1;
   for x = a to z - 1;
     u = imInv(1) * (x + 0.5) + imInv(3) * (y + 0.5) + imInv(5);
     v = 1 - (imInv(2) * (x + 0.5) + imInv(4) * (y + 0.5) + imInv(6));
-    al = 65536 * 255;
-    if pImA <> *null and not igual;
-      suaveCuatro(u : v : imAW : imAH : %addr(o) : %addr(p));
+    if not igual;
+      suaveCuatro(u : v : imAW : imAH : imSuaA : %addr(o) : %addr(p));
       al = p(1) * op(o(1) + 1) + p(2) * op(o(2) + 1) + p(3) * op(o(3) + 1) + p(4) * op(o(4) + 1);
     endif;
-    suaveCuatro(u : v : imW : imH : %addr(o) : %addr(p));
+    suaveCuatro(u : v : imW : imH : imSuaRgb : %addr(o) : %addr(p));
     inv = 1.0 / (65536 * 255);
     if igual;
       al = 0;
@@ -821,6 +847,7 @@ dcl-proc suaveCuatro inline;
     v  float(8) value;
     w  int(20) value;
     h  int(20) value;
+    suave ind value;
     pO pointer value;
     pP pointer value;
   end-pi;
@@ -830,8 +857,8 @@ dcl-proc suaveCuatro inline;
   dcl-s j int(10);
   dcl-s f int(10);
   dcl-s q int(10);
-  j = suaveSitio(u : w);
-  i = suaveSitio(v : h);
+  j = suaveSitio(u : w : suave);
+  i = suaveSitio(v : h : suave);
   f = %bitand(j : 255);
   q = %bitand(i : 255);
   j = %shr(j : 8);
