@@ -959,6 +959,40 @@ def prueba_estado(sem):
         xob = "/XObject<</X 5 0 R>>/ExtGState<</M<</BM/Multiply>>/N<</BM/Normal>>>>"
         iguales(f"relleno y grupos repetidos de {lado}", (fondo + mat + "/X Do Q", xob, nido), ("/M gs " + fondo + "/N gs " + mat + "/X Do Q", xob, nido))
 
+    # grupos dentro de grupos hasta menos de un píxel, con fusiones: contra las mismas cuentas en 6 x 6 puntos de cada píxel
+    copias = ((95, 0, 0, 1, 0), (95, 101, 3, .8, 1), (95, 4, 102, .9, 2), (95, 99, 98, 1, 0), (90, 55, 55, .85, 1))   # lado, x, y, ca, modo
+    def nidada(n, x, y):
+        c = np.zeros(x.shape + (4,))                  # r g b alfa, multiplicados por alfa
+        if n == 0:
+            c[(x >= 0) & (x < 120) & (y >= 0) & (y < 200)] = (.9, .2, .1, 1)
+            c[(x >= 60) & (x < 200) & (y >= 70) & (y < 150)] = (.1, .5, .9, 1)
+            return c
+        for lado, x0, y0, ca, modo in copias:
+            u, v = (x - x0) * 200 / lado, (y - y0) * 200 / lado
+            i = np.nonzero((u >= 0) & (u < 200) & (v >= 0) & (v < 200))
+            s, d = nidada(n - 1, u[i], v[i]) * ca, c[i]
+            sa, da = s[..., 3:], d[..., 3:]
+            f = d[..., :3] * s[..., :3] if modo == 1 else d[..., :3] * sa + s[..., :3] * da - d[..., :3] * s[..., :3] if modo == 2 else s[..., :3] * da
+            c[i] = np.concatenate([s[..., :3] * (1 - da) + d[..., :3] * (1 - sa) + f, sa + da - sa * da], -1)
+        return c
+    usa = " ".join(f"q /G{k} gs {c[0] / 200} 0 0 {c[0] / 200} {c[1]} {c[2]} cm /X Do Q" for k, c in enumerate(copias))
+    egs = "".join(f"/G{k}<</ca {c[3]}/BM/{('Normal', 'Multiply', 'Screen')[c[4]]}>>" for k, c in enumerate(copias))
+    niveles = 6
+    nido = [flujo(ais + f"/Resources<</ExtGState<<{egs}>>/XObject<</X {6 + k} 0 R>>>>", usa) for k in range(niveles)]
+    nido.append(flujo(ais, ".9 .2 .1 rg 0 0 120 200 re f .1 .5 .9 rg 60 70 140 80 re f"))
+    x, y = np.meshgrid((np.arange(1200) + .5) / 6, 200 - (np.arange(1200) + .5) / 6)
+    b = nidada(niveles, x, y)
+    b = (b[..., :3] + 1 - b[..., 3:]).reshape(200, 6, 200, 6, 3).mean((1, 3)) * 255
+    ruta = os.path.join(TMP, "nidada.pdf")
+    open(ruta, "wb").write(pdf_libre("/X Do", "/XObject<</X 5 0 R>>", nido))
+    for exe in (EXE, UB):
+        n += 1
+        _, sale, a = dibuja(ruta, 200, exe, "nidada")
+        lejos = 255 if a is None else np.abs(a - b).mean()
+        if lejos > 5:                                 # la 0.2.0, 6,4; ahora, 4,1
+            mal += 1
+            print("MAL", os.path.basename(exe), "grupos dentro de grupos con fusiones", round(lejos, 2), sale[-100:].strip())
+
     # en una celda de mosaico, una letra Type3 que se rellena con un patrón suyo: va en el espacio de la letra. El recorte, que
     # no quita nada, obliga a dibujarla tesela a tesela
     def celda(antes):
