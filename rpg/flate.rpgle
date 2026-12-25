@@ -23,7 +23,7 @@ dcl-c FZ_VISTO 12;            // bytes de entrada a mano: FZ_N, salvo que se vay
 dcl-c FZ_MEM   13;            // a que memoria,
 dcl-c FZ_DESDE 14;            // y que byte del stream hay al principio de ella
 
-dcl-c FZ_MARGEN 640;            // dos copias de 258 en una vuelta del bucle, y lo que se escribe de mas
+dcl-c FZ_MARGEN 640;            // dos copias de 258 en una vuelta del bucle, y lo que se escribe de mas (hasta 32)
 dcl-c FZ_LT   10;             // bits de las tablas
 dcl-c FZ_NT   1024;
 dcl-c FZ_CORTO 3000;          // con menos bytes que estos por delante no compensa juntar longitudes y distancias
@@ -58,6 +58,10 @@ dcl-proc fzPrepara;
     b += %shl(1 : x);
   endfor;
   fzLong(29) = 258 * 16;
+  for i = 1 to 256;
+    fzLit8(i) = i - 1;
+    fzLit16(i) = i - 1;
+  endfor;
   b = 1;
   for i = 1 to 30;
     x = %si(i > 4 : %div(i - 3 : 2) : 0);
