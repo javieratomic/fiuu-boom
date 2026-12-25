@@ -5,14 +5,18 @@
 // estado que la puso, se mezcla una sola vez: nuevo = viejo + (dibujado - viejo) x mascara, en los cuatro canales. Dentro
 // sale lo mismo; en el borde, mejor: lo que se toca dentro del recorte no deja ver el fondo por las juntas.
 //
-// Solo cuesta por los pixeles del borde y de fuera, dentro de la caja del recorte, que se guardan por tramos y entre varios hilos. Aun asi, lo que no es pesado de por si
-// (un relleno, una linea, un formulario) lo pide solo a la de AP_VECES con el mismo recorte, y con un tope por pagina.
+// Solo cuesta por los pixeles del borde y de fuera, dentro de la caja del recorte, que se guardan por tramos y entre varios
+// hilos. Aun asi, lo que no es pesado de por si (un relleno, una linea, un formulario) lo pide solo a la de AP_VECES con el
+// mismo recorte, y con un tope por pagina; o ya con lo primero, si el contenido trae mas detras (apMira): pintar dos cosas
+// con la mascara deja ver la de debajo en el borde.
 
 dcl-c AP_MAX    32;          // aplazados a la vez, unos dentro de otros
 dcl-c AP_VECES  8;
 dcl-c AP_TOPE   16;          // paginas enteras que se pueden guardar en una
 dcl-c AP_VIVO   6;           // y a la vez
 dcl-c AP_JUNTOS 67108864;    // pixeles, 1 GB; si es mas, una pagina
+dcl-c AP_PRONTO 4;           // y lo que se puede guardar sin esperar a las AP_VECES
+dcl-c AP_LEJOS  4096;        // bytes que se miran por delante
 dcl-c AP_BLOQUE 16;          // pixeles que se miran de una vez
 
 dcl-s apN      int(10);
@@ -94,6 +98,95 @@ dcl-proc apPide;
     return *off;
   endif;
   return apAplaza();
+end-proc;
+
+// Pinta algo ese operador?
+dcl-proc apPinta;
+  dcl-pi *n ind;
+    cl int(20) value;
+  end-pi;
+  return cl = c_f or cl = c_fast or cl = c_Fmay or cl = c_Smay or cl = c_s or cl = c_Bmay or cl = c_Bmayast or cl = c_b
+         or cl = c_bast or cl = c_sh or cl = c_Dmayo or cl = c_Tmayj or cl = c_TmayJmay or cl = c_comilla or cl = c_comillas
+         or cl = c_BmayImay;
+end-proc;
+
+// Lo primero que se hace con un recorte de forma libre (cl, que acaba en pos): si antes de que se quite el recorte se pinta
+// algo mas, se aplaza ya. Solo se mira en este contenido; si no se ve el final, es que hay mas.
+dcl-proc apMira;
+  dcl-pi *n;
+    pBuf  pointer value;
+    tam   int(20) value;
+    pos   int(20) value;
+    cl    int(20) value;
+    suelo int(10) value;
+  end-pi;
+  dcl-s b    uns(3) dim(1) based(pBuf);
+  dcl-s fin  int(20);
+  dcl-s prof int(10);
+  dcl-s i    int(10);
+  dcl-s t    int(10);
+  dcl-s k    int(10);
+  dcl-s tk   int(20) dim(2);
+  dcl-s re   int(10);
+  dcl-s mas  ind inz(*on);
+  if czCaja(nivel * 8 - 7) = 1 or reEstado = 2;    // los de lados rectos van bien como estan
+    return;
+  endif;
+  re = reEstado;                   // si solo esta contando recortes, no hay nada a medias
+  reEstado = 0;
+  k = apDueno();
+  reEstado = re;
+  if k <= suelo;
+    return;
+  endif;
+  if apCuenta(k) > 0 or apGasto > AP_PRONTO * aEnt64(ancho) * alto;
+    return;
+  endif;
+  apCuenta(k) = 1;
+  if cl = c_BmayImay;              // detras va la imagen, no operadores
+    return;
+  endif;
+  prof = nivel;
+  tk(1) = tkIni;
+  tk(2) = tkFin;
+  fin = %min(tam : pos + AP_LEJOS);
+  dow pos < fin;
+    t = pieza(pBuf : tam : pos);
+    if t = T_FIN;
+      mas = *off;
+      leave;
+    elseif t = T_PALABRA;
+      cl = 0;
+      if tkFin - tkIni <= 7;
+        for i = 1 to tkFin - tkIni;
+          cl = cl * 256 + b(tkIni + i);
+        endfor;
+      endif;
+      if cl = c_q;
+        prof += 1;
+      elseif cl = c_Qmay;
+        prof -= 1;
+        if prof < k;
+          mas = *off;
+          leave;
+        endif;
+      elseif apPinta(cl);
+        leave;
+      elseif (cl = c_Wmay or cl = c_Wmayast) and re = 1 and prof = reNivel;    // una ristra de recortes: es de recortes.rpgle
+        apCuenta(k) = 0;
+        mas = *off;
+        leave;
+      endif;
+    endif;
+  enddo;
+  tkIni = tk(1);
+  tkFin = tk(2);
+  if mas;
+    if re > 0;
+      reCierra();
+    endif;
+    apAplaza();
+  endif;
 end-proc;
 
 // Lo que se hace por filas y entre hilos, con el ultimo aplazado

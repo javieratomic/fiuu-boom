@@ -26,16 +26,17 @@ TODOS = ["fractal", "gigapixel", "abismo", "malla", "infinito:1", "infinito:9823
 
 
 def lado(m, s):
-    """La página de babel está hecha a la medida del lado de su ronda (992 o 1008): a otro, no casa con su respuesta."""
+    """El lado de la ronda de esa semilla (992 o 1008): babel, guiones y ovillo están hechos a su medida, y la arena dibuja
+    todos a ese."""
     import generar
-    return generar.lado_de(s) if m == "babel" else LADO
+    return generar.lado_de(s)
 
 
 def respuesta(m, pag, s, calcula=True):
     """La respuesta de la arena (0-255), o None si ese monstruo no tiene (malla y abismo)."""
     import figuras
     con = m in figuras.MONSTRUOS and figuras.con_figuras(s)
-    f = os.path.join(MON, f"ref_{m}_{pag}_{s}{'_%d' % lado(m, s) if m == 'babel' else ''}{'_fig' if con else ''}.npy")
+    f = os.path.join(MON, f"ref_{m}_{pag}_{s}{'_%d' % lado(m, s) if m == 'babel' or lado(m, s) != 1008 else ''}{'_fig' if con else ''}.npy")
     if os.path.exists(f):
         return np.load(f)
     if not calcula or m in ("malla", "abismo"):
