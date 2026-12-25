@@ -9,7 +9,7 @@ dcl-s imAW    int(20);
 dcl-s imAH    int(20);
 dcl-s imInv   float(8) dim(6);
 dcl-s imSuave ind;           // se amplia poco: cada pixel, entre las cuatro muestras mas cercanas
-dcl-c SUAVEPIX 100000;       // y no ocupa mas que esto en la pagina
+dcl-c SUAVEPIX 40000;        // y no ocupa mas que esto en la pagina
 dcl-c MAXPIX  300000000;
 dcl-c MAXPIXG 4000000000;    // con mas de MAXPIX se reducen nada mas descomprimirlas
 dcl-c REDPIX  75000000;      // hasta esto, mas o menos
@@ -718,6 +718,14 @@ dcl-proc suaveFila;
   dcl-s b    int(20);
   dcl-s inv  float(4);
   dcl-s igual ind;
+  if pImA = *null;
+    if imPaso = 1;
+      suaveLisa(y : a : z : 1 : imInv(1) : imInv(2) : pImRgb : pFila);
+    else;
+      suaveLisa(y : a : z : 3 : imInv(1) : imInv(2) : pImRgb : pFila);
+    endif;
+    return;
+  endif;
   igual = pImA <> *null and imAW = imW and imAH = imH;
   c2 = %div(imPaso : 2) + 1;
   for x = a to z - 1;
@@ -751,6 +759,59 @@ dcl-proc suaveFila;
     fil(4 * x + 2) = gg * inv;
     fil(4 * x + 3) = b * inv;
     fil(4 * x + 4) = al / (65536 * 255.0);
+  endfor;
+end-proc;
+
+// Lo mismo sin opacidad, que es lo corriente
+dcl-proc suaveLisa inline;
+  dcl-pi *n;
+    y    int(10) value;
+    a    int(10) value;
+    z    int(10) value;
+    paso int(10) value;
+    du   float(8) value;     // lo que se anda por la imagen en cada pixel
+    dv   float(8) value;
+    pDe  pointer value;
+    pA   pointer value;
+  end-pi;
+  dcl-s fil float(4) dim(1) based(pA);
+  dcl-s rgb uns(3) dim(1) based(pDe);
+  dcl-s w   float(8);
+  dcl-s h   float(8);
+  dcl-s u0  float(8);
+  dcl-s v0  float(8);
+  dcl-s x   int(10);
+  dcl-s i   int(10);
+  dcl-s j   int(10);
+  dcl-s c   int(10);
+  dcl-s o   int(20);
+  dcl-s o2  int(20);
+  dcl-s o3  int(20);
+  dcl-s f   int(10);
+  dcl-s q   int(10);
+  dcl-s v   int(10);
+  dcl-s inv float(4);
+  w = imW;
+  h = imH;
+  u0 = (du * 0.5 + imInv(3) * (y + 0.5) + imInv(5)) * w - 0.5;
+  v0 = (1 - (dv * 0.5 + imInv(4) * (y + 0.5) + imInv(6))) * h - 0.5;
+  du = du * w;
+  dv = dv * h;
+  inv = 1.0 / (65536 * 255);
+  for x = a to z - 1;
+    j = %int(entre(u0 + du * x : 0 : w - 1) * 256 + 0.5);
+    i = %int(entre(v0 - dv * x : 0 : h - 1) * 256 + 0.5);
+    f = %bitand(j : 255);
+    q = %bitand(i : 255);
+    o = (aEnt64(%shr(i : 8)) * imW + %shr(j : 8)) * paso;
+    o2 = %si(f > 0 : paso : 0);        // en la ultima no hay siguiente, y no pesa
+    o3 = o + %si(q > 0 : imW * paso : 0);
+    for c = 1 to 3;
+      v = %si(paso = 3 : c : 1);
+      v = (256 - q) * (rgb(o + v) * (256 - f) + rgb(o + o2 + v) * f) + q * (rgb(o3 + v) * (256 - f) + rgb(o3 + o2 + v) * f);
+      fil(4 * x + c) = v * inv;
+    endfor;
+    fil(4 * x + 4) = 1;
   endfor;
 end-proc;
 
