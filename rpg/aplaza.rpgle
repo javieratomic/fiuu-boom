@@ -12,6 +12,7 @@ dcl-c AP_MAX    32;          // aplazados a la vez, unos dentro de otros
 dcl-c AP_VECES  8;
 dcl-c AP_TOPE   16;          // paginas enteras que se pueden guardar en una
 dcl-c AP_VIVO   6;           // y a la vez
+dcl-c AP_JUNTOS 67108864;    // pixeles, 1 GB; si es mas, una pagina
 dcl-c AP_BLOQUE 16;          // pixeles que se miran de una vez
 
 dcl-s apN      int(10);
@@ -282,7 +283,8 @@ dcl-proc apAplaza;
   f(2 * h + 1) = nT;
   f(2 * h + 2) = nP;
   cabe = (nP + 1) * 16;
-  if apVivo + nP <= AP_VIVO * aEnt64(ancho) * alto;
+  v = aEnt64(ancho) * alto;
+  if apVivo + nP <= %max(v : %min(AP_VIVO * v : AP_JUNTOS));
     pT = reserva((nT + 1) * 8);
     if apCabe >= cabe;
       p = apSobra;
