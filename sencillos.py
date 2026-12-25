@@ -2571,6 +2571,17 @@ def propios():
         ("patron de un glifo d0", lambda d: letra(d, "1 0 d0 /Pattern cs /Q scn 0 0 1 1 re f", f"/Pattern<</Q {franjas_p(d, .5)}>>"),
          lambda d: d.do(d.form("/Pattern cs /Q scn 0 0 1 1 re f", "0 0 1 1", "/Matrix[60 0 0 60 7 3]", {"Pattern": {"Q": franjas_p(d, .5)}}))),
     ]
+    blancos = " " * 6000000
+    ceros = b"\0" * (1500 * 3 * 700) + b"\0\xff\0" * (1500 * 800)
+    rects = ("1 0 0 rg 0 0 90 90 re f 0 1 0 rg 10 10 70 70 re f " + "1 0 0 rg 0 0 90 90 re f " * 3 + "0 0 1 rg 20.25 20.25 50 50 re f " * 2
+             + "/A gs 0 .5 0 rg 5.25 5.25 60 60 re f /B gs " + "0 .5 .5 rg 30.75 30.75 40 40 re f " * 3)
+    alfas = {"ExtGState": {"A": "<</ca 1>>", "B": "<</CA 1>>"}}
+    casos += [
+        ("miles de veces la misma linea, a guiones", lambda d: d.do(d.form("0 0 1 RG 400 w [.016 .016] 0 d " + "0 45 m 90 45 l\n" * 12000 + "S")), (127, 127, 255)),
+        ("millones de blancos", lambda d: d.do(d.form("0 1 0 rg" + blancos + "0 0 90 90" + blancos + "re f", comprime=True)), (0, 255, 0)),
+        ("millones de ceros en una imagen en linea", lambda d: d.do(d.form(b"90 0 0 90 0 0 cm BI /W 1500 /H 1500 /BPC 8 /CS /RGB ID " + ceros + b" EI", comprime=True)), (0, 255, 0)),
+        ("una caja grande repetida entre cosas menudas", lambda d: d.do(d.form("1.25 w\n" * 200000 + rects, rec=alfas)), lambda d: d.do(d.form(rects, rec=alfas))),
+    ]
     os.makedirs(SAL, exist_ok=True)
     mal = 0
     for i, (nom, x, y) in enumerate(casos):
