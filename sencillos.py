@@ -82,6 +82,7 @@ class Doc:
         self.espera = {}           # celda: lo que tiene que salir, si se calcula aqui en vez de preguntar a PDFium
         self.celda = 0
         self.hecho = None          # el fichero ya escrito, si no lo hace escribe()
+        self.cambia = None         # lo que se le hace al fichero despues de escribirlo
 
     def obj(self, x):
         self.k += 1
@@ -129,7 +130,8 @@ class Doc:
     def bytes(self):
         if self.hecho:
             return self.hecho
-        return escribe(self)
+        z = escribe(self)
+        return self.cambia(z) if self.cambia else z
 
 
 def rc4(k, d):
@@ -2361,6 +2363,134 @@ def nuestro(f):
     return a, "" if a is not None else f"rc {rc}: {sal[-110:].strip()}"
 
 
+def jpeg_a_mano(alto, comps, *bits):
+    """JPEG de 8 pixeles de ancho y sin tablas de verdad: los codigos DC son la categoria en cuatro bits, y el unico AC, el 0, acaba el bloque."""
+    s = "".join(bits)
+    s += "1" * (-len(s) % 8)
+    z = int(s, 2).to_bytes(len(s) // 8, "big").replace(b"\xff", b"\xff\0")
+    seg = lambda m, x: b"\xff" + bytes([m]) + struct.pack(">H", len(x) + 2) + x
+    c = range(1, comps + 1)
+    return (b"\xff\xd8" + seg(0xDB, b"\0" + b"\1" * 64) + seg(0xC0, struct.pack(">BHHB", 8, alto, 8, comps) + b"".join(bytes([i, 0x11, 0]) for i in c))
+            + seg(0xC4, bytes([0, 0, 0, 0, 12] + [0] * 12) + bytes(range(12))) + seg(0xC4, bytes([0x10, 1] + [0] * 15) + b"\0")
+            + seg(0xDA, bytes([comps]) + b"".join(bytes([i, 0]) for i in c) + b"\0\x3f\0") + z + b"\xff\xd9")
+
+
+def bloque_dc(dif):
+    """Un bloque liso que se aparta dif niveles del anterior de su componente."""
+    v = 8 * dif
+    k = abs(v).bit_length()
+    return f"{k:04b}" + (f"{v if v > 0 else v + (1 << k) - 1:0{k}b}" if k else "") + "0"
+
+
+def casos_web():
+    """Lo que ha salido en los PDF corrientes de la web."""
+    V = (0, 255, 0)
+    verde, sello = "0 1 0 rg 0 0 90 90 re f ", "q 88 0 0 88 1 1 cm {}Q "
+    f1 = "<</FunctionType 2/Domain[0 1]/C0[1 1 1]/C1[0 1 0]/N 1>>"
+
+    def img(d, dic, z):
+        return sello.format(d.do(d.flujo("/Subtype/Image" + dic, z, False)))
+
+    def sombra(d, m):
+        return f"q {m} cm /{d.res('Shading', f'<</ShadingType 2/ColorSpace/DeviceRGB/Coords[0 0 1 0]/Function {f1}>>')} sh Q {verde}"
+
+    def tras(d, z, f):                 # el fichero, retocado
+        def cambia(x):
+            y = f(x)
+            assert y != x
+            return y
+        d.cambia = cambia
+        return z
+
+    def cifrado(d):
+        d.pasos["cifra"] = "RC4-40"
+        return tras(d, verde, lambda x: re.sub(rb"/P (-\d+)", lambda m: b"/P %d" % (int(m[1]) + (1 << 32)), x))
+
+    def jpx(d, dec):
+        from PIL import Image
+        g = io.BytesIO()
+        Image.new("L", (32, 32), 0 if dec else 255).save(g, "JPEG2000")
+        return img(d, f"/Width 32/Height 32/BitsPerComponent 8/Filter/JPXDecode/ColorSpace[/Separation/X/DeviceRGB {f1}]{dec}", g.getvalue())
+
+    def mueve(d, con):                 # unas instrucciones que corren la letra un cuarto de eme, como las de las fuentes que se montan asi
+        from fontTools.ttLib import newTable
+        from fontTools.ttLib.tables.ttProgram import Program
+        f = abre()
+        gs, cm = f["glyf"], f.getBestCmap()
+        if con:
+            f["fpgm"] = newTable("fpgm")
+            f["fpgm"].program = Program()
+            f["fpgm"].program.fromBytecode(b"\xb0\0\x2c" + b"\x18" * 12500 + b"\x2d")
+            m = f["maxp"]
+            m.maxFunctionDefs, m.maxStackElements, m.maxZones, m.maxSizeOfInstructions = 1, 400, 2, 600
+            for c in "HL":
+                x = gs[cm[ord(c)]]
+                x.expand(gs)
+                k = len(x.coordinates)
+                x.program = Program()
+                x.program.fromBytecode(b"\1\x40" + bytes([k, *range(k)]) + bytes([0xB0, k, 0x17, 0xB8, 4, 0, 0x38]))
+        g = io.BytesIO()
+        f.save(g)
+        fd = descriptor(d, 32, "FontFile2", g.getvalue(), f"/Length1 {len(g.getvalue())}")
+        q = d.obj(f"<</Type/Font/Subtype/TrueType/BaseFont/X/FirstChar 65/LastChar 90/Widths[{'700 ' * 26}]/Encoding/WinAnsiEncoding/FontDescriptor {fd}>>")
+        return f"BT /{d.res('Font', q)} 40 Tf {2.05 if con else 12.05} 30.11 Td (HL) Tj ET"
+
+    def simb(d, enc):
+        t = truetype(((3, 0, 0),), False)
+        fd = descriptor(d, 4, "FontFile2", t, f"/Length1 {len(t)}")
+        q = d.obj(f"<</Type/Font/Subtype/TrueType/BaseFont/X/FirstChar 65/LastChar 90/Widths[{'700 ' * 26}]{enc}/FontDescriptor {fd}>>")
+        return f"BT /{d.res('Font', q)} 40 Tf 2 30 Td (ABC) Tj ET"
+
+    def gotica(d, cid):
+        w = "740 580 780"
+        fd = descriptor(d, 32)
+        if cid:
+            h = d.obj(f"<</Type/Font/Subtype/CIDFontType2/BaseFont/CenturyGothic/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>/FontDescriptor {fd}/DW 1000/W[36[{w}]]>>")
+            q, t = d.obj(f"<</Type/Font/Subtype/Type0/BaseFont/CenturyGothic/Encoding/Identity-H/DescendantFonts[{h}]>>"), "<002400250026>"
+        else:
+            q, t = d.obj(f"<</Type/Font/Subtype/TrueType/BaseFont/CenturyGothic/Encoding/WinAnsiEncoding/FirstChar 65/LastChar 67/Widths[{w}]/FontDescriptor {fd}>>"), "(ABC)"
+        return f"BT /{d.res('Font', q)} 30 Tf 2 30 Td {t} Tj ET"
+
+    def china(d, suelta):
+        if suelta:
+            q = d.obj(f"<</Type/Font/Subtype/TrueType/BaseFont/#CB#CE#CC#E5/Encoding/WinAnsiEncoding/FirstChar 0/LastChar 255/Widths[{'500 ' * 256}]>>")
+        else:
+            h = d.obj("<</Type/Font/Subtype/CIDFontType2/BaseFont/SimSun/CIDSystemInfo<</Registry(Adobe)/Ordering(GB1)/Supplement 2>>/DW 1000/W[814 939 500 7712 7716 500]>>")
+            q = d.obj(f"<</Type/Font/Subtype/Type0/BaseFont/SimSun/Encoding/GBK-EUC-H/DescendantFonts[{h}]>>")
+        return f"BT /{d.res('Font', q)} 20 Tf 2 30 Td <{'中文 a'.encode('gbk').hex()}> Tj ET"
+    gris = lambda d, cs: d.flujo(f"/Subtype/Image/Width 1/Height 1/BitsPerComponent 8/ColorSpace {cs}", b"\0\0\0", False)
+    rgb = "/Width 1/Height 1/BitsPerComponent 8/ColorSpace/DeviceRGB"
+    casos = [
+        ("sombreado sin alto", lambda d: sombra(d, "90 0 0 0 0 40"), V),
+        ("sombreado sin ancho", lambda d: sombra(d, "0 0 0 90 40 0"), V),
+        ("imagen que no se sabe leer: la pagina sigue", lambda d: img(d, "/Width 1/Height 1/BitsPerComponent 8/ColorSpace/Nada", b"\0") + verde, V),
+        ("fuente que no se sabe leer: la pagina sigue",
+         lambda d: f"BT /{d.res('Font', d.obj('<</Type/Font/Subtype/Type0/BaseFont/X/Encoding/Nada-H/DescendantFonts[<</Subtype/CIDFontType2/BaseFont/X>>]>>'))} 20 Tf <0001> Tj ET " + verde, V),
+        ("patron que no esta: la pagina sigue", lambda d: "/Pattern cs /Nada scn 0 0 90 90 re f " + verde, V),
+        ("/SMask /None", lambda d: img(d, rgb + "/SMask/None", b"\0\xff\0"), V),
+        ("/SMask que no vale", lambda d: img(d, rgb + "/SMask " + gris(d, "/DeviceRGB"), b"\0\xff\0"), V),
+        ("diccionario con una pieza suelta", lambda d: img(d, "/Name/Foto de casa" + rgb, b"\0\xff\0"), V),
+        ("imagen en linea con las claves dos veces", lambda d: sello.format("BI /W 1 /Width 7 /H 1 /Height 2 /BPC 8 /BitsPerComponent 1 /CS/RGB /ColorSpace/G /F/AHx /Filter/A85 /D[0 1 0 1 0 1] /Decode[1 0 1 0 1 0] ID 00ff00> EI "), V),
+        ("JPEG de dos componentes", lambda d: img(d, "/Width 8/Height 8/BitsPerComponent 8/Filter/DCTDecode/ColorSpace " + d.obj(
+            "[/DeviceN[/A/B]/DeviceRGB " + d.flujo("/FunctionType 4/Domain[0 1 0 1]/Range[0 1 0 1 0 1]", "{0}", False) + "]"), jpeg_a_mano(8, 2, bloque_dc(-128), bloque_dc(127))), V),
+        ("JPEG con un codigo malo: lo de detras, si", lambda d: img(d, "/Width 8/Height 24/BitsPerComponent 8/ColorSpace/DeviceGray/Filter/DCTDecode",
+                                                                   jpeg_a_mano(24, 1, "1110" + "0" * 14, bloque_dc(-100), bloque_dc(0))), (28, 28, 28)),
+        ("JPEG 2000 con /Decode", lambda d: jpx(d, "/Decode[1 0]"), V),
+        ("JPEG 2000 sin /Decode", lambda d: jpx(d, ""), V),
+        ("cifrado con /P sin signo", cifrado, V),
+        ("/Count sin sentido", lambda d: tras(d, verde, lambda x: x.replace(b"/Count 1", b"/Count 99999999999")), V),
+        ("/Root a lo que no es", lambda d: tras(d, verde, lambda x: x.replace(b"/Root 1 0 R", b"/Root 2 0 R")), V),
+        ("sin catalogo ni tabla", lambda d: tras(d, verde, lambda x: re.sub(rb"\b[12] 0 obj", b"", x[:x.rindex(b"xref", 0, x.rindex(b"startxref"))])), V),
+        ("/Contents con trozos que no estan", lambda d: tras(d, verde, lambda x: re.sub(rb"/Contents (\d+ 0 R)", rb"/Contents[9999 0 R \1 null]", x)), V),
+        ("instrucciones que montan la letra", lambda d: mueve(d, True), lambda d: mueve(d, False)),
+        ("simbolica con nombres que parecen numeros de glifo", lambda d: simb(d, "/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[65/c5/c6/c7]>>"), lambda d: simb(d, "")),
+    ]
+    if os.name == "nt" or sys.platform == "darwin":        # con las del sistema
+        casos += [("Type0 sin incrustar y sin /ToUnicode", lambda d: gotica(d, True), lambda d: gotica(d, False)),
+                  ("TrueType en GBK con el nombre en chino", lambda d: china(d, True), lambda d: china(d, False))]
+    return casos
+
+
 # ------------------------------------------------------------------ casos propios, sin PDFium
 def propios():
     """Un caso por cada fallo corregido: (nombre, celda, celda que tiene que salir igual o color del centro de la celda)."""
@@ -2570,7 +2700,7 @@ def propios():
         ("codigo de control en MacRoman", control, lambda d: "0 g 60 60 9 9 re f"),
         ("patron de un glifo d0", lambda d: letra(d, "1 0 d0 /Pattern cs /Q scn 0 0 1 1 re f", f"/Pattern<</Q {franjas_p(d, .5)}>>"),
          lambda d: d.do(d.form("/Pattern cs /Q scn 0 0 1 1 re f", "0 0 1 1", "/Matrix[60 0 0 60 7 3]", {"Pattern": {"Q": franjas_p(d, .5)}}))),
-    ]
+    ] + casos_web()
     os.makedirs(SAL, exist_ok=True)
     mal = 0
     for i, (nom, x, y) in enumerate(casos):

@@ -337,6 +337,7 @@ dcl-s jN      int(20);
 dcl-s jPos    int(20);
 dcl-s jDep    uns(20);                  // deposito de bits
 dcl-s jNb     int(10);
+dcl-s jRell   int(10);                  // cuantos de ellos son relleno, porque ya no hay mas datos
 dcl-s jW      int(20);
 dcl-s jH      int(20);
 dcl-s jNc     int(10);                  // componentes
@@ -400,10 +401,13 @@ dcl-proc jLlena;
           jPos += 2;
         else;
           b = 0;                        // un marcador: se espera ahi, dando ceros
+          jRell += 8;
         endif;
       else;
         jPos += 1;
       endif;
+    else;
+      jRell += 8;
     endif;
     jDep = jDep * 256 + b;
     jNb += 8;
@@ -455,8 +459,12 @@ dcl-proc jSimbolo;
     jLlena();
   endif;
   v = h(%int(%bitand(%shr(jDep : jNb - 16) : 65535)) + 1);
-  if v = 0;
+  if v = 0;                             // no existe: se gasta, y vale por un 0
     jMal = *on;
+    if jNb < 17;
+      jLlena();
+    endif;
+    jNb -= 17;                          // los que gasta libjpeg
     return 0;
   endif;
   jNb -= %shr(v : 8);
@@ -604,9 +612,7 @@ dcl-proc jBloque;                       // un bloque de un barrido
     s = jSimbolo(jTd(c));
     jPred(c) = jPred(c) + jSigno(%min(s : 15));
     b(1) = jPred(c);
-    if not jMal;
-      jBloqueAc(jTa(c) : pB);
-    endif;
+    jBloqueAc(jTa(c) : pB);
     return;
   endif;
   p1 = %shl(1 : al);
@@ -645,6 +651,7 @@ dcl-proc jBloque;                       // un bloque de un barrido
       endif;
       k += r;
       if k > 63;
+        jSigno(s);
         jMal = *on;
         return;
       endif;
@@ -792,6 +799,7 @@ dcl-proc jBloqueAc;
     else;
       k += %shr(s : 4);
       if k > 63;
+        jSigno(%bitand(s : 15));
         jMal = *on;
         return;
       endif;
@@ -884,6 +892,7 @@ dcl-proc jBarrido;                      // SOS en o; deja jPos detras de sus dat
   jPos = o + largo;
   jDep = 0;
   jNb = 0;
+  jRell = 0;
   jEob = 0;
   for c = 1 to 4;
     jPred(c) = 0;
@@ -902,6 +911,7 @@ dcl-proc jBarrido;                      // SOS en o; deja jPos detras de sus dat
         // reinicio: se busca el marcador
         van = 0;
         jNb = 0;
+        jRell = 0;
         jDep = 0;
         jEob = 0;
         jMal = *off;
@@ -918,6 +928,9 @@ dcl-proc jBarrido;                      // SOS en o; deja jPos detras de sus dat
         endfor;
       endif;
       van += 1;
+      if jMal;                          // con un codigo malo se sigue, como todos: lo de detras suele salir, con otro color
+        jMal = jNb <= jRell;
+      endif;
       if jMal and cada = 0;
         return;
       endif;
