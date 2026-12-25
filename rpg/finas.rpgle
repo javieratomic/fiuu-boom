@@ -236,8 +236,6 @@ dcl-proc fiTira;
     pR  pointer value;
     pT  pointer value;
   end-pi;
-  dcl-s b   uns(20) dim(1) based(pB);
-  dcl-s r   int(10) dim(1) based(pR);
   dcl-s todos uns(20) inz(0);
   dcl-s pB1 pointer;
   dcl-s b1  uns(20) dim(1) based(pB1);
