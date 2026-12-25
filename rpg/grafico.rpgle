@@ -127,13 +127,68 @@ dcl-proc czEntera;
   czFalta(czDueno(nivel)) = *off;
 end-proc;
 
+// Las capas de grupo que ya no hacen falta y de las que se sabe que parte se ha pintado se quedan para la siguiente, que solo tiene
+// que limpiar esa parte: devolverlas y estrenar otras costaba mas que componerlas.
+dcl-c MAXCASUE 2;
+dcl-c CA_TOPE  536870912;    // bytes de las que se guardan
+dcl-s caSue  pointer dim(MAXCASUE);
+dcl-s caCaja int(10) dim(8);
+dcl-s caTam  int(20);        // todas miden esto
+dcl-s nCaSue int(10);
+
+dcl-proc capaSuelta;         // salio de nuevaCapa, y solo se ha tocado de (x0, y0) a (x1, y1), sin llegar
+  dcl-pi *n;
+    p  pointer value;
+    x0 float(8) value;
+    y0 float(8) value;
+    x1 float(8) value;
+    y1 float(8) value;
+  end-pi;
+  dcl-s n int(20);
+  if p = *null;
+    return;
+  endif;
+  n = ancho;
+  n = n * alto * 16;
+  if nCaSue >= MAXCASUE or n > CA_TOPE or (nCaSue > 0 and n <> caTam);
+    libera(p);
+    return;
+  endif;
+  caTam = n;
+  nCaSue += 1;
+  caSue(nCaSue) = p;
+  caCaja(nCaSue * 4 - 3) = %int(x0);
+  caCaja(nCaSue * 4 - 2) = %int(y0);
+  caCaja(nCaSue * 4 - 1) = %int(x1);
+  caCaja(nCaSue * 4) = %int(y1);
+end-proc;
+
 dcl-proc nuevaCapa;
   dcl-pi *n pointer;
   end-pi;
   dcl-s n int(20);
   dcl-s p pointer;
+  dcl-s libre ind;
   n = ancho;
-  p = reservaCeros(n * alto : 16);
+  n = n * alto * 16;
+  if nCaSue > 0 and n <> caTam;          // de otro tamano de pagina
+    dow nCaSue > 0;
+      libera(caSue(nCaSue));
+      nCaSue -= 1;
+    enddo;
+  endif;
+  if nCaSue > 0;
+    nCaSue -= 1;
+    cpDe = caSue(nCaSue + 1);
+    cpX0 = caCaja(nCaSue * 4 + 1);
+    cpX1 = caCaja(nCaSue * 4 + 3);
+    libre = coLibre;
+    coLibre = *on;                       // no toca la pagina
+    obra(OB_CERO : caCaja(nCaSue * 4 + 2) : caCaja(nCaSue * 4 + 4) : cpX1 - cpX0 : 16);
+    coLibre = libre;
+    return caSue(nCaSue + 1);
+  endif;
+  p = reservaCeros(n : 1);
   if p = *null;
     falla('no hay memoria para una capa');
   endif;
@@ -1027,12 +1082,13 @@ dcl-proc recortaFila;
   dcl-pi *n;
     y int(10) value;
     repite ind value;            // la cobertura es la de la fila de encima, que se acaba de hacer
+    pC pointer value;            // la cobertura
   end-pi;
   dcl-s pR  pointer;
   dcl-s r   uns(3) dim(1) based(pR);
   dcl-s pO  pointer;
   dcl-s o   uns(3) dim(1) based(pO);
-  dcl-s cob float(4) dim(1) based(pCob);
+  dcl-s cob float(4) dim(1) based(pC);
   dcl-s i   int(10);
   dcl-s a   int(10);
   dcl-s z   int(10);
@@ -1145,7 +1201,9 @@ dcl-proc recorta;
     return;
   endif;
   if pRecorte(nivel) <> *null and not esMio(nivel);
-    apPide(AP_VECES);            // muchos recortes dentro de otro
+    if czCaja(nivel * 8 - 7) = 0;
+      apPide(AP_VECES);          // muchos recortes dentro de otro
+    endif;
   endif;
   pReDe = pRecorte(nivel);
   caja = esCaja();

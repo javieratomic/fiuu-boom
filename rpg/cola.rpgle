@@ -41,6 +41,13 @@ dcl-s quXz    int(10) dim(CO_MAX);
 dcl-s quBa    float(4) dim(65552);     // CO_ARI / CO_BLO: lo mas alto y lo mas bajo de cada bloque de aristas
 dcl-s quBz    float(4) dim(65552);
 dcl-s coLibre ind;                     // lo que se esta pintando no toca nada de lo apuntado
+dcl-s quHecho int(10) dim(1280);       // en cada banda de FILASB filas, cuantos de los primeros estan ya pintados en la capa
+dcl-s quPri   int(10);                 // el primero que se mira, y la capa en la que van
+dcl-s quLienzo  pointer;
+dcl-s quSolo  ind;                     // se esta pintando uno que no espera
+dcl-s quMasc  pointer;                 // y va a traves de esta mascara de recorte, o *null
+dcl-s quARec  ind;                     // o no se pinta: es un recorte (recortaFila)
+dcl-c CO_YA   100000.0;                // pixeles desde los que un relleno para la capa de un grupo se reparte
 
 // Sitio de trabajo de cada hilo, que se queda para la vez siguiente
 dcl-s quTurno int(10);
@@ -59,20 +66,94 @@ dcl-proc colaPon;
     y1  int(10) value;
     par ind value;
   end-pi;
-  dcl-s p pointer;
-  dcl-s n int(20);
   dcl-s caja ind;
-  if pCapa <> liCapa or fuente <> F_LISO or g(G_FUSION) <> 0 or capaKo or oculto > 0 or reEstado > 1 or (reEstado = 1 and reVirgen)
+  dcl-s ya   ind;                      // no espera
+  if fuente <> F_LISO or g(G_FUSION) <> 0 or capaKo or oculto > 0 or reEstado > 1 or (reEstado = 1 and reVirgen)
      or pSuave(nivel) <> *null or nAri > CO_UNO;
     return *off;
   endif;
   caja = pRecorte(nivel) <> *null and czCaja(nivel * 8 - 7) = 1;
-  if pRecorte(nivel) <> *null and not caja;
-    if not apPide(AP_VECES);
+  ya = pCapa <> liCapa;                // en la de un grupo, o con una mascara, no se espera, pero si es grande se pinta entre todos
+  if pRecorte(nivel) <> *null and not caja and not ya;
+    ya = not apPide(AP_VECES);
+  endif;
+  if ya;
+    if (y1 - y0) * (entre(ariX1 : g(G_REC + 1) : g(G_REC + 3)) - entre(ariX0 : g(G_REC + 1) : g(G_REC + 3))) < CO_YA;
       return *off;
     endif;
+    colaAparta(ariX0 : ariY0 : ariX1 : ariY1);
   endif;
+  if not colaMete(y0 : y1 : par);
+    return *off;
+  endif;
+  if nAri = 0;
+    return *on;
+  endif;
+  quR(quN) = fuR;
+  quG(quN) = fuG;
+  quB(quN) = fuB;
+  quAlfa(quN) = fuAlfa;
+  if caja;
+    copia(%addr(quCaja) + (quN - 1) * 32 : %addr(czCaja) + (nivel - 1) * 32 : 32);
+  endif;
+  if ya;
+    quARec = *off;
+    quMasc = %si(caja : *null : pRecorte(nivel));
+    colaYa(y0 : y1);
+  endif;
+  coLibre = *off;
+  return *on;
+end-proc;
+
+// Pinta ahora el ultimo apuntado, y lo quita
+dcl-proc colaYa;
+  dcl-pi *n;
+    y0  int(10) value;
+    y1  int(10) value;
+  end-pi;
+  quDirecto = *off;
+  quPri = quN;
+  quLienzo = pCapa;
+  quSolo = *on;
+  colaReparte(y0 : y1);
+  quSolo = *off;
+  quMasc = *null;
+  quN -= 1;
+  quNAri = quIni(quN + 1);
+end-proc;
+
+// Un recorte grande con las aristas que hay: la mascara, entre todos. *off si no es para tanto
+dcl-proc colaRecorta;
+  dcl-pi *n ind;
+    par ind value;
+  end-pi;
+  dcl-s y0 int(10);
+  dcl-s y1 int(10);
+  y0 = %int(g(G_REC + 2));
+  y1 = %int(g(G_REC + 4));
+  if (y1 - y0) * (g(G_REC + 3) - g(G_REC + 1)) < CO_YA or nAri = 0 or nAri > CO_UNO or numHilos < 2;
+    return *off;
+  endif;
+  if not colaMete(y0 : y1 : par);
+    return *off;
+  endif;
+  quARec = *on;
+  colaYa(y0 : y1);
+  quARec = *off;
+  return *on;
+end-proc;
+
+// Apunta las aristas que hay, sin el color. *off si no hay sitio
+dcl-proc colaMete;
+  dcl-pi *n ind;
+    y0  int(10) value;
+    y1  int(10) value;
+    par ind value;
+  end-pi;
+  dcl-s p pointer;
+  dcl-s n int(20);
   if quN >= CO_MAX or quNAri + nAri > CO_ARI;
+    coLibre = *off;
     colaVuelca();
   endif;
   if quNAri + nAri > quCapA;
@@ -87,7 +168,6 @@ dcl-proc colaPon;
   if nAri = 0;
     return *on;
   endif;
-  coLibre = *off;
   copia(pQuAri + quNAri * 40 : pAri : nAri * 40);
   quAcota(quNAri : nAri);
   quN += 1;
@@ -103,14 +183,7 @@ dcl-proc colaPon;
   quX1(quN) = %int(g(G_REC + 3));
   quPar(quN) = par;
   quFran(quN) = *off;
-  quR(quN) = fuR;
-  quG(quN) = fuG;
-  quB(quN) = fuB;
-  quAlfa(quN) = fuAlfa;
   quCaja(quN * 8 - 7) = 0;
-  if caja;
-    copia(%addr(quCaja) + (quN - 1) * 32 : %addr(czCaja) + (nivel - 1) * 32 : 32);
-  endif;
   return *on;
 end-proc;
 
@@ -205,15 +278,28 @@ end-proc;
 
 // Pinta en la capa lo apuntado
 dcl-proc colaVuelca;
+  dcl-s i int(10);
   if quN = 0 or coLibre;
     return;
   endif;
+  quVeces += 1;
   quDirecto = *off;
-  colaReparte();
+  colaTodos();
+  colaReparte(0 : alto);
+  quN = 0;
+  quNAri = 0;
+  for i = 1 to %div(alto - 1 : FILASB) + 1;
+    quHecho(i) = 0;
+  endfor;
 end-proc;
 
-// Se va a pintar algo que no se sale de esa caja, en pixeles: si nada de lo apuntado cae ahi, da igual quien vaya antes, y sigue
-// en espera hasta colaJunta() o hasta que se apunte otra cosa.
+dcl-proc colaTodos;
+  quPri = 1;
+  quLienzo = liCapa;
+end-proc;
+
+// Se va a pintar algo que no se sale de esa caja, en pixeles. Si algo de lo apuntado cae ahi, se pinta ya lo de esas filas, que lo
+// de una no depende de lo de otra; lo demas sigue en espera. Vale hasta colaJunta() o hasta que se apunte otra cosa.
 dcl-proc colaAparta;
   dcl-pi *n;
     x0 float(8) value;
@@ -238,7 +324,25 @@ dcl-proc colaAparta;
   for i = 1 to quN;
     n += %si(quXa(i) < z : 1 : 0) * %si(quXz(i) > a : 1 : 0) * %si(quY0(i) < f1 : 1 : 0) * %si(quY1(i) > f0 : 1 : 0);
   endfor;
-  coLibre = n = 0;
+  coLibre = *on;
+  if n = 0;
+    return;
+  endif;
+  a = %div(f0 : FILASB) + 1;
+  z = %div(f1 - 1 : FILASB) + 1;
+  n = 0;
+  for i = a to z;
+    n += %si(quHecho(i) < quN : 1 : 0);
+  endfor;
+  if n = 0;
+    return;
+  endif;
+  quDirecto = *off;
+  colaTodos();
+  colaReparte((a - 1) * FILASB : %min(z * FILASB : alto));
+  for i = a to z;
+    quHecho(i) = quN;
+  endfor;
 end-proc;
 
 dcl-proc colaJunta;
@@ -288,33 +392,39 @@ dcl-proc colaAcaba;
     return *off;
   endif;
   quDirecto = *on;
-  colaReparte();
+  colaTodos();
+  colaReparte(0 : alto);
+  quN = 0;
+  quNAri = 0;
   return *on;
 end-proc;
 
 dcl-proc colaReparte;
+  dcl-pi *n;
+    f0 int(10) value;                            // solo las filas [f0, f1)
+    f1 int(10) value;
+  end-pi;
   dcl-s y0   int(10);
   dcl-s y1   int(10) inz(0);
   dcl-s i    int(10);
-  dcl-s n    int(10);
   dcl-s h    int(10);
   dcl-s pesa float(8) inz(0);
+  dcl-s libre ind;
   y0 = alto;
-  for i = 1 to quN;
+  for i = quPri to quN;
     y0 = %min(y0 : quY0(i));
     y1 = %max(y1 : quY1(i));
-    pesa += (quY1(i) - quY0(i)) * (200.0 + quCua(i));
+    pesa += %max(0 : %min(f1 : quY1(i)) - %max(f0 : quY0(i))) * (200.0 + quCua(i) + (quXz(i) - quXa(i)) * 0.25);
   endfor;
+  y0 = %max(y0 : f0);
+  y1 = %min(y1 : f1);
   if quDirecto;
     y0 = 0;
     y1 = alto;
     pesa += alto * (ancho / 2.0);
   endif;
   y0 = %div(y0 : FILASB) * FILASB;               // las bandas, siempre las mismas
-  quVeces += 1;
-  n = quN;
-  quN = 0;                                       // lanzaObreros no tiene que volver aqui
-  quHay = n;
+  quHay = quN;
   quMal = *off;
   h = %int(%min(pesa / 40000 + 1 : %min(MAXREPARTO : %max(1 : numHilos))));
   quPasoS = %div(aEnt64(ancho + 16) * (8 + FILASB * 4) + 4095 : 4096) * 4096;     // primero, lo que tiene que estar a cero
@@ -329,16 +439,17 @@ dcl-proc colaReparte;
     pQuSit = reservaCeros(quCapS : 1);
     if pQuSit = *null;
       quCapS = 0;
-      quNAri = 0;
       falla('no hay memoria para pintar');
       return;
     endif;
   endif;
   quTurno = 0;
+  libre = coLibre;
+  coLibre = *on;                                 // lanzaObreros no tiene que volver aqui
   lanzaObreros(%paddr(quObrero) : y0 : y1 : FILASB : h);
   quObrero(*null);
   esperaObreros();
-  quNAri = 0;
+  coLibre = libre;
   if quMal;
     falla('no hay memoria para pintar');
   endif;
@@ -369,6 +480,7 @@ dcl-proc quObrero;
   dcl-s pF  pointer;
   dcl-s c0  int(10);                   // columnas de la banda que tocan los rellenos
   dcl-s c1  int(10);
+  dcl-s des int(10);                   // desde cual hay que pintar en la banda
   cierreEcha(%addr(rpCierre));
   quTurno += 1;
   h = quTurno;
@@ -382,17 +494,21 @@ dcl-proc quObrero;
       leave;
     endif;
     z = %min(f + FILASB : rpFin);
-    pri = 1;
+    des = quPri;
+    if quLienzo = liCapa and not quSolo;
+      des = quHecho(%div(f : FILASB) + 1) + 1;
+    endif;
+    pri = des;
     if quDirecto;
-      pri = quFondo(f : z) + 1;
-      if pri > 1;                      // lo de debajo no se ve, ni el blanco
+      pri = %max(pri : quFondo(f : z) + 1);
+      if pri > des;                      // lo de debajo no se ve, ni el blanco
         c0 = 0;
         c1 = ancho;
         quTinta(pB : (z - f) * ancho : quR(pri - 1) : quG(pri - 1) : quB(pri - 1));
       else;
         c0 = ancho;
         c1 = 0;
-        for i = 1 to quHay;
+        for i = des to quHay;
           if quY0(i) < z and quY1(i) > f;
             c0 = %min(c0 : quXa(i));
             c1 = %max(c1 : quXz(i));
@@ -431,6 +547,11 @@ dcl-proc quObrero;
       endif;
       n = quTabla(i : quPT(h) : y0 * SUB : y1 * SUB);
       if n = 0;
+        if quARec;                     // la cobertura es cero
+          for y = y0 to y1 - 1;
+            recortaFila(y : *off : pC);
+          endfor;
+        endif;
         iter;
       endif;
       if RA_SITIO + (FILASB + ancho) * 4 + n * 204 + 32 > quCapM(h);
@@ -448,7 +569,15 @@ dcl-proc quObrero;
         pF = pC + aEnt64(y - y0) * ancho * 4;
         a = lim((y - y0) * 2 + 1);
         b = lim((y - y0) * 2 + 2);
-        if b > a;
+        if quARec;
+          recortaFila(y : *off : pF);
+          if b > a;
+            quLimpia(pF : a : b);
+          endif;
+        elseif b > a;
+          if quMasc <> *null;
+            quCuela(pF : quMasc + aEnt64(y) * ancho : %max(a : quX0(i)) : %min(b : quX1(i)));
+          endif;
           if quCaja(i * 8 - 7) = 1;
             quBordes(pF : y : a : b : %addr(quCaja) + (i - 1) * 32);
           endif;
@@ -599,6 +728,21 @@ dcl-proc quBordes;
   endif;
 end-proc;
 
+dcl-proc quCuela;                      // la cobertura, por lo que deja pasar la mascara
+  dcl-pi *n;
+    pF pointer value;
+    pR pointer value;
+    a  int(10) value;
+    z  int(10) value;
+  end-pi;
+  dcl-s c float(4) dim(1) based(pF);
+  dcl-s r uns(3) dim(1) based(pR);
+  dcl-s x int(10);
+  for x = a + 1 to z;
+    c(x) = %min(c(x) : UNO) * (r(x) * ENTRE255);
+  endfor;
+end-proc;
+
 dcl-proc quLimpia;
   dcl-pi *n;
     pF pointer value;
@@ -639,7 +783,12 @@ dcl-proc quCompon;
   s(2) = quG(i);
   s(3) = quB(i);
   s(4) = 1;
-  if pO = *null;
+  if pO = *null and quLienzo <> liCapa;
+    if z <= a;
+      return;
+    endif;
+    pO = quLienzo + aEnt64(y) * ancho * 16;
+  elseif pO = *null;
     if s(1) = 1 and s(2) = 1 and s(3) = 1;       // blanco sobre blanco, como en liPrepara
       a = %max(a : liA(y + 1));
       z = %min(z : liB(y + 1));
