@@ -25,12 +25,12 @@ import pruebas as p
 
 CARPETA = os.environ.get("VARIANTES", os.path.join(p.AQUI, "salida", "variantes"))
 TAMANOS = {"abismo": ["--niveles", "8"], "gigapixel": ["--lado", "6000"], "malla": ["--rejilla", "900"],
-           "ovillo": ["--agujas", "60000"], "helipuerto": ["--paso", "40"]}
+           "ovillo": ["--agujas", "60000"], "helipuerto": ["--paso", "40"], "infinito": ["--paginas", "20000"], "pergamino": ["--hojas", "40"]}
 TODOS = ["fractal", "abismo", "gigapixel", "malla", "babel", "oraculo", "firmamento", "enigma", "guiones", "ovillo", "cebolla",
-         "helipuerto"]
+         "helipuerto", "infinito", "pergamino"]
 # Lo que no se puede comparar con el dibujo sin tocar: el Enigma es ruido pixel a pixel, y un patron no se mueve con cm
 SIN_RESPUESTA = {("enigma", "form_girado"), ("enigma", "form_medio"), ("enigma", "inclinada"), ("enigma", "todo_junto"),
-                 ("babel", "inclinada")}
+                 ("babel", "inclinada"), ("babel", "patron"), ("enigma", "trozo"), ("babel", "corrida"), ("infinito", "fondo")}
 # Lo que se sabe que sigue siendo lento: se dice, pero no cuenta
 CONOCIDAS = {("cebolla", "suave"), ("cebolla", "fusion_suelta"), ("helipuerto", "fusion_suelta")}
 CORTA = ["fractal", "abismo", "oraculo", "firmamento", "guiones", "ovillo", "cebolla"]
@@ -121,11 +121,21 @@ class Doc:
         self.b = b = open(ruta, "rb").read()
         self.x = int(re.findall(rb"startxref\s+(\d+)", b[-200:])[-1])
         m = re.compile(rb"xref\s+0 (\d+)\s*\n").match(b, self.x)
-        self.n, self.tabla = int(m[1]), m.end()
-        self.nuevos = {}
-        self.cola = valor(b, b.index(b"trailer", self.x) + 7)[0]
-        self.num = self.obj(self.obj(self.cola[b"/Root"])[b"/Pages"])[b"/Kids"][0]
-        self.pag = dict(self.obj(self.num))
+        self.nuevos, self.abiertos = {}, {}
+        if m:
+            self.n, self.tabla, self.ent = int(m[1]), m.end(), None
+            self.cola = valor(b, b.index(b"trailer", self.x) + 7)[0]
+        else:                                                # en stream, con /W [1 6 2]
+            self.cola, i = valor(b, re.compile(rb"\s*\d+\s+\d+\s+obj").match(b, self.x).end())
+            i = b.index(b"stream", i) + 7
+            self.ent = np.frombuffer(zlib.decompress(b[i:i + int(self.cola[b"/Length"])]), np.uint8).reshape(-1, 9).astype(int)
+            self.n = len(self.ent)
+        nodo, hereda = self.obj(self.cola[b"/Root"])[b"/Pages"], {}
+        while b"/Kids" in self.obj(nodo):                    # la primera pagina, con lo que hereda
+            hereda.update({k: v for k, v in self.obj(nodo).items() if k in (b"/Resources", b"/MediaBox", b"/Rotate")})
+            nodo = self.obj(self.obj(nodo)[b"/Kids"])[0]
+        self.num = nodo
+        self.pag = {**hereda, **self.obj(nodo)}
         self.pag[b"/Resources"] = {k: dict(self.obj(v)) for k, v in self.obj(self.pag[b"/Resources"]).items()}
         self.rec = self.pag[b"/Resources"]
         c = self.pag[b"/Contents"]
@@ -133,11 +143,22 @@ class Doc:
         self.caja = [float(v) for v in self.pag[b"/MediaBox"]]
 
     def sitio(self, n):
+        if self.ent is not None:
+            return int(sum(int(self.ent[n, 1 + k]) << 8 * (5 - k) for k in range(6)))
         return int(self.b[self.tabla + 20 * n:][:10])
 
     def obj(self, v):
         if not isinstance(v, Ref):
             return v
+        if self.ent is not None and self.ent[v, 0] == 2:     # en un object stream
+            s = self.sitio(v)
+            if s not in self.abiertos:
+                d = self.obj(Ref(s))
+                t, ini = self.stream(Ref(s)), int(d[b"/First"])
+                n = [int(x) for x in t[:ini].split()]
+                self.abiertos[s] = t, {a: ini + b for a, b in zip(n[::2], n[1::2])}
+            t, donde = self.abiertos[s]
+            return valor(t + b" ", donde[int(v)])[0]
         return valor(self.b, re.compile(rb"\s*\d+\s+\d+\s+obj").match(self.b, self.sitio(v)).end())[0]
 
     def stream(self, n):
@@ -183,6 +204,17 @@ class Doc:
             t = b"%d 0 obj\n" % k + t + b"\nendobj\n"
             out.append(t)
             n += len(t)
+        if self.ent is not None:                             # la revision, como el original: con su tabla en un stream
+            sitios[self.n] = n
+            e = b"".join(b"\1" + s.to_bytes(6, "big") + b"\0\0" for _, s in sorted(sitios.items()))
+            x = b"%d 0 obj\n" % self.n + escribe({b"/Type": b"/XRef", b"/Size": self.n + 1, b"/W": [1, 6, 2], b"/Prev": self.x,
+                                                   b"/Root": self.cola[b"/Root"], b"/Length": len(e),
+                                                   b"/Index": [v for k in sorted(sitios) for v in (k, 1)]})
+            with open(ruta, "wb") as f:
+                f.write(self.b)
+                f.writelines(out)
+                f.write(x + b"stream\n" + e + b"\nendstream\nendobj\nstartxref\n%d\n%%%%EOF\n" % n)
+            return
         x = b"xref\n" + b"".join(b"%d 1\n%010d 00000 n \n" % (k, s) for k, s in sorted(sitios.items()))
         x += b"trailer\n" + escribe({**self.cola, b"/Size": self.n, b"/Prev": self.x}) + b"\nstartxref\n%d\n%%%%EOF\n" % n
         with open(ruta, "wb") as f:
@@ -525,6 +557,82 @@ def v_todo_junto(d):                            # recorte, grupo aislado, formul
     return [b"q " + rec + t + b" Q"], f
 
 
+def v_capas(d):                                 # capas opcionales encendidas, una dentro de otra
+    a, b = (d.alta({b"/Type": b"/OCG", b"/Name": b"(%d)" % k}) for k in range(2))
+    d.rec.setdefault(b"/Properties", {}).update({b"/VaA": a, b"/VaB": d.alta({b"/Type": b"/OCMD", b"/OCGs": [a, b], b"/P": b"/AllOn"})})
+    raiz = d.cola[b"/Root"]
+    d.nuevos[raiz] = ({**d.obj(raiz), b"/OCProperties": {b"/OCGs": [a, b], b"/D": {b"/Order": [a, b]}}}, None)
+    return [b"/OC /VaA BDC", meter(d, b"/OC /VaB BDC EMC", [k / 20 for k in range(1, 20)]), b"EMC"], igual
+
+
+def v_unidad(d):
+    d.pag[b"/UserUnit"] = 2.5
+    return [d.cont], igual
+
+
+def v_vuelta(d):
+    d.pag[b"/Rotate"] = 180
+    return [d.cont], lambda b, b2: (b[::-1, ::-1], None)
+
+
+def v_trozo(d):                                 # solo se ve la mitad de en medio
+    x0, y0, x1, y1 = d.caja
+    w, h = x1 - x0, y1 - y0
+    d.pag[b"/CropBox"] = [x0 + w / 4, y0 + h / 4, x1 - w / 4, y1 - h / 4]
+
+    def f(b, b2):
+        n, m = b.shape[:2]
+        i, j = (b2.shape[0] - n) // 2, (b2.shape[1] - m) // 2
+        return b2[i:i + n, j:j + m], None
+    return [d.cont], f
+
+
+def v_corrida(d):                               # la pagina no empieza en el (0, 0)
+    x0, y0, x1, y1 = d.caja
+    w, h = x1 - x0, y1 - y0
+    d.pag[b"/MediaBox"] = [x0 - 3 * w, y0 + 2 * h, x1 - 3 * w, y1 + 2 * h]
+    return [b"q 1 0 0 1 %.10g %.10g cm" % (-3 * w, 2 * h), d.cont, b"Q"], igual
+
+
+def v_patron(d):                                # todo, en la unica tesela de un mosaico
+    x0, y0, x1, y1 = d.caja
+    rec = {k: dict(v) if isinstance(v, dict) else v for k, v in d.rec.items()}
+    d.recurso(b"/Pattern", b"/VaP", d.alta({b"/Type": b"/Pattern", b"/PatternType": 1, b"/PaintType": 1, b"/TilingType": 1,
+                                            b"/BBox": d.caja, b"/XStep": x1 - x0, b"/YStep": y1 - y0, b"/Resources": rec}, d.cont))
+    return [b"/Pattern cs /VaP scn " + todo(d) + b" f"], igual
+
+
+def v_letra(d):                                 # todo, un glifo de una fuente Type 3
+    x0, y0, x1, y1 = d.caja
+    rec = {k: dict(v) if isinstance(v, dict) else v for k, v in d.rec.items()}
+    d.recurso(b"/Font", b"/VaT", {b"/Type": b"/Font", b"/Subtype": b"/Type3", b"/FontBBox": d.caja, b"/FontMatrix": [.001, 0, 0, .001, 0, 0],
+                                  b"/CharProcs": {b"/a": d.alta({}, b"%.10g 0 d0 q " % (x1 - x0) + d.cont + b" Q")}, b"/FirstChar": 97, b"/LastChar": 97,
+                                  b"/Widths": [x1 - x0], b"/Encoding": {b"/Differences": [97, b"/a"]}, b"/Resources": rec})
+    return [b"BT /VaT 1000 Tf (a) Tj ET"], igual
+
+
+def v_anotacion(d):                             # todo, la apariencia de un sello
+    f = d.form(d.cont)
+    d.pag[b"/Annots"] = [d.alta({b"/Type": b"/Annot", b"/Subtype": b"/Stamp", b"/F": 4, b"/Rect": d.caja, b"/AP": {b"/N": f}})]
+    return [b"q Q"], igual
+
+
+def v_qs(d):                                    # con q, Q y cm que no hacen nada, a cada poco
+    return [b"q 1 0 0 1 0 0 cm " * 30, meter(d, b"q 1 0 0 1 5 5 cm Q", [k / 40 for k in range(1, 40)]), b"Q " * 30], igual
+
+
+def v_cromos(d):                                # cuatro veces, a la mitad
+    x0, y0, x1, y1 = d.caja
+    w, h = (x1 - x0) / 2, (y1 - y0) / 2
+    d.recurso(b"/XObject", b"/VaF", d.form(d.cont))
+    return [b"q .5 0 0 .5 %.10g %.10g cm /VaF Do Q" % (x0 + i * w - x0 / 2, y0 + j * h - y0 / 2) for i in (0, 1) for j in (0, 1)], None
+
+
+def v_mascara_alfa(d):                          # con una mascara suave de opacidad que lo deja casi todo
+    m = d.form(b"/VaG gs " + todo(d) + b" f", None, {}, {b"/ExtGState": {b"/VaG": {b"/ca": 0.8}}})
+    return en_form(d, None, {b"/I": b"true"}, ext(d, {b"/SMask": {b"/S": b"/Alpha", b"/G": m}})), lambda b, b2: (255 - 0.8 * (255 - b), None)
+
+
 VARIANTES = {k[2:]: v for k, v in list(globals().items()) if k.startswith("v_")}
 CORTAS = ["form_girado", "suave", "ca_suelta", "fusion_suelta", "dos_recortes", "inclinada", "sombra_patron", "todo_junto"]
 
@@ -587,6 +695,7 @@ if __name__ == "__main__":
     a.add_argument("--semilla", type=int, default=9101)
     a.add_argument("--lado", type=int, default=1008)
     a.add_argument("--limite", type=float, default=20)
+    a.add_argument("--exe2", help="otro mas, para comparar los tiempos: se turnan")
     a.add_argument("--guarda", action="store_true")
     a = a.parse_args()
     os.makedirs(CARPETA, exist_ok=True)
@@ -594,18 +703,26 @@ if __name__ == "__main__":
     cuales = a.solo.split(",") if a.solo else CORTAS if a.corta else list(VARIANTES)
     total = mal = lentas = 0
     for m in a.monstruos or (CORTA if a.corta else TODOS):
-        f = monstruo(m, a.semilla, CARPETA)
+        f = f0 = monstruo(m, a.semilla, CARPETA)
         veces = [dibuja(a.exe, f, a.lado, os.path.join(tmp, "base"), a.limite) for _ in range(3)]
+        if m == "infinito":                     # sin el giro que hereda la pagina, como en sus variantes
+            d = Doc(f)
+            d.pag[b"/Rotate"] = 0
+            f0 = os.path.join(tmp, "infinito0.pdf")
+            d.guarda(f0, [d.cont])
+            veces = [dibuja(a.exe, f0, a.lado, os.path.join(tmp, "base"), a.limite) for _ in range(3)]
         base = veces[0][1]
         if veces[0][0] is None:
             print(f"{m:<11} sin cambios: {base}", flush=True)
             mal += 1
             continue
         t0 = min(v[0] for v in veces if v[0] is not None)
-        _, base2 = dibuja(a.exe, f, 2 * a.lado, os.path.join(tmp, "base2"), 4 * a.limite)
+        _, base2 = dibuja(a.exe, f0, 2 * a.lado, os.path.join(tmp, "base2"), 4 * a.limite)
         print(f"{m:<11} sin cambios {t0:.3f} s", flush=True)
         for v in cuales:
             d = Doc(f)
+            if f0 != f:
+                d.pag[b"/Rotate"] = 0
             r = VARIANTES[v](d)
             if r is None:                       # en ese monstruo no hay donde hacerlo
                 continue
@@ -616,6 +733,11 @@ if __name__ == "__main__":
             d.guarda(g, trozos)
             pre = g[:-4]
             t, img = dibuja(a.exe, g, a.lado, pre, a.limite)
+            otro = ""
+            if a.exe2:
+                ts = [(dibuja(a.exe2, g, a.lado, pre + "o", a.limite)[0], dibuja(a.exe, g, a.lado, pre, a.limite)[0]) for _ in range(2)]
+                t = None if t is None else min([t, *(y for _, y in ts if y)])
+                otro = "  (el otro: " + (f"{min(x for x, _ in ts):.3f} s)" if None not in [x for x, _ in ts] else "falla)")
             if t is not None and t > max(5 * t0, 0.25):           # el ordenador puede estar ocupado: se repite
                 t = min(t, dibuja(a.exe, g, a.lado, pre, a.limite)[0] or t)
             total += 1
@@ -628,7 +750,7 @@ if __name__ == "__main__":
             lenta = t > max(5 * t0, 0.25)
             mal += malo
             lentas += lenta and (m, v) not in CONOCIDAS
-            print(f"   {v:<16} {t:7.3f} s  x{t / t0:5.1f}  dif {txt}{'  LENTA' if lenta else ''}{'  MAL' if malo else ''}",
+            print(f"   {v:<16} {t:7.3f} s  x{t / t0:5.1f}  dif {txt}{'  LENTA' if lenta else ''}{'  MAL' if malo else ''}{otro}",
                   flush=True)
     print(f"variantes: {total} dibujos, {mal} mal, {lentas} lentas", flush=True)
     sys.exit(bool(mal + lentas > 0))

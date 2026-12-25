@@ -59,6 +59,10 @@ dcl-s meA      pointer dim(513);     // cobertura del camino abierto al empezar,
 dcl-s meZ      pointer dim(513);     // y del que se queda abierto
 dcl-s meOrdA   float(8) dim(8208);  // el orden de sus piezas (ver meOrden), 16 por trozo
 dcl-s meOrdZ   float(8) dim(8208);
+dcl-s meMarB   int(10) dim(513);     // marcas (BMC y BDC, con sus EMC): cuantas se cierran de las de antes, en negativo,
+dcl-s meMarN   int(10) dim(513);     // y cuantas hay abiertas de mas al acabar
+dcl-s meMaB    int(10);              // lo mismo, de todo lo que ha pintado la ultima llamada
+dcl-s meMaN    int(10);
 dcl-s meMal    int(20);             // donde empieza lo primero que no se sabe pintar, o -1
 dcl-s meCont   pointer;             // contador que se reparten los hilos
 dcl-s meCierre int(20) dim(16);
@@ -150,6 +154,111 @@ dcl-proc meCadena;
     endif;
   enddo;
   return -1;
+end-proc;
+
+// Detras de un diccionario << ... >> que empieza en i, o -1
+dcl-proc meDicc;
+  dcl-pi *n int(20);
+    i int(20) value;
+  end-pi;
+  dcl-s b    uns(3) dim(1) based(meBuf);
+  dcl-s prof int(10) inz(0);
+  dcl-s c    int(10);
+  dow i + 1 < meTam;
+    c = b(i + 1);
+    if c = 60 and b(i + 2) = 60;
+      prof += 1;
+      i += 2;
+    elseif c = 62 and b(i + 2) = 62;
+      prof -= 1;
+      i += 2;
+      if prof = 0;
+        return i;
+      endif;
+    elseif c = 40 or c = 60;
+      i = meCadena(i);
+      if i < 0;
+        return -1;
+      endif;
+    elseif c = 37;                       // un comentario ahi dentro: que lo lea otro
+      return -1;
+    else;
+      i += 1;
+    endif;
+  enddo;
+  return -1;
+end-proc;
+
+// Las capas opcionales de /Properties que se ven, para saber sin leer el PDF si lo de /OC /Nombre BDC pinta. Los nombres,
+// seguidos, en meOcNom. Se rellena antes de poner a mirar a los hilos.
+dcl-c ME_OC 256;
+dcl-s meOcRe  int(20) inz(-2);           // de que recursos
+dcl-s meOcN   int(10);
+dcl-s meOcFin int(10) dim(256);
+dcl-s meOcNom uns(3) dim(8192);
+
+dcl-proc meCapasDe;
+  dcl-pi *n;
+    recursos int(20) value;
+  end-pi;
+  dcl-s q   int(20);
+  dcl-s v   int(20);
+  dcl-s ini int(20);
+  dcl-s n   int(10);
+  dcl-s k   int(10) inz(0);
+  if recursos = meOcRe or meTu or meHay > 0;      // con hilos mirando ya, es la suya
+    return;
+  endif;
+  meOcRe = recursos;
+  meOcN = 0;
+  q = dato(recursos : '/Properties');
+  if q < 0;
+    return;
+  endif;
+  if pieza(pPdf : nPdf : q) <> T_ABRED;
+    return;
+  endif;
+  dow meOcN < ME_OC and pieza(pPdf : nPdf : q) = T_NOMBRE;
+    ini = tkIni;
+    n = %int(tkFin - tkIni);
+    v = valor(q);
+    if k + n <= 8192 and v >= 0;
+      if seVe(v : 0);
+        copia(%addr(meOcNom) + k : pPdf + ini : n);
+        k += n;
+        meOcN += 1;
+        meOcFin(meOcN) = k;
+      endif;
+    endif;
+    if not saltaValor(q);
+      return;
+    endif;
+  enddo;
+end-proc;
+
+dcl-proc meCapaVista;                    // es [ini, fin) del contenido el nombre de una de esas?
+  dcl-pi *n ind;
+    ini int(20) value;
+    fin int(20) value;
+  end-pi;
+  dcl-s i int(10);
+  dcl-s k int(10) inz(0);
+  for i = 1 to meOcN;
+    if meOcFin(i) - k = fin - ini;
+      if compara(%addr(meOcNom) + k : meBuf + ini : fin - ini) = 0;
+        return *on;
+      endif;
+    endif;
+    k = meOcFin(i);
+  endfor;
+  return *off;
+end-proc;
+
+dcl-proc meMarca;            // los operadores del contenido marcado, que no pintan nada
+  dcl-pi *n ind;
+    cl int(20) value;
+  end-pi;
+  return cl = c_BmayMmayCmay or cl = c_BmayDmayCmay or cl = c_EmayMmayCmay or cl = c_MmayPmay or cl = c_DmayPmay;
 end-proc;
 
 // Operador que empieza en i, empaquetado; deja i detras
@@ -491,7 +600,11 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
   dcl-s mapa   int(20) inz(-64);     // donde empiezan las 64 letras de raras y lados
   dcl-s raras  uns(20) inz(0);
   dcl-s lados  uns(20) inz(0);
+  dcl-s maB    int(10) inz(0);
+  dcl-s maN    int(10) inz(0);
   i = meIni(k);
+  meMarB(k) = 0;
+  meMarN(k) = 0;
   fin = meFin(k);
   seguro = i;
   antes = i;
@@ -573,6 +686,20 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
       elseif c = 40 or (c = 60 and i + 1 < meTam and b(i + 2) <> 60);
         i = meCadenaCorta(i);
         if i < 0;
+          para = *on;
+          leave;
+        endif;
+      elseif c = 60;                     // un diccionario solo puede ser de una marca
+        i = meDicc(i);
+        if i < 0;
+          para = *on;
+          leave;
+        endif;
+        q = meSaltaBlancos(i);
+        mapa = q;
+        cl = mePalabra(mapa);            // solo se mira cual es; y las letras de raras, otra vez desde i
+        mapa = -64;
+        if cl <> c_BmayDmayCmay and cl <> c_DmayPmay;
           para = *on;
           leave;
         endif;
@@ -718,7 +845,19 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
         endfor;
         para = para or not meApunta(k : meSaltaBlancos(antes) : i);
       endif;
-    elseif cl <> c_ri and cl <> c_i;
+    elseif cl = c_BmayMmayCmay or cl = c_BmayDmayCmay;
+      if cl = c_BmayDmayCmay;            // una capa opcional puede no verse
+        q = meSaltaBlancos(antes);
+        para = nomFin = 0;
+        if not para;
+          para = esTexto(meBuf : q : q + 3 : '/OC') and not meCapaVista(nomIni : nomFin);
+        endif;
+      endif;
+      maN += 1;
+    elseif cl = c_EmayMmayCmay;
+      maN -= 1;
+      maB = %min(maB : maN);
+    elseif cl <> c_ri and cl <> c_i and cl <> c_MmayPmay and cl <> c_DmayPmay;
       para = *on;
     endif;
     if para;
@@ -739,6 +878,8 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
     if cam < 0 and not texto1;
       seguro = i;
       sucio = *off;
+      meMarB(k) = maB;
+      meMarN(k) = maN;
     endif;
   enddo;
   for j = 1 to ME_HUECOS;
@@ -2976,6 +3117,9 @@ dcl-proc meTramo;
           i += 1;
         enddo;
         nomFin = i;
+      elseif c = 60 and b(%min(i + 2 : meTam)) = 60;
+        i = meDicc(i);
+        bien = i >= 0;
       elseif c = 40 or c = 60;
         if not dentro;
           caIni = i;
@@ -3270,7 +3414,7 @@ dcl-proc meEstado;
   dcl-s base int(10);
   dcl-s i    int(10);
   dcl-s nc   int(10);
-  if cl = c_ri or cl = c_i;
+  if cl = c_ri or cl = c_i or meMarca(cl);
     return *on;
   elseif cl = c_cs or cl = c_CmaySmay;
     base = %si(cl = c_cs : G_RELL : G_TRAZ);
@@ -3884,6 +4028,9 @@ dcl-proc mePinta;
   if meTu and (pBuf <> meBuf or pos <> meTuA(1) or fpVivo);
     meLibera();
   endif;
+  if not adel;
+    meCapasDe(recursos);
+  endif;
   if adel and (tam <> meTam or pos >= meIni(2));
     meLibera();
     adel = *off;
@@ -4079,6 +4226,12 @@ dcl-proc mePinta;
   endif;
   if bien;
     pos = meFin(meN);
+    meMaB = 0;
+    meMaN = 0;
+    for k = 1 to meN;
+      meMaB = %min(meMaB : meMaN + meMarB(k));
+      meMaN += meMarN(k);
+    endfor;
   elseif guarda1 <> *null;               // como si no hubiera pasado nada
     nivel = nivA;
     copia(%addr(estados) : guarda1 : nivel * 512);
@@ -4127,11 +4280,14 @@ dcl-proc menudo;
       return pos + 65536;
     endif;
   endif;
+  meMaB = 0;
+  meMaN = 0;
   meModo = %int(g(G_FUSION));
   meSua = pSuave(nivel);
   hasta = tam;
   antes = pos;
   if tubDic >= 0;
+    meCapasDe(recursos);
     meTuEmpieza(pBuf : pos);
   endif;
   dow meFallos < 3 and hasta - pos >= ME_MIN;
