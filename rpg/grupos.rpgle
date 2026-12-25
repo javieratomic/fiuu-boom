@@ -504,8 +504,11 @@ end-proc;
 // Las colocaciones seguidas en una misma capa se apuntan, y se hacen todas juntas (gcVuelca) antes de pintar ahi otra
 // cosa. Asi cada fila se compone entera de una vez, y en la pagina con varias muestras por pixel: fundir los colores
 // medios de dos dibujos con mucho detalle no da el color medio de fundirlos.
+// Fractal a 248 px contra una malla de 16 muestras por lado: con dos se aleja 0,77 niveles; con tres, 0,53; con cuatro, 0,45
+// y tarda un 40 % mas.
 dcl-c TOPECO   64;
-dcl-c MUESTRASG 2;           // por lado (1 o 2), en las capas que no son una textura
+dcl-c MUESTRASG 3;           // por lado, en las capas que no son una textura (de 1 a 3; ver muestrasLado)
+dcl-c PIXELESG  4194304;     // en una capa mayor, el pixel ya es pequeno: dos por lado
 dcl-c GCLOSA 64;
 dcl-s enTextura ind;         // pCapa es una textura: su detalle ya es el que hace falta
 dcl-s gcN     int(10);
@@ -564,6 +567,16 @@ dcl-proc tramoDentro;
   z = %int(entre(cSuelo(x1) + 1 : a : z));
 end-proc;
 
+// Muestras por lado en la capa activa, que no es una textura
+dcl-proc muestrasLado;
+  dcl-pi *n int(10);
+  end-pi;
+  if aEnt64(ancho) * alto > PIXELESG;
+    return 2;
+  endif;
+  return MUESTRASG;
+end-proc;
+
 dcl-proc colocaTextura;
   dcl-pi *n ind;
     i     int(10) value;
@@ -587,7 +600,10 @@ dcl-proc colocaTextura;
     return *on;                  // aplastada: no se ve
   endif;
   // que una muestra no salte mas de dos texeles
-  s = %si(enTextura : 1 : MUESTRASG);
+  s = 1;
+  if not enTextura;
+    s = muestrasLado();
+  endif;
   esc = %sqrt(%abs(inv(1) * inv(4) - inv(2) * inv(3))) / s;
   dow esc >= 1.999 and mip < NMIP - 1 and %shr(txAncho(i) : mip) > 1 and %shr(txAlto(i) : mip) > 1;
     esc = esc / 2;
@@ -871,6 +887,13 @@ dcl-proc colocaFila;
         ac(4 * i + 3) = ac(4 * i + 3) + (b(8 * i + 3) + b(8 * i + 7));
         ac(4 * i + 4) = ac(4 * i + 4) + (b(8 * i + 4) + b(8 * i + 8));
       endfor;
+    elseif gcS = 3;
+      for i = 0 to w - 1;
+        ac(4 * i + 1) = ac(4 * i + 1) + (b(12 * i + 1) + b(12 * i + 5) + b(12 * i + 9));
+        ac(4 * i + 2) = ac(4 * i + 2) + (b(12 * i + 2) + b(12 * i + 6) + b(12 * i + 10));
+        ac(4 * i + 3) = ac(4 * i + 3) + (b(12 * i + 3) + b(12 * i + 7) + b(12 * i + 11));
+        ac(4 * i + 4) = ac(4 * i + 4) + (b(12 * i + 4) + b(12 * i + 8) + b(12 * i + 12));
+      endfor;
     else;
       for i = 0 to w - 1;
         for k = 0 to gcS - 1;
@@ -964,6 +987,7 @@ dcl-proc colocaUna;
   dcl-s dv1 int(20);
   dcl-s topeU int(20);
   dcl-s topeV int(20);
+  dcl-s inversa int(20);
   dcl-s quant float(4) inz(0.00000095367431640625);
   dcl-s o   int(20);
   dcl-s fil int(20);
@@ -1065,8 +1089,9 @@ dcl-proc colocaUna;
     o = %div(a : gcS);
     z = %div(a + %int(n) - 1 : gcS) + 1;
     cuantoDe(y : %int(o) : %int(z - o) : pMu + (o - x0) * 4 : gcRec(c) : gcSua(c));
+    inversa = %div(4294967296 : gcS) + 1;    // el pixel de cada muestra, a + i entre gcS, sin dividir
     for i = 0 to n - 1;
-      m = mu(%shr(a + i : gcS - 1) - x0 + 1);
+      m = mu(%shr((a + i) * inversa : 32) - x0 + 1);
       s(4 * i + 1) = s(4 * i + 1) * m;
       s(4 * i + 2) = s(4 * i + 2) * m;
       s(4 * i + 3) = s(4 * i + 3) * m;
@@ -1269,12 +1294,24 @@ dcl-proc grupoRepetido;
   if not (caja(3) - caja(1) > 1e-6 and caja(4) - caja(2) > 1e-6);
     return *off;
   endif;
-  x = %si(enTextura : TEXELS : MUESTRASG);
-  w = ladoTextura(%sqrt(m(1) * m(1) + m(2) * m(2)) * (caja(3) - caja(1)) * x);
-  h = ladoTextura(%sqrt(m(3) * m(3) + m(4) * m(4)) * (caja(4) - caja(2)) * x);
-  if not (w <= MAXTEX and h <= MAXTEX);
-    return *off;                 // muy ampliado: se dibuja en la pagina, y los de dentro ya caben
+  x = TEXELS;
+  if not enTextura;
+    x = muestrasLado();
+    if txTotal > MAXTEXTOT / 2;
+      x = 2;                     // que quepan las que falten
+    endif;
   endif;
+  dow *on;
+    w = ladoTextura(%sqrt(m(1) * m(1) + m(2) * m(2)) * (caja(3) - caja(1)) * x);
+    h = ladoTextura(%sqrt(m(3) * m(3) + m(4) * m(4)) * (caja(4) - caja(2)) * x);
+    if w <= MAXTEX and h <= MAXTEX;
+      leave;
+    endif;
+    if x <= 2;
+      return *off;               // muy ampliado: se dibuja en la pagina, y los de dentro ya caben
+    endif;
+    x = 2;
+  enddo;
   i = texturaDe(xo : recursos : prof : %int(w) : %int(h) : %addr(caja) : %addr(mf) : hoja);
   if pError <> *null;
     return *on;
