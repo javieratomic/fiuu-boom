@@ -256,6 +256,13 @@ dcl-s fpP8    pointer dim(128);
 dcl-s fpC8    int(20) dim(128);
 dcl-s fpSitios int(10);
 
+dcl-proc uns8 inline;
+  dcl-pi *n uns(20);
+    v uns(20) value;
+  end-pi;
+  return v;
+end-proc;
+
 // Cambia n simbolos de 16 bits por bytes. pT, con 65536: los primeros 256, ellos mismos; desde FZ_MARCA, la ventana
 dcl-proc fpResuelve;
   dcl-pi *n;
@@ -267,6 +274,8 @@ dcl-proc fpResuelve;
   dcl-s s uns(5) dim(128) based(pS);
   dcl-s d uns(3) dim(128) based(pD);
   dcl-s t uns(3) dim(1) based(pT);
+  dcl-s w uns(20);
+  dcl-s x uns(20);
   dcl-s i int(20);
   dcl-s o uns(5);
   dow n >= 128;                              // con menos, clang despliega estos bucles sin vectores
@@ -279,8 +288,15 @@ dcl-proc fpResuelve;
         d(i) = s(i);
       endfor;
     else;
-      for i = 1 to 128;
-        d(i) = t(s(i) + 1);
+      for i = 0 to 15;                        // de ocho en ocho: una lectura cada cuatro y una escritura
+        w = fzLee8(pS + 16 * i);
+        x = fzLee8(pS + 16 * i + 8);
+        w = %bitor(%bitor(t(%bitand(w : 65535) + 1) : %shl(uns8(t(%bitand(%shr(w : 16) : 65535) + 1)) : 8))
+            : %bitor(%shl(uns8(t(%bitand(%shr(w : 32) : 65535) + 1)) : 16) : %shl(uns8(t(%shr(w : 48) + 1)) : 24)));
+        x = %bitor(%bitor(t(%bitand(x : 65535) + 1) : %shl(uns8(t(%bitand(%shr(x : 16) : 65535) + 1)) : 8))
+            : %bitor(%shl(uns8(t(%bitand(%shr(x : 32) : 65535) + 1)) : 16) : %shl(uns8(t(%shr(x : 48) + 1)) : 24)));
+        w = %bitor(w : %shl(x : 32));
+        copia(pD + 8 * i : %addr(w) : 8);
       endfor;
     endif;
     pS += 256;
@@ -682,6 +698,15 @@ dcl-proc fpTrabaja;
       fpAvanzaHay();
       fpAvisa();
       iter;
+    endif;
+    if meTu;                                 // quien va a usar la salida la va mirando (menudo.rpgle)
+      r = meTuCoge();
+      if r > 0;
+        cierreQuita(%addr(fpCierre));
+        meTuMira(r);
+        cierreEcha(%addr(fpCierre));
+        iter;
+      endif;
     endif;
     // 4: otro trozo, si hay donde
     k = %max(fpToca : fpFrente + %si(fpMasa : FP_LEJOS : 0));

@@ -39,6 +39,7 @@ dcl-proc fzCopia$T;
   endif;
 end-proc;
 
+dcl-s fzLit$T uns($D) dim(320);  // los literales en orden, para copiarlos; lo que haya detras da igual
 // Sigue con el bloque abierto hasta que acabe (estado 0 o 3), se llene la salida o haya un error
 dcl-proc fzBloque$T;
   dcl-pi *n;
@@ -68,6 +69,13 @@ dcl-proc fzBloque$T;
   dcl-s s    int(10);
   dcl-s k    int(10);
   dcl-s b    uns(20);
+  dcl-s lit  int(20);                // todo unos si es un literal
+  dcl-s mezcla ind;
+  dcl-s i    int(20);
+  dcl-s pA   pointer;
+  dcl-s pDe  pointer;
+  dcl-s pLit pointer;
+  pLit = %addr(fzLit$T);
   pT = pE + FZ_TABL;
   pD = pE + FZ_TABD;
   pI = ep(FZ_ENT);
@@ -78,6 +86,14 @@ dcl-proc fzBloque$T;
   nb = e(FZ_NB);
   tam = e(FZ_TAM);
   tope = e(FZ_TOPE);
+  mezcla = *off;
+  if $B = 2;                        // con casi todo literales, mejor de tres en tres
+    s = 0;
+    for i = 1 to FZ_NT;
+      s += %si(%bitand(tab(i) : 49152) = 16384 : 1 : 0);
+    endfor;
+    mezcla = s < 600;
+  endif;
   lim = e(FZ_VISTO) - 16;           // caben dos lecturas de 8 bytes por vuelta
   dow tam <= tope;
     // A toda marcha, lejos del final de la entrada. Tras lo mas corriente aun quedan en el deposito FZ_LT bits, y se
@@ -89,20 +105,75 @@ dcl-proc fzBloque$T;
       x = tab(%bitand(bits : FZ_NT - 1) + 1);
     endif;
     dow pos <= lim and tam <= tope;
-      if %bitand(x : 49152) = 32768;           // longitud y distancia, de una vez; y otra, que caben dos
-        dist = %bitand(%shr(x : 16) : 65535)
-               + %bitand(%shr(bits : %bitand(%shr(x : 6) : 15)) : %shl(1 : %bitand(%shr(x : 10) : 15)) - 1);
-        bits = %shr(bits : %bitand(x : 63));
-        nb -= %bitand(x : 63);
-        lon = %shr(x : 32);
-        if dist > tam;
-          e(FZ_EST) = 4;
-          leave;
+      // Al adivinar un trozo, si hay de todo, se hace lo mismo para los dos, que nadie adivina
+      // cual toca: el literal se copia de una lista. Caben dos por carga: gastan 23 bits como mucho cada uno
+      if mezcla;
+        if %bitand(x + 16384 : 32768) <> 0;
+          lit = -%bitand(%shr(x : 14) : 1);
+          dist = %bitand(%shr(x : 16) : 65535)
+                 + %bitand(%shr(bits : %bitand(%shr(x : 6) : 15)) : %shl(1 : %bitand(%shr(x : 10) : 15)) - 1);
+          bits = %shr(bits : %bitand(x : 63));
+          nb -= %bitand(x : 63);
+          lon = %shr(x : 32);
+          pA = pS + tam * $B;
+          if dist - fzUno < 15;                  // muy cerca: el dibujo se repite
+            if dist > tam;
+              e(FZ_EST) = 4;
+              leave;
+            endif;
+            fzCopia$T(pA : dist : lon);
+          else;
+            pDe = pA + %bitor(%bitand(lit : pLit - pA + lon * $B) : %bitand(%bitnot(lit) : -dist * $B));
+            lon = %bitor(%bitand(lit : 1) : %bitand(%bitnot(lit) : lon));
+            if dist > tam;
+              e(FZ_EST) = 4;
+              leave;
+            endif;
+            copia(pA : pDe : 16 * $B);
+            copia(pA + 16 * $B : pDe + 16 * $B : 16 * $B);
+            for i = 32 to lon - 1 by 16;
+              copia(pA + i * $B : pDe + i * $B : 16 * $B);
+            endfor;
+          endif;
+          tam += lon;
+          x = tab(%bitand(bits : FZ_NT - 1) + 1);
+          if %bitand(x + 16384 : 32768) <> 0;
+            lit = -%bitand(%shr(x : 14) : 1);
+            dist = %bitand(%shr(x : 16) : 65535)
+                   + %bitand(%shr(bits : %bitand(%shr(x : 6) : 15)) : %shl(1 : %bitand(%shr(x : 10) : 15)) - 1);
+            bits = %shr(bits : %bitand(x : 63));
+            nb -= %bitand(x : 63);
+            lon = %shr(x : 32);
+            pA = pS + tam * $B;
+            if dist - fzUno < 15;                  // muy cerca: el dibujo se repite
+              if dist > tam;
+                e(FZ_EST) = 4;
+                leave;
+              endif;
+              fzCopia$T(pA : dist : lon);
+            else;
+              pDe = pA + %bitor(%bitand(lit : pLit - pA + lon * $B) : %bitand(%bitnot(lit) : -dist * $B));
+              lon = %bitor(%bitand(lit : 1) : %bitand(%bitnot(lit) : lon));
+              if dist > tam;
+                e(FZ_EST) = 4;
+                leave;
+              endif;
+              copia(pA : pDe : 16 * $B);
+              copia(pA + 16 * $B : pDe + 16 * $B : 16 * $B);
+              for i = 32 to lon - 1 by 16;
+                copia(pA + i * $B : pDe + i * $B : 16 * $B);
+              endfor;
+            endif;
+            tam += lon;
+            x = tab(%bitand(bits : FZ_NT - 1) + 1);
+            bits = %bitor(bits : %shl(fzLee8(pI + pos) : nb));
+            pos += %shr(63 - nb : 3);
+            nb = %bitor(nb : 56);
+            iter;
+          endif;
         endif;
-        fzCopia$T(pS + tam * $B : dist : lon);
-        tam += lon;
-        x = tab(%bitand(bits : FZ_NT - 1) + 1);
-        if %bitand(x : 49152) = 32768;
+      else;
+        if %bitand(x : 49152) = 32768;           // longitud y distancia, de una vez; y otra, que caben dos
           dist = %bitand(%shr(x : 16) : 65535)
                  + %bitand(%shr(bits : %bitand(%shr(x : 6) : 15)) : %shl(1 : %bitand(%shr(x : 10) : 15)) - 1);
           bits = %shr(bits : %bitand(x : 63));
@@ -115,19 +186,26 @@ dcl-proc fzBloque$T;
           fzCopia$T(pS + tam * $B : dist : lon);
           tam += lon;
           x = tab(%bitand(bits : FZ_NT - 1) + 1);
-          bits = %bitor(bits : %shl(fzLee8(pI + pos) : nb));
-          pos += %shr(63 - nb : 3);
-          nb = %bitor(nb : 56);
-          iter;
+          if %bitand(x : 49152) = 32768;
+            dist = %bitand(%shr(x : 16) : 65535)
+                   + %bitand(%shr(bits : %bitand(%shr(x : 6) : 15)) : %shl(1 : %bitand(%shr(x : 10) : 15)) - 1);
+            bits = %shr(bits : %bitand(x : 63));
+            nb -= %bitand(x : 63);
+            lon = %shr(x : 32);
+            if dist > tam;
+              e(FZ_EST) = 4;
+              leave;
+            endif;
+            fzCopia$T(pS + tam * $B : dist : lon);
+            tam += lon;
+            x = tab(%bitand(bits : FZ_NT - 1) + 1);
+            bits = %bitor(bits : %shl(fzLee8(pI + pos) : nb));
+            pos += %shr(63 - nb : 3);
+            nb = %bitor(nb : 56);
+            iter;
+          endif;
         endif;
-      endif;
-      // hasta tres literales: gastan 30 bits como mucho, y detras de una copia quedan 33
-      if %bitand(x : 49152) = 16384;
-        sal(tam + 1) = %shr(x : 32);
-        tam += 1;
-        bits = %shr(bits : %bitand(x : 15));
-        nb -= %bitand(x : 15);
-        x = tab(%bitand(bits : FZ_NT - 1) + 1);
+        // hasta tres literales: gastan 30 bits como mucho, y detras de una copia quedan 33
         if %bitand(x : 49152) = 16384;
           sal(tam + 1) = %shr(x : 32);
           tam += 1;
@@ -139,16 +217,23 @@ dcl-proc fzBloque$T;
             tam += 1;
             bits = %shr(bits : %bitand(x : 15));
             nb -= %bitand(x : 15);
-            if nb < FZ_LT;                     // con una copia delante pueden no quedar
+            x = tab(%bitand(bits : FZ_NT - 1) + 1);
+            if %bitand(x : 49152) = 16384;
+              sal(tam + 1) = %shr(x : 32);
+              tam += 1;
+              bits = %shr(bits : %bitand(x : 15));
+              nb -= %bitand(x : 15);
+              if nb < FZ_LT;                     // con una copia delante pueden no quedar
+                bits = %bitor(bits : %shl(fzLee8(pI + pos) : nb));
+                pos += %shr(63 - nb : 3);
+                nb = %bitor(nb : 56);
+              endif;
+              x = tab(%bitand(bits : FZ_NT - 1) + 1);
               bits = %bitor(bits : %shl(fzLee8(pI + pos) : nb));
               pos += %shr(63 - nb : 3);
               nb = %bitor(nb : 56);
+              iter;
             endif;
-            x = tab(%bitand(bits : FZ_NT - 1) + 1);
-            bits = %bitor(bits : %shl(fzLee8(pI + pos) : nb));
-            pos += %shr(63 - nb : 3);
-            nb = %bitor(nb : 56);
-            iter;
           endif;
         endif;
       endif;
