@@ -358,6 +358,7 @@ end-proc;
 dcl-s pAri   pointer;        // x0 y0 x1 y1 (y0 < y1) y sentido: 5 numeros por arista
 dcl-s nAri   int(20);
 dcl-s capAri int(20);
+dcl-c MAXARI 100000000;
 dcl-s ariX0  float(8);
 dcl-s ariX1  float(8);
 dcl-s ariY0  float(8);
@@ -399,9 +400,9 @@ dcl-proc arista;
     return;
   endif;
   if nAri >= capAri;
-    capAri = %max(4096 : capAri * 2);
+    capAri = %max(4096 : %min(capAri * 2 : MAXARI + 1));
     p = *null;
-    if nAri <= 100000000;            // rasteriza no puede con mas
+    if nAri <= MAXARI;               // rasteriza no puede con mas
       p = amplia(pAri : capAri * 40);
     endif;
     if p = *null;
