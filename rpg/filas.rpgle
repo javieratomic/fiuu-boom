@@ -7,6 +7,7 @@ dcl-c FI_COLOR  2;           // juntar los componentes de un JPEG
 dcl-c FI_CMYK   3;           // imagen CMYK de 8 bits a RGB
 dcl-c FI_JPX    4;           // trozos de una tesela de JPEG 2000 (jpx.rpgle)
 dcl-c FI_ICC    5;           // imagen de 8 bits con su perfil (icc.rpgle)
+dcl-c FI_JPG    6;           // trozos del barrido de un JPEG (jpegpar.rpgle)
 dcl-c FI_HILOS  8;
 
 dcl-s fiCual   int(10);
@@ -40,7 +41,15 @@ dcl-proc fiReparte;
   fiGrano = grano;
   fiMal = *off;
   cierreInicia(%addr(fiCierre) : *null);
-  cuantos = %int(%min(%min(numHilos : FI_HILOS) : %div(pesa : 250000) + 1)) - 1;
+  cuantos = %int(%min(%min(numHilos : MAXREPARTO) : %div(pesa : 150000) + 1)) - 1;
+  if cuantos > 0;
+    if cuadrillaToma(%paddr(fiObrero) : *null : cuantos);      // los hilos que ya hay
+      fiObrero(*null);
+      cuadrillaDeja();
+      return not fiMal;
+    endif;
+  endif;
+  cuantos = %min(cuantos : FI_HILOS - 1);
   for i = 1 to cuantos;
     if hiloCrear(%addr(ids(i)) : %paddr(fiObrero) : *null) <> 0;
       leave;
@@ -76,6 +85,8 @@ dcl-proc fiObrero;
       if not jFilasColor(y0 : y1 : fiCambia);
         fiMal = *on;
       endif;
+    elseif fiCual = FI_JPG;
+      jpTrabaja(y0 : y1);
     elseif fiCual = FI_JPX;
       jxTrabaja(y0 : y1);
     elseif fiCual = FI_ICC;
