@@ -42,6 +42,14 @@ if __name__ == "__main__":
                         if m in arena.TESTIGOS and pag == 1:
                             r = arena.TESTIGOS[m](img.astype(np.uint8), s)
                             que += [r] if r else []
+                        import figuras
+                        if m in figuras.MONSTRUOS and figuras.con_figuras(s):      # la arena perdona una; aqui, ninguna
+                            base, pf = None, pag
+                            if m == "infinito":
+                                import referencia
+                                base, pf = referencia.base_infinito(s, pag, max(img.shape[:2])), 1
+                            que += [f"figura {t} {v:.0%}" for t, _, v in figuras.fallos(img.astype(np.uint8), s, m, pf, base)
+                                    if v > arena.SUELTAS_MAL]
                         if otro:
                             _, t2, b = co.pasada(otro, pdf, lado, pag, os.path.join(d, "b"))
                             if b is not None and b.shape == img.shape:

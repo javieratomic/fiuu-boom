@@ -11,6 +11,7 @@
 dcl-c AP_MAX    32;          // aplazados a la vez, unos dentro de otros
 dcl-c AP_VECES  8;
 dcl-c AP_TOPE   16;          // paginas enteras que se pueden guardar en una
+dcl-c AP_VIVO   6;           // y a la vez
 dcl-c AP_BLOQUE 16;          // pixeles que se miran de una vez
 
 dcl-s apN      int(10);
@@ -22,19 +23,23 @@ dcl-s apViejo  pointer dim(AP_MAX);     // lo que habia: los trozos de las filas
 dcl-s apFilas  pointer dim(AP_MAX);     // por fila: de donde a donde
 dcl-s apY0     int(10) dim(AP_MAX);
 dcl-s apY1     int(10) dim(AP_MAX);
-dcl-s apGasto  float(8);                // pixeles guardados en esta pagina
+dcl-s apN1     int(20) dim(AP_MAX);     // cuantos pixeles son
+dcl-s apVivo   float(8);                // los de todos los que siguen
+dcl-s apGasto  float(8);                // y los de toda la pagina
 dcl-s apCuenta int(10) dim(MAXESTADO);  // las veces que se ha pedido, por el nivel que puso el recorte
 
 dcl-proc apEstrena;          // empieza una pagina
   dow apN > 0;
     apSuelta();
   enddo;
+  apVivo = 0;
   apGasto = 0;
 end-proc;
 
 dcl-proc apSuelta;
   libera(apViejo(apN));
   libera(apFilas(apN));
+  apVivo -= apN1(apN);
   apN -= 1;
 end-proc;
 
@@ -153,7 +158,10 @@ dcl-proc apAplaza;
     f(2 * y + 2) = x0 + z;
     n += z - a;
   endfor;
-  p = reserva((n + 1) * 16);
+  p = *null;
+  if apVivo + n <= AP_VIVO * aEnt64(ancho) * alto;
+    p = reserva((n + 1) * 16);
+  endif;
   if p = *null;
     libera(pF);
     return *off;
@@ -164,6 +172,8 @@ dcl-proc apAplaza;
   apMasc(apN) = pRecorte(k);
   apTam(apN) = tamMio(k);
   apViejo(apN) = p;
+  apN1(apN) = n;
+  apVivo += n;
   apFilas(apN) = pF;
   apY0(apN) = y0;
   apY1(apN) = y1;
