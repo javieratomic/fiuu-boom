@@ -8,6 +8,8 @@ dcl-s pImA    pointer;       // opacidad, un byte por pixel; puede tener otro ta
 dcl-s imAW    int(20);
 dcl-s imAH    int(20);
 dcl-s imInv   float(8) dim(6);
+dcl-s imSuave ind;           // se amplia poco: cada pixel, entre las cuatro muestras mas cercanas
+dcl-c SUAVEPIX 100000;       // y no ocupa mas que esto en la pagina
 dcl-c MAXPIX  300000000;
 dcl-c MAXPIXG 4000000000;    // con mas de MAXPIX se reducen nada mas descomprimirlas
 dcl-c REDPIX  75000000;      // hasta esto, mas o menos
@@ -603,6 +605,10 @@ dcl-proc imagenFila;
     gzColor(y : a : z);
     return;
   endif;
+  if imSuave;
+    suaveFila(y : a : z);
+    return;
+  endif;
   w = imW;
   h = imH;
   if pImRgb = *null;
@@ -660,6 +666,125 @@ dcl-proc imagenFila;
   endfor;
 end-proc;
 
+// Ampliar dibujando cada muestra como un cuadro es lo que dice la norma si no hay /Interpolate, pero deja a cada lector
+// suavizar (ISO 32000-1, 8.9.5.3), y PDFium lo hace mientras el dibujo no pase de ocho veces el area de la imagen: los
+// cuadros, entonces, salen de medidas distintas y se notan. Aqui, igual, y solo las que ocupan poco: las grandes se
+// amplian copiando filas (directa.rpgle), que es mucho mas rapido.
+dcl-proc imVaSuave;
+  dcl-pi *n ind;
+    im int(20) value;
+  end-pi;
+  if pGz <> *null or pImRgb = *null or diBits or imPxW <= imW * 1.001 or imPxH <= imH * 1.001;
+    return *off;
+  endif;
+  if pImA <> *null and (imPxW <= imAW * 1.001 or imPxH <= imAH * 1.001);
+    return *off;
+  endif;
+  return imPxW * imPxH <= SUAVEPIX
+         and (imPxW * imPxH < 8.0 * imW * imH or esVerdad(clave2(im : '/Interpolate' : '/I') : *off));
+end-proc;
+
+// Donde cae x, en muestras: la de su izquierda y, de 0 a 256, cuanto pesa la siguiente
+dcl-proc suaveSitio inline;
+  dcl-pi *n int(10);
+    u float(8) value;        // de 0 a 1
+    n int(20) value;
+  end-pi;
+  return %int(entre(u * n - 0.5 : 0 : n - 1) * 256 + 0.5);
+end-proc;
+
+// Una fila de una imagen que se amplia poco: cada pixel, la media de las cuatro muestras que rodean su centro, segun lo
+// cerca que esten. Con opacidad, cada una pesa ademas lo que tapa
+dcl-proc suaveFila;
+  dcl-pi *n;
+    y int(10) value;
+    a int(10) value;
+    z int(10) value;
+  end-pi;
+  dcl-s fil  float(4) dim(1) based(pFila);
+  dcl-s rgb  uns(3) dim(1) based(pImRgb);
+  dcl-s op   uns(3) dim(1) based(pImA);
+  dcl-s p    int(10) dim(4);           // lo que pesa cada una de las cuatro,
+  dcl-s o    int(20) dim(4);           // y donde esta
+  dcl-s x    int(10);
+  dcl-s i    int(10);
+  dcl-s c    int(20);
+  dcl-s c2   int(10);
+  dcl-s u    float(8);
+  dcl-s v    float(8);
+  dcl-s al   int(20);
+  dcl-s r    int(20);
+  dcl-s gg   int(20);
+  dcl-s b    int(20);
+  dcl-s inv  float(4);
+  dcl-s igual ind;
+  igual = pImA <> *null and imAW = imW and imAH = imH;
+  c2 = %div(imPaso : 2) + 1;
+  for x = a to z - 1;
+    u = imInv(1) * (x + 0.5) + imInv(3) * (y + 0.5) + imInv(5);
+    v = 1 - (imInv(2) * (x + 0.5) + imInv(4) * (y + 0.5) + imInv(6));
+    al = 65536 * 255;
+    if pImA <> *null and not igual;
+      suaveCuatro(u : v : imAW : imAH : %addr(o) : %addr(p));
+      al = p(1) * op(o(1) + 1) + p(2) * op(o(2) + 1) + p(3) * op(o(3) + 1) + p(4) * op(o(4) + 1);
+    endif;
+    suaveCuatro(u : v : imW : imH : %addr(o) : %addr(p));
+    inv = 1.0 / (65536 * 255);
+    if igual;
+      al = 0;
+      for i = 1 to 4;
+        p(i) = p(i) * op(o(i) + 1);
+        al += p(i);
+      endfor;
+      inv = %si(al > 0 : 1.0 / (al * 255.0) : 0);
+    endif;
+    r = 0;
+    gg = 0;
+    b = 0;
+    for i = 1 to 4;
+      c = o(i) * imPaso;
+      r += aEnt64(p(i)) * rgb(c + 1);
+      gg += aEnt64(p(i)) * rgb(c + c2);
+      b += aEnt64(p(i)) * rgb(c + imPaso);
+    endfor;
+    fil(4 * x + 1) = r * inv;
+    fil(4 * x + 2) = gg * inv;
+    fil(4 * x + 3) = b * inv;
+    fil(4 * x + 4) = al / (65536 * 255.0);
+  endfor;
+end-proc;
+
+dcl-proc suaveCuatro inline;
+  dcl-pi *n;
+    u  float(8) value;
+    v  float(8) value;
+    w  int(20) value;
+    h  int(20) value;
+    pO pointer value;
+    pP pointer value;
+  end-pi;
+  dcl-s o int(20) dim(4) based(pO);
+  dcl-s p int(10) dim(4) based(pP);
+  dcl-s i int(10);
+  dcl-s j int(10);
+  dcl-s f int(10);
+  dcl-s q int(10);
+  j = suaveSitio(u : w);
+  i = suaveSitio(v : h);
+  f = %bitand(j : 255);
+  q = %bitand(i : 255);
+  j = %shr(j : 8);
+  i = %shr(i : 8);
+  o(1) = i * w + j;
+  o(2) = o(1) + %si(f > 0 : 1 : 0);    // en la ultima no hay siguiente, y no pesa
+  o(3) = o(1) + %si(q > 0 : w : 0);
+  o(4) = o(3) + o(2) - o(1);
+  p(1) = (256 - q) * (256 - f);
+  p(2) = (256 - q) * f;
+  p(3) = q * (256 - f);
+  p(4) = q * f;
+end-proc;
+
 dcl-proc esJpx;              // su ultimo filtro es JPXDecode?
   dcl-pi *n ind;
     im int(20) value;
@@ -712,7 +837,8 @@ dcl-proc pintaImagen;
       nCam = 0;
       rectangulo(0 : 0 : 1 : 1);
       aristasRelleno();
-      if diQuiere and pGz = *null;
+      imSuave = imVaSuave(im);
+      if diQuiere and pGz = *null and not imSuave;
         diEmpieza();
       endif;
       if pError = *null;
@@ -720,6 +846,7 @@ dcl-proc pintaImagen;
       endif;
       acabaFilas();
       diVa = *off;
+      imSuave = *off;
       nCam = 0;
     endif;
   endif;
