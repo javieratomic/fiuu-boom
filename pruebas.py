@@ -623,13 +623,13 @@ def prueba_forma(_):
             mal += 1
             print("MAL", nombre, sal[-150:])
 
-    def da_error(nombre, datos):
+    def da_error(nombre, datos, aviso=False):          # aviso: se salta lo que esta mal, y se dice
         nonlocal n, mal
         n += 1
         ruta = os.path.join(TMP, "forma.pdf")
         open(ruta, "wb").write(datos)
         rc, sal, img = dibuja(ruta, 40, nombre="forma")
-        if rc != 1 or '"error"' not in sal:
+        if not (rc == 1 and '"error"' in sal or aviso and rc == 0 and '"aviso"' in sal and img is not None and img.min() == 255):
             mal += 1
             print("MAL, debía dar error:", nombre, rc, sal[-150:])
     def parecida(cont):
@@ -841,7 +841,7 @@ def hondos(da_error):
     for e in (b"[6 0 R]", b"[/Indexed 6 0 R 1 <00>]", b"[" * 5000 + b"/DeviceRGB" + b"]" * 5000):
         o = h.pagina_simple(b"/C cs 1 scn 0 0 9 9 re f", b"/ColorSpace << /C 6 0 R >>")
         o[6] = e
-        da_error("espacio de color que no acaba", h.ensamblar(o, 1))
+        da_error("espacio de color que no acaba", h.ensamblar(o, 1), aviso=True)
     # 40 componentes sin espacio: bastan los tres primeros
     datos = h.jpx_componentes(40)
     comprueba("JPEG 2000 de 40 componentes", datos, np.full((40, 40, 3), 128.0), 1)
@@ -1321,13 +1321,14 @@ def aplazados_en_serie(sem):
         malas = [r.random() < 0.3 for _ in range(6)]
         objs, hijos = {}, []
         for k, m in enumerate(malas):
-            t = f"{c()} rg 0 0 300 300 re f q {dentro(0)} " + ("/Pattern cs /NoHay scn 0 0 9 9 re f " if m else "") + dentro(2)
+            t = f"{c()} rg 0 0 300 300 re f q {dentro(0)} " + ("/Mal sh " if m else "") + dentro(2)
             objs[5 + 2 * k] = ("", t + (" Q" if r.random() < 0.7 else ""))
             objs[6 + 2 * k] = (f"<</Type/Page/Parent 2 0 R/MediaBox[0 0 {r.randint(60, 200)} {r.randint(60, 200)}]/Contents {5 + 2 * k} 0 R"
-                               "/Resources<</XObject<</F 17 0 R>>>>>>")
+                               "/Resources<</XObject<</F 17 0 R>>/Shading<</Mal<</ShadingType 1/ColorSpace/DeviceRGB/Function 18 0 R>>>>>>>>")
             hijos.append(f"{6 + 2 * k} 0 R")
         objs[17] = ("/Type/XObject/Subtype/Form/BBox[0 0 200 200]/Group<</S/Transparency/I true>>",
                     "30 30 m 90 190 l 180 60 l h W n " + " ".join(f"{c()} rg {x * 9} 0 14 200 re f" for x in range(20)))
+        objs[18] = ("/FunctionType 4/Domain[0 1 0 1]/Range[0 1 0 1 0 1]", "{ esto no existe }")
         objs[2] = f"<</Type/Pages/Kids[{' '.join(hijos)}]/Count 6>>"
         open(ruta, "wb").write(varios(objs, "", ""))
         for exe in (EXE, UB):
