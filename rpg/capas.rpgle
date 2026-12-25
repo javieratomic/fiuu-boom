@@ -14,6 +14,7 @@ dcl-c OB_BLANCO  5;
 dcl-c OB_FILAS   6;
 dcl-c OB_MASCARA 7;
 dcl-c OB_SUAVE   8;
+dcl-c OB_LIMPIA  9;
 dcl-s cpX0     int(10);
 dcl-s cpX1     int(10);
 dcl-s cpRec    pointer;
@@ -100,6 +101,8 @@ dcl-proc obrero;
         mascaraFila(y : pF);
       elseif cpObra = OB_SUAVE;
         suaveFila(y);
+      elseif cpObra = OB_LIMPIA;
+        limpiaFila(y);
       else;
         blancoFila(y);
       endif;
@@ -111,6 +114,19 @@ dcl-proc obrero;
     libera(pF);
   endif;
   return *null;
+end-proc;
+
+dcl-proc limpiaFila;             // a cero, [cpX0, cpX1) de la fila y de cpA
+  dcl-pi *n;
+    y int(10) value;
+  end-pi;
+  dcl-s p pointer;
+  dcl-s d float(4) dim(1) based(p);
+  dcl-s i int(20);
+  p = cpA + (aEnt64(y) * ancho + cpX0) * 16;
+  for i = 1 to aEnt64(cpX1 - cpX0) * 4;
+    d(i) = 0;
+  endfor;
 end-proc;
 
 // ------------------------------------------------------------------ cuanto se ve de cada pixel

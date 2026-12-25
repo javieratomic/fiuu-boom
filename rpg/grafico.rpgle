@@ -106,6 +106,55 @@ dcl-proc nuevaCapa;
 end-proc;
 
 // r = a x b (primero a, luego b), los tres en formato PDF
+// Las capas de los grupos y de las mascaras suaves se usan un momento y casi siempre en un trozo. Pedir una nueva cada vez
+// hace que el sistema la estrene y la tire: al soltarla se pone a cero lo que se ha podido tocar, y vale para la siguiente.
+dcl-c MAXLIMPIAS 3;
+dcl-c LIMPIATOPE 67108864;   // bytes de una
+dcl-s pLimpias pointer dim(MAXLIMPIAS);
+dcl-s nLimpias int(10);
+dcl-s tamLimpia int(20);     // todas miden esto
+
+dcl-proc capaLimpia;
+  dcl-pi *n pointer;
+  end-pi;
+  if nLimpias > 0 and tamLimpia = aEnt64(ancho) * alto * 16;
+    nLimpias -= 1;
+    return pLimpias(nLimpias + 1);
+  endif;
+  return nuevaCapa();
+end-proc;
+
+// Devuelve una de capaLimpia en la que solo se ha pintado dentro de pR (x0 y0 x1 y1, enteros en int(10))
+dcl-proc capaDevuelve;
+  dcl-pi *n;
+    p  pointer value;
+    pR pointer value;
+  end-pi;
+  dcl-s r int(10) dim(4) based(pR);
+  dcl-s n int(20);
+  if p = *null;
+    return;
+  endif;
+  n = aEnt64(ancho) * alto * 16;
+  if n <> tamLimpia;
+    dow nLimpias > 0;
+      libera(pLimpias(nLimpias));
+      nLimpias -= 1;
+    enddo;
+    tamLimpia = n;
+  endif;
+  if nLimpias >= MAXLIMPIAS or n > LIMPIATOPE or pError <> *null;
+    libera(p);
+    return;
+  endif;
+  cpA = p;
+  cpX0 = r(1);
+  cpX1 = r(3);
+  obra(OB_LIMPIA : r(2) : r(4) : %div(r(3) - r(1) + 3 : 4) : 16);
+  nLimpias += 1;
+  pLimpias(nLimpias) = p;
+end-proc;
+
 dcl-proc multiplica;
   dcl-pi *n;
     pA pointer value;

@@ -117,8 +117,16 @@ dcl-proc cuadrillaToma;
   rpArg = arg;
   cuadrillaCrea(n);
   rpPlazas = %min(n : rpHilos);
+  n = rpPlazas;
   cierreQuita(%addr(rpTurno));
-  condAvisaTodos(%addr(rpSale));
+  if n * 2 > rpHilos;
+    condAvisaTodos(%addr(rpSale));
+  else;                              // que no se despierten todos para nada
+    dow n > 0;
+      condAvisa(%addr(rpSale));
+      n -= 1;
+    enddo;
+  endif;
   return *on;
 end-proc;
 
