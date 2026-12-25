@@ -318,6 +318,7 @@ dcl-proc aplicaGs;
   endif;
   v = dato(gs : '/SMask');
   if v >= 0;
+    franjasVuelca();
     if suaveMio(nivel);
       sueltaMascara(pSuave(nivel) : 0);
       nMias -= 1;

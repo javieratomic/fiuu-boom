@@ -34,6 +34,8 @@ dcl-proc apEstrena;          // empieza una pagina
   enddo;
   apVivo = 0;
   apGasto = 0;
+  reFracaso = 0;
+  rePasa = 0;
 end-proc;
 
 dcl-proc apSuelta;
