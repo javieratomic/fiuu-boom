@@ -33,7 +33,9 @@ def lado(m, s):
 
 def respuesta(m, pag, s, calcula=True):
     """La respuesta de la arena (0-255), o None si ese monstruo no tiene (malla y abismo)."""
-    f = os.path.join(MON, f"ref_{m}_{pag}_{s}{'_%d' % lado(m, s) if m == 'babel' else ''}.npy")
+    import figuras
+    con = m in figuras.MONSTRUOS and figuras.con_figuras(s)
+    f = os.path.join(MON, f"ref_{m}_{pag}_{s}{'_%d' % lado(m, s) if m == 'babel' else ''}{'_fig' if con else ''}.npy")
     if os.path.exists(f):
         return np.load(f)
     if not calcula or m in ("malla", "abismo"):
@@ -46,6 +48,7 @@ def respuesta(m, pag, s, calcula=True):
          "guiones": lambda: r.ref_guiones(s), "ovillo": lambda: r.ref_ovillo(s), "cebolla": lambda: r.ref_cebolla(semilla=s),
          "helipuerto": lambda: r.ref_helipuerto(semilla=s), "infinito": lambda: r.ref_infinito(s, pag),
          "fractal": lambda: r.ref_fractal(s), "gigapixel": lambda: r.ref_gigapixel(s)}[m]()
+    a = r.con_sueltas(a, s, m, pag)          # con las figuras sueltas, si las lleva
     a = (np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8)
     np.save(f, a)
     print(f"   (respuesta de {m} calculada en {time.time() - t:.0f} s)", flush=True)
@@ -103,6 +106,15 @@ if __name__ == "__main__":
         if m in arena.TESTIGOS and pag == 1:
             malo = arena.TESTIGOS[m](img.astype(np.uint8), a.semilla)
             txt += "  testigo " + ("MAL: " + malo if malo else "bien")
+        import figuras
+        if m in figuras.MONSTRUOS and figuras.con_figuras(a.semilla):
+            base, pf = None, pag
+            if m == "infinito":
+                import referencia
+                base, pf = referencia.base_infinito(a.semilla, pag, max(img.shape[:2])), 1
+            mal = [f"{t}{' (debajo)' if d else ''} {v:.0%}" for t, d, v in
+                   figuras.fallos(img.astype(np.uint8), a.semilla, m, pf, base) if v > arena.SUELTAS_MAL]
+            txt += "  figuras " + ("MAL: " + ", ".join(mal) if mal else "bien")
         print(txt, flush=True)
         open(os.path.join(p.AQUI, "salida", f"{m}_{pag}.ppm"), "wb").write(
             b"P6 %d %d 255\n" % (img.shape[1], img.shape[0]) + img.astype(np.uint8).tobytes())

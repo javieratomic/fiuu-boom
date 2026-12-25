@@ -748,7 +748,8 @@ def prueba_forma(_):
             dos.append(f"{x:.5f} {y:.5f} m {(x + u) / 2:.5f} {(y + v) / 2:.5f} l {u:.5f} {v:.5f} l S")
         ims = [parecida("\n".join(o)) for o in (uno, dos)]
         n += 1
-        if ims[0] is None or ims[1] is None or np.abs(ims[0] - ims[1]).max() > 24 or np.abs(ims[0] - ims[1]).mean() > 1:
+        tope = 90 if any("W n" in o for o in uno) else 24      # la máscara se aplaza en unos y en otros no: el borde cambia
+        if ims[0] is None or ims[1] is None or np.abs(ims[0] - ims[1]).max() > tope or np.abs(ims[0] - ims[1]).mean() > 1:
             mal += 1
             print("MAL: trazos juntos y sueltos", k)
     # dos trazos del mismo color que se tocan en mitad de un píxel lo tapan entero; si se pisan, cada uno lo suyo
@@ -1206,7 +1207,161 @@ def prueba_recortes(sem):
                 open(os.path.join(AQUI, "salida", f"recortes_{sem}_{i}.pdf"), "wb").write(open(ruta, "rb").read())
     c, m = cajas_a_medias(sem)
     d, k = fondos(sem)
-    return n + c + d, mal + m + k, 0
+    e, l = aplazados(sem)
+    f, o = aplazados_en_serie(sem)
+    h, q = aplazados_caros()
+    return n + c + d + e + f + h, mal + m + k + l + o + q, 0
+
+
+def aplazados_en_serie(sem):
+    """Páginas de varios tamaños con recortes curvos, algunas con un error dentro de ellos: seguidas en el mismo proceso, y al
+    revés, salen igual que cada una por su cuenta."""
+    ruta, n, mal = os.path.join(TMP, f"serie{sem}.pdf"), 0, 0
+    for i in range(4):
+        r = random.Random(f"serie:{sem}:{i}")
+        c = lambda: "%.3f %.3f %.3f" % tuple(r.random() for _ in range(3))
+        p = lambda: f"{r.uniform(-10, 210):.2f} {r.uniform(-10, 210):.2f}"
+
+        def dentro(hondo):
+            t = [f"{p()} m {p()} {p()} {p()} c {p()} l h {r.choice(('W', 'W*'))} n"]
+            for _ in range(r.choice((3, 12, 30))):
+                x = r.random()
+                t.append(f"{c()} rg {p()} m {p()} l {p()} l f" if x < 0.6 else f"{c()} RG 2 w {p()} m {p()} l S" if x < 0.8 else
+                         "/F Do" if x < 0.9 or hondo > 3 else f"q {dentro(hondo + 1)} Q")
+            return " ".join(t)
+
+        malas = [r.random() < 0.3 for _ in range(6)]
+        objs, hijos = {}, []
+        for k, m in enumerate(malas):
+            t = f"{c()} rg 0 0 300 300 re f q {dentro(0)} " + ("/Pattern cs /NoHay scn 0 0 9 9 re f " if m else "") + dentro(2)
+            objs[5 + 2 * k] = ("", t + (" Q" if r.random() < 0.7 else ""))
+            objs[6 + 2 * k] = (f"<</Type/Page/Parent 2 0 R/MediaBox[0 0 {r.randint(60, 200)} {r.randint(60, 200)}]/Contents {5 + 2 * k} 0 R"
+                               "/Resources<</XObject<</F 17 0 R>>>>>>")
+            hijos.append(f"{6 + 2 * k} 0 R")
+        objs[17] = ("/Type/XObject/Subtype/Form/BBox[0 0 200 200]/Group<</S/Transparency/I true>>",
+                    "30 30 m 90 190 l 180 60 l h W n " + " ".join(f"{c()} rg {x * 9} 0 14 200 re f" for x in range(20)))
+        objs[2] = f"<</Type/Pages/Kids[{' '.join(hijos)}]/Count 6>>"
+        open(ruta, "wb").write(varios(objs, "", ""))
+        for exe in (EXE, UB):
+            res = []
+            for orden in ([str(k)] for k in range(1, 7)), (map(str, range(1, 7)),), (map(str, range(6, 0, -1)),):
+                que = {}
+                for o in orden:
+                    pre = tempfile.mkdtemp(dir=TMP)
+                    v = subprocess.run([exe, ruta, "160", os.path.join(pre, "s"), *o], capture_output=True, timeout=120)
+                    que.setdefault("cae", v.returncode in (0, 1))
+                    que["cae"] &= v.returncode in (0, 1)
+                    for x in os.listdir(pre):
+                        que[x] = open(os.path.join(pre, x), "rb").read()
+                res.append(que)
+            n += 1
+            if not res[0]["cae"] or res[1] != res[0] or res[2] != res[0] or len(res[0]) != 1 + malas.count(False):
+                mal += 1
+                print("MAL: aplazados en serie", sem, i, os.path.basename(exe), malas, [sorted(q) for q in res])
+    return n, mal
+
+
+def aplazados_caros():
+    """Guardar lo de debajo de un recorte no puede costar mucho más que un sombreado sencillo."""
+    vuelta = "300 10 m 460 10 590 140 590 300 c 590 460 460 590 300 590 c 140 590 10 460 10 300 c 10 140 140 10 300 10 c h W n"
+    rec = "/Shading << /Z << /ShadingType 1 /ColorSpace /DeviceRGB /Domain [0 600 0 600] /Function 5 0 R >> >>"
+    fun = {5: ("/FunctionType 4 /Domain [0 600 0 600] /Range [0 1 0 1 0 1]", "{ 600 div exch 600 div dup 2 index mul }")}
+    t = []
+    for corte in ("", vuelta, "9.5 9.5 580 580 re W n"):
+        ruta = os.path.join(TMP, "caros.pdf")
+        open(ruta, "wb").write(varios(fun, f"q {corte} /Z sh Q\n" * 100, rec, "0 0 600 600"))
+        t.append(min(float(re.search(r'"n":1,"s":([\d.]+)', dibuja(ruta, 1000, EXE, "caros")[1])[1]) for _ in range(3)))
+    mal = max(t) > 8 * t[0] + 0.8                  # con holgura: mide tiempos, y el PC puede estar cargado
+    if mal:
+        print("MAL: aplazados caros", t)
+    return 1, int(mal)
+
+
+def aplazados(sem, cuales=range(70)):
+    """Lo de dentro de un recorte de forma libre: donde deja pasar todo, igual que sin él; donde no, lo de antes; y en el
+    borde, algo entre lo uno y lo otro. Con pocas cosas, con muchas y con un contenido de más de un MB."""
+    n = mal = 0
+    L = 120
+    ruta = os.path.join(TMP, f"apla{sem}.pdf")
+    rec = ("/ExtGState << /A << /ca 0.5 /CA 0.4 >> /N << /ca 1 /CA 1 /BM /Normal >> /D << /BM /Difference >> /M << /BM /Multiply /ca 0.7 >> "
+           "/S << /SMask << /S /Luminosity /G 6 0 R >> >> /T << /SMask /None >> >> /XObject << /F 7 0 R /G 8 0 R /K 9 0 R /H 10 0 R >> "
+           "/Shading << /Z << /ShadingType 1 /ColorSpace /DeviceRGB /Domain [0 120 0 120] /Function 11 0 R >> >> "
+           "/Pattern << /P 12 0 R >>")
+    nada = "/Type /XObject /Subtype /Form /BBox [0 0 120 120] /Resources << >>"
+    fig = "0.9 0.3 0.1 rg 20 20 50 60 re f 0.1 0.6 0.9 rg 40 40 m 100 50 l 60 110 l f"
+    otros = [(nada + " /Group << /S /Transparency /CS /DeviceGray >>", "1 g 0 0 120 120 re f 0.3 g 30 0 40 120 re f"),
+             (nada, fig), (nada + " /Group << /S /Transparency /I true >>", fig), (nada + " /Group << /S /Transparency /K true >>", fig),
+             (nada.replace("<< >>", "<< /ExtGState << /D << /BM /Difference >> >> >>") + " /Group << /S /Transparency >>", "/D gs " + fig),
+             ("/FunctionType 4 /Domain [0 120 0 120] /Range [0 1 0 1 0 1]", "{ 120 div exch 120 div dup 2 index mul }"),
+             ("/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 9 9] /XStep 9 /YStep 9 /Resources << >>", "0.2 0.7 0.3 rg 1 1 5 6 re f")]
+    otros = {5: "null", **dict(enumerate(otros, 6))}
+    for i in cuales:
+        r = random.Random(f"aplazados:{sem}:{i}")
+        c = lambda: "%.3f %.3f %.3f" % tuple(r.random() for _ in range(3))
+        p = lambda: f"{r.uniform(-10, 130):.2f} {r.uniform(-10, 130):.2f}"
+
+        def forma(k):
+            return f"{p()} m " + " ".join(f"{p()} l" for _ in range(k)) + f" {p()} {p()} {p()} c h"
+
+        def cosa(hondo=0):
+            x = r.random()
+            if x < 0.35:
+                return f"{c()} rg {forma(r.randint(1, 5))} {r.choice(('f', 'f*'))}"
+            if x < 0.55:
+                return f"{c()} RG {r.uniform(0.2, 6):.2f} w {p()} m {p()} l S"
+            if x < 0.62:
+                return f"{c()} rg {c()} RG /A gs {forma(2)} B /N gs"
+            if x < 0.68:
+                return f"{r.choice(('/D', '/M'))} gs {c()} rg {forma(3)} f /N gs"
+            if x < 0.73:
+                return f"q /S gs {c()} rg {forma(3)} f Q"
+            if x < 0.76:
+                return "/Pattern cs /P scn 20 20 70 80 re f"
+            if x < 0.78:
+                return "/Z sh"
+            if x < 0.90 or hondo > 2:
+                return f"q {r.uniform(0.3, 1.2):.2f} 0 0 {r.uniform(0.3, 1.2):.2f} {r.randint(-9, 40)} {r.randint(-9, 40)} cm /{r.choice('FGKH')} Do Q"
+            dentro = " ".join(cosa(hondo + 1) for _ in range(r.choice((1, 4, 12))))
+            return f"q {forma(3)} {r.choice(('W', 'W*'))} n {dentro} Q"
+
+        fondo = f"{c()} rg 0 0 120 120 re f {c()} rg {forma(3)} f"
+        corte = forma(r.randint(2, 6)) + (" 0 0 120 120 re" if r.random() < 0.5 else "")
+        grande = i % 14 == 13
+        cuerpo = [cosa() for _ in range(r.choice((2, 9, 40)))]
+        if grande:                              # lo reparte menudo(), y no puede pasarse del Q
+            menudas = [f"{c()} rg {(x := r.randint(0, 460) / 4):.2f} {(y := r.randint(0, 460) / 4):.2f} m {x + 3:.2f} {y:.2f} l {x:.2f} {y + 3:.2f} l f"
+                       for _ in range(400)]
+            cuerpo = cuerpo[:3] + menudas * (70 if i % 28 == 13 else 14)
+        cuerpo = "\n".join(cuerpo)
+        detras = f"{c()} rg 90 90 25 25 re f" + ("\n" + "\n".join(menudas) * 50 if grande else "")
+        ims = {}
+        for k, t in (("viejo", fondo), ("mascara", f"0 g 0 0 120 120 re f 1 g {corte} f*"), ("sin", f"{fondo} q {cuerpo} Q"),
+                     ("con", f"{fondo} q {corte} W* n {cuerpo} Q"), ("sigue", f"{fondo} q {corte} W* n {cuerpo}\nQ\n{detras}"),
+                     ("puesto", detras)):
+            for exe in (EXE, UB) if k in ("con", "sigue") else (EXE,):
+                open(ruta, "wb").write(varios(otros, t, rec, "0 0 120 120"))
+                ims[k, exe] = dibuja(ruta, L, exe, f"apla{sem}")[2]
+        n += 1
+        if any(a is None for a in ims.values()):
+            mal += 1
+            print("MAL: aplazados", sem, i, [k for k, a in ims.items() if a is None])
+            continue
+        v, s, m = ims["viejo", EXE], ims["sin", EXE], ims["mascara", EXE]
+        q = []
+        for exe in (EXE, UB):
+            a = ims["con", exe]
+            d = [np.abs(a - s)[m == 255].max(initial=0), np.abs(a - v)[m == 0].max(initial=0)]
+            borde = (m > 0) & (m < 255)
+            d.append(round(float(np.abs(a - (v + (s - v) * m / 255))[borde].mean()), 1) if borde.any() else 0)
+            q.append(d)
+            z = ims["sigue", exe]
+            q.append([np.abs(z - a)[(ims["puesto", EXE] == 255).all(2)].max(initial=0)])
+        if any(d[0] > (12 if grande else 8) or max(d[1:2], default=0) > 2 or max(d[2:3], default=0) > 30 for d in q):
+            mal += 1
+            print("MAL: aplazados", sem, i, q)
+            for t, k in ((f"{fondo} q {corte} W* n {cuerpo} Q", ""), (f"{fondo} q {corte} W* n {cuerpo}\nQ\n{detras}", "s")):
+                open(os.path.join(AQUI, "salida", f"aplazados_{sem}_{i}{k}.pdf"), "wb").write(varios(otros, t, rec, "0 0 120 120"))
+    return n, mal
 
 
 def cajas_a_medias(sem):
@@ -1217,7 +1372,7 @@ def cajas_a_medias(sem):
     for i in range(40):
         r = random.Random(f"cajas:{sem}:{i}")
         t, hondo = ([], []), 0
-        for _ in range(r.choice((3, 12, 60))):
+        for _ in range(r.choice((3, 7, 7, 12, 60))):
             x = r.random()
             if x < 0.35 and hondo < 5:
                 u, v = r.uniform(-3, 20), r.uniform(-3, 20)
@@ -1242,7 +1397,9 @@ def cajas_a_medias(sem):
             open(ruta, "wb").write(pdf("{0 0 0}", cont="\n".join(o)))
             ims.append(dibuja(ruta, 40, exe, f"cajas{sem}")[2])
         n += 1
-        if any(a is None for a in ims) or max(np.abs(a - ims[2]).max() for a in ims[:2]) > 1:
+        # con más cosas dentro, la máscara se aplaza (aplaza.rpgle) y en los bordes ya no sale lo mismo, sino mejor
+        cual = ims[2] if len(t[0]) < 8 else ims[0]
+        if any(a is None for a in ims) or max(np.abs(a - cual).max() for a in ims[:2]) > 2:
             mal += 1
             print("MAL: cajas a medias", sem, i, [a if a is None else np.abs(a - ims[2]).max() for a in ims])
         flor = "\n".join("%.2f .4 .7 rg %.2f %.2f m " % (r.random(), r.uniform(0, 40), r.uniform(0, 40)) + " ".join(

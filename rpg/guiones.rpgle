@@ -522,10 +522,13 @@ dcl-proc franjaGuarda;
   dcl-s sy   int(10);
   dcl-s q    float(8);
   if nCam <> 2 or capaKo or g(G_FUSION) <> 0 or g(G_TRAZ + C_PAT) >= 0 or g(G_TRAZ + C_ESP) = E_PATRON
-     or g(G_REMATE) = 1 or pRecorte(nivel) <> *null or pSuave(nivel) <> *null;
+     or g(G_REMATE) = 1 or pSuave(nivel) <> *null;
     return *off;
   endif;
   if cm(2) <> 2;
+    return *off;
+  endif;
+  if not apPide(AP_VECES);
     return *off;
   endif;
   al = 1;

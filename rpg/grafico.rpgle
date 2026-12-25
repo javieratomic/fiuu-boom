@@ -66,6 +66,9 @@ dcl-proc apila;
 end-proc;
 
 dcl-proc desapila;
+  dow apN > 0 and apNivel(%max(apN : 1)) >= nivel;
+    apCierra();                  // recortes aplazados de este nivel (aplaza.rpgle)
+  enddo;
   if esMio(nivel);
     sueltaMascara(pRecorte(nivel) : tamMio(nivel));
     tamMio(nivel) = 0;
@@ -1092,6 +1095,9 @@ dcl-proc recorta;
     encoge(x0 : y0 : x1 : y1);
     return;
   endif;
+  if pRecorte(nivel) <> *null and not esMio(nivel);
+    apPide(AP_VECES);            // muchos recortes dentro de otro
+  endif;
   pReDe = pRecorte(nivel);
   caja = esCaja();
   if caja and pReDe <> *null;
@@ -1113,6 +1119,7 @@ dcl-proc recorta;
     esMio(nivel) = *on;
     tamMio(nivel) = n;
     nMias += 1;
+    apCuenta(nivel) = 0;
   endif;
   encoge(cSuelo(x0) : cSuelo(y0) : cTecho(x1) : cTecho(y1));
   rasteriza(parImpar : 2);

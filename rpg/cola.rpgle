@@ -54,10 +54,15 @@ dcl-proc colaPon;
   dcl-s p pointer;
   dcl-s n int(20);
   dcl-s caja ind;
-  caja = pRecorte(nivel) <> *null and czCaja(nivel * 8 - 7) = 1;
   if pCapa <> liCapa or fuente <> F_LISO or g(G_FUSION) <> 0 or capaKo or oculto > 0 or reEstado > 0
-     or (pRecorte(nivel) <> *null and not caja) or pSuave(nivel) <> *null or nAri > CO_UNO;
+     or pSuave(nivel) <> *null or nAri > CO_UNO;
     return *off;
+  endif;
+  caja = pRecorte(nivel) <> *null and czCaja(nivel * 8 - 7) = 1;
+  if pRecorte(nivel) <> *null and not caja;
+    if not apPide(AP_VECES);
+      return *off;
+    endif;
   endif;
   if quN >= CO_MAX or quNAri + nAri > CO_ARI;
     colaVuelca();
@@ -572,6 +577,9 @@ dcl-proc formDirecto;
   dcl-s a    int(20);
   dcl-s v    int(20);
   dcl-s vale ind;
+  if pRecorte(nivel) <> *null;
+    apPide(AP_VECES);
+  endif;
   if quN = 0 or frN > 0 or pCapa <> liCapa or apuntando or capaKo or reEstado > 0 or sinColor or enTipo3 > 0
      or pRecorte(nivel) <> *null or pSuave(nivel) <> *null or g(G_RELL + C_PAT) >= 0 or g(G_TRAZ + C_PAT) >= 0;
     interpretaForm(xo : recursos : prof);
