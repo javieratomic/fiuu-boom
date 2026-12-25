@@ -467,24 +467,28 @@ dcl-c FR_BAN  16;              // filas por banda
 dcl-c FR_HILOS 64;
 dcl-c FR_POCO 2000;            // filas pintadas para que compense repartir
 
+// Las que van a la capa de la pagina sin mas se quedan aqui, y a la cola solo va donde estan (cola.rpgle). Las guardadas y aun sin
+// repartir son las frN que siguen a la frIni.
+dcl-c FR_TODAS 32768;
+dcl-s frIni   int(10);
 dcl-s frN     int(10);
 dcl-s frCapa  pointer;         // la capa en la que van
-dcl-s frX     float(8) dim(16384);     // cuatro esquinas de cada una, en pixeles
-dcl-s frY     float(8) dim(16384);
-dcl-s frPen   float(8) dim(16384);     // lo que avanza en x cada lado por fila
-dcl-s frAlto0 float(8) dim(FR_MAX);
-dcl-s frAlto1 float(8) dim(FR_MAX);
-dcl-s frAlfa  float(8) dim(FR_MAX);
-dcl-s frTinta float(8) dim(12288);     // r g b
-dcl-s frRec   int(10) dim(16384);      // recorte rectangular
+dcl-s frX     float(8) dim(131072);     // cuatro esquinas de cada una, en pixeles
+dcl-s frY     float(8) dim(131072);
+dcl-s frPen   float(8) dim(131072);     // lo que avanza en x cada lado por fila
+dcl-s frAlto0 float(8) dim(FR_TODAS);
+dcl-s frAlto1 float(8) dim(FR_TODAS);
+dcl-s frAlfa  float(8) dim(FR_TODAS);
+dcl-s frTinta float(8) dim(98304);     // r g b
+dcl-s frRec   int(10) dim(131072);     // recorte rectangular
 dcl-s frModo  int(10);                 // con que fusion, y a traves de que mascara suave (o *null)
 dcl-s frSua   pointer;
 dcl-s frGru   int(10) dim(4097);       // primera de cada grupo del mismo color
 dcl-s frSuma  ind dim(FR_MAX);         // el grupo se suma
 dcl-s frNGru  int(10);
-dcl-s frOrd   int(10) dim(FR_MAX);
-dcl-s frDis   float(8) dim(FR_MAX);    // distancia al centro de la primera del grupo
-dcl-s frMed   float(8) dim(FR_MAX);    // medio grosor, en pixeles
+dcl-s frOrd   int(10) dim(FR_TODAS);
+dcl-s frDis   float(8) dim(FR_TODAS);    // distancia al centro de la primera del grupo
+dcl-s frMed   float(8) dim(FR_TODAS);    // medio grosor, en pixeles
 dcl-s frFilas pointer;                 // por hilo, dos filas de cobertura y una de color
 dcl-s frSig   int(10);                 // siguiente banda
 dcl-s frCierre int(20) dim(16);
@@ -523,6 +527,7 @@ dcl-proc franjaGuarda;
   dcl-s sx   int(10);
   dcl-s sy   int(10);
   dcl-s q    float(8);
+  dcl-s n    int(10);
   if nCam <> 2 or capaKo or g(G_TRAZ + C_PAT) >= 0 or g(G_TRAZ + C_ESP) = E_PATRON
      or g(G_REMATE) = 1;
     return *off;
@@ -557,8 +562,16 @@ dcl-proc franjaGuarda;
   if frN > 0 and (frN >= FR_MAX or frCapa <> pCapa or frModo <> g(G_FUSION) or frSua <> pSuave(nivel));
     franjasVuelca();
   endif;
+  if frN = 0 and quN = 0;
+    frIni = 0;
+  elseif frIni + frN >= FR_TODAS;
+    franjasVuelca();
+    coLibre = *off;
+    colaVuelca();
+    frIni = 0;
+  endif;
   q = %si(g(G_REMATE) = 2 : m : 0);
-  k = 4 * frN;
+  k = 4 * (frIni + frN);
   for i = 1 to 4;                    // las esquinas, en redondo
     sx = %si(i = 1 or i = 4 : 1 : 2);
     sy = %si(i <= 2 : -1 : 1);
@@ -583,11 +596,12 @@ dcl-proc franjaGuarda;
   frCapa = pCapa;
   frModo = %int(g(G_FUSION));
   frSua = pSuave(nivel);
-  frAlfa(frN) = al;
-  frAlto0(frN) = %min(%min(frY(k + 1) : frY(k + 2)) : %min(frY(k + 3) : frY(k + 4)));
-  frAlto1(frN) = %max(%max(frY(k + 1) : frY(k + 2)) : %max(frY(k + 3) : frY(k + 4)));
+  n = frIni + frN;
+  frAlfa(n) = al;
+  frAlto0(n) = %min(%min(frY(k + 1) : frY(k + 2)) : %min(frY(k + 3) : frY(k + 4)));
+  frAlto1(n) = %max(%max(frY(k + 1) : frY(k + 2)) : %max(frY(k + 3) : frY(k + 4)));
   for i = 1 to 3;
-    frTinta(3 * frN - 3 + i) = g(G_TRAZ + i);
+    frTinta(3 * n - 3 + i) = g(G_TRAZ + i);
   endfor;
   return *on;
 end-proc;
@@ -670,18 +684,17 @@ dcl-proc franjasVuelca;
   dcl-s j    int(10);
   dcl-s igual ind;
   dcl-s filas float(8) inz(0);
-  n = frN;
-  if n = 0;
+  n = frIni + frN;
+  if frN = 0;
     return;
   endif;
-  colaVuelca();                      // los rellenos que esperan van debajo
   if not frListo;
     frListo = *on;
     cierreInicia(%addr(frCierre) : *null);
   endif;
   frNGru = 0;
-  for i = 1 to n;
-    igual = i > 1;
+  for i = frIni + 1 to n;
+    igual = i > frIni + 1;
     if igual;
       for j = 1 to 3;
         igual = igual and frTinta(3 * i - 3 + j) = frTinta(3 * i - 6 + j);
@@ -700,6 +713,18 @@ dcl-proc franjasVuelca;
   for i = 1 to frNGru;
     frSuma(i) = franjasSueltas(frGru(i) : frGru(i + 1) - 1);
   endfor;
+  if frCapa = liCapa and frModo = 0 and frSua = *null;
+    for i = 1 to frNGru;
+      colaFranjas(frGru(i) : frGru(i + 1) - frGru(i) : frSuma(i));
+    endfor;
+    frIni = n;
+    frN = 0;
+    return;
+  endif;
+  if frCapa = liCapa;
+    coLibre = *off;
+    colaVuelca();                    // los rellenos que esperan van debajo
+  endif;
   n = 1;
   if filas > FR_POCO;
     n = %max(1 : %min(%min(numHilos : FR_HILOS) : %div(alto + FR_BAN - 1 : FR_BAN)));
@@ -796,7 +821,7 @@ dcl-proc franjasHilo;
         if not aqui;
           liVale(frCapa : y : cA : cB);
         endif;
-        franjaCompon(frGru(i) : %si(aqui : pL : frCapa + aEnt64(y) * ancho * 16) : pA : cA : cB : y);
+        franjaCompon(frGru(i) : %si(aqui : pL : frCapa + aEnt64(y) * ancho * 16) : pA : cA : cB : y : frModo : frSua);
         a = %min(a : cA);
         z = %max(z : cB);
       endfor;
@@ -921,6 +946,8 @@ dcl-proc franjaCompon;
     cA int(10) value;
     cB int(10) value;
     y  int(10) value;
+    modo int(10) value;
+    pSua pointer value;
   end-pi;
   dcl-s a  float(4) dim(1) based(pA);
   dcl-s pM pointer;
@@ -937,14 +964,14 @@ dcl-proc franjaCompon;
   g1 = frTinta(3 * i - 1);
   b = frTinta(3 * i);
   pD = pO + cA * 16;
-  if frSua <> *null;
-    pM = frSua + aEnt64(y) * ancho * 4;
+  if pSua <> *null;
+    pM = pSua + aEnt64(y) * ancho * 4;
     for x = cA + 1 to cB;
       a(x) = %min(%max(a(x) : 0) : 1) * su(x);
     endfor;
   endif;
   for x = cA + 1 to cB;
-    if frModo <> 0;
+    if modo <> 0;
       f = %min(%max(a(x) : 0) : 1);
       a(x) = 0;
       if f > 0;
@@ -952,7 +979,7 @@ dcl-proc franjaCompon;
         c(2) = g1 * f;
         c(3) = b * f;
         c(4) = f;
-        fundeFila(pD : %addr(c) : 1 : frModo);
+        fundeFila(pD : %addr(c) : 1 : modo);
       endif;
       pD = pD + 16;
       iter;

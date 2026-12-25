@@ -11,7 +11,7 @@
 
 dcl-c CO_MAX  32768;         // rellenos apuntados
 dcl-c CO_ARI  4194304;       // aristas entre todos
-dcl-c CO_ARI0 262144;        // sitio para las primeras
+dcl-c CO_ARI0 4194304;       // el sitio se pide entero: solo ocupa lo que se usa, y crecer es copiar
 dcl-c CO_UNO  1048576;       // y en uno solo
 dcl-c CO_BLO  64;            // de tantas en tantas se sabe de que fila a que fila van
 
@@ -27,6 +27,7 @@ dcl-s quY1    int(10) dim(CO_MAX);
 dcl-s quX0    int(10) dim(CO_MAX);     // recorte
 dcl-s quX1    int(10) dim(CO_MAX);
 dcl-s quPar   ind dim(CO_MAX);
+dcl-s quFran  ind dim(CO_MAX);         // no son aristas: son las quCua franjas que siguen a la quIni (guiones.rpgle); se suman, si quPar
 dcl-s quR     float(4) dim(CO_MAX);
 dcl-s quG     float(4) dim(CO_MAX);
 dcl-s quB     float(4) dim(CO_MAX);
@@ -101,6 +102,7 @@ dcl-proc colaPon;
   quX0(quN) = %int(g(G_REC + 1));
   quX1(quN) = %int(g(G_REC + 3));
   quPar(quN) = par;
+  quFran(quN) = *off;
   quR(quN) = fuR;
   quG(quN) = fuG;
   quB(quN) = fuB;
@@ -110,6 +112,95 @@ dcl-proc colaPon;
     copia(%addr(quCaja) + (quN - 1) * 32 : %addr(czCaja) + (nivel - 1) * 32 : 32);
   endif;
   return *on;
+end-proc;
+
+// Apunta n franjas del mismo color y con el mismo recorte, desde la a
+dcl-proc colaFranjas;
+  dcl-pi *n;
+    a    int(10) value;
+    n    int(10) value;
+    suma ind value;
+  end-pi;
+  dcl-s i  int(10);
+  dcl-s x0 float(8) inz(1e30);
+  dcl-s x1 float(8) inz(-1e30);
+  dcl-s y0 float(8) inz(1e30);
+  dcl-s y1 float(8) inz(-1e30);
+  if quN >= CO_MAX;
+    coLibre = *off;
+    colaVuelca();
+  endif;
+  for i = 4 * a - 3 to 4 * (a + n - 1);
+    x0 = %min(x0 : frX(i));
+    x1 = %max(x1 : frX(i));
+    y0 = %min(y0 : frY(i));
+    y1 = %max(y1 : frY(i));
+  endfor;
+  i = 4 * a - 4;
+  coLibre = *off;
+  quN += 1;
+  quIni(quN) = a - 1;
+  quCua(quN) = n;
+  quPar(quN) = suma;
+  quFran(quN) = *on;
+  quX0(quN) = frRec(i + 1);
+  quX1(quN) = frRec(i + 3);
+  quXa(quN) = %int(entre(cSuelo(x0) - 1 : frRec(i + 1) : frRec(i + 3)));
+  quXz(quN) = %int(entre(cTecho(x1) + 1 : frRec(i + 1) : frRec(i + 3)));
+  quY0(quN) = %int(entre(cSuelo(y0) : frRec(i + 2) : frRec(i + 4)));
+  quY1(quN) = %int(entre(cTecho(y1) : frRec(i + 2) : frRec(i + 4)));
+  quCaja(quN * 8 - 7) = 0;
+  if quY1(quN) <= quY0(quN) or quXz(quN) <= quXa(quN);
+    quN -= 1;
+  endif;
+end-proc;
+
+// Sus filas [y0, y1). pC son dos filas de cobertura a cero, y asi se quedan; pB, la banda en la que se compone, que empieza en la
+// fila f, o *null si es en la capa
+dcl-proc quFranjas;
+  dcl-pi *n;
+    i  int(10) value;
+    y0 int(10) value;
+    y1 int(10) value;
+    pC pointer value;
+    pB pointer value;
+    f  int(10) value;
+  end-pi;
+  dcl-s act int(10) dim(FR_MAX);
+  dcl-s n   int(10) inz(0);
+  dcl-s j   int(10);
+  dcl-s y   int(10);
+  dcl-s cA  int(10);
+  dcl-s cB  int(10);
+  dcl-s p2  pointer;
+  dcl-s pO  pointer;
+  p2 = %si(quPar(i) : pC : pC + (ancho + 16) * 4);
+  for j = %int(quIni(i)) + 1 to %int(quIni(i)) + quCua(i);
+    if frAlto0(j) < y1 and frAlto1(j) > y0;
+      n += 1;
+      act(n) = j;
+    endif;
+  endfor;
+  if n = 0;
+    return;
+  endif;
+  for y = y0 to y1 - 1;
+    cA = ancho;
+    cB = 0;
+    for j = 1 to n;
+      franjaFila(act(j) : y : p2 : quPar(i) : pC : cA : cB);
+    endfor;
+    if cB <= cA;
+      iter;
+    endif;
+    if pB = *null;
+      liFila(y : cA : cB);
+      pO = liCapa + aEnt64(y) * ancho * 16;
+    else;
+      pO = pB + aEnt64(y - f) * ancho * 16;
+    endif;
+    franjaCompon(%int(quIni(i)) + 1 : pO : pC : cA : cB : y : 0 : *null);
+  endfor;
 end-proc;
 
 // Pinta en la capa lo apuntado
@@ -324,6 +415,10 @@ dcl-proc quObrero;
       if y0 >= y1;
         iter;
       endif;
+      if quFran(i);
+        quFranjas(i : y0 : y1 : pC : %si(quDirecto : pB : *null) : f);
+        iter;
+      endif;
       if quCua(i) > quCapT(h);
         quCapT(h) = quCua(i) + 256;
         libera(quPT(h));
@@ -384,7 +479,7 @@ dcl-proc quFondo;
   dcl-s i  int(10);
   for i = quHay downto 1;
     if quCua(i) = 2 and quY0(i) <= f and quY1(i) >= z and quX0(i) <= 0 and quX1(i) >= ancho and quAlfa(i) = UNO
-       and quCaja(i * 8 - 7) = 0;
+       and quCaja(i * 8 - 7) = 0 and not quFran(i);
       pO = pQuAri + quIni(i) * 40;
       if a(1) = a(3) and a(6) = a(8) and %max(a(2) : a(7)) <= f and %min(a(4) : a(9)) >= z
          and %min(a(1) : a(6)) <= 0 and %max(a(1) : a(6)) >= ancho;
@@ -664,6 +759,7 @@ dcl-proc formDirecto;
   dcl-s n    int(10);
   dcl-s a    int(20);
   dcl-s v    int(20);
+  dcl-s n1   int(10);
   dcl-s vale ind;
   if pRecorte(nivel) <> *null;
     apPide(AP_VECES);
@@ -682,6 +778,9 @@ dcl-proc formDirecto;
   v = quVeces;
   interpretaForm(xo : recursos : prof);
   vale = pError = *null and v = quVeces and frN = 0 and reEstado = 0;
+  for n1 = n + 1 to quN;
+    vale = vale and not quFran(n1);
+  endfor;
   if vale and quN > n and quN - n <= RF_REL and quNAri - a <= RF_ARI;
     rfGuarda(xo : recursos : prof : %addr(est) : n : a);
   endif;
@@ -737,6 +836,7 @@ dcl-proc rfRepite;
     quX0(quN) = %int(r(4));
     quX1(quN) = %int(r(5));
     quPar(quN) = r(6) > 0;
+    quFran(quN) = *off;
     quR(quN) = r(7);
     quG(quN) = r(8);
     quB(quN) = r(9);
