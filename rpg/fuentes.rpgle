@@ -234,6 +234,7 @@ dcl-c X_C31  7;
 dcl-c X_C30  8;
 dcl-c X_C10  9;
 dcl-c X_COT  10;
+dcl-c X_FPGM 15;                        // hay que ejecutar los programas (arma.rpgle)
 dcl-c X_CHS  1;                         // CFF: CharStrings, subrutinas, charset, FD, cadenas
 dcl-c X_GSU  2;
 dcl-c X_LSU  3;
@@ -451,6 +452,8 @@ dcl-proc ttAbre;
   foNG(fA) = %int(fw(t + 4));
   ponFt(X_GLYF : ttTabla(dir : clave('glyf') : l));
   ponFt(X_LOCA : ttTabla(dir : clave('loca') : l));
+  t = ttTabla(dir : clave('fpgm') : l);
+  ponFt(X_FPGM : %si(dir = 0 and l >= AM_MIN and t > 0 and t + l <= nFt : 1 : 0));
   if foNG(fA) = 0;
     foNG(fA) = %int(%div(l : 2 + 2 * ft(X_LOCL))) - 1;
   endif;
@@ -1994,7 +1997,9 @@ dcl-proc contorno;
   if foTipo(fA) = FU_TT;
     m(1) = 1;
     m(4) = 1;
-    ttGlifo(gid : %addr(m) : 0);
+    if not amContorno(gid);
+      ttGlifo(gid : %addr(m) : 0);
+    endif;
   elseif foTipo(fA) = FU_CFF;
     cffGlifo(gid : 0 : 0 : 0);
   elseif foTipo(fA) = FU_T1;
