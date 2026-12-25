@@ -12,7 +12,7 @@ dcl-c AM_PT     4096;        // puntos de un glifo
 dcl-c AM_PILA   16384;
 dcl-c AM_LLAMA  64;          // llamadas anidadas
 dcl-c AM_FUN    4096;        // funciones
-dcl-c AM_TOPE   400000;      // instrucciones por glifo
+dcl-c AM_TOPE   400000;      // instrucciones por glifo, contando los puntos que mueve cada una
 dcl-c AM_CVT    16384;
 dcl-c AM_MEM    16384;
 
@@ -694,6 +694,7 @@ dcl-proc amCorre;
           amPila(i) = amPila(i + 1);
         endfor;
         amPila(amP) = a;
+        amPasos += k;
       endif;
     elseif o = 138;                      // ROLL
       a = amSaca();
@@ -752,7 +753,7 @@ dcl-proc amCorre;
       dow l < fin;
         k = %int(fb(l));
         l += amLargo(l);
-        amPasos += %si(ini = 0 : 1 : 0);
+        amPasos += 1;
         if k = 45;
           leave;
         endif;
@@ -783,6 +784,7 @@ dcl-proc amCorre;
       amR1 = a;
     elseif o = 48 or o = 49;             // IUP
       amAcomoda(o = 49);
+      amPasos += amHay;
     elseif o >= 50 and o <= 55;          // SHP, SHC, SHZ
       if %bitand(o : 1) = 1;
         t = amZ0;
@@ -796,6 +798,7 @@ dcl-proc amCorre;
         dow amBucle > 0 and not amMal;
           amCorreP(amSitio(amZ2 : amSaca()) : v * amFx : v * amFy : *on);
           amBucle -= 1;
+          amPasos += 1;
         enddo;
         amBucle = 1;
       else;
@@ -812,6 +815,7 @@ dcl-proc amCorre;
           endif;
           b = amFin(amBaseC + k + 1) - amBase;
         endif;
+        amPasos += %max(0 : b - a);
         for k = a to b;
           i = amSitio(amZ2 : k);
           if i <> j;
@@ -824,6 +828,7 @@ dcl-proc amCorre;
       dow amBucle > 0 and not amMal;
         amCorreP(amSitio(amZ2 : amSaca()) : d * amFx : d * amFy : *on);
         amBucle -= 1;
+        amPasos += 1;
       enddo;
       amBucle = 1;
     elseif o = 57;                       // IP
@@ -839,6 +844,7 @@ dcl-proc amCorre;
         endif;
         amMueve(k : amEntero(w) - amResta(k : i));
         amBucle -= 1;
+        amPasos += 1;
       enddo;
       amBucle = 1;
     elseif o = 58 or o = 59;             // MSIRP
@@ -864,6 +870,7 @@ dcl-proc amCorre;
         i = amSitio(amZ1 : amSaca());
         amMueve(i : -amResta(i : j));
         amBucle -= 1;
+        amPasos += 1;
       enddo;
       amBucle = 1;
     elseif o = 62 or o = 63;             // MIAP
@@ -1003,6 +1010,7 @@ dcl-proc amCorre;
         i = amSitio(1 : amSaca());
         amMar(i) = %bitxor(amMar(i) : 1);
         amBucle -= 1;
+        amPasos += 1;
       enddo;
       amBucle = 1;
     elseif o = 129 or o = 130;
@@ -1012,6 +1020,7 @@ dcl-proc amCorre;
         amMal = *on;
         return;
       endif;
+      amPasos += %max(0 : b - a);
       for k = a to b;
         i = amSitio(1 : k);
         amMar(i) = %bitor(%bitand(amMar(i) : 254) : 130 - o);
@@ -1365,6 +1374,9 @@ dcl-proc amContorno;
   gPasos = 0;
   if not amGlifo(gid : 0);
     gPasos = 0;
+    if amPasos > AM_TOPE;              // uno que no acaba: que no haga perder el tiempo en los demas
+      amVale = *off;
+    endif;
     return *off;
   endif;
   pB = reserva(aEnt64(amNP + 1) * 16);

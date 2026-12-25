@@ -644,6 +644,8 @@ dcl-proc mosaico;
   if capa = *null or datos = *null;
     if directo;
       desapila();
+    else;
+      capaSuelta(capa);
     endif;
     return *null;
   endif;
@@ -2478,6 +2480,8 @@ dcl-proc dibujaUna;
   pCapa = liNueva();
   quN = 0;
   quNAri = 0;
+  frN = 0;                             // si la de antes acabo en un error
+  frIni = 0;
   coLibre = *off;
   for i = 1 to %div(alto - 1 : FILASB) + 1;
     quHecho(i) = 0;

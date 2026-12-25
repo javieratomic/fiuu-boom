@@ -37,7 +37,7 @@ dcl-s quAlfa  float(4) dim(CO_MAX);
 dcl-s quCaja  int(10) dim(262144);     // recorte de bordes a medias, como en czCaja, o un 0
 dcl-s quDirecto ind;                   // a bytes, sin pasar por la capa
 dcl-s quMal   ind;
-dcl-s quVeces int(20);                 // cuantas veces se ha vaciado
+dcl-s quVeces int(20);                 // cuantas veces se ha vaciado, o se ha pintado algo sin pasar por aqui
 dcl-s quXa    int(10) dim(CO_MAX);     // columnas que toca
 dcl-s quXz    int(10) dim(CO_MAX);
 dcl-s quBa    float(4) dim(65552);     // CO_ARI / CO_BLO: lo mas alto y lo mas bajo de cada bloque de aristas
@@ -521,6 +521,7 @@ dcl-proc colaAparta;
   dcl-s f1 int(10);
   dcl-s i  int(10);
   dcl-s n  int(10) inz(0);
+  quVeces += 1;                        // lo que se va a pintar no queda apuntado: un formulario con esto no se puede repetir (rfGuarda)
   coLibre = *off;
   if quN = 0 or pCapa <> liCapa;
     return;
@@ -1141,7 +1142,7 @@ dcl-proc formDirecto;
   a = quNAri;
   v = quVeces;
   interpretaForm(xo : recursos : prof);
-  vale = pError = *null and v = quVeces and frN = 0 and reEstado = 0;
+  vale = pError = *null and v = quVeces and frN = 0 and gcN = 0 and reEstado = 0;
   for n1 = n + 1 to quN;
     vale = vale and not quFran(n1);
   endfor;
