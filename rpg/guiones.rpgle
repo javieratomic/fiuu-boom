@@ -541,10 +541,13 @@ dcl-proc franjaGuarda;
   if caja;
     caja = czCaja(nivel * 8 - 7) = 1;
   endif;
-  if not caja;
-    if not apPide(AP_VECES);
+  if caja;                           // los primeros, por muestreo, como los demas trazos a traves de una mascara
+    apCuenta(czDueno(nivel)) = apCuenta(czDueno(nivel)) + 1;
+    if apCuenta(czDueno(nivel)) < AP_VECES;
       return *off;
     endif;
+  elseif not apPide(AP_VECES);
+    return *off;
   endif;
   al = 1;
   if g(G_NGUION) > 0;
