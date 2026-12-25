@@ -1636,6 +1636,17 @@ def prueba_largos(sem):
                 mal += 1
                 print("MAL", sem, i, os.path.basename(exe), dif, hex(rc & 0xffffffff), sal[-90:].strip())
                 open(os.path.join(AQUI, "salida", f"largo_{sem}_{i}.pdf"), "wb").write(open(ruta, "rb").read())
+    # un trozo que se queda a medias en un BMC sin cerrar no cuenta el recorte vacío que viene después
+    ruta = os.path.join(TMP, f"largo{sem}_vacio.pdf")
+    cor = "".join(f"{100 - j} 0 m 300 {100 - j} l 100 300 l -100 {100 + j} l h W n 0.{j} 0.2 0.3 rg 0 0 200 200 re f\n" for j in range(1, 10))
+    cont = cor + "/A BMC 0 0 200 200 re W n 0 0.4 0.8 rg 0 0 200 200 re f\n-43 280 m -42 280 l -43 281 l h W n 1 0 0 rg 0 0 200 200 re f\n"
+    open(ruta, "wb").write(pdf("{0 0 0}", caja=f"0 0 {L} {L}", cont=cont + "0 0 200 200 re W n\n" * 32000 + "EMC"))
+    for exe in (EXE, UB):
+        n += 1
+        rc, sal, a = dibuja(ruta, L, exe, f"largo{sem}")
+        if a is None or np.abs(a[100, 100].astype(int) - (0, 102, 204)).max() > 1:
+            mal += 1
+            print("MAL", sem, "vacio", os.path.basename(exe), None if a is None else a[100, 100], hex(rc & 0xffffffff), sal[-90:].strip())
     L, S = 48, 24
     for i in range(12):                              # las dos últimas, con cuadros enganchados por un tramo de ida y vuelta
         r = np.random.default_rng((sem, i))
