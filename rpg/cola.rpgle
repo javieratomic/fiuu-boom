@@ -81,7 +81,7 @@ dcl-proc colaPon;
     colaVuelca();
   endif;
   if quNAri + nAri > quCapA;
-    n = %min(2 * (quNAri + nAri) + 1024 : CO_ARI);
+    n = CO_ARI;                        // de una vez: solo ocupa lo que se usa, y crecer a trozos es copiar
     p = amplia(pQuAri : n * 40);
     if p = *null;
       return *off;
