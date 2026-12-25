@@ -28,6 +28,8 @@ dcl-s quX0    int(10) dim(CO_MAX);     // recorte
 dcl-s quX1    int(10) dim(CO_MAX);
 dcl-s quPar   ind dim(CO_MAX);
 dcl-s quFran  ind dim(CO_MAX);         // no son aristas: son las quCua franjas que siguen a la quIni (guiones.rpgle); se suman, si quPar
+dcl-s quLet   ind dim(CO_MAX);         // tampoco: es una letra ya hecha, con quCua puntos desde el quIni (letras.rpgle), y su sitio y su matriz
+dcl-s quMat   float(8) dim(262144);    // son estos: x, y, y los seis de siempre
 dcl-s quR     float(4) dim(CO_MAX);
 dcl-s quG     float(4) dim(CO_MAX);
 dcl-s quB     float(4) dim(CO_MAX);
@@ -183,8 +185,210 @@ dcl-proc colaMete;
   quX1(quN) = %int(g(G_REC + 3));
   quPar(quN) = par;
   quFran(quN) = *off;
+  quLet(quN) = *off;
   quCaja(quN * 8 - 7) = 0;
   return *on;
+end-proc;
+
+// Apunta una letra de la fuente activa con matG, si ya se ha dibujado otra igual: solo donde va. Sus aristas las sacan los hilos,
+// banda a banda. *off si no es el caso, y hay que seguir como siempre.
+dcl-proc colaLetra;
+  dcl-pi *n ind;
+    gid int(10) value;
+  end-pi;
+  dcl-s cla float(8) dim(10);
+  dcl-s igual ind;
+  dcl-s caja ind;
+  dcl-s s   int(10);
+  dcl-s i   int(10);
+  dcl-s x   float(8);
+  dcl-s y   float(8);
+  dcl-s x0  float(8) inz(1e30);
+  dcl-s y0  float(8) inz(1e30);
+  dcl-s x1  float(8) inz(-1e30);
+  dcl-s y1  float(8) inz(-1e30);
+  if pCapa <> liCapa or g(G_FUSION) <> 0 or capaKo or apuntando or oculto > 0 or reEstado > 0 or pSuave(nivel) <> *null
+     or g(G_RELL + C_PAT) >= 0 or g(G_RELL + C_ESP) = E_PATRON or pCoX = *null;
+    return *off;
+  endif;
+  caja = pRecorte(nivel) <> *null;
+  if caja;
+    if czCaja(nivel * 8 - 7) = 0;
+      return *off;
+    endif;
+  endif;
+  s = contornoSitio(gid : %addr(cla) : igual);
+  if not igual;
+    return *off;
+  endif;
+  if coN(s + 1) < 2;
+    return coN(s + 1) = 0;
+  endif;
+  for i = 0 to 3;                      // lo que ocupa: si la matriz gira, algo de mas
+    x = coCaja(4 * s + 1 + %bitand(i : 1) * 2) + matG(5);
+    y = coCaja(4 * s + 2 + %bitand(i : 2)) + matG(6);
+    x0 = %min(x0 : x * g(1) + y * g(3) + g(5));
+    x1 = %max(x1 : x * g(1) + y * g(3) + g(5));
+    y0 = %min(y0 : x * g(2) + y * g(4) + g(6));
+    y1 = %max(y1 : x * g(2) + y * g(4) + g(6));
+  endfor;
+  if not (x1 - x0 < 1e6 and y1 - y0 < 1e6);
+    return *off;
+  endif;
+  franjasVuelca();
+  if quN >= CO_MAX;
+    coLibre = *off;
+    colaVuelca();
+  endif;
+  coLibre = *off;
+  quN += 1;
+  quIni(quN) = coIni(s + 1);
+  quCua(quN) = coN(s + 1);
+  quFran(quN) = *off;
+  quLet(quN) = *on;
+  quMat(8 * quN - 7) = matG(5);
+  quMat(8 * quN - 6) = matG(6);
+  copia(%addr(quMat) + aEnt64(quN) * 64 - 48 : %addr(g) : 48);
+  quXa(quN) = %int(entre(cSuelo(x0) - 1 : g(G_REC + 1) : g(G_REC + 3)));
+  quXz(quN) = %int(entre(cTecho(x1) + 1 : g(G_REC + 1) : g(G_REC + 3)));
+  quY0(quN) = %int(entre(cSuelo(y0) : g(G_REC + 2) : g(G_REC + 4)));
+  quY1(quN) = %int(entre(cTecho(y1) : g(G_REC + 2) : g(G_REC + 4)));
+  quXd(quN) = g(G_REC + 3);
+  quX0(quN) = %int(g(G_REC + 1));
+  quX1(quN) = %int(g(G_REC + 3));
+  quPar(quN) = *off;
+  quR(quN) = g(G_RELL + 1);
+  quG(quN) = g(G_RELL + 2);
+  quB(quN) = g(G_RELL + 3);
+  quAlfa(quN) = g(G_RELL + C_ALFA);
+  quCaja(quN * 8 - 7) = 0;
+  if caja;
+    copia(%addr(quCaja) + (quN - 1) * 32 : %addr(czCaja) + (nivel - 1) * 32 : 32);
+  endif;
+  if quY1(quN) <= quY0(quN) or quXz(quN) <= quXa(quN);
+    quN -= 1;                          // no se ve
+  endif;
+  return *on;
+end-proc;
+
+dcl-proc colaSinLetras;                // se van a perder los contornos guardados
+  dcl-s i int(10);
+  dcl-s n int(10) inz(0);
+  for i = 1 to quN;
+    n += %si(quLet(i) : 1 : 0);
+  endfor;
+  if n > 0;
+    coLibre = *off;
+    colaVuelca();
+  endif;
+end-proc;
+
+// Las aristas de una letra que cruzan alguna linea de [l0, l1): las cuentas de contornoDe, aristasRelleno y quArista
+dcl-proc quLetra;
+  dcl-pi *n int(20);
+    i  int(10) value;
+    pT pointer value;
+    l0 int(10) value;
+    l1 int(10) value;
+  end-pi;
+  dcl-s pX pointer;
+  dcl-s cx float(8) dim(1) based(pX);
+  dcl-s pY pointer;
+  dcl-s cy float(8) dim(1) based(pY);
+  dcl-s pM pointer;
+  dcl-s cm uns(3) dim(1) based(pM);
+  dcl-s pV pointer;
+  dcl-s m  float(8) dim(8) based(pV);
+  dcl-s k  int(10);
+  dcl-s n  int(20) inz(0);
+  dcl-s x  float(8);
+  dcl-s y  float(8);
+  dcl-s xp float(8);
+  dcl-s yp float(8);
+  dcl-s ix float(8);
+  dcl-s iy float(8);
+  dcl-s xd float(8);
+  pX = pCoX + quIni(i) * 8;
+  pY = pCoY + quIni(i) * 8;
+  pM = pCoM + quIni(i);
+  pV = %addr(quMat) + aEnt64(i - 1) * 64;
+  xd = quXd(i);
+  xp = entre((cx(1) + m(1)) * m(3) + (cy(1) + m(2)) * m(5) + m(7) : -1e9 : 1e9);
+  yp = entre((cx(1) + m(1)) * m(4) + (cy(1) + m(2)) * m(6) + m(8) : -1e9 : 1e9);
+  ix = xp;
+  iy = yp;
+  for k = 1 to quCua(i);
+    x = entre((cx(k) + m(1)) * m(3) + (cy(k) + m(2)) * m(5) + m(7) : -1e9 : 1e9);
+    y = entre((cx(k) + m(1)) * m(4) + (cy(k) + m(2)) * m(6) + m(8) : -1e9 : 1e9);
+    if cm(k) = 1;                      // se cierra el que habia
+      n += quArista(pT + n * 32 : xp : yp : ix : iy : l0 : l1 : xd);
+      ix = x;
+      iy = y;
+    else;
+      n += quArista(pT + n * 32 : xp : yp : x : y : l0 : l1 : xd);
+    endif;
+    xp = x;
+    yp = y;
+  endfor;
+  n += quArista(pT + n * 32 : xp : yp : ix : iy : l0 : l1 : xd);
+  return n;
+end-proc;
+
+dcl-proc quArista inline;              // una, como en quTabla. Devuelve cuantas: 1 o 0
+  dcl-pi *n int(10);
+    pT pointer value;
+    x0 float(8) value;
+    y0 float(8) value;
+    x1 float(8) value;
+    y1 float(8) value;
+    l0 int(10) value;
+    l1 int(10) value;
+    xd float(8) value;
+  end-pi;
+  dcl-s t  float(8) dim(4) based(pT);
+  dcl-s e  int(10) dim(8) based(pT);
+  dcl-s ya float(8);
+  dcl-s yb float(8);
+  dcl-s k0 float(8);
+  dcl-s k1 float(8);
+  dcl-s dx float(8);
+  dcl-s v  float(8);
+  dcl-s s  int(10) inz(1);
+  if y0 = y1;
+    return 0;
+  endif;
+  if y0 > y1;
+    v = y0;
+    y0 = y1;
+    y1 = v;
+    v = x0;
+    x0 = x1;
+    x1 = v;
+    s = -1;
+  endif;
+  ya = (l0 + 0.5) * INVSUB;
+  yb = (l1 - 0.5) * INVSUB;
+  if y0 > yb or y1 <= ya or (x0 >= xd and x1 >= xd);
+    return 0;
+  endif;
+  k0 = l0;
+  if y0 > ya;
+    k0 = cTecho(y0 * SUB - 0.5);
+  endif;
+  k1 = l1;
+  if y1 <= yb;
+    k1 = cTecho(y1 * SUB - 0.5);
+  endif;
+  if k0 >= k1;
+    return 0;
+  endif;
+  dx = (x1 - x0) / (y1 - y0);
+  t(1) = x0 + ((k0 + 0.5) * INVSUB - y0) * dx;
+  t(2) = %max(-TOPEDX : %min(TOPEDX : dx * INVSUB));
+  e(5) = %int(k0);
+  e(6) = %int(k1);
+  e(7) = s;
+  return 1;
 end-proc;
 
 // Apunta n franjas del mismo color y con el mismo recorte, desde la a
@@ -216,6 +420,7 @@ dcl-proc colaFranjas;
   quCua(quN) = n;
   quPar(quN) = suma;
   quFran(quN) = *on;
+  quLet(quN) = *off;
   quX0(quN) = frRec(i + 1);
   quX1(quN) = frRec(i + 3);
   quXa(quN) = %int(entre(cSuelo(x0) - 1 : frRec(i + 1) : frRec(i + 3)));
@@ -538,8 +743,8 @@ dcl-proc quObrero;
         quFranjas(i : y0 : y1 : pC : %si(quDirecto : pB : *null) : f);
         iter;
       endif;
-      if quCua(i) > quCapT(h);
-        quCapT(h) = quCua(i) + 256;
+      if 2 * quCua(i) + 2 > quCapT(h);           // las de una letra pueden ser mas que sus puntos: se cierra cada trozo
+        quCapT(h) = 2 * quCua(i) + 256;
         libera(quPT(h));
         quPT(h) = reserva(quCapT(h) * 32);
         if quPT(h) = *null;
@@ -548,7 +753,11 @@ dcl-proc quObrero;
           leave;
         endif;
       endif;
-      n = quTabla(i : quPT(h) : y0 * SUB : y1 * SUB);
+      if quLet(i);
+        n = quLetra(i : quPT(h) : y0 * SUB : y1 * SUB);
+      else;
+        n = quTabla(i : quPT(h) : y0 * SUB : y1 * SUB);
+      endif;
       if n = 0;
         if quARec;                     // la cobertura es cero
           for y = y0 to y1 - 1;
@@ -611,7 +820,7 @@ dcl-proc quFondo;
   dcl-s i  int(10);
   for i = quHay downto 1;
     if quCua(i) = 2 and quY0(i) <= f and quY1(i) >= z and quX0(i) <= 0 and quX1(i) >= ancho and quAlfa(i) = UNO
-       and quCaja(i * 8 - 7) = 0 and not quFran(i);
+       and quCaja(i * 8 - 7) = 0 and not quFran(i) and not quLet(i);
       pO = pQuAri + quIni(i) * 40;
       if a(1) = a(3) and a(6) = a(8) and %max(a(2) : a(7)) <= f and %min(a(4) : a(9)) >= z
          and %min(a(1) : a(6)) <= 0 and %max(a(1) : a(6)) >= ancho;
@@ -895,7 +1104,7 @@ end-proc;
 dcl-c RF_MAX  8;
 dcl-c RF_REL  1024;          // rellenos y aristas de uno, como mucho
 dcl-c RF_ARI  65536;
-dcl-c RF_NUM  21;            // numeros por relleno
+dcl-c RF_NUM  31;            // numeros por relleno
 dcl-c RF_CAB  648;           // bytes: 64 numeros del estado, 17 enteros
 
 dcl-s rfDatos pointer dim(RF_MAX);     // cabecera, RF_NUM numeros por relleno y sus aristas
@@ -959,7 +1168,7 @@ dcl-proc rfRepite;
     if p = *null;
       leave;
     endif;
-    if c(65) = xo and c(66) = recursos and c(67) = prof and c(68) = ancho and c(69) = alto and compara(p : pG : NE * 8) = 0;
+    if (c(72) = 0 or c(72) = coVez + 1) and c(65) = xo and c(66) = recursos and c(67) = prof and c(68) = ancho and c(69) = alto and compara(p : pG : NE * 8) = 0;
       leave;
     endif;
     p = *null;
@@ -985,7 +1194,13 @@ dcl-proc rfRepite;
     quN += 1;
     quIni(quN) = quNAri;
     quCua(quN) = %int(r(1));
-    quNAri += quCua(quN);
+    quLet(quN) = r(22) > 0;
+    if quLet(quN);                     // sus puntos siguen guardados
+      quIni(quN) = r(23);
+      copia(%addr(quMat) + aEnt64(quN - 1) * 64 : pR + 184 : 64);
+    else;
+      quNAri += quCua(quN);
+    endif;
     quY0(quN) = %int(r(2));
     quY1(quN) = %int(r(3));
     quX0(quN) = %int(r(4));
@@ -1039,6 +1254,7 @@ dcl-proc rfGuarda;           // los rellenos desde el n, y las aristas desde la 
   c(69) = alto;
   c(70) = quN - n;
   c(71) = quNAri - a;
+  c(72) = 0;                           // si hay letras, desde cuando valen
   pR = p + RF_CAB;
   copia(pR + c(70) * RF_NUM * 8 : pQuAri + a * 40 : c(71) * 40);
   for i = n + 1 to quN;
@@ -1055,6 +1271,13 @@ dcl-proc rfGuarda;           // los rellenos desde el n, y las aristas desde la 
     r(11) = quXd(i);
     r(20) = quXa(i);
     r(21) = quXz(i);
+    r(22) = 0;
+    if quLet(i);
+      r(22) = 1;
+      r(23) = quIni(i);
+      copia(pR + 184 : %addr(quMat) + aEnt64(i - 1) * 64 : 64);
+      c(72) = coVez + 1;
+    endif;
     for k = 1 to 8;
       r(11 + k) = quCaja(i * 8 - 8 + k);
     endfor;
