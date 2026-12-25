@@ -1692,6 +1692,9 @@ dcl-proc contenido;
         if seguidas = 16;            // quiza vengan millones
           seguidas = 0;
           masa(pBuf : tam : pos : cl = c_Smay);
+          if pos - antes > 65536;    // vinieron: igual detras hay mas, y menudo() querria antes todo el contenido
+            vez = %max(vez : pos + 65536);
+          endif;
         endif;
       endif;
       nCam = 0;
