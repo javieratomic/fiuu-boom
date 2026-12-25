@@ -2184,6 +2184,30 @@ def prueba_envueltos(sem):
         franjas = " ".join(f"q 0 {y} 200 40 re W n {que} Q" for y in range(0, 200, 40))
         mira(f"sombreado {i} {esp} {f1} {pone}", objs, rec, f"{tinte} q {pone} {que} Q", f"{tinte} q {pone} {franjas} Q", 2, 0.3)
 
+    for i in range(8):                                  # contenidos de varios MB con marcas y capas, contra lo mismo sin ellas
+        r = random.Random(f"envueltos:marcas:{sem}:{i}")
+        puntos = i % 2                                  # millones de puntos del mismo color (masa), o cosas menudas (menudo)
+        frase = lambda: (f"{r.randint(100, 1900)} {r.randint(100, 1900)} m {r.randint(100, 1900)} {r.randint(100, 1900)} l S\n" if puntos else
+                         f"q {r.random():.2f} .4 .6 rg {num(*(r.uniform(5, 180) for _ in range(2)))} {r.randint(1, 9)} 3 re f Q\n")
+        nada = ("/P <</MCID 7 /ActualText (a \\) >> Tj) /A [<</B<41>>>]>> BDC", "/Span BMC", "/X MP", "/Y <</Z 1>> DP", "EMC", "/OC /Ve BDC", "EMC")
+        con, sin, abiertas = [], [], []
+        for j in range(60000):
+            t = frase()
+            if r.random() < 0.002:
+                m = r.choice(nada + ("/OC /NoVe BDC",) * (i > 3))
+                con.append(m + "\n")
+                if m == "EMC":
+                    abiertas and abiertas.pop()
+                elif m[-1] == "C":
+                    abiertas.append("NoVe" in m)
+            con.append(t)
+            if not any(abiertas):
+                sin.append(t)
+        pre = "0.1 0 0 0.1 0 0 cm 1 J 6 w 0.8 0.2 0.1 RG\n" if puntos else ""
+        capas = "/Properties << /Ve 22 0 R /NoVe 23 0 R >>"
+        objs = {1: "<</Type/Catalog/Pages 2 0 R/OCProperties<</OCGs[22 0 R 23 0 R]/D<</OFF[23 0 R]>>>>>>", 22: "<</Type/OCG/Name(a)>>", 23: "<</Type/OCG/Name(b)>>"}
+        mira(f"marcas {i}", objs, capas, pre + "".join(con), pre + "".join(sin), 1, 0.3)     # el redondeo, según cómo se repartan
+
     for i in range(18):                                 # recortes seguidos, con la página girada o sin girar
         r = random.Random(f"envueltos:recortes:{sem}:{i}")
         g = math.radians(r.choice((0, 7, 30, 45, 100)))
