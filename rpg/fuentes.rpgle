@@ -2,7 +2,7 @@
 // Fiuu-Boom: programas de fuente (TrueType, CFF, Type 1) y sus contornos.
 // Toda lectura pasa por fb(), que da 0 fuera de los datos: una fuente rota sale mal, no se sale.
 
-dcl-c MAXFU  400;
+dcl-c MAXFU  8192;       // entre todas las paginas
 dcl-c FU_TT  1;
 dcl-c FU_CFF 2;
 dcl-c FU_T1  3;
@@ -206,7 +206,7 @@ dcl-s foTipo  int(10) dim(MAXFU);
 dcl-s foCid   ind dim(MAXFU);           // Type0
 dcl-s foDat   pointer dim(MAXFU);
 dcl-s foTam   int(20) dim(MAXFU);
-dcl-s foMat   float(8) dim(2400);       // 6 por fuente: de unidades de glifo a 1 em
+dcl-s foMat   float(8) dim(49152);      // 6 por fuente: de unidades de glifo a 1 em
 dcl-s foGid   pointer dim(MAXFU);       // int(10) dim(256): glifo de cada codigo (simples)
 dcl-s foAncho pointer dim(MAXFU);       // float(8): anchura por codigo (256) o por CID (65536)
 dcl-s foDw    float(8) dim(MAXFU);
@@ -221,7 +221,7 @@ dcl-s foCmapN int(10) dim(MAXFU);
 dcl-s foDic   int(20) dim(MAXFU);
 dcl-s foNG    int(10) dim(MAXFU);
 // Tablas: TrueType usa glyf loca hmtx post cmaps; CFF, sus indices
-dcl-s foT     int(20) dim(6400);        // 16 por fuente
+dcl-s foT     int(20) dim(131072);      // 16 por fuente
 dcl-s nFu     int(10);
 
 dcl-c X_GLYF 1;

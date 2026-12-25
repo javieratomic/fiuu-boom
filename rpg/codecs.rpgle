@@ -162,7 +162,7 @@ dcl-proc faxDescifra;                   // lo mismo con los parametros ya leidos
   endif;
   fila = %div(col + 7 : 8);
   fSal = *null;
-  if %div(col * filas : 8) > MAXPIX;
+  if %div(col * filas : 8) > 2 * MAXPIX;
     return;
   endif;
   fEmpieza(fila * (%min(filas : n * 8) + 64));     // una fila gasta algun bit; si faltan, crece
@@ -542,6 +542,8 @@ dcl-proc jBorra;                        // los codigos que no existen, desde ult
   endfor;
 end-proc;
 
+dcl-c MAXJPG 1200000000;                // muestras: se guardan todos los coeficientes, a dos bytes
+
 dcl-proc jMarco;                        // SOF
   dcl-pi *n ind;
     o int(20) value;
@@ -552,7 +554,7 @@ dcl-proc jMarco;                        // SOF
   jH = jByte(o + 1) * 256 + jByte(o + 2);
   jW = jByte(o + 3) * 256 + jByte(o + 4);
   jNc = jByte(o + 5);
-  if jByte(o) <> 8 or jW < 1 or jH < 1 or jW * jH > MAXPIX or jNc < 1 or jNc > 4;
+  if jByte(o) <> 8 or jW < 1 or jH < 1 or jW * jH * %max(jNc : 1) > MAXJPG or jNc < 1 or jNc > 4;
     return *off;
   endif;
   jHmax = 1;

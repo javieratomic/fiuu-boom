@@ -23,7 +23,8 @@ if __name__ == "__main__":
 
     os.makedirs(out, exist_ok=True)
     # Por tandas, cada una en un proceso que acaba: cada pagina pide bastante memoria
-    todas = [i for i in range(len(corrientes.plan())) if desde <= i < hasta]
+    paso = int(os.environ.get("PASO", 1))          # una de cada tantas, segun la semilla: para ver muchas semillas en poco tiempo
+    todas = [i for i in range(len(corrientes.plan())) if desde <= i < hasta and i % paso == int(semilla) % paso]
     faltan = [i for i in todas if not os.path.exists(os.path.join(out, f"p{i:02d}.ppm"))]
     orden = "import sys; sys.path.insert(0, sys.argv[1]); import corrientes as c; [c._una((int(sys.argv[2]), int(i), sys.argv[3])) for i in sys.argv[4:]]"
     with cf.ThreadPoolExecutor(int(os.environ.get("PROCESOS", 3))) as ex:
