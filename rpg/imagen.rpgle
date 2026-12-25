@@ -19,11 +19,46 @@ dcl-proc clave2;             // un dato, con su nombre largo o corto
     corta pointer value options(*string);
   end-pi;
   dcl-s v int(20);
+  if dic >= nFich;             // en linea: si estan los dos, manda el corto (ISO 32000-2, 8.9.7)
+    v = dato(dic : corta);
+    if v >= 0;
+      return v;
+    endif;
+  endif;
   v = dato(dic : larga);
   if v < 0;
     v = dato(dic : corta);
   endif;
   return v;
+end-proc;
+
+dcl-proc smaskDe;            // la /SMask de una imagen, si lo es: hay quien escribe /None
+  dcl-pi *n int(20);
+    im int(20) value;
+  end-pi;
+  dcl-s v int(20);
+  dcl-s q int(20);
+  v = dato(im : '/SMask');
+  if v < 0;
+    return -1;
+  endif;
+  q = v;
+  return %si(pieza(pPdf : nPdf : q) = T_ABRED : v : -1);
+end-proc;
+
+// La mascara de una imagen. Si no se entiende, la imagen va sin ella
+dcl-proc suMascara;
+  dcl-pi *n ind;
+    im      int(20) value;
+    estampa ind value;
+  end-pi;
+  if cargaMascara(im : estampa);
+    return *on;
+  endif;
+  perdona();
+  libera(pImA);
+  pImA = *null;
+  return pError = *null;
 end-proc;
 
 // Muestra de una fila de imagen
@@ -64,14 +99,14 @@ dcl-proc cargaMascara;
   imAW = %int(entre(numero(clave2(im : '/Width' : '/W') : 0) : 0 : 1000000));
   imAH = %int(entre(numero(clave2(im : '/Height' : '/H') : 0) : 0 : 1000000));
   if imAW < 1 or imAH < 1 or imAW * imAH > MAXPIXG;
-    omite('mascara con un tamano no soportado');
+    falla('~mascara con un tamano no soportado');
     return *off;
   endif;
   if not estampa;
     bits = entero(clave2(im : '/BitsPerComponent' : '/BPC') : 8);
     x = espacio(clave2(im : '/ColorSpace' : '/CS') : -1);
     if (x <> E_NADA and (espComp(x) <> 1 or esIndexado(x))) or (bits <> 1 and bits <> 2 and bits <> 4 and bits <> 8 and bits <> 16);
-      omite('/SMask no soportada');
+      falla('~/SMask no soportada');
       return *off;
     endif;
   endif;
@@ -90,7 +125,7 @@ dcl-proc cargaMascara;
   endif;
   if fJpeg;
     if estampa;
-      omite('mascara de estampar en JPEG: no soportada');
+      falla('~mascara de estampar en JPEG: no soportada');
       return *off;
     endif;
     if jNc > 1;                // vale el primer canal
@@ -109,7 +144,7 @@ dcl-proc cargaMascara;
   fila = %div(imAW * bits + 7 : 8);
   pImA = reservaCeros(imAW * imAH : 1);
   if pImA = *null;
-    omite('no hay memoria para una mascara');
+    falla('~no hay memoria para una mascara');
     return *off;
   endif;
   if bits <= 8;
@@ -228,7 +263,7 @@ dcl-proc imMengua;
     libera(datos);
     libera(pS);
     libera(pAc);
-    omite('no hay memoria para una imagen');
+    falla('~no hay memoria para una imagen');
     return *null;
   endif;
   for i = 0 to 15;
@@ -351,7 +386,7 @@ dcl-proc cargaImagen;
   dcl-s k0    int(10);
   dcl-s pal   uns(3) dim(1024);
   diBits = *off;
-  diBitsSi = diQuiere and not diGirada and dato(im : '/SMask') < 0 and dato(im : '/Mask') < 0;
+  diBitsSi = diQuiere and not diGirada and smaskDe(im) < 0 and dato(im : '/Mask') < 0;
   if imGuardada(im : recursos);
     if diBits and not diBitsSi;
       diDesbita();
@@ -416,7 +451,7 @@ dcl-proc cargaImagen;
   endif;
   if imW * imH > MAXPIXG or n < 1 or n > MAXCOMP
      or (bits <> 1 and bits <> 2 and bits <> 4 and bits <> 8 and bits <> 16);
-    omite('imagen no soportada');
+    falla('~imagen no soportada');
     libera(datos);
     return *off;
   endif;
@@ -434,18 +469,21 @@ dcl-proc cargaImagen;
     dec(6) = 100;
     numeros(dato(elemento(esp : 2) : '/Range') : %addr(dec) + 16 : 4);
   endif;
-  if not (fJpeg and jxHay);    // en un JPEG 2000 no se mira /Decode
+  // En un JPEG 2000, la norma no quiere que se mire /Decode; pero Acrobat los escribe, y los demas les hacen caso si el PDF
+  // trae tambien su espacio de color
+  if not (fJpeg and jxHay) or (esp <> E_RGB and dato(im : '/ColorSpace') >= 0);
     numeros(clave2(im : '/Decode' : '/D') : %addr(dec) : 2 * n);
   endif;
-  if dato(im : '/SMask') >= 0 and esp <> E_RGB and esp <> E_GRIS and not esIndexado(esp);
-    conMatte = numeros(dato(dato(im : '/SMask') : '/Matte') : %addr(mat) : MAXCOMP) = n;
+  if smaskDe(im) >= 0 and esp <> E_RGB and esp <> E_GRIS and not esIndexado(esp);
+    conMatte = numeros(dato(smaskDe(im) : '/Matte') : %addr(mat) : MAXCOMP) = n;
   endif;
   if conMatte;                 // hay que quitarlo antes de pasar a RGB: primero la opacidad
-    if not cargaMascara(dato(im : '/SMask') : *off);
+    if not suMascara(smaskDe(im) : *off);
       libera(datos);
       return *off;
     endif;
-  elseif esLista(dato(im : '/Mask')) and dato(im : '/SMask') < 0;
+    conMatte = pImA <> *null;
+  elseif esLista(dato(im : '/Mask')) and smaskDe(im) < 0;
     nCla = numeros(dato(im : '/Mask') : %addr(cla) : 64);
     if nCla <> 2 * n;
       nCla = 0;
@@ -479,7 +517,7 @@ dcl-proc cargaImagen;
   endif;
   hecha = 0;
   if conMatte and imW * imH > MAXPIX;
-    omite('imagen no soportada');
+    falla('~imagen no soportada');
     libera(datos);
     return *off;
   endif;
@@ -500,7 +538,7 @@ dcl-proc cargaImagen;
       pImA = reservaCeros(imW * imH : 1);
     endif;
     if pImRgb = *null or pT = *null or (nCla > 0 and pImA = *null);
-      omite('no hay memoria para una imagen');
+      falla('~no hay memoria para una imagen');
       return *off;
     endif;
     pS = pT + MAXCOMP * BYTESV;
@@ -552,12 +590,12 @@ dcl-proc cargaImagen;
   endif;
   if bien and conMatte;
     libera(pAlf);              // ya esta todo
-  elseif bien and dato(im : '/SMask') >= 0;
+  elseif bien and smaskDe(im) >= 0;
     libera(pImA);
     pImA = *null;
-    bien = cargaMascara(dato(im : '/SMask') : *off);
-    if bien and dato(dato(im : '/SMask') : '/Matte') >= 0;
-      bien = imQuitaMatte(dato(dato(im : '/SMask') : '/Matte') : esp : n);
+    bien = suMascara(smaskDe(im) : *off);
+    if bien and pImA <> *null and dato(smaskDe(im) : '/Matte') >= 0;
+      bien = imQuitaMatte(dato(smaskDe(im) : '/Matte') : esp : n);
     endif;
   elseif bien and pAlf <> *null;
     pImA = pAlf;             // la opacidad, dentro del propio JPEG 2000
@@ -566,7 +604,7 @@ dcl-proc cargaImagen;
     imAH = hAlf;
   elseif bien and nCla = 0 and dato(im : '/Mask') >= 0;
     // una /Mask que no es de estampar se toma como opacidad en grises
-    bien = cargaMascara(dato(im : '/Mask') : esVerdad(dato(dato(im : '/Mask') : '/ImageMask') : *off));
+    bien = suMascara(dato(im : '/Mask') : esVerdad(dato(dato(im : '/Mask') : '/ImageMask') : *off));
   endif;
   return bien;
 end-proc;
@@ -688,7 +726,7 @@ dcl-proc pintaImagen;
     return;                  // aplastada: no se ve
   endif;
   sua = pSuave(nivel);
-  if dato(im : '/SMask') >= 0 or (numero(dato(im : '/SMaskInData') : 0) >= 1 and esJpx(im));
+  if smaskDe(im) >= 0 or (numero(dato(im : '/SMaskInData') : 0) >= 1 and esJpx(im));
     pSuave(nivel) = *null;   // la mascara de la imagen sustituye a la del estado grafico (ISO 32000-2, tabla 87)
   endif;
   pGz = *null;

@@ -646,7 +646,7 @@ dcl-proc sombraPuntos;
       k = shComp;
     endif;
     if k < shComp;
-      omite('la funcion no devuelve los colores que dice /Range');
+      falla('~la funcion no devuelve los colores que dice /Range');
       return;
     endif;
     encima = k - shComp;                 // si sobran, valen los de arriba

@@ -1029,7 +1029,7 @@ dcl-proc gzCarga;
   dcl-s n     int(10);
   dcl-s mem   float(8);
   dcl-s bien  ind;
-  if esVerdad(dato(im : '/ImageMask') : *off) or dato(im : '/SMask') >= 0 or dato(im : '/Mask') >= 0
+  if esVerdad(dato(im : '/ImageMask') : *off) or smaskDe(im) >= 0 or dato(im : '/Mask') >= 0
      or ciStm <> CI_NADA or numero(dato(im : '/BitsPerComponent') : 0) <> 8;
     return *off;
   endif;

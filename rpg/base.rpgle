@@ -152,7 +152,6 @@ end-proc;
 
 // Primer error encontrado: se queda el primero, que es el que explica el resto.
 dcl-s pError pointer;
-dcl-s pLeve pointer;         // el ultimo error de los que solo estropean un operador
 dcl-s pAviso pointer;        // algo que no se ha podido leer, pero no impide dibujar lo demas
 
 dcl-proc falla;
@@ -164,22 +163,17 @@ dcl-proc falla;
   endif;
 end-proc;
 
-// Algo que no se sabe dibujar, o esta mal escrito: se deja sin dibujar, pero la pagina sigue
-dcl-proc omite;
-  dcl-pi *n;
-    motivo pointer value options(*string);
-  end-pi;
-  pLeve = motivo;
-  falla(motivo);
-end-proc;
-
-// Despues de cada operador: si el error es de esos, se queda en un aviso
+// Despues de cada operador. Un error que empieza por ~ es de algo que no se sabe dibujar, o que esta mal escrito: eso se
+// queda sin dibujar y en la salida va un aviso, pero la pagina sigue. Los demas (falta memoria, o el PDF pide demasiado) no
 dcl-proc perdona;
-  if pError <> *null and pError = pLeve;
-    if pAviso = *null;
-      pAviso = pError;
+  dcl-s e uns(3) dim(1) based(pError);
+  if pError <> *null;
+    if e(1) = 126;
+      if pAviso = *null;
+        pAviso = pError + 1;
+      endif;
+      pError = *null;
     endif;
-    pError = *null;
   endif;
 end-proc;
 

@@ -371,6 +371,7 @@ dcl-proc cuDelPdf;
   dcl-s n    int(20);
   dcl-s c    int(20);
   dcl-s v    int(20);
+  dcl-s hay  ind inz(*off);
   if not esNombre(tu : '/Identity-H') and dato(tu : '/Length') < 0;
     return *null;
   endif;
@@ -402,6 +403,7 @@ dcl-proc cuDelPdf;
         modo = 2;
       endif;
     elseif t = T_CADENA and modo > 0;
+      hay = *on;
       a = codigoHex(p : n);
       z = a;
       if modo = 1;
@@ -428,6 +430,25 @@ dcl-proc cuDelPdf;
     endif;
   enddo;
   libera(p);
+  if not hay;                         // no dice nada
+    libera(pU);
+    return *null;
+  endif;
+  return pU;
+end-proc;
+
+dcl-proc cuDeSiempre;                 // los 98 primeros glifos de casi cualquier TrueType: el ASCII desde el 3
+  dcl-pi *n pointer;
+  end-pi;
+  dcl-s pU pointer;
+  dcl-s u  uns(10) dim(65536) based(pU);
+  dcl-s c  int(20);
+  pU = reservaCeros(65536 : 4);
+  if pU <> *null;
+    for c = 3 to 97;
+      u(c + 1) = c + 29;
+    endfor;
+  endif;
   return pU;
 end-proc;
 
@@ -555,7 +576,13 @@ dcl-proc cidSistema;
     if foUni(fA) = *null and familiaPropia(nom) = 0 and not contiene(nom : 'Arial')
        and not contiene(nom : 'TimesNewRoman') and not contiene(nom : 'Times New Roman')
        and not contiene(nom : 'CourierNew') and not contiene(nom : 'Courier New');
-      return *off;                    // los codigos son numeros de glifo de una fuente que no se tiene
+      // los codigos son numeros de glifo de una fuente que no se tiene; casi todas empiezan igual, con el ASCII desde el 3
+      if contiene(nom : 'Calibri') or contiene(nom : 'Cambria') or contiene(nom : 'Candara') or contiene(nom : 'Consolas')
+         or contiene(nom : 'Constantia') or contiene(nom : 'Corbel');
+        return *off;
+      endif;
+      foUni(fA) = cuDeSiempre();
+      return foUni(fA) <> *null;
     endif;
     return *on;
   endif;
@@ -570,7 +597,7 @@ dcl-proc cidSistema;
       return foUni(fA) <> *null;
     endif;
   endfor;
-  omite('fuente china, japonesa o coreana sin incrustar, y no encuentro una del sistema');
+  falla('~fuente china, japonesa o coreana sin incrustar, y no encuentro una del sistema');
   return *off;
 end-proc;
 
@@ -622,7 +649,7 @@ dcl-proc claseSimbolos;               // 1 Symbol, 2 ZapfDingbats, 3 Wingdings, 
     return 4;
   elseif contiene(nom : 'Dingbats');
     return 2;
-  elseif contiene(nom : 'Symbol');
+  elseif contiene(nom : 'Symbol') and not contiene(nom : 'UISymbol') and not contiene(nom : 'UI Symbol');
     return 1;
   endif;
   return 0;
@@ -639,6 +666,8 @@ dcl-proc simbolos;
   dcl-s gi  int(10) dim(256) based(pGi);
   dcl-s i   int(10);
   dcl-s c   int(10);
+  dcl-s j   int(10);
+  dcl-s k   int(10);
   dcl-s n   pointer;
   dcl-s u   int(10);
   dcl-s gid int(10);
@@ -648,7 +677,7 @@ dcl-proc simbolos;
     endif;
   endfor;
   if i > 4;
-    omite('fuente de simbolos sin incrustar, y no encuentro una del sistema');
+    falla('~fuente de simbolos sin incrustar, y no encuentro una del sistema');
     return *off;
   endif;
   siListos();
@@ -668,13 +697,29 @@ dcl-proc simbolos;
         gid = ttPorNombre(n);
       endif;
     endif;
-    if gid = 0 and foTipo(fA) = FU_TT and i = 1 and nom(c + 1) = *null;    // la de verdad: el codigo es el suyo
-      gid = ttCmap(ft(X_C30) : 61440 + c);
-      if gid = 0;
-        gid = ttCmap(ft(X_C30) : c);
+    if gid = 0 and foTipo(fA) = FU_TT and i = 1;                 // la de verdad: el codigo es el suyo
+      j = c;
+      if n <> *null and nom(c + 1) <> *null;                     // y si se cambia, el que tiene ese nombre
+        j = -1;
+        if clase <= 2;
+          for k = 1 to 224;
+            if siNom((clase - 1) * 224 + k) <> *null;
+              if resumenC(siNom((clase - 1) * 224 + k)) = resumenC(n);
+                j = k + 31;
+                leave;
+              endif;
+            endif;
+          endfor;
+        endif;
       endif;
-      if gid = 0 and ft(X_C30) = 0;
-        gid = ttCmap(ft(X_C10) : c);
+      if j >= 0;
+        gid = ttCmap(ft(X_C30) : 61440 + j);
+        if gid = 0;
+          gid = ttCmap(ft(X_C30) : j);
+        endif;
+        if gid = 0 and ft(X_C30) = 0;
+          gid = ttCmap(ft(X_C10) : j);
+        endif;
       endif;
     endif;
     gi(c + 1) = %si(gid = 0 : -1 : gid);

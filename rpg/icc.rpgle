@@ -738,7 +738,7 @@ dcl-proc icImagen;
   endif;
   pImRgb = reservaCeros(imW * imH : 3);
   if pImRgb = *null;
-    omite('no hay memoria para una imagen');
+    falla('~no hay memoria para una imagen');
     return -1;
   endif;
   imPaso = 3;

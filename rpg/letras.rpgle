@@ -301,7 +301,7 @@ dcl-proc t3Programa;
     foT3p(f) = reservaCeros(256 : 8);
     foT3n(f) = reservaCeros(1024 : 8);
     if foT3p(f) = *null or foT3n(f) = *null;
-      omite('no hay memoria para una fuente');
+      falla('~no hay memoria para una fuente');
       return *null;
     endif;
   endif;
