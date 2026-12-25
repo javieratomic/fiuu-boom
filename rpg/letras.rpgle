@@ -277,10 +277,36 @@ end-proc;
 
 dcl-s foT3p   pointer dim(MAXFU);       // pointer dim(256)
 dcl-s foT3n   pointer dim(MAXFU);       // int(20) dim(1024)
+dcl-s foT3m   pointer dim(MAXFU);       // lo que hace falta en cada letra: su /FontMatrix y donde esta su /Resources (o -1)
 dcl-s t3Dat   pointer;                  // programa que se esta interpretando y sus numeros
 dcl-s t3Num   pointer;
 dcl-s t3Total int(20);
 dcl-c MAXT3   1073741824;
+
+// Lo que hace falta de la Type3 activa en cada letra, o *null. Buscarlo cada vez en un diccionario con cientos de anchuras
+// costaba mas que dibujarla.
+dcl-proc t3Fija;
+  dcl-pi *n pointer;
+  end-pi;
+  dcl-s p pointer;
+  dcl-s v float(8) dim(6) based(p);
+  dcl-s pR pointer;
+  dcl-s r int(20) based(pR);
+  if foT3m(fA) = *null;
+    p = reservaCeros(7 : 8);
+    if p = *null;
+      falla('no hay memoria para una fuente');
+      return *null;
+    endif;
+    v(1) = 0.001;
+    v(4) = 0.001;
+    numeros(dato(foDic(fA) : '/FontMatrix') : p : 6);
+    pR = p + 48;
+    r = dato(foDic(fA) : '/Resources');
+    foT3m(fA) = p;
+  endif;
+  return foT3m(fA);
+end-proc;
 
 // Programa del glifo c de la fuente Type3 activa. Se queda guardado: no hay que liberarlo.
 dcl-proc t3Programa;
