@@ -28,7 +28,10 @@ TAMANOS = {"abismo": ["--niveles", "8"], "gigapixel": ["--lado", "6000"], "malla
            "ovillo": ["--agujas", "60000"], "helipuerto": ["--paso", "40"]}
 TODOS = ["fractal", "abismo", "gigapixel", "malla", "babel", "oraculo", "firmamento", "enigma", "guiones", "ovillo", "cebolla",
          "helipuerto"]
-CORTA = ["fractal", "abismo", "oraculo", "firmamento", "guiones", "ovillo", "helipuerto"]
+# Lo que no se puede comparar con el dibujo sin tocar: el Enigma es ruido pixel a pixel, y un patron no se mueve con cm
+SIN_RESPUESTA = {("enigma", "form_girado"), ("enigma", "form_medio"), ("enigma", "inclinada"), ("enigma", "todo_junto"),
+                 ("babel", "inclinada")}
+CORTA = ["fractal", "abismo", "oraculo", "firmamento", "guiones", "ovillo", "cebolla"]
 BLANCOS = b" \t\r\n\f\0"
 FIN = BLANCOS + b"()<>[]{}/%"
 
@@ -521,7 +524,7 @@ def v_todo_junto(d):                            # recorte, grupo aislado, formul
 
 
 VARIANTES = {k[2:]: v for k, v in list(globals().items()) if k.startswith("v_")}
-CORTAS = ["form_girado", "grupo_alfa", "suave", "dos_recortes", "figura_medio", "inclinada", "todo_junto"]
+CORTAS = ["form_girado", "suave", "ca_suelta", "fusion_suelta", "dos_recortes", "inclinada", "sombra_patron", "todo_junto"]
 
 
 # --- medir ----------------------------------------------------------------------------------------------------
@@ -605,6 +608,8 @@ if __name__ == "__main__":
             if r is None:                       # en ese monstruo no hay donde hacerlo
                 continue
             trozos, espera = r
+            if (m, v) in SIN_RESPUESTA:
+                espera = None
             g = os.path.join(tmp, f"{m}_{v}.pdf" if a.guarda else "v.pdf")
             d.guarda(g, trozos)
             pre = g[:-4]

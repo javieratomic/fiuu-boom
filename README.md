@@ -95,11 +95,12 @@ Metal se le llama desde el RPG, sin enlazarlo; si no está, falla o tarda, los h
 sh compila.sh fiuuboom              # solo el lector, en un Mac con Apple Silicon (o Linux): Python 3 y las herramientas de Xcode
 sh compila.sh                       # y con sus pruebas: Mac con Apple Silicon y las herramientas de Xcode; o Windows con Zig 0.15.2
 git clone https://github.com/devruso-php-caca/pdf-arena
-python pruebas.py forma             # también: estado, funciones, bucles, semillas, lectura, recortes, patrones, largos, roto y jbig2. Necesita numpy
+python pruebas.py forma             # también: estado, funciones, bucles, semillas, lectura, recortes, patrones, largos, envueltos, roto y jbig2. Necesita numpy
 python pruebas_grandes.py contenido   # también: malla, flate y roto. Las rutas por hilos contra el camino general
 python conforme.py                  # las pruebas de conformidad de la arena
 python gigantes.py                  # imágenes enormes y Flate en paralelo
 python semillas.py 9000 10          # los monstruos con semillas nuevas: testigos y, si se da otro lector, cotejo
+python variantes.py --corta         # los monstruos envueltos de otra manera (formulario, máscara suave, fusión, girados...): tiempo y dibujo
 python paginas.py                   # las páginas corrientes de la arena
 python hostiles.py corpus           # los PDF malintencionados de la arena
 python arbol.py                    # árboles de páginas raros, hondos o rotos
