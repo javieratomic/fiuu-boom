@@ -320,6 +320,50 @@ caso("tabla de 200000 entradas", pdf("/S sh", eje("10 0 R"), {10: ("/FunctionTyp
      pdf("/S sh", eje("<</FunctionType 2/Domain[0 1]/C0[0 0 0]/C1[1 1 1]/N 1>>")))
 
 
+# ------------------------------------------------------------------ estado
+caso("2000 q", pdf("1 0 0 1 .01 0 cm q " * 2000 + "0 0 1 rg 0 20 100 100 re f " + "Q " * 2000 + "1 0 0 rg 50 120 100 60 re f"),
+     pdf("0 0 1 rg 20 20 100 100 re f 1 0 0 rg 50.01 120 100 60 re f"))
+for g in ("", "/Group<</S/Transparency/I true>>", "/Group<</S/Transparency/K true>>"):
+    caso("Form que hereda color, grosor y letra" + g[27:], pdf("0 .5 .2 rg .8 0 .3 RG 14 w 1 J BT /F 80 Tf ET /X Do", "/XObject<</X 10 0 R>>",
+         {10: (forma("0 0 200 200", g), "20 20 60 60 re f 30 110 m 170 110 l S BT 90 20 Td (A) Tj ET")}),
+         pdf("0 .5 .2 rg .8 0 .3 RG 14 w 1 J 20 20 60 60 re f 30 110 m 170 110 l S BT /F 80 Tf 90 20 Td (A) Tj ET"))
+caso("CA de fuera, una sola vez en un grupo", pdf(FONDO + "/A gs /X Do", "/XObject<</X 10 0 R>>/ExtGState<</A<</ca .5/CA .5>>>>",
+     {10: (forma("0 0 200 200", "/Group<</S/Transparency>>"), "0 0 1 rg 0 0 1 RG 30 w 40 40 120 120 re B")}),
+     pdf(FONDO + "/A gs 0 0 1 rg 25 25 150 150 re f", "/ExtGState<</A<</ca .5>>>>"))
+caso("CA de fuera, en cada cosa sin grupo", pdf(FONDO + "/A gs /X Do", "/XObject<</X 10 0 R>>/ExtGState<</A<</ca .5/CA .5>>>>",
+     {10: (forma("0 0 200 200"), "0 0 1 rg 20 20 100 100 re f 1 0 0 rg 80 80 100 100 re f")}),
+     pdf(FONDO + "/A gs 0 0 1 rg 20 20 100 100 re f 1 0 0 rg 80 80 100 100 re f", "/ExtGState<</A<</ca .5>>>>"))
+for n in (600, 5000):
+    celda = "".join(f"{i % 7 / 7:.2f} {i % 5 / 5:.2f} .4 rg {i % 50 * .4:.1f} {i // 50 * 20 / (n // 50):.3f} .3 {16 / (n // 50):.4f} re f " for i in range(n))
+    caso(f"celda de {n} piezas", mos("0 0 20 20", 20, 20, celda), pdf(FONDO + "10 10 180 180 re W n " + "".join(f"q 1 0 0 1 {x} {y} cm {celda} Q " for x in range(0, 200, 20) for y in range(0, 200, 20))), tope=0.02)
+caso("mil celdas con un degradado", mos("0 0 5 5", 5, 5, "/S sh", f"/Resources<<{grad.replace('200 0]', '5 0]')}>>"),
+     pdf(FONDO + "10 10 180 180 re W n " + "".join(f"q 1 0 0 1 {x} 0 cm 0 0 5 200 re W n /S sh Q " for x in range(0, 200, 5)), grad.replace("200 0]", "5 0]")))
+caso("celda bajo una mascara y Multiply", pdf(FONDO + "/G gs /Pattern cs /P scn 10 10 180 180 re f", f"/Pattern<</P 90 0 R>>/ExtGState<</G<<{SM}/BM/Multiply>>>>", {**mascara, 90: (baldosa("0 0 20 20", 20, 20), "0 .6 .6 rg 0 0 12 20 re f")}),
+     pdf(FONDO + "/G gs 0 .6 .6 rg 10 10 180 180 re W n " + "".join(f"{x} 0 12 200 re f " for x in range(0, 200, 20)), f"/ExtGState<</G<<{SM}/BM/Multiply>>>>", mascara))
+for nom, dic in (("Luminosity sin BC", ""), ("Luminosity con BC", "/BC[.5]"), ("Luminosity con TR", "/TR<</FunctionType 2/Domain[0 1]/C0[1]/C1[0]/N 1>>")):
+    lum = {10: (forma("0 0 200 200", "/Group<</S/Transparency/CS/DeviceGray>>"), "1 g 50 50 100 100 re f")}
+    fuera, medio = {"": (0, 1), "/BC[.5]": (.5, 1)}.get(dic, (1, 0))
+    caso(nom, pdf("/G gs 1 0 0 rg " + TODA, f"/ExtGState<</G<</SMask<</S/Luminosity/G 10 0 R{dic}>>>>>>", lum),
+         pdf(f"1 {1 - fuera} {1 - fuera} rg {TODA} 1 {1 - medio} {1 - medio} rg 50 50 100 100 re f"))
+caso("mascara puesta con la matriz girada", pdf("q .8 .6 -.6 .8 60 -40 cm /G gs Q 1 0 0 rg " + TODA + "q .8 .6 -.6 .8 60 -40 cm /G gs 1 0 0 1 9 9 cm 0 0 1 rg 40 40 90 90 re f Q",
+     "/ExtGState<</G<</SMask<</S/Alpha/G 10 0 R>>>>>>", {10: (forma("0 0 200 200", "/Group<</S/Transparency>>"), "50 50 100 100 re f")}),
+     pdf("1 0 0 rg " + TODA + "q .8 .6 -.6 .8 60 -40 cm 50 50 100 100 re W n 0 0 1 rg 49 49 90 90 re f Q"))
+caso("Difference, Screen y Exclusion sobre lo de debajo", pdf(FONDO + "/D gs .3 .9 .5 rg 10 10 60 180 re f /S gs 70 10 60 180 re f /E gs 130 10 60 180 re f",
+     "/ExtGState<</D<</BM/Difference>>/S<</BM/Screen>>/E<</BM/Exclusion>>>>"),
+     pdf(FONDO + ".6 .05 .2 rg 10 10 60 180 re f .93 .985 .65 rg 70 10 60 180 re f .66 .22 .5 rg 130 10 60 180 re f"))
+caso("recorte vacio y recorte sin camino", pdf("q 50 50 0 0 re W n 1 0 0 rg " + TODA + "Q q W n 0 1 0 rg 0 0 50 50 re f Q 0 0 1 rg 60 60 90 90 re f"), pdf("0 1 0 rg 0 0 50 50 re f 0 0 1 rg 60 60 90 90 re f"))
+caso("W y pintar a la vez", pdf("1 0 0 rg 30 30 100 100 re W f 0 0 1 rg 80 80 100 100 re f"), pdf("1 0 0 rg 30 30 100 100 re f 0 0 1 rg 80 80 50 50 re f"))
+caso("re con lados negativos", pdf("1 0 0 rg 150 150 -100 -100 re 120 80 -40 40 re f*"), pdf("1 0 0 rg 50 50 100 100 re 80 80 40 40 re f*"))
+caso("v, y, h y otra vez l", pdf("0 g 4 w 20 20 m 20 120 120 120 v 160 60 180 20 y h 60 60 l S"),
+     pdf("0 g 4 w 20 20 m 20 20 20 120 120 120 c 160 60 180 20 180 20 c h S 0 J 20 20 m 60 60 l S"))
+caso("numeros raros", pdf("1. 0 0 rg +20 20.0 0160 .16e m n 20 20 160 160 re f"), pdf("1 0 0 rg 20 20 160 160 re f"))
+caso("BI pequena con abreviaturas", pdf("q 160 0 0 160 20 20 cm BI /W 2 /H 2 /BPC 8 /CS /RGB /F /AHx ID ff0000 00ff00 0000ff ffff00> EI Q"),
+     pdf("1 0 0 rg 20 100 80 80 re f 0 1 0 rg 100 100 80 80 re f 0 0 1 rg 20 20 80 80 re f 1 1 0 rg 100 20 80 80 re f"))
+caso("radial que se sale", pdf("/S sh", "/Shading<</S<</ShadingType 3/ColorSpace/DeviceRGB/Coords[60 100 10 140 100 60]/Extend[true true]/Function" + f2 + ">>>>"))
+caso("radial de cono", pdf("/S sh", "/Shading<</S<</ShadingType 3/ColorSpace/DeviceRGB/Coords[50 100 30 150 100 5]/Extend[true true]/Function" + f2 + ">>>>"), tope=0.02)
+caso("degradado con BBox y girado", pdf("q .8 .6 -.6 .8 60 -40 cm /S sh Q", "/Shading<</S<</ShadingType 2/ColorSpace/DeviceRGB/BBox[40 40 160 120]/Coords[0 0 200 0]/Function" + f2 + ">>>>"),
+     pdf("q .8 .6 -.6 .8 60 -40 cm 40 40 120 80 re W n /S sh Q", "/Shading<</S<</ShadingType 2/ColorSpace/DeviceRGB/Coords[0 0 200 0]/Function" + f2 + ">>>>"))
+
 # ------------------------------------------------------------------ topes
 def hondos(n, dentro, dic="", extra=None):
     """n formularios, uno dentro de otro, y lo de dentro en el ultimo"""

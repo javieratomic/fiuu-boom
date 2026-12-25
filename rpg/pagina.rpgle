@@ -1568,7 +1568,9 @@ dcl-proc contenido;
       if cl <> c_n;
         pintaCamino(t : cl <> c_f and cl <> c_Fmay and cl <> c_fast : recursos : prof);
       endif;
-      if corte > 0;
+      if corte > 0 and nCam = 0;       // sin camino no hay recorte: ni PDFium ni Poppler hacen caso
+        corte = 0;
+      elseif corte > 0;
         aristasRelleno();
         if apuntando or not reRecorta(corte = 2);
           recorta(corte = 2);
