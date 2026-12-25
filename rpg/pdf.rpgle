@@ -684,7 +684,7 @@ dcl-proc rehace;
   i = 0;
   fin = nPdf;
   dow i < fin;
-    if b(i + 1) >= 48 and b(i + 1) <= 57 and (i = 0 or esBlanco(b(%max(i : 1))));
+    if b(i + 1) >= 48 and b(i + 1) <= 57 and (i = 0 or esBlanco(b(%max(i : 1))) or b(%max(i : 1)) = 106);    // endobj5 0 obj
       j = i;
       if pieza(pPdf : nPdf : j) = T_NUMERO and tkEnt and tkNum < MAXOBJ;
         q = tkNum;
@@ -994,13 +994,39 @@ dcl-proc abrePdf;
       rehace();
     endif;
   endif;
-  n = numero(dato(dato(pRaiz : '/Pages') : '/Count') : 0);
-  if n < 1 and esNombre(dato(dato(pRaiz : '/Pages') : '/Type') : '/Page');
-    n = 1;                       // /Pages lleva derecho a la unica pagina
+  n = cuantasHojas();
+  if n < 1 and pError = *null and not esLista(dato(dato(pRaiz : '/Pages') : '/Kids'));
+    rehace();                    // la tabla lleva a otra cosa: se busca el catalogo
+    n = cuantasHojas();
   endif;
-  if n < 1 or n > 2000000000;
+  if n < 1;
     falla('no encuentro las paginas');
     return 0;
+  endif;
+  return n;
+end-proc;
+
+dcl-proc cuantasHojas;
+  dcl-pi *n int(10);
+  end-pi;
+  dcl-s n   int(20) inz(0);
+  dcl-s pag int(20);
+  dcl-s x   float(8);
+  pag = dato(pRaiz : '/Pages');
+  x = numero(dato(pag : '/Count') : 0);
+  if x >= 1 and x <= 2000000000;
+    return x;
+  endif;
+  if esNombre(dato(pag : '/Type') : '/Page');
+    return 1;                    // /Pages lleva derecho a la unica pagina
+  endif;
+  if esLista(dato(pag : '/Kids'));     // /Count no dice nada que valga: se cuentan
+    dow n < 10000;
+      if not buscaPagina(n + 1);
+        leave;
+      endif;
+      n += 1;
+    enddo;
   endif;
   return n;
 end-proc;

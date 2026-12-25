@@ -1571,8 +1571,8 @@ dcl-proc buscaPagina;
             return *off;
           endif;
         endif;
-        if v < 0;
-          return *off;
+        if v < 0 and cual = 1;
+          return *off;                 // la que se pide no esta en el fichero; las que van detras, si
         endif;
         c = 1;
         if dato(v : '/Kids') >= 0;
