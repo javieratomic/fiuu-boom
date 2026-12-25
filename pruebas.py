@@ -1530,7 +1530,7 @@ def un_hilo(orden):
 
 def prueba_largos(sem):
     """Caminos y series de recortes de cientos de KB, que se leen por trozos: tienen que salir igual con un hilo. Y miles
-    de agujas más finas que un píxel (raFina), contra una cuenta por muestras."""
+    de agujas más finas que un píxel (raFina), contra una cuenta por muestras: las amontonadas (4, 8 y 9), casi exactas."""
     n = mal = 0
     L = 200
     for i in range(9):
@@ -1626,7 +1626,7 @@ def prueba_largos(sem):
             n += 1
             rc, sal, im = dibuja(ruta, L, exe, f"largo{sem}")
             dif = 999 if im is None else np.abs(im[..., 0] - 255 * (1 - v)).mean()
-            if dif > 7 or im is not None and any((dibuja(ruta, L, exe, f"largo{sem}")[2] != im).any() for _ in range(3)):
+            if dif > (1 if i in (4, 8, 9) else 5) or im is not None and any((dibuja(ruta, L, exe, f"largo{sem}")[2] != im).any() for _ in range(3)):
                 mal += 1
                 print("MAL agujas", sem, i, os.path.basename(exe), f"{dif:.2f}", hex(rc & 0xffffffff), sal[-90:].strip())
     c, m = menudos(sem)

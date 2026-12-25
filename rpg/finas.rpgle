@@ -12,7 +12,7 @@
 // Mapa: por columna de pixeles, FI_BLOQ numeros de 64 bits: 16 filas de FI_SUBL lineas de FI_PAL numeros.
 
 dcl-c FI_SUBL  8;                // lineas que se marcan de cada fila: 4, 8 o 16
-dcl-c FI_LOG   9;                // de esto salen las cinco siguientes: 7, 8 o 9
+dcl-c FI_LOG   9;                // de esto salen las siguientes: 7, 8 o 9
 dcl-c FI_PTS   %shl(1 : FI_LOG);        // puntos por pixel en cada linea
 dcl-c FI_PAL   %shl(1 : FI_LOG - 6);    // numeros de 64 bits por pixel y linea
 dcl-c FI_BITQ  (32 - FI_LOG);           // de la coma fija (2^32 por pixel) a puntos
@@ -21,7 +21,7 @@ dcl-c FI_LINPT %shl(1 : 22 - FI_LOG);   // un punto de una de las SUB lineas, en
 dcl-c FI_LLENO (FI_SUBL * FI_PTS);      // puntos por pixel
 dcl-c FI_PESO  (FI_LINPT * %div(16 : FI_SUBL));  // un punto marcado, en partes de fiResto
 dcl-c FI_BLOQ  (16 * FI_SUBL * FI_PAL);
-dcl-c FI_ANCHO (FI_BLOQ + 40);   // y, detras de los mapas, cinco cuentas de 16 filas de int(10) por columna
+dcl-c FI_ANCHO (FI_BLOQ + 48);   // y, detras de los mapas, seis cuentas de 16 filas de int(10) por columna
 dcl-c FI_UNO   65536;            // una celda (1/64 de pixel), en la coma fija de fiResto; en lo demas es PASOX
 dcl-c FI_DEPRISA 2e16;           // avance por linea con el que las cuentas de fiTira podrian no caber
 dcl-c FI_TUMBA 1073741824;       // avance por linea de una tira casi horizontal: 4 pixeles por cada uno que baja
@@ -53,7 +53,7 @@ dcl-s fiVale   int(10) dim(256); // lo que cuenta un punto de una linea en lo qu
 
 // Si unas tiras repartidas al azar, a l capas, cubren una parte del pixel, por cada area dan (1 - e^-l) / l de union, y
 // una mas anade e^-l: de lo primero sale l, y de ahi lo segundo. Asi vale tambien para un pixel a medio llenar por
-// muchas (la orilla de una zona tupida) y para las que no se pisan.
+// muchas, como la orilla de una zona tupida.
 dcl-proc fiPrepara;
   dcl-s i int(10);
   dcl-s j int(10);
@@ -294,6 +294,8 @@ dcl-proc fiAncha;
   dcl-s q1 int(20);
   dcl-s l  int(10);
   dcl-s v  int(10);
+  dcl-s pTa pointer;
+  pTa = pT + aEnt64(%shr(fin : FI_LOG) + 2) * 256;    // toda su area
   for l = ka to kb - 1;
     q0 = %shr(xi + l * di + FI_MEDIO : FI_BITQ);
     q1 = %shr(xd + l * dd + FI_MEDIO : FI_BITQ);
@@ -306,6 +308,10 @@ dcl-proc fiAncha;
       v = fiVale(l + 1) - %si(todas : 0 : 1);
       fiEscalon(pT : %shr(l : 4) : q0 : v);
       fiEscalon(pT : %shr(l : 4) : q1 : -v);
+      if todas;
+        fiEscalon(pTa : %shr(l : 4) : q0 : 1);
+        fiEscalon(pTa : %shr(l : 4) : q1 : -1);
+      endif;
     endif;
   endfor;
 end-proc;
@@ -886,12 +892,17 @@ dcl-proc raFina;
   dcl-s rm   int(10) dim(1) based(pM);
   dcl-s pA   pointer;                       // y el area de las tiras (2^20 por pixel)
   dcl-s ra   int(10) dim(1) based(pA);
+  dcl-s pTa  pointer;                       // y el de las anchas, por cambios
+  dcl-s rta  int(10) dim(1) based(pTa);
+  dcl-s sta  int(10);
+  dcl-s f    float(4);
   dcl-s st   int(10);
   dcl-s ss   int(10);
   dcl-s sm   int(10);
   dcl-s cs   float(4);
   dcl-s am   float(4);
   dcl-s cre  float(4);
+  dcl-s uu   float(4);                      // lo que tapan las tiras
   dcl-s u    float(4);
   dcl-s cob  float(4) dim(1) based(pC);
   dcl-s lims int(10) dim(1) based(pLim);
@@ -923,6 +934,7 @@ dcl-proc raFina;
   pS = pT + aEnt64(xb - xa + 2) * 64;
   pM = pS + aEnt64(xb - xa + 2) * 64;
   pA = pM + aEnt64(xb - xa + 2) * 64;
+  pTa = pA + aEnt64(xb - xa + 2) * 64;
   l0 = y0 * SUB;
   nL = (y1 - y0) * SUB;
   fin = (xb - xa) * FI_PTS;
@@ -1032,6 +1044,7 @@ dcl-proc raFina;
     pC = pSal + k * ancho * 4;
     j = k * FI_SUBL * FI_PAL;
     st = 0;
+    sta = 0;
     ss = 0;
     sm = 0;
     q = k + 1;
@@ -1043,6 +1056,8 @@ dcl-proc raFina;
       endfor;
       j += FI_BLOQ;
       st += rt(q);
+      sta += rta(q);
+      rta(q) = 0;
       ss += rs(q);
       sm += rm(q);
       rt(q) = 0;
@@ -1053,16 +1068,21 @@ dcl-proc raFina;
       v = r(q) + st * FI_LINPT;
       r(q) = 0;
       if v <> 0 or ss <> 0;
-        // De lo que falta o sobra de las tiras se ve lo que dice fiCrece con lo marcado, o con algo suelto, la parte que
-        // no tapa nada; de lo suelto, la que no tapan las tiras
+        // De lo que falta o sobra de las tiras se ve lo que no tapa nada, o bastante menos si, por lo marcado (am), estan
+        // amontonadas (fiCrece; f, lo que deja ver lo suelto); de lo suelto, lo que no tapan las tiras
+        am = (ra(q) * 64.0 + sta * 1.0 * FI_LINPT - v) * 0.000000014901161193847656;
         cre = 1 - u;
-        if sm = 0 and u > 0;
-          am = (ra(q) * 64.0 - v) * 0.000000014901161193847656;
-          cre = fiCrece(%si(am <= u : 257 : %int(u / am * 256) + 1));
-        endif;
         cs = ss * FI_LINPT;
         if sm < FI_LLENO;
-          cs = cs * (1 - u) * FI_LLENO / (FI_LLENO - sm);
+          f = sm;
+          f = 1 - f / FI_LLENO;
+          cs = cs * cre / f;
+          uu = 1 - cre / f;
+          if uu > 0 and am > 0;
+            cre = %min(cre : 2 * f * fiCrece(%si(am <= uu : 257 : %int(uu / am * 256) + 1)));
+          endif;
+        elseif am > 0;           // lo suelto tapa todo lo marcado, y de las tiras no se sabe mas que el area
+          cs = cs * cPotencia(2.718281828459045 : -am);
         endif;
         u = %max(0 : %min(1 : u + (cre * v + cs) * 0.000000014901161193847656));
       endif;
@@ -1073,6 +1093,7 @@ dcl-proc raFina;
     for i = 1 to 2;              // y las dos columnas de mas
       r(q) = 0;
       rt(q) = 0;
+      rta(q) = 0;
       rs(q) = 0;
       rm(q) = 0;
       ra(q) = 0;
