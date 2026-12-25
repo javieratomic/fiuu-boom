@@ -953,6 +953,8 @@ dcl-proc raExacta;
       cobB = lim(2);
       if accion = 2;
         recortaFila(y : repite);
+      elseif accion = 3;
+        czFila();
       elseif cobB > cobA;
         raIgual = repite;
         pintaFila(y);
@@ -1295,7 +1297,7 @@ dcl-proc raHilo;
 end-proc;
 
 // ------------------------------------------------------------------ entrada
-// Que se hace con cada fila: 1 pintar con la fuente activa; 2 recortar
+// Que se hace con cada fila: 1 pintar con la fuente activa; 2 recortar; 3 solo la czY, y mirar lo que tapa (czFila)
 dcl-proc rasteriza;
   dcl-pi *n;
     parImpar ind value;
@@ -1322,6 +1324,9 @@ dcl-proc rasteriza;
   if accion = 2;
     y0 = %int(g(G_REC + 2));
     y1 = %int(g(G_REC + 4));
+  elseif accion = 3;
+    y0 = czY;
+    y1 = czY + 1;
   endif;
   if y1 <= y0 or g(G_REC + 3) <= g(G_REC + 1);
     return;

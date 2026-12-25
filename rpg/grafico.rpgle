@@ -37,6 +37,9 @@ dcl-s suaveMio ind dim(MAXESTADO);
 // las filas y columnas de los bordes. De cada nivel, ocho numeros: 1 si su mascara es asi; sus pixeles x0 y0 x1 y1; y lo que
 // dejan pasar (de 0 a 255) la columna de la izquierda, las de dentro y la de la derecha, de ocho en ocho bits, en la fila de
 // arriba, en las de dentro y en la de abajo.
+// Con esos numeros se sabe la mascara entera: los rellenos lisos no la miran, y no se escribe hasta que alguien la pide con
+// mascara(). Hay documentos que ponen un recorte asi a cada renglon. Detras de los pixeles de cada mascara, un numero: 1 si
+// esta sin escribir.
 dcl-s czCaja   int(10) dim(524288);    // MAXESTADO * 8
 
 dcl-s ancho    int(10);
@@ -1033,6 +1036,9 @@ dcl-proc recortePide;
   dcl-pi *n pointer;
     n int(20) value;
   end-pi;
+  dcl-s p  pointer;
+  dcl-s pV pointer;
+  dcl-s v  int(20) based(pV);
   if n <> tamSuelta;         // otro tamano de pagina
     dow nSueltas > 0;
       libera(pSueltas(nSueltas));
@@ -1042,9 +1048,101 @@ dcl-proc recortePide;
   endif;
   if nSueltas > 0;
     nSueltas -= 1;
-    return pSueltas(nSueltas + 1);
+    p = pSueltas(nSueltas + 1);
+  else;
+    p = reserva(n + 16);
   endif;
-  return reserva(n);
+  if p <> *null;
+    pV = p + n + 7 - %bitand(n + 7 : 7);
+    v = 0;
+  endif;
+  return p;
+end-proc;
+
+// La mascara de recorte del nivel, escrita, o *null. Los hilos no la pueden llamar: antes, quien los lanza.
+dcl-proc mascara;
+  dcl-pi *n pointer;
+  end-pi;
+  dcl-s pV pointer;
+  dcl-s v  int(20) based(pV);
+  dcl-s n  int(20);
+  if pRecorte(nivel) = *null;
+    return *null;
+  endif;
+  n = aEnt64(ancho) * alto;
+  pV = pRecorte(nivel) + n + 7 - %bitand(n + 7 : 7);
+  if v = 1;
+    czEscribe();
+    v = 0;
+  endif;
+  return pRecorte(nivel);
+end-proc;
+
+dcl-proc czEscribe;          // escribe la del nivel, que es de lados rectos
+  dcl-s pV pointer;
+  dcl-s v  int(10) dim(8) based(pV);
+  dcl-s pR pointer;
+  dcl-s r  uns(3) dim(1) based(pR);
+  dcl-s y  int(10);
+  dcl-s x  int(10);
+  dcl-s f  int(10);
+  dcl-s m  uns(3);
+  pV = %addr(czCaja) + (nivel - 1) * 32;
+  for y = v(3) to v(5) - 1;
+    pR = pRecorte(nivel) + aEnt64(y) * ancho;
+    if y > v(3) + 1 and y < v(5) - 1;
+      copia(pR + v(2) : pR + v(2) - ancho : v(4) - v(2));
+      iter;
+    endif;
+    f = v(%si(y = v(3) : 6 : %si(y = v(5) - 1 : 8 : 7)));
+    m = %bitand(%shr(f : 8) : 255);
+    for x = v(2) + 1 to v(4);
+      r(x) = m;
+    endfor;
+    r(v(2) + 1) = %bitand(f : 255);
+    r(v(4)) = %shr(f : 16);
+  endfor;
+end-proc;
+
+// Lo que deja pasar una caja, en sus filas y columnas distintas, multiplicado por lo que dejaba la de antes (viejo: sus ocho
+// numeros, o *null). Las cuentas son las de recortaFila con la cobertura de esas filas.
+dcl-s czY     int(10);       // la fila que se rasteriza
+dcl-s czV     int(10) dim(8);
+dcl-s czViejo int(10) dim(8);
+dcl-s czHay   ind;
+dcl-s czF     int(10);
+
+dcl-proc czCalcula;
+  dcl-pi *n;
+    parImpar ind value;
+  end-pi;
+  dcl-s i int(10);
+  for i = 1 to 4;
+    czV(i + 1) = %int(g(G_REC + i));
+  endfor;
+  for i = 1 to 3;
+    czF = i + 5;
+    czV(czF) = 0;
+    czY = %si(i = 1 : czV(3) : %si(i = 2 : %min(czV(3) + 1 : czV(5) - 1) : czV(5) - 1));
+    rasteriza(parImpar : 3);
+  endfor;
+end-proc;
+
+dcl-proc czFila;             // y la cobertura de una de esas filas, en pCob
+  dcl-s cob float(4) dim(1) based(pCob);
+  dcl-s i int(10);
+  dcl-s x int(10);
+  dcl-s o int(10) inz(255);
+  dcl-s f int(10) inz(0);
+  for i = 1 to 3;
+    x = %si(i = 1 : czV(2) : %si(i = 2 : %min(czV(2) + 1 : czV(4) - 1) : czV(4) - 1));
+    if czHay;
+      o = czViejo(%si(czY = czViejo(3) : 6 : %si(czY = czViejo(5) - 1 : 8 : 7)));
+      o = %bitand(%shr(o : %si(x = czViejo(2) : 0 : %si(x = czViejo(4) - 1 : 16 : 8))) : 255);
+    endif;
+    f += %shl(%int(o * %min(cob(x + 1) : 1) + 0.5) : (i - 1) * 8);
+  endfor;
+  czV(czF) = f;
 end-proc;
 
 dcl-proc recorteSuelta;
@@ -1081,6 +1179,8 @@ dcl-proc recorta;
   dcl-s x1  float(8);
   dcl-s y1  float(8);
   dcl-s caja ind;
+  dcl-s pV  pointer;
+  dcl-s v   int(20) based(pV);
   if apuntando;
     noApto = *on;
     return;
@@ -1106,6 +1206,12 @@ dcl-proc recorta;
   if caja and pReDe <> *null;
     caja = czCaja(nivel * 8 - 7) = 1;
   endif;
+  czHay = pReDe <> *null;
+  if caja and czHay;
+    copia(%addr(czViejo) : %addr(czCaja) + (nivel - 1) * 32 : 32);
+  elseif czHay;
+    mascara();
+  endif;
   if not esMio(nivel);
     n = ancho;
     n = n * alto;
@@ -1125,34 +1231,17 @@ dcl-proc recorta;
     apCuenta(nivel) = 0;
   endif;
   encoge(cSuelo(x0) : cSuelo(y0) : cTecho(x1) : cTecho(y1));
-  rasteriza(parImpar : 2);
-  czApunta(caja);
-end-proc;
-
-dcl-proc czApunta;           // la mascara del nivel acaba de hacerse
-  dcl-pi *n;
-    caja ind value;
-  end-pi;
-  dcl-s pV  pointer;
-  dcl-s v   int(10) dim(8) based(pV);
-  dcl-s pR  pointer;
-  dcl-s r   uns(3) dim(1) based(pR);
-  dcl-s i   int(10);
-  dcl-s y   int(20);
-  pV = %addr(czCaja) + (nivel - 1) * 32;
-  v(1) = 0;
-  if not caja or g(G_REC + 3) <= g(G_REC + 1) or g(G_REC + 4) <= g(G_REC + 2);
+  if caja and g(G_REC + 3) > g(G_REC + 1) and g(G_REC + 4) > g(G_REC + 2);
+    czCalcula(parImpar);
+    czV(1) = 1;
+    copia(%addr(czCaja) + (nivel - 1) * 32 : %addr(czV) : 32);
+    n = aEnt64(ancho) * alto;
+    pV = pRecorte(nivel) + n + 7 - %bitand(n + 7 : 7);
+    v = 1;                       // sin escribir
     return;
   endif;
-  v(1) = 1;
-  for i = 1 to 4;
-    v(i + 1) = %int(g(G_REC + i));
-  endfor;
-  for i = 1 to 3;
-    y = %si(i = 1 : v(3) : %si(i = 2 : %min(v(3) + 1 : v(5) - 1) : v(5) - 1));
-    pR = pRecorte(nivel) + y * ancho;
-    v(i + 5) = r(v(2) + 1) + 256 * r(%min(v(2) + 2 : v(4))) + 65536 * r(v(4));
-  endfor;
+  rasteriza(parImpar : 2);
+  czCaja(nivel * 8 - 7) = 0;
 end-proc;
 
 dcl-proc encoge;
@@ -1459,7 +1548,7 @@ dcl-proc pintaFila;
   pD = pCapa + t * 16;
   pR = *null;
   if pRecorte(nivel) <> *null;
-    pR = pRecorte(nivel) + t;
+    pR = mascara() + t;
   endif;
   pM = *null;
   if pSuave(nivel) <> *null;

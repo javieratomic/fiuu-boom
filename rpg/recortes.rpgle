@@ -2002,6 +2002,7 @@ dcl-proc reCierra;
     endif;
     reEspera();
     if pError = *null;
+      mascara();
       reparte(%paddr(reAcaba) : reNBan);
       if reSig < reTope and not reMal;
         reAcaba(*null);

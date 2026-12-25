@@ -2105,6 +2105,7 @@ dcl-proc masa;
   endif;
   franjasVuelca();                 // lo guardado va debajo
   colaVuelca();
+  mascara();                       // escrita, para los hilos
   fuR = g(base + 1);
   fuG = g(base + 2);
   fuB = g(base + 3);

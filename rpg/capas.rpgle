@@ -159,7 +159,7 @@ dcl-proc cuantoSeVe;
 end-proc;
 
 dcl-proc preparaCapas;
-  cpRec = pRecorte(nivel);
+  cpRec = mascara();
   cpSua = pSuave(nivel);
   cpModo = %int(g(G_FUSION));
   cpAlfa = fuAlfa;
