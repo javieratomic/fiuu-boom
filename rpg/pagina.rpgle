@@ -1347,6 +1347,9 @@ dcl-proc tuboAcaba;
   b(tam) = 10;
   tubBuf = pBuf;
   tubTam = tam;
+  if meTu;                       // puede haber cambiado de sitio, pero es lo mismo
+    meBuf = pBuf;
+  endif;
 end-proc;
 
 dcl-c MAXNUM 40;
@@ -1762,9 +1765,15 @@ dcl-proc contenido;
     caIni = 0;
     lista = -1;
     if lim < TUB_SIN;                 // lo que sigue mira hacia delante sin limite: solo con todo el contenido
-      if pos >= vez and nCam = 0 and corte = 0 and not enTex and reEstado = 0 and not apuntando and (hoja or not menudoVale(suelo));
-        vez = pos + 65536;
-      elseif pos >= vez or (nCam >= largo and not apuntando) or reEstado = 2;
+      if pos >= vez and nCam = 0 and corte = 0 and not enTex and reEstado = 0 and not apuntando;
+        if hoja or not menudoVale(suelo);
+          vez = pos + 65536;
+        else;
+          meTuEmpieza(pBuf : pos);
+          tuboAcaba(pBuf : tam);
+          lim = TUB_SIN;
+        endif;
+      elseif (nCam >= largo and not apuntando) or reEstado = 2;
         tuboAcaba(pBuf : tam);
         lim = TUB_SIN;
       endif;
@@ -1779,7 +1788,7 @@ dcl-proc contenido;
       taLee(pBuf : tam : pos);
     endif;
   enddo;
-  if prof = 0 and meHay > 0;
+  if prof = 0 and (meHay > 0 or meTu);
     meEspera();                  // no ha hecho falta
     meLibera();
   endif;

@@ -3500,6 +3500,7 @@ dcl-proc meLibera;
   endfor;
   libera(meCont);
   meCont = *null;
+  meTu = *off;
 end-proc;
 
 // Prepara la primera vuelta de un contenido
@@ -3550,7 +3551,7 @@ dcl-proc meParte;
   dcl-s cont int(20) dim(8) based(meCont);
   dcl-s q int(20);
   dcl-s k int(10);
-  mePaN = %min(%min(48 * numHilos : ME_MAXT) - n + 1 : %div(meTam - pos : 262144) + 1);
+  mePaN = %max(1 : %min(%si(n > 2 : ME_MAXT : %min(48 * numHilos : ME_MAXT)) - n + 1 : %div(meTam - pos : 262144) + 1));
   mePaDe = pos;
   mePaso = %div(meTam - pos : mePaN);
   for k = 1 to %int(mePaN);
@@ -3607,6 +3608,84 @@ dcl-proc meAdelanta;
   endif;
 end-proc;
 
+// Si el contenido se esta descomprimiendo entre hilos (flatepar.rpgle), la primera vuelta la van dando ellos mismos segun sale:
+// cada trozo, en cuanto esta entero, que aun anda por la cache. Aqui solo vale lo que no ha tenido que mirar mas alla de su
+// final; en cuanto uno no sale asi, de ahi en adelante se mira despues, con todo el contenido.
+dcl-c ME_TUMAX 448;          // trozos como mucho; pasados estos, cada vez mas largos
+dcl-s meTu     ind;          // se esta en ello, o ya se ha hecho
+dcl-s meTuSig  int(10);      // el siguiente trozo, donde se le busca el comienzo y cuanto se le da
+dcl-s meTuPos  int(20);
+dcl-s meTuPaso int(20);
+dcl-s meTuA    int(20) dim(513);    // donde se busca el comienzo de cada uno
+dcl-s meTuPara ind;          // ya no se miran mas
+
+dcl-proc meTuEmpieza;        // pos: donde va a empezar menudo()
+  dcl-pi *n;
+    pBuf pointer value;
+    pos  int(20) value;
+  end-pi;
+  dcl-s t int(20);
+  if meHay > 0 or meTu or not fpVivo or pBuf <> fpTodo or meFallos > 0;
+    return;
+  endif;
+  t = fpHueco + fpN * 4;      // lo que saldra, a ojo: que los trozos sean siempre los mismos
+  if t - pos < ME_ADEL or not meEmpieza(pBuf : pos);
+    return;
+  endif;
+  cierreEcha(%addr(fpCierre));
+  meTuSig = 1;
+  meTuPos = pos;
+  meTuPaso = %max(262144 : %div(t - pos : %min(48 * numHilos : ME_TUMAX)));
+  meTuPara = *off;
+  meTu = *on;
+  fpAvisa();
+  cierreQuita(%addr(fpCierre));
+end-proc;
+
+dcl-proc meTuCoge;           // un trozo que ya se pueda mirar, o 0. Con fpCierre echado
+  dcl-pi *n int(10);
+  end-pi;
+  dcl-s k int(10);
+  if meTuPara or meTuSig > ME_MAXT - 8 or fpHueco + fpHay < meTuPos + meTuPaso + 131072;
+    return 0;
+  endif;
+  meTam = %max(meTam : fpHueco + fpHay);
+  k = meTuSig;
+  meTuA(k) = meTuPos;
+  meTuPos += meTuPaso;
+  meTuA(k + 1) = meTuPos;
+  meTuSig += 1;
+  if meTuSig > ME_TUMAX and %rem(meTuSig : 16) = 0;
+    meTuPaso *= 2;
+  endif;
+  return k;
+end-proc;
+
+dcl-proc meTuMira;
+  dcl-pi *n;
+    k int(10) value;
+  end-pi;
+  dcl-s a  int(20);
+  dcl-s z  int(20);
+  dcl-s op int(20) inz(0);
+  a = meTuA(k);
+  if k > 1;
+    a = meCorta(a : op);
+  endif;
+  meTipo(k) = op;
+  z = meCorta(meTuA(k + 1) : op);
+  meQue(k) = 2;
+  meIni(k) = a;
+  meFin(k) = z;
+  if a >= 0 and z > a;
+    meMiraUna(k);
+  endif;
+  if meQue(k) <> 0 or meFin(k) <> z;
+    meQue(k) = 2;
+    meTuPara = *on;
+  endif;
+end-proc;
+
 dcl-proc meEspera;
   dow meHay > 0;
     hiloEsperar(meIds(meHay) : *null);
@@ -3639,11 +3718,16 @@ dcl-proc mePinta;
   dcl-s adel ind;
   adel = meHay > 0;
   meEspera();
+  if meTu and (pBuf <> meBuf or pos <> meTuA(1) or fpVivo);
+    meLibera();
+  endif;
   if adel and (tam <> meTam or pos >= meIni(2));
     meLibera();
     adel = *off;
   endif;
-  if not adel and not meEmpieza(pBuf : tam);
+  if meTu;
+    meTam = tam;
+  elseif not adel and not meEmpieza(pBuf : tam);
     return *off;
   endif;
   meSuelo = suelo;
@@ -3661,9 +3745,21 @@ dcl-proc mePinta;
     meFin(1) = meIni(2);
     meMira(1);
   else;
-    meParte(pos : 1);
-    cont(1) = 1;
-    enHilos(%paddr(meMirones) : hilos : meCont);
+    k = 1;
+    q = pos;
+    if meTu;                             // lo que ya se ha mirado mientras salia
+      dow k < meTuSig and meQue(k) = 0;
+        q = meFin(k);
+        k += 1;
+      enddo;
+      if k > 1;
+        meCorta(meTuA(k) : t);
+      endif;
+    endif;
+    meParte(q : k);
+    meTipo(k) = t;
+    cont(1) = k;
+    enHilos(%paddr(meMirones) : %int(%min(hilos : meN - k + 1)) : meCont);
   endif;
   meTipo(1) = 0;
   if cont(1) <= meN;

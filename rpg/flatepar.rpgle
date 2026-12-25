@@ -699,6 +699,15 @@ dcl-proc fpTrabaja;
       fpAvisa();
       iter;
     endif;
+    if meTu;                                 // quien va a usar la salida la va mirando (menudo.rpgle)
+      r = meTuCoge();
+      if r > 0;
+        cierreQuita(%addr(fpCierre));
+        meTuMira(r);
+        cierreEcha(%addr(fpCierre));
+        iter;
+      endif;
+    endif;
     // 4: otro trozo, si hay donde
     k = %max(fpToca : fpFrente + %si(fpMasa : FP_LEJOS : 0));
     z = 1;
