@@ -8,7 +8,6 @@ dcl-c MINHILO 30000;         // pixeles que merecen otro hilo
 dcl-s cpObra   int(10);      // que hace el obrero
 dcl-c OB_CAPA    1;
 dcl-c OB_SOMBRA  2;
-dcl-c OB_LUZ     3;
 dcl-c OB_BYTES   4;
 dcl-c OB_BLANCO  5;
 dcl-c OB_FILAS   6;
@@ -21,7 +20,7 @@ dcl-s cpModo   int(10);
 dcl-s cpAlfa   float(4);
 dcl-s cpDe     pointer;
 dcl-s cpA      pointer;
-dcl-s cpFondo  float(4) dim(3);
+dcl-s cpFondo  float(4) dim(1);
 dcl-s cpLuz    ind;
 dcl-s cpEje    float(4) dim(3088);   // los 1024 colores del sombreado, r g b seguidos
 dcl-s cpRango  float(8) dim(8);
@@ -89,8 +88,6 @@ dcl-proc obrero;
     for y = f to z - 1;
       if cpObra = OB_CAPA;
         capaFila(y : cpX0 : cpX1 : pF : *null);
-      elseif cpObra = OB_LUZ;
-        luzFila(y);
       elseif cpObra = OB_BYTES;
         bytesFila(y);
       elseif cpObra = OB_FILAS;
@@ -766,59 +763,6 @@ dcl-proc sitioEje;
     hay(i) = %si((d >= 0) and (r0 + s * dr >= 0) and (s >= min1) and (s <= max1) : 1 : 0);
     x(i) = %min(%max(s : 0) : 1) * 1023;
   endfor;
-end-proc;
-
-// ------------------------------------------------------------------ mascara de una capa
-
-// pA: un float(4) por pixel, con la luminosidad (sobre pFondo) o el alfa de la capa pDe
-dcl-proc mascaraDe;
-  dcl-pi *n;
-    pDe    pointer value;
-    pA     pointer value;
-    esLuz  ind value;
-    pFondo pointer value;
-  end-pi;
-  dcl-s fo float(8) dim(3) based(pFondo);
-  dcl-s i  int(10);
-  cpDe = pDe;
-  cpA = pA;
-  cpLuz = esLuz;
-  for i = 1 to 3;
-    cpFondo(i) = fo(i);
-  endfor;
-  obra(OB_LUZ : 0 : alto : ancho : 16);
-end-proc;
-
-dcl-proc luzFila;
-  dcl-pi *n;
-    y int(10) value;
-  end-pi;
-  dcl-s pO pointer;
-  dcl-s pD pointer;
-  dcl-s c  float(4) dim(1) based(pO);
-  dcl-s d  float(4) dim(1) based(pD);
-  dcl-s i  int(20);
-  dcl-s n  int(20);
-  dcl-s o  int(20);
-  dcl-s r  float(4) inz(0.3);
-  dcl-s v  float(4) inz(0.59);
-  dcl-s a  float(4) inz(0.11);
-  dcl-s f  float(4);
-  n = ancho;
-  o = y;
-  o = o * n;
-  pO = cpDe + o * 16;
-  pD = cpA + o * 4;
-  if cpLuz;
-    f = r * cpFondo(1) + v * cpFondo(2) + a * cpFondo(3);
-    for i = 0 to n - 1;
-      d(i + 1) = r * c(4 * i + 1) + v * c(4 * i + 2) + a * c(4 * i + 3) + (1 - c(4 * i + 4)) * f;
-    endfor;
-  else;
-    for i = 0 to n - 1;
-      d(i + 1) = c(4 * i + 4);
-    endfor;
-  endif;
 end-proc;
 
 // Una mascara que solo es un sombreado axial o radial (un degradado: lo mas corriente) se calcula sin
