@@ -86,6 +86,67 @@ dcl-proc conView;            // esta /View entre las categorias?
   return *off;
 end-proc;
 
+// Comparten /Intent la configuracion y la capa? Si no, la capa no cuenta y lo suyo se ve (8.11.2.1). Lo de fabrica, /View
+dcl-proc mismoFin;
+  dcl-pi *n ind;
+    conf int(20) value;
+    oc   int(20) value;
+  end-pi;
+  dcl-s a int(20);
+  dcl-s b int(20);
+  dcl-s i int(10);
+  dcl-s j int(10);
+  dcl-s v int(20);
+  dcl-s w int(20);
+  dcl-s k int(10);
+  a = dato(conf : '/Intent');
+  b = dato(oc : '/Intent');
+  if a < 0 and b < 0;
+    return *on;
+  endif;
+  for i = 1 to 8;
+    v = %si(esLista(a) : elemento(a : i) : %si(i = 1 : a : -1));
+    if v < 0 and i > 1;
+      leave;
+    endif;
+    if esNombre(v : '/All');
+      return *on;
+    endif;
+    for j = 1 to 8;
+      w = %si(esLista(b) : elemento(b : j) : %si(j = 1 : b : -1));
+      if w < 0 and j > 1;
+        leave;
+      endif;
+      if v < 0 and w < 0;
+        return *on;
+      elseif v < 0 or w < 0;
+        if esNombre(%max(v : w) : '/View');
+          return *on;
+        endif;
+      else;
+        k = pieza(pPdf : nPdf : w);              // w ya no vale: tkIni y tkFin dicen donde esta
+        w = tkIni;
+        if k = T_NOMBRE and tkFin - tkIni < 60 and mismoNombre(v : w : tkFin);
+          return *on;
+        endif;
+      endif;
+    endfor;
+  endfor;
+  return *off;
+end-proc;
+
+dcl-proc mismoNombre;            // el nombre de pos, igual byte a byte que el de [ini, fin)
+  dcl-pi *n ind;
+    pos int(20) value;
+    ini int(20) value;
+    fin int(20) value;
+  end-pi;
+  if pieza(pPdf : nPdf : pos) <> T_NOMBRE or tkFin - tkIni <> fin - ini;
+    return *off;
+  endif;
+  return compara(pPdf + tkIni : pPdf + ini : fin - ini) = 0;
+end-proc;
+
 dcl-proc seVe;
   dcl-pi *n ind;
     oc   int(20) value;
@@ -171,6 +232,9 @@ dcl-proc seVe;
     return alguna;
   endif;
   conf = dato(dato(pRaiz : '/OCProperties') : '/D');
+  if not mismoFin(conf : oc);
+    return *on;
+  endif;
   // /AS: al abrir para ver, manda el /ViewState de las capas que nombra
   lista = dato(conf : '/AS');
   if lista >= 0 and dato(oc : '/Usage') >= 0;
@@ -590,8 +654,14 @@ dcl-proc mosaico;
   endif;
   px1 = %abs(numero(dato(pat : '/XStep') : 0));
   py1 = %abs(numero(dato(pat : '/YStep') : 0));
-  if numeros(dato(pat : '/BBox') : %addr(caja) : 4) <> 4 or not (px1 > 0) or not (py1 > 0)
-     or not invierte(%addr(m) : %addr(inv)) or prof > MAXHONDO or moHay >= MAXMOSAICO;
+  if numeros(dato(pat : '/BBox') : %addr(caja) : 4) <> 4 or not (px1 > 0) or not (py1 > 0);
+    avisa('un patron mal escrito');
+    return *null;
+  endif;
+  if not invierte(%addr(m) : %addr(inv));
+    return *null;                  // aplastado: no se ve
+  endif;
+  if prof > MAXHONDO or moHay >= MAXMOSAICO;
     falla('patron de mosaico no soportado');
     return *null;
   endif;
@@ -1060,7 +1130,7 @@ dcl-proc interpretaForm;
 
   conCaja = numeros(dato(xo : '/BBox') : %addr(caja) : 4) = 4;
   if not conCaja and dato(xo : '/BBox') >= 0;
-    falla('formulario con una /BBox mal escrita');
+    avisa('un formulario mal escrito');
     return;
   endif;
   if not apila();
@@ -1752,7 +1822,11 @@ dcl-proc contenido;
           deEsp = recurso(recursos : '/ColorSpace' : pBuf : nomIni : nomFin);
           v = espacio(deEsp : -1);
         endif;
-        ponEspacio(base : v);
+        if v = E_NADA;                // PDFium se queda con el que hubiera
+          avisa('un espacio de color que no esta o mal escrito');
+        else;
+          ponEspacio(base : v);
+        endif;
         if v = E_CMYK and esNombre(elemento(deEsp : 1) : '/ICCBased');   // empieza sin tinta, no en negro
           for i = 1 to 4;
             num(i) = 0;
@@ -1777,7 +1851,8 @@ dcl-proc contenido;
         g(base + C_PAT) = recurso(recursos : '/Pattern' : pBuf : nomIni : nomFin);
         g(base) = baseApunta();
         if g(base + C_PAT) < 0;
-          falla('no encuentro un patron');
+          avisa('un patron que no esta en el PDF');
+          g(base + C_ESP) = E_PATRON;      // no pinta nada, hasta que se elija otro color
         endif;
       elseif nNum > 0;           // sin numeros no dice nada
         ponColor(base : %addr(num) : nNum);
@@ -1810,7 +1885,7 @@ dcl-proc contenido;
       elseif esNombre(dato(v : '/Subtype') : '/PS');
         nNum = 0;                // solo para imprimir en PostScript
       elseif not esNombre(dato(v : '/Subtype') : '/Image');
-        falla('XObject no soportado');
+        avisa('un XObject que no es ni imagen ni formulario');
       elseif oculto = 0 and seVe(dato(v : '/OC') : 0);
         pintaImagen(v : recursos);
       endif;
@@ -1985,6 +2060,7 @@ dcl-proc anotaciones;
   dcl-s q     int(20);
   dcl-s sig   int(20);
   dcl-s r     float(8) dim(6);
+  dcl-s inventa ind;
   if not esLista(lista);
     return;
   endif;
@@ -2009,6 +2085,13 @@ dcl-proc anotaciones;
       iter;                      // oculta, o no se ve en pantalla
     endif;
     ap = dato(dato(an : '/AP') : '/N');
+    inventa = ap < 0 or siLeFalta(an : ap);
+    if inventa;
+      if numeros(dato(an : '/Rect') : %addr(rec1) : 4) <> 4;
+        iter;
+      endif;
+      ap = siInventa(an : %addr(rec1));
+    endif;
     if ap >= 0 and dato(ap : '/BBox') < 0 and dato(an : '/AS') >= 0;
       q = dato(an : '/AS');
       pieza(pPdf : nPdf : q);
@@ -2017,7 +2100,7 @@ dcl-proc anotaciones;
       ap = recurso(dato(an : '/AP') : '/N' : pPdf : q : q + k);
     endif;
     if ap < 0 or numeros(dato(ap : '/BBox') : %addr(caja) : 4) <> 4
-       or numeros(dato(an : '/Rect') : %addr(rec1) : 4) <> 4;
+       or (not inventa and numeros(dato(an : '/Rect') : %addr(rec1) : 4) <> 4);
       iter;
     endif;
     m(1) = 1;
@@ -2063,7 +2146,13 @@ dcl-proc anotaciones;
     endif;
     if apila();
       multiplica(%addr(m) : %addr(g) : %addr(g));
-      formulario(ap : -1 : 0);
+      if inventa;
+        x = entre(numero(dato(an : '/CA') : 1) : 0 : 1);
+        g(G_RELL + C_ALFA) = x;
+        g(G_TRAZ + C_ALFA) = x;
+        g(G_FUSION) = %si(esNombre(dato(an : '/Subtype') : '/Highlight') : 1 : 0);
+      endif;
+      formulario(ap : %si(inventa : siRec : -1) : 0);
       desapila();
     endif;
   enddo;

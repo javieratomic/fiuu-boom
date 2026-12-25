@@ -163,6 +163,16 @@ dcl-proc falla;
   endif;
 end-proc;
 
+// Algo mal escrito en el PDF, que se salta: los demas lectores tampoco lo dibujan. Lo dice la salida
+dcl-proc avisa;
+  dcl-pi *n;
+    motivo pointer value options(*string);
+  end-pi;
+  if pAviso = *null;
+    pAviso = motivo;
+  endif;
+end-proc;
+
 dcl-proc segundos;
   dcl-pi *n float(8);
   end-pi;

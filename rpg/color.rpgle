@@ -670,6 +670,11 @@ dcl-proc espacioLista;
       if icDe(elemento(pos : 2) : %int(q)) > 0;
         return pos;                       // con su propio perfil (icc.rpgle)
       endif;
+      if q = 3 and esLista(dato(elemento(pos : 2) : '/Alternate'));      // el perfil no se entiende
+        if esNombre(elemento(dato(elemento(pos : 2) : '/Alternate') : 1) : '/Lab');
+          return espacio(dato(elemento(pos : 2) : '/Alternate') : -1);
+        endif;
+      endif;
     elseif dato(elemento(pos : 2) : '/Alternate') >= 0 and not esLista(dato(elemento(pos : 2) : '/Alternate'));
       return espacio(dato(elemento(pos : 2) : '/Alternate') : -1);
     endif;
