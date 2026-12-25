@@ -145,7 +145,7 @@ dcl-proc cuantoSeVe;
     endfor;
   endif;
   if cpRec <> *null;
-    pR = cpRec + o;
+    pR = cpRec + czFila(nivel : y) * ancho + a;
     for i = 1 to n;
       mu(i) = mu(i) * rec(i) * esc;
     endfor;
@@ -237,7 +237,9 @@ dcl-proc capaEntera;
   endif;
   preparaCapas();
   cpDe = pFuCapa;
+  colaAparta(cpX0 : g(G_REC + 2) : cpX1 : g(G_REC + 4));
   obra(OB_CAPA : %int(g(G_REC + 2)) : %int(g(G_REC + 4)) : cpX1 - cpX0 : 16);
+  colaJunta();
   return *on;
 end-proc;
 
@@ -391,6 +393,7 @@ dcl-proc acabaFilas;
   if fuente = F_TESELAS;
     acabaTeselas();
   endif;
+  colaJunta();
 end-proc;
 
 dcl-proc filaApuntada;

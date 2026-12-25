@@ -1343,6 +1343,7 @@ dcl-proc rasteriza;
       if colaPon(y0 : y1 : parImpar);          // se pintara con los que vengan
         return;
       endif;
+      colaAparta(ariX0 : ariY0 : ariX1 : ariY1);
     endif;
     if nAri + 1 > capTab;
       capTab = (nAri + 1) * 2;
@@ -1372,6 +1373,9 @@ dcl-proc rasteriza;
       return;
     endif;
     raExacta(pTab : n : y0 : y1 : parImpar : pMesa : pMesaD : *null : *null : accion);
+    if accion = 1 and pFaCob = *null;
+      colaJunta();
+    endif;
     return;
   endif;
   // por tandas de filas, para no pasar de 64 MB de cobertura

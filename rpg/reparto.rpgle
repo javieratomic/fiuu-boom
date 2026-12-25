@@ -143,7 +143,9 @@ dcl-proc lanzaObreros;
     grano  int(10) value;
     n      int(10) value;
   end-pi;
-  colaVuelca();
+  if pCapa = liCapa;           // si no, se trabaja en la de un grupo
+    colaVuelca();
+  endif;
   rpEstrena();
   rpSig = ini;
   rpFin = fin;

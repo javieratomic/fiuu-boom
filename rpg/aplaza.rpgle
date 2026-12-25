@@ -353,6 +353,7 @@ dcl-proc apAplaza;
   if pF = *null;
     return *off;
   endif;
+  czEntera();
   gcVuelca();                                      // lo que espera, con su mascara, va debajo
   franjasVuelca();
   if pCapa = liCapa;

@@ -2009,6 +2009,8 @@ dcl-proc reCierra;
       reEspera();
     endif;
     reSuelta();
+    czCaja(reNivel * 8 - 7) = 0;
+    czFalta(reNivel) = *off;
   endif;
   reEstado = 0;
 end-proc;

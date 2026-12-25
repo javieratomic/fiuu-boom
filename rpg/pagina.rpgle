@@ -1545,6 +1545,7 @@ dcl-proc contenido;
   hoToca = *off;
   suelo = nivel;
   ocIni = oculto;
+  msNoBuf = *null;                    // la memoria de otro contenido puede ser la de este
   nCam = 0;
   taSigue = 0;
   if prof = 0 and fpVivo and pBuf = fpTodo;
@@ -2448,6 +2449,8 @@ dcl-proc dibujaUna;
   pCapa = liNueva();
   quN = 0;
   quNAri = 0;
+  coLibre = *off;
+  msNoBuf = *null;
   libera(pCob);
   libera(pFila);
   pCob = reservaCeros(ancho + 2 : 4);

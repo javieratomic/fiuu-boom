@@ -6,7 +6,7 @@
 // la memoria diga otra cosa. Quien escriba en pCapa sin pasar por pintaFila tiene que llamar antes a
 // liVale() con lo que toca de cada fila, o a liCaja() si no se sale del recorte rectangular. Las capas de los grupos no van asi.
 
-dcl-c LIGUARDA 67108864;     // la capa se guarda para la pagina siguiente si no pasa de aqui
+dcl-c LIGUARDA 1073741824;   // la capa se guarda para la pagina siguiente si no pasa de aqui: devolverla y estrenar otra cuesta mas que pintar
 
 dcl-s liCapa pointer;        // la capa de la pagina, en float(4) como todas
 dcl-s liCabe int(20);        // bytes que tiene
@@ -137,7 +137,19 @@ dcl-proc liACapa;
   dcl-pi *n;
     y int(10) value;
   end-pi;
-  dcl-s pD pointer;
+  liDeBytes(y : liC(y + 1) : liD(y + 1) : liCapa + aEnt64(y) * ancho * 16);
+  liC(y + 1) = 0;
+  liD(y + 1) = 0;
+end-proc;
+
+// Los pixeles [a, z) de la fila y, que estan en bytes, en float(4). En pD, el sitio del primero de la fila
+dcl-proc liDeBytes;
+  dcl-pi *n;
+    y  int(10) value;
+    a  int(10) value;
+    z  int(10) value;
+    pD pointer value;
+  end-pi;
   dcl-s d  float(4) dim(1) based(pD);
   dcl-s pB pointer;
   dcl-s b  uns(3) dim(1) based(pB);
@@ -149,21 +161,20 @@ dcl-proc liACapa;
   dcl-s v  float(4);
   o = y;
   o = o * ancho;
-  pD = liCapa + o * 16;
   pB = pImagen + o * 3;
   if liT(y + 1) > 0;
     pS = liSumas + o * 6;
   endif;
   f = liInv(y + 1);
   if liT(y + 1) = 0;
-    for i = liC(y + 1) to liD(y + 1) - 1;
+    for i = a to z - 1;
       d(4 * i + 1) = b(3 * i + 1) * f;
       d(4 * i + 2) = b(3 * i + 2) * f;
       d(4 * i + 3) = b(3 * i + 3) * f;
       d(4 * i + 4) = 1;
     endfor;
   elseif liT(y + 1) = 1;
-    for i = liC(y + 1) to liD(y + 1) - 1;
+    for i = a to z - 1;
       v = s(i + 1) * f;
       d(4 * i + 1) = v;
       d(4 * i + 2) = v;
@@ -171,15 +182,49 @@ dcl-proc liACapa;
       d(4 * i + 4) = 1;
     endfor;
   else;
-    for i = liC(y + 1) to liD(y + 1) - 1;
+    for i = a to z - 1;
       d(4 * i + 1) = s(3 * i + 1) * f;
       d(4 * i + 2) = s(3 * i + 2) * f;
       d(4 * i + 3) = s(3 * i + 3) * f;
       d(4 * i + 4) = 1;
     endfor;
   endif;
-  liC(y + 1) = 0;
-  liD(y + 1) = 0;
+end-proc;
+
+// Los pixeles [a, z) de la fila y, esten donde esten, en float(4). En pD, el sitio del primero de la fila
+dcl-proc liLee;
+  dcl-pi *n;
+    y  int(10) value;
+    a  int(10) value;
+    z  int(10) value;
+    pD pointer value;
+  end-pi;
+  dcl-s va int(10);
+  dcl-s vz int(10);
+  dcl-s c  int(10);
+  dcl-s d  int(10);
+  dcl-s p  pointer;
+  va = %min(z : %max(a : liA(y + 1)));
+  vz = %max(va : %min(z : liB(y + 1)));
+  if liB(y + 1) <= liA(y + 1);
+    va = z;
+    vz = z;
+  endif;
+  liBlanco(pD : a : va);
+  liBlanco(pD : vz : z);
+  if vz <= va;
+    return;
+  endif;
+  c = vz;
+  d = vz;
+  if liD(y + 1) > liC(y + 1);
+    c = %min(vz : %max(va : liC(y + 1)));
+    d = %max(c : %min(vz : liD(y + 1)));
+  endif;
+  p = liCapa + aEnt64(y) * ancho * 16;
+  copia(pD + aEnt64(va) * 16 : p + aEnt64(va) * 16 : aEnt64(c - va) * 16);
+  liDeBytes(y : c : d : pD);
+  copia(pD + aEnt64(d) * 16 : p + aEnt64(d) * 16 : aEnt64(vz - d) * 16);
 end-proc;
 
 // Pone en [a, z) de la fila y algo que lo tapa todo: pB, sus bytes; pS, las sumas de las que salen (t por pixel), o
@@ -371,48 +416,40 @@ dcl-proc liBytes;
     y    int(10) value;
     pImg pointer value;
   end-pi;
-  dcl-s pO pointer;
-  dcl-s pD pointer;
-  dcl-s c  float(4) dim(1) based(pO);
-  dcl-s d  uns(3) dim(1) based(pD);
-  dcl-s i  int(20);
-  dcl-s a  int(20);
-  dcl-s z  int(20);
-  dcl-s n  int(20);
-  dcl-s k  int(20);
-  dcl-s t  int(20);
-  dcl-s m  float(4) inz(0.5);
-  n = ancho;
-  t = y;
-  pO = liCapa + t * n * 16;
-  pD = pImg + t * n * 3;
-  a = liA(y + 1);
-  z = liB(y + 1);
-  if z <= a;
-    a = n;
-    z = n;
+  liTrozo(y : pImg + aEnt64(y) * ancho * 3 : 0 : ancho);
+end-proc;
+
+// Los pixeles [x0, x1) de la fila y, en bytes. En pD, el sitio del primero de la fila
+dcl-proc liTrozo;
+  dcl-pi *n;
+    y   int(10) value;
+    pD  pointer value;
+    x0  int(10) value;
+    x1  int(10) value;
+  end-pi;
+  dcl-s pO  pointer;
+  dcl-s a   int(10);
+  dcl-s z   int(10);
+  dcl-s c   int(10);
+  dcl-s d   int(10);
+  if x1 <= x0;
+    return;
   endif;
-  for i = 1 to a * 3;
-    d(i) = 255;
-  endfor;
-  k = z;
+  a = %min(x1 : %max(x0 : liA(y + 1)));
+  z = %max(a : %min(x1 : liB(y + 1)));
+  if liB(y + 1) <= liA(y + 1) or z <= a;
+    llena(pD + aEnt64(x0) * 3 : 255 : aEnt64(x1 - x0) * 3);
+    return;
+  endif;
+  llena(pD + aEnt64(x0) * 3 : 255 : aEnt64(a - x0) * 3);
+  llena(pD + aEnt64(z) * 3 : 255 : aEnt64(x1 - z) * 3);
+  c = z;
+  d = z;
   if liD(y + 1) > liC(y + 1);          // lo que ya esta
-    k = liC(y + 1);
+    c = %min(z : %max(a : liC(y + 1)));
+    d = %max(c : %min(z : liD(y + 1)));
   endif;
-  for i = a to k - 1;
-    d(3 * i + 1) = %int(c(4 * i + 1) * 255 + m);
-    d(3 * i + 2) = %int(c(4 * i + 2) * 255 + m);
-    d(3 * i + 3) = %int(c(4 * i + 3) * 255 + m);
-  endfor;
-  if k < z;
-    k = liD(y + 1);
-  endif;
-  for i = k to z - 1;
-    d(3 * i + 1) = %int(c(4 * i + 1) * 255 + m);
-    d(3 * i + 2) = %int(c(4 * i + 2) * 255 + m);
-    d(3 * i + 3) = %int(c(4 * i + 3) * 255 + m);
-  endfor;
-  for i = z * 3 + 1 to n * 3;
-    d(i) = 255;
-  endfor;
+  pO = liCapa + aEnt64(y) * ancho * 16;
+  liPasa(pD + aEnt64(a) * 3 : pO + aEnt64(a) * 16 : c - a);
+  liPasa(pD + aEnt64(d) * 3 : pO + aEnt64(d) * 16 : z - d);
 end-proc;

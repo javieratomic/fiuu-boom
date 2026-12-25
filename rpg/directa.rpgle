@@ -431,7 +431,7 @@ dcl-proc diMezcla;
     endfor;
   endif;
   if cpRec <> *null;
-    pR = cpRec + o;
+    pR = cpRec + czFila(nivel : y) * ancho;
     f = 0.00392156862745098;
     for x = a + 1 to z;
       p(x) = p(x) * (rec(x) * f);

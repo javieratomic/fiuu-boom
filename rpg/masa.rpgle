@@ -2045,6 +2045,54 @@ dcl-proc msCorte;
   return -1;
 end-proc;
 
+// Para esto hace falta la capa de la pagina, y estrenarla cuesta como pintar unos miles de cosas sueltas. Si no se ha usado aun,
+// se mira antes si lo que viene es largo; si no, no se vuelve a mirar hasta que se pase.
+dcl-c MS_AREA   300;           // pixeles de pagina por byte de contenido
+dcl-s msNoAntes int(20);
+dcl-s msNoBuf   pointer;
+
+dcl-proc msCompensa;
+  dcl-pi *n ind;
+    pos int(20) value;
+    tam int(20) value;
+  end-pi;
+  dcl-s falta int(20);
+  dcl-s usado int(20) inz(0);
+  dcl-s y     int(10);
+  if pCapa <> liCapa;
+    return *on;
+  endif;
+  if msNoBuf = msBuf and pos < msNoAntes;
+    return *off;
+  endif;
+  for y = 1 to alto;
+    usado += liB(y) - liA(y);
+  endfor;
+  falta = aEnt64(ancho) * alto - usado;
+  if usado > falta;
+    return *on;
+  endif;
+  falta = %min(%max(4096 : %div(falta : MS_AREA)) : 65536);
+  if msTubo and tam - pos <= falta + MS_TROZO;
+    tam = fpHueco + fpEspera(pos - fpHueco + falta + MS_TROZO + 1);
+  endif;
+  msTam = tam;
+  msIni(1) = pos;
+  msFin(1) = %min(pos + falta : tam);
+  msBase(1) = msBuf;
+  msVe(1) = tam;
+  msLlega(1) = pos;
+  if tam - pos >= falta;
+    msLee(1);
+  endif;
+  if msLlega(1) >= msFin(1) and tam - pos >= falta;
+    return *on;
+  endif;
+  msNoBuf = msBuf;
+  msNoAntes = %si(tam - pos < falta : tam : msLlega(1));
+  return *off;
+end-proc;
+
 // Pinta en masa desde pos todo lo que se pueda y deja pos detras. trazo: lo ultimo que se pinto fue un trazo.
 dcl-proc masa;
   dcl-pi *n;
@@ -2081,7 +2129,6 @@ dcl-proc masa;
   if not msTrazos and not msRellenos;
     return;
   endif;
-  apPide(1);
   if msFigs = *null;
     q = MS_TROZOS;
     msFigs = reserva(q * MS_FIGS);
@@ -2103,14 +2150,19 @@ dcl-proc masa;
       msTurno(i) = i;
     endfor;
   endif;
+  msBuf = pBuf;
+  msTubo = fpVivo and pBuf = fpTodo;
+  if not msCompensa(pos : tam);
+    return;
+  endif;
+  apPide(1);
+  czEntera();
   franjasVuelca();                 // lo guardado va debajo
   colaVuelca();
   fuR = g(base + 1);
   fuG = g(base + 2);
   fuB = g(base + 3);
   fuAlfa = g(base + C_ALFA);
-  msBuf = pBuf;
-  msTubo = fpVivo and pBuf = fpTodo;
 
   liCaja();
   dow sigue1 and (pos < tam or msTubo);
