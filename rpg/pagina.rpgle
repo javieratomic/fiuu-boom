@@ -391,7 +391,7 @@ dcl-proc mascaraSuave;
     return;
   endif;
   pM = reservaCeros(n : 4);
-  if pM = *null or prof > 15;
+  if pM = *null or prof > MAXHONDO;
     falla('mascara suave no soportada');
     return;
   endif;
@@ -590,7 +590,7 @@ dcl-proc mosaico;
   px1 = %abs(numero(dato(pat : '/XStep') : 0));
   py1 = %abs(numero(dato(pat : '/YStep') : 0));
   if numeros(dato(pat : '/BBox') : %addr(caja) : 4) <> 4 or not (px1 > 0) or not (py1 > 0)
-     or not invierte(%addr(m) : %addr(inv)) or prof > 12 or moHay >= MAXMOSAICO;
+     or not invierte(%addr(m) : %addr(inv)) or prof > MAXHONDO or moHay >= MAXMOSAICO;
     falla('patron de mosaico no soportado');
     return *null;
   endif;
@@ -981,9 +981,46 @@ dcl-proc recortaCaja;
   nCam = 0;
 end-proc;
 
+dcl-s fnmRec int(20) inz(-1);        // la ultima fuente que se puso: sus recursos, su nombre y su sitio
+dcl-s fnmNom uns(3) dim(64);
+dcl-s fnmN   int(10);
+dcl-s fnmFu  int(10);
+
+// Fuente de ese nombre. Suele ser la misma de antes, y en los recursos puede haber cientos
+dcl-proc fuenteNombre;
+  dcl-pi *n int(10);
+    recursos int(20) value;
+    p        pointer value;
+    n        int(10) value;
+  end-pi;
+  dcl-s b uns(3) dim(1) based(p);
+  dcl-s i int(10);
+  dcl-s f int(10);
+  if recursos = fnmRec and n = fnmN and recursos >= 0;
+    for i = 1 to n;
+      if b(i) <> fnmNom(i);
+        leave;
+      endif;
+    endfor;
+    if i > n;
+      return fnmFu;
+    endif;
+  endif;
+  f = fuenteDe(recurso(recursos : '/Font' : p : 0 : n));
+  fnmRec = -1;
+  if f > 0 and n <= 64 and pError = *null;
+    copia(%addr(fnmNom) : p : n);
+    fnmRec = recursos;
+    fnmN = n;
+    fnmFu = f;
+  endif;
+  return f;
+end-proc;
+
 // ------------------------------------------------------------------ formularios y grupos
 
 dcl-c MAXFMP 64;
+dcl-c MAXHONDO 40;                  // formularios, mosaicos y mascaras, unos dentro de otros
 dcl-s fmPila int(20) dim(MAXFMP);   // los formularios que se estan dibujando
 dcl-s fmN    int(10);
 
@@ -1001,7 +1038,7 @@ dcl-proc interpretaForm;
   dcl-s tam   int(20);
   dcl-s i     int(10);
   dcl-s conCaja ind;
-  if prof > 20 or fmN >= MAXFMP;
+  if prof > MAXHONDO or fmN >= MAXFMP;
     falla('formularios demasiado anidados');
     return;
   endif;
@@ -1371,7 +1408,7 @@ dcl-proc contenido;
   dcl-s cl     int(20);
   dcl-s b      uns(3) dim(1) based(pBuf);
   dcl-s corte  int(10) inz(0);     // W pendiente: 1 no nula, 2 par-impar
-  dcl-s marca  uns(3) dim(256);    // por cada BMC/BDC abierto, si oculta
+  dcl-s marca  uns(3) dim(1024);    // por cada BMC/BDC abierto, si oculta
   dcl-s nMarca int(10) inz(0);
   dcl-s ocIni  int(10);
   dcl-s base   int(10);
@@ -1673,13 +1710,11 @@ dcl-proc contenido;
 
     // --- marcas y compatibilidad
     elseif cl = c_BmayMmayCmay or cl = c_BmayDmayCmay;
-      if nMarca >= 256;
-        falla('demasiadas marcas anidadas');
-        leave;
+      nMarca += 1;                         // las que no caben se cuentan, y se ven
+      if nMarca <= 1024;
+        marca(nMarca) = 0;
       endif;
-      nMarca += 1;
-      marca(nMarca) = 0;
-      if cl = c_BmayDmayCmay and esTexto(pBuf : prIni : prFin : '/OC');
+      if cl = c_BmayDmayCmay and esTexto(pBuf : prIni : prFin : '/OC') and nMarca <= 1024;
         if not seVe(recurso(recursos : '/Properties' : pBuf : nomIni : nomFin) : 0);
           marca(nMarca) = 1;
           oculto += 1;
@@ -1687,7 +1722,7 @@ dcl-proc contenido;
       endif;
     elseif cl = c_EmayMmayCmay;
       if nMarca > 0;
-        oculto -= marca(nMarca);
+        oculto -= %si(nMarca <= 1024 : marca(%min(nMarca : 1024)) : 0);
         nMarca -= 1;
       endif;
     elseif cl = c_MmayPmay or cl = c_DmayPmay;
@@ -1714,7 +1749,7 @@ dcl-proc contenido;
       g(G_TS) = num(nNum);
     elseif cl = c_Tmayf and nNum >= 1;
       g(G_TFS) = num(nNum);
-      g(G_TF) = fuenteDe(recurso(recursos : '/Font' : pBuf : nomIni : nomFin));
+      g(G_TF) = fuenteNombre(recursos : pBuf + nomIni : %int(nomFin - nomIni));
     elseif cl = c_Tmayd and nNum >= 2;
       textoMueve(num(nNum - 1) : num(nNum));
     elseif cl = c_TmayDmay and nNum >= 2;

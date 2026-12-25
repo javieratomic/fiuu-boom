@@ -2,7 +2,7 @@
 // Fiuu-Boom: programas de fuente (TrueType, CFF, Type 1) y sus contornos.
 // Toda lectura pasa por fb(), que da 0 fuera de los datos: una fuente rota sale mal, no se sale.
 
-dcl-c MAXFU  400;
+dcl-c MAXFU  8192;       // entre todas las paginas
 dcl-c FU_TT  1;
 dcl-c FU_CFF 2;
 dcl-c FU_T1  3;
