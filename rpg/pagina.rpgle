@@ -888,6 +888,15 @@ dcl-proc pintaCamino;
           par = *off;                // si no, donde se cruzan dos quedaria un hueco
         endif;
       endif;
+      if fuente = F_SOMBRA and shTipo = 1 and not shHayCaja;     // solo lo que ocupa el camino
+        encoge(cSuelo(entre(ariX0 : 0 : ancho)) : cSuelo(entre(ariY0 : 0 : alto)) :
+               cTecho(entre(ariX1 : 0 : ancho)) : cTecho(entre(ariY1 : 0 : alto)));
+        pFuCapa = sombraCapa();
+        copia(%addr(g) + G_REC * 8 : %addr(rec4) : 32);
+        if pFuCapa <> *null;
+          fuente = F_CAPA;
+        endif;
+      endif;
       empiezaFilas();
       rasteriza(par : 1);
       acabaFilas();
@@ -1638,7 +1647,7 @@ dcl-proc contenido;
       if oculto = 0;
         fuAlfa = g(G_RELL + C_ALFA);
         if sombraPrepara(recurso(recursos : '/Shading' : pBuf : nomIni : nomFin) : %addr(g) : *off : recursos);
-          if not sombraHilos() and not sombraEntera();
+          if not sombraHilos() and not sombraAparte() and not sombraEntera();
             fuente = F_SOMBRA;
             if shTipo >= 4;
               fuente = F_CAPA;
