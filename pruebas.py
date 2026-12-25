@@ -2000,7 +2000,7 @@ def prueba_envueltos(sem):
             if j % 13 == 12 and i % 2:
                 t.append("0.9 0.2 0.1 rg 90 90 7 7 re f")
         mira(f"recortes {i} {pone}", suave, gs, f"{tinte} q {cm} cm 0 0 200 200 re W n {pone}" + "\n".join(t) + " Q",
-             f"{tinte} q {cm} cm 0 0 200 200 re W n {pone}" + "\nBT ET\n".join(t) + " Q", 30, 1.5)
+             f"{tinte} q {cm} cm 0 0 200 200 re W n {pone}" + "\nBT ET\n".join(t) + " Q", 40, 2)      # paso a paso, los bordes dejan ver los de debajo
 
     for i in range(12):                                 # contenidos de más de un MB, y muchos puntos de un color
         r = random.Random(f"envueltos:largo:{sem}:{i}")

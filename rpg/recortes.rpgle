@@ -338,16 +338,12 @@ dcl-proc reTapa;
   return *on;
 end-proc;
 
-// La mascara del ultimo recorte aplazado, si esta por encima de lo vivo: lo que no deja ver da igual. O *null
+// La mascara del recorte aplazado k, si es de esta capa: lo que alguna no deja ver da igual. O *null
 dcl-proc reVelo;
   dcl-pi *n pointer;
+    k int(10) value;
   end-pi;
-  if apN > 0;
-    if apCapa(apN) = pCapa;
-      return apMasc(apN);
-    endif;
-  endif;
-  return *null;
+  return %si(apCapa(k) = pCapa : apMasc(k) : *null);
 end-proc;
 
 // Cubre el poligono que hay en pAri todo lo vivo, linea a linea? Si es asi, queda apuntado.
@@ -371,7 +367,7 @@ dcl-proc reVivo;
   dcl-s x1 float(8);
   dcl-s pM pointer;
   dcl-s mk uns(3) dim(1) based(pM);
-  dcl-s m0 int(10) inz(0);       // de donde a donde deja ver algo la fila
+  dcl-s m0 int(10) inz(0);       // de donde a donde deja ver la fila del todo; el borde, lo mezcla
   dcl-s m1 int(10);
   m1 = ancho;
   if not reConvexo(pAri : nAri : %addr(h));
@@ -387,16 +383,21 @@ dcl-proc reVivo;
     pV = ba(b * 2 + 1);
     pN = ba(b * 2 + 2);
     for k = 0 to RE_LIN - 1;
-      if %rem(k : SUB) = 0 and reVelo() <> *null and reCaja(2) + b * RE_FILAS + %div(k : SUB) < alto;
-        pM = reVelo() + aEnt64(%int(reCaja(2)) + b * RE_FILAS + %div(k : SUB)) * ancho;
+      if %rem(k : SUB) = 0 and reCaja(2) + b * RE_FILAS + %div(k : SUB) < alto;
         m0 = 0;
         m1 = ancho;
-        dow m0 < m1 and mk(%min(m0 : ancho - 1) + 1) = 0;
-          m0 += 1;
-        enddo;
-        dow m1 > m0 and mk(%max(m1 : 1)) = 0;
-          m1 -= 1;
-        enddo;
+        for i = 1 to apN;
+          pM = reVelo(%int(i));
+          if pM <> *null;
+            pM += aEnt64(%int(reCaja(2)) + b * RE_FILAS + %div(k : SUB)) * ancho;
+            dow m0 < m1 and mk(%min(m0 : ancho - 1) + 1) < 255;
+              m0 += 1;
+            enddo;
+            dow m1 > m0 and mk(%max(m1 : 1)) < 255;
+              m1 -= 1;
+            enddo;
+          endif;
+        endfor;
       endif;
       if n(k + 1) > 0 and m0 < m1;
         y = reCaja(2) + (b * RE_LIN + k + 0.5) * INVSUB;
@@ -410,7 +411,8 @@ dcl-proc reVivo;
           endif;
         endfor;
         z = aEnt64(k) * n(RB_CAP);
-        if %max(v(z * 2 + 1) : m0) < x0 - 0.0001 or %min(v((z + n(k + 1) - 1) * 2 + 2) : m1) > x1 + 0.0001;
+        // un 255 de la mascara puede ser un 254,5: en una linea, 0,03 de pixel
+        if %max(v(z * 2 + 1) + 0.0001 : m0 + 0.04) < x0 or %min(v((z + n(k + 1) - 1) * 2 + 2) - 0.0001 : m1 - 0.04) > x1;
           reFalla();
           return *off;
         endif;
@@ -446,13 +448,15 @@ dcl-proc reFilaViva;
   f = %int(y - reCaja(2));
   b = %div(f : RE_FILAS);
   reCubre(ba(b * 2 + 1) : ba(b * 2 + 2) : f - b * RE_FILAS : pC);
-  pM = reVelo();
-  if pM <> *null;
-    pM += y * ancho;
-    for x = 1 to ancho;
-      cob(x) = %si(mk(x) = 255 : cob(x) : 0);
-    endfor;
-  endif;
+  for f = 1 to apN;
+    pM = reVelo(f);
+    if pM <> *null;
+      pM += y * ancho;
+      for x = 1 to ancho;
+        cob(x) = %si(mk(x) = 255 : cob(x) : 0);
+      endfor;
+    endif;
+  endfor;
 end-proc;
 
 // Si todo lo vivo es ahora de un solo color y opaco, ese es el pendiente. No se miran los pixeles pegados al borde: por ahi
