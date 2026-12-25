@@ -102,6 +102,9 @@ dcl-proc nuevaCapa;
   if p = *null;
     falla('no hay memoria para una capa');
   endif;
+  if p = moCapa;
+    moCapa = *null;                    // aquella ya no existe
+  endif;
   return p;
 end-proc;
 
@@ -119,6 +122,9 @@ dcl-proc capaLimpia;
   end-pi;
   if nLimpias > 0 and tamLimpia = aEnt64(ancho) * alto * 16;
     nLimpias -= 1;
+    if pLimpias(nLimpias + 1) = moCapa;
+      moCapa = *null;
+    endif;
     return pLimpias(nLimpias + 1);
   endif;
   return nuevaCapa();
