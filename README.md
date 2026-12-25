@@ -10,7 +10,7 @@ Lector de PDF escrito en **RPG IV**, el lenguaje de los AS/400, para [PDF Arena]
 - Lo que no sabe dibujar, o está mal escrito (una imagen, una fuente, un sombreado...), se queda sin dibujar y la salida de esa
   página lleva un `"aviso"` que lo dice; lo demás se dibuja. Da error si no hay nada que dibujar (un PDF que pide contraseña,
   una página que no existe), si falta memoria o si el PDF pide un trabajo desmedido.
-- **Mil PDF de la web** (los de la arena), hasta 40 páginas de cada uno: ninguna página da error.
+- **Mil PDF de la web** (los de la arena), hasta 40 páginas de cada uno: ninguna página da error (tres de los ficheros no son PDF).
 
 ## Es RPG, con un asterisco
 
