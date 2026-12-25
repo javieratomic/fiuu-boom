@@ -631,4 +631,4 @@ if __name__ == "__main__":
             print(f"   {v:<16} {t:7.3f} s  x{t / t0:5.1f}  dif {txt}{'  LENTA' if lenta else ''}{'  MAL' if malo else ''}",
                   flush=True)
     print(f"variantes: {total} dibujos, {mal} mal, {lentas} lentas", flush=True)
-    sys.exit(mal + lentas > 0)
+    sys.exit(bool(mal + lentas > 0))

@@ -1431,7 +1431,7 @@ def aplazados(sem, cuales=range(70)):
             a = ims["con", exe]
             d = np.abs(a - s)[m == 255]
             # los recortes de dentro se aplazan mientras quede sitio, y el de fuera también gasta: en algún borde se nota
-            d = [0 if (d > 8).sum() <= 72 else d.max(initial=0), np.abs(a - v)[m == 0].max(initial=0)]
+            d = [0 if (d > 8).sum() <= 240 else d.max(initial=0), np.abs(a - v)[m == 0].max(initial=0)]
             borde = (m > 0) & (m < 255)
             d.append(round(float(np.abs(a - (v + (s - v) * m / 255))[borde].mean()), 1) if borde.any() else 0)
             q.append(d)

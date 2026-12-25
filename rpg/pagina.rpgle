@@ -2246,7 +2246,7 @@ dcl-proc papelMira;
     endif;
     return;
   endif;
-  if g(G_FUSION) <> 0 or pCapa <> liCapa or nCam < 4 or nCam > 6 or not (cl = c_f or cl = c_Fmay or cl = c_fast)
+  if pCapa <> liCapa or nCam < 4 or nCam > 6 or not (cl = c_f or cl = c_Fmay or cl = c_fast)
      or g(G_RELL + C_ALFA) <> 1 or g(G_RELL + C_PAT) >= 0 or g(G_RELL + C_ESP) = E_PATRON or capaKo
      or pRecorte(nivel) <> *null or pSuave(nivel) <> *null
      or g(G_REC + 1) > 0 or g(G_REC + 2) > 0 or g(G_REC + 3) < ancho or g(G_REC + 4) < alto;
@@ -2482,9 +2482,6 @@ dcl-proc dibujaUna;
       tubDic = -1;
     endif;
   endif;
-  if pError = *null;
-    anotaciones(dato(pgPos : '/Annots'));
-  endif;
   if capa <> *null;
     franjasVuelca();
     gcVuelca();
@@ -2498,6 +2495,10 @@ dcl-proc dibujaUna;
     else;
       libera(capa);
     endif;
+  endif;
+  papelTapa = *on;                     // las anotaciones se ponen con el papel ya debajo, como en PDFium
+  if pError = *null;
+    anotaciones(dato(pgPos : '/Annots'));
   endif;
   if pError = *null;
     if not colaAcaba();
