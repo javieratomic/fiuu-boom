@@ -604,6 +604,11 @@ dcl-proc sombraPuntos;
   copia(%addr(m) : %addr(shInv) : 48);
   if shTipo = 1;
     copia(%addr(m) : %addr(shInvD) : 48);
+    for i = 1 to n;                      // si la funcion falla, no se pinta nada
+      for c = 0 to 3;
+        s(4 * sit(i) - c) = 0;
+      endfor;
+    endfor;
   endif;
   for i = 1 to n;
     cx = cpX0 + %rem(sit(i) - 1 : w) + 0.5;

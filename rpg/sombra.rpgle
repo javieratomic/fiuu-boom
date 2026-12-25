@@ -212,6 +212,9 @@ dcl-proc sombraLote;
   dcl-s p    float(8);
   cy = y + 0.5;
   if shTipo = 1;
+    for i = 1 to n;                      // si la funcion falla, no se pinta nada
+      fil((x0 + i) * 4) = 0;
+    endfor;
     for i = 1 to TANDA;
       cx = x0 + i - 0.5;
       u = shInvD(1) * cx + shInvD(3) * cy + shInvD(5);
@@ -922,6 +925,8 @@ dcl-proc sombraHilos;
   dcl-s i     int(10);
   dcl-s n     int(10);
   dcl-s bien  ind;
+  dcl-s cubre ind;
+  dcl-s mal   pointer;
   soCorto = *off;
   if apuntando or shTipo <> 1 or shHayCaja or shHayFondo or (shEsp <> E_RGB and shEsp <> E_GRIS and not soCrudo) or fuAlfa <> 1
      or g(G_FUSION) <> 0 or capaKo or oculto > 0 or pSuave(nivel) <> *null;
@@ -995,7 +1000,8 @@ dcl-proc sombraHilos;
     endif;
   endfor;
   soBytes = *off;
-  if cubreRecorte();
+  cubre = cubreRecorte();
+  if cubre;
     soBytes = pCapa = liCapa;
     if soBytes;
       colaVuelca();
@@ -1035,6 +1041,16 @@ dcl-proc sombraHilos;
   p16Suelta();
   pgSuelta();
   nRondas = 0;
+  if pError <> *null and cubre and pCapa = liCapa;       // la funcion ha fallado, y ahi debajo no hay nada: el papel
+    mal = pError;
+    pError = *null;
+    fuente = F_LISO;
+    fuR = 1;
+    fuG = 1;
+    fuB = 1;
+    pintaTodo();
+    pError = mal;
+  endif;
   return *on;
 end-proc;
 
