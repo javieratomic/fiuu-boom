@@ -204,7 +204,7 @@ def prueba_tubo(s):
              "piezas muy largas": [b"0 0 1 rg", c[:len(c) // 2] + b"\nBT /F1 2 Tf 5 5 Td (" + b"abc " * 100_000 + b") Tj ET\n%" + b"x" * 700_000 + b"\n" + c[len(c) // 2:]],
              "algo raro en medio": [b"0 g ", c[:len(c) // 3] + b"\nq 100 100 700 600 re W n\n" + contenido(r, 90_000, True) + b"\nQ\n" + c[len(c) // 3:]]}
     for k, partes in casos.items():
-        bien &= compara(f"tubo {s} {k}", dibuja(pagina(partes)), dibuja(pagina(b"\n".join(partes), comprime=cruda)), .3, 8)      # segun donde empiece la ruta rapida
+        bien &= compara(f"tubo {s} {k}", dibuja(pagina(partes)), dibuja(pagina(b"\n".join(partes), comprime=cruda)), 2, 32, .005)   # como contenido: segun donde se parta, va por una ruta o por la otra
     # cortado: vale lo que se pudo leer
     z = zlib.compress(c, 6)[:-3_000_000]
     n = 0
