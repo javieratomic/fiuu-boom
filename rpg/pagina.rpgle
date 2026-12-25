@@ -1550,6 +1550,27 @@ dcl-proc tuboAcaba;
   endif;
 end-proc;
 
+// Las marcas que han abierto y cerrado masa() o menudo() por el camino, que no ocultan nada
+dcl-proc marcasMas;
+  dcl-pi *n;
+    n      int(10);
+    pMarca pointer value;
+  end-pi;
+  dcl-s marca uns(3) dim(1024) based(pMarca);
+  dcl-s t int(10);
+  dcl-s i int(10);
+  if meMaB = 0 and meMaN = 0;
+    return;
+  endif;
+  t = %max(n + meMaB : 0);
+  n = t + meMaN - meMaB;
+  for i = t + 1 to %min(n : 1024);
+    marca(i) = 0;
+  endfor;
+  meMaB = 0;
+  meMaN = 0;
+end-proc;
+
 dcl-c MAXNUM 40;
 
 dcl-proc contenido;
@@ -1762,7 +1783,10 @@ dcl-proc contenido;
         seguidas += 1;
         if seguidas = 16;            // quiza vengan millones
           seguidas = 0;
+          meCapasDe(recursos);
+          msOc = meOcRe = recursos;
           masa(pBuf : tam : pos : cl = c_Smay);
+          marcasMas(nMarca : %addr(marca));
         endif;
       endif;
       nCam = 0;
@@ -2007,15 +2031,7 @@ dcl-proc contenido;
     endif;
     if pos >= vez and nCam = 0 and corte = 0 and not enTex and reEstado = 0 and not apuntando and not hoja;
       vez = menudo(pBuf : tam : pos : recursos : suelo);
-      if meMaB <> 0 or meMaN <> 0;     // y las marcas que ha abierto y cerrado por el camino, que no ocultan nada
-        t = %max(nMarca + meMaB : 0);
-        nMarca = t + meMaN - meMaB;
-        for i = t + 1 to %min(nMarca : 1024);
-          marca(i) = 0;
-        endfor;
-        meMaB = 0;
-        meMaN = 0;
-      endif;
+      marcasMas(nMarca : %addr(marca));
     endif;
     if nCam >= largo and not apuntando;              // un camino larguisimo: lo que falta, entre todos (camino.rpgle)
       largo = caLee(pBuf : tam : pos);

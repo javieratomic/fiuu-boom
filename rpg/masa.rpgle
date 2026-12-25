@@ -48,6 +48,9 @@ dcl-s msIni    int(20) dim(MS_TROZOS);
 dcl-s msFin    int(20) dim(MS_TROZOS);
 dcl-s msLlega  int(20) dim(MS_TROZOS);   // donde acaba la ultima pintura entendida
 dcl-s msCuantas int(10) dim(MS_TROZOS);
+dcl-s msMarB   int(10) dim(MS_TROZOS);   // marcas (BMC, BDC y EMC) hasta msLlega: como meMarB y meMarN en menudo.rpgle
+dcl-s msMarN   int(10) dim(MS_TROZOS);
+dcl-s msOc     ind;              // se sabe que capas opcionales se ven (meCapasDe)
 dcl-s msY0     int(10) dim(MAXHILOS);    // filas tocadas por cada hilo
 dcl-s msY1     int(10) dim(MAXHILOS);
 dcl-s msTurno  int(10) dim(MAXHILOS);
@@ -360,6 +363,95 @@ dcl-proc msRe;                 // esquinas de «x y ancho alto re»
 end-proc;
 
 // Entiende las pinturas del trozo c y apunta sus figuras, ya en pixeles
+// Entre pintura y pintura puede haber contenido marcado, que no pinta. Si en i empieza uno de sus operadores, con lo suyo,
+// devuelve donde acaba; si no, -1
+dcl-proc msSaltaMarca;
+  dcl-pi *n int(20);
+    pB  pointer value;
+    i   int(20) value;
+    n   int(20) value;
+    maB int(10);
+    maN int(10);
+  end-pi;
+  dcl-s b   uns(3) dim(1) based(pB);
+  dcl-s c   int(10);
+  dcl-s cl  int(20);
+  dcl-s nom int(10) inz(0);          // nombres y diccionarios que lleva
+  dcl-s oc  ind inz(*off);
+  dcl-s ini int(20) inz(0);
+  dcl-s prof int(10);
+  dcl-s k   int(10);
+  n = %min(n : i + 4096);
+  dow i + 4 < n;
+    c = b(i + 1);
+    if esBlanco(c);
+      i += 1;
+    elseif c = 47;
+      nom += 1;
+      ini = i;
+      i += 1;
+      dow i < n and not esBlanco(b(i + 1)) and not esDelim(b(i + 1));
+        i += 1;
+      enddo;
+      if nom = 1;
+        oc = esTexto(pB : ini : i : '/OC');
+      elseif nom > 2;
+        return -1;
+      elseif oc;
+        if not msOc;
+          return -1;
+        elseif not meCapaVista(pB : ini : i);
+          return -1;
+        endif;
+      endif;
+    elseif c = 60 and b(i + 2) = 60 and nom = 1 and not oc;
+      nom = 2;
+      prof = 0;
+      dow i + 1 < n;
+        if b(i + 1) = 60 and b(i + 2) = 60;
+          prof += 1;
+          i += 1;
+        elseif b(i + 1) = 62 and b(i + 2) = 62;
+          prof -= 1;
+          i += 1;
+        elseif b(i + 1) = 40 or b(i + 1) = 37 or b(i + 1) = 60;     // con cadenas, que lo lea otro
+          return -1;
+        endif;
+        i += 1;
+        if prof = 0;
+          leave;
+        endif;
+      enddo;
+      if prof <> 0;
+        return -1;
+      endif;
+    else;
+      cl = 0;
+      k = 0;
+      dow i < n and k < 4 and not esBlanco(b(i + 1)) and not esDelim(b(i + 1));
+        cl = cl * 256 + b(i + 1);
+        i += 1;
+        k += 1;
+      enddo;
+      if i >= n or k = 0 or k = 4;
+        return -1;
+      endif;
+      if cl = c_EmayMmayCmay and nom = 0;
+        maN -= 1;
+        maB = %min(maB : maN);
+        return i;
+      elseif cl = c_BmayMmayCmay and nom = 1 or cl = c_BmayDmayCmay and nom = 2;
+        maN += 1;
+        return i;
+      elseif cl = c_MmayPmay and nom = 1 or cl = c_DmayPmay and nom = 2;
+        return i;
+      endif;
+      return -1;
+    endif;
+  enddo;
+  return -1;
+end-proc;
+
 dcl-proc msLee;
   dcl-pi *n;
     c int(10) value;
@@ -428,6 +520,10 @@ dcl-proc msLee;
   dcl-s dif  uns(3);
   dcl-s mal  uns(3);
   dcl-s w    uns(20);
+  dcl-s maB  int(10) inz(0);           // marcas hasta aqui, y hasta llega
+  dcl-s maN  int(10) inz(0);
+  dcl-s maB1 int(10) inz(0);
+  dcl-s maN1 int(10) inz(0);
   dcl-s llega int(20);                 // msLlega(c), que esta pegado a los de otros hilos: solo al acabar
   pB = msBase(c);
   i = msIni(c);
@@ -454,6 +550,14 @@ dcl-proc msLee;
       leave;
     endif;
     if ini < 0;
+      if ch = 47 or ch = 69;
+        l = msSaltaMarca(pB : i : n : maB : maN);
+        if l < 0;
+          leave;
+        endif;
+        i = l;
+        iter;
+      endif;
       ini = i;
     endif;
     if ch < 58;                        // un numero
@@ -560,6 +664,8 @@ dcl-proc msLee;
       leave;
     endif;
     llega = i;
+    maB1 = maB;
+    maN1 = maN;
     if i >= hasta;
       leave;
     endif;
@@ -677,6 +783,8 @@ dcl-proc msLee;
   enddo;
   msCuantas(c) = nF;
   msLlega(c) = llega;
+  msMarB(c) = maB1;
+  msMarN(c) = maN1;
 end-proc;
 
 // ------------------------------------------------------------------ dibujo
@@ -1539,6 +1647,14 @@ dcl-proc msToma;
   return msLeidos;
 end-proc;
 
+dcl-proc msSumaMarcas;       // las del trozo que hay en ese hueco, a las que lleva esta llamada
+  dcl-pi *n;
+    h int(10) value;
+  end-pi;
+  meMaB = %min(meMaB : meMaN + msMarB(h));
+  meMaN += msMarN(h);
+end-proc;
+
 // El trozo t ya esta leido: mira hasta donde encajan. Con msCierre echado.
 dcl-proc msEncaja;
   dcl-pi *n;
@@ -1553,6 +1669,7 @@ dcl-proc msEncaja;
     endif;
     msValen += 1;
     msHasta = msLlega(h);
+    msSumaMarcas(h);
     if msDesde < 0 and msValen = msLeidos and msHasta >= msFin(h);
       msDesde = msHasta;               // no se encontro donde cortarlo
     elseif msHasta <> msFin(h);
@@ -1795,6 +1912,8 @@ dcl-proc msTanda;
     msFin(c) = %si(q < 0 : i + MS_TROZO : q);
     msCuantas(c) = 0;
     msLlega(c) = i;
+    msMarB(c) = 0;
+    msMarN(c) = 0;
     if i < msFin(c);
       msLee(c);
     endif;
@@ -2138,6 +2257,7 @@ dcl-proc masa;
       endif;
     endif;
     pos = msLlega(1);
+    msSumaMarcas(1);
     if msUne;
       msEstrena(1);
       msPinta(1 : msDejan : pCob : msMarcas : *off : y0 : y1);

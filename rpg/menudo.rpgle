@@ -238,6 +238,7 @@ end-proc;
 
 dcl-proc meCapaVista;                    // es [ini, fin) del contenido el nombre de una de esas?
   dcl-pi *n ind;
+    pB  pointer value;
     ini int(20) value;
     fin int(20) value;
   end-pi;
@@ -245,7 +246,7 @@ dcl-proc meCapaVista;                    // es [ini, fin) del contenido el nombr
   dcl-s k int(10) inz(0);
   for i = 1 to meOcN;
     if meOcFin(i) - k = fin - ini;
-      if compara(%addr(meOcNom) + k : meBuf + ini : fin - ini) = 0;
+      if compara(%addr(meOcNom) + k : pB + ini : fin - ini) = 0;
         return *on;
       endif;
     endif;
@@ -850,7 +851,7 @@ dcl-proc meMiraUna;          // *off si se para a medias de algo
         q = meSaltaBlancos(antes);
         para = nomFin = 0;
         if not para;
-          para = esTexto(meBuf : q : q + 3 : '/OC') and not meCapaVista(nomIni : nomFin);
+          para = esTexto(meBuf : q : q + 3 : '/OC') and not meCapaVista(meBuf : nomIni : nomFin);
         endif;
       endif;
       maN += 1;
@@ -4247,7 +4248,7 @@ dcl-proc menudoVale;
   dcl-pi *n ind;
     suelo int(10) value;
   end-pi;
-  if meFallos > 3 or numHilos < 2 or oculto > 0 or sinColor or enTipo3 > 0 or capaKo
+  if meFallos > 3 or numHilos < 2 or oculto > 0 or sinColor or capaKo
      or g(G_RELL + C_PAT) >= 0 or g(G_TRAZ + C_PAT) >= 0 or g(G_FUSION) > 2
      or (g(G_FUSION) = 1 and pCapa <> liCapa) or (g(G_FUSION) <> 0 and fondoPara = pCapa)
      or nivel > 512 or nivel < suelo       // cada trozo copia todos los niveles

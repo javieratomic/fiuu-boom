@@ -30,9 +30,10 @@ TODOS = ["fractal", "abismo", "gigapixel", "malla", "babel", "oraculo", "firmame
          "helipuerto", "infinito", "pergamino"]
 # Lo que no se puede comparar con el dibujo sin tocar: el Enigma es ruido pixel a pixel, y un patron no se mueve con cm
 SIN_RESPUESTA = {("enigma", "form_girado"), ("enigma", "form_medio"), ("enigma", "inclinada"), ("enigma", "todo_junto"),
-                 ("babel", "inclinada"), ("babel", "patron"), ("enigma", "trozo"), ("babel", "corrida"), ("infinito", "fondo")}
+                 ("babel", "inclinada"), ("babel", "patron"), ("enigma", "trozo"), ("babel", "corrida"), ("infinito", "fondo"),
+                 ("infinito", "trozo")}          # la mitad de medio pixel cae entre dos, y es todo rayas finas
 # Lo que se sabe que sigue siendo lento: se dice, pero no cuenta
-CONOCIDAS = {("cebolla", "suave"), ("cebolla", "fusion_suelta"), ("helipuerto", "fusion_suelta")}
+CONOCIDAS = {("cebolla", "suave"), ("helipuerto", "fusion_suelta")}
 CORTA = ["fractal", "abismo", "oraculo", "firmamento", "guiones", "ovillo", "cebolla"]
 BLANCOS = b" \t\r\n\f\0"
 FIN = BLANCOS + b"()<>[]{}/%"
@@ -300,7 +301,7 @@ def movida(m, d):
                 u = ((X * inv[0] + Y * inv[2]) - x0) * s * 2
                 v = (y1 - (X * inv[1] + Y * inv[3])) * s * 2
                 fuera = (u < 0) | (v < 0) | (u >= 2 * w) | (v >= 2 * h)
-                i, j = np.clip(v, 0, 2 * h - 1).astype(int), np.clip(u, 0, 2 * w - 1).astype(int)
+                i, j = np.clip(v, 0, b2.shape[0] - 1).astype(int), np.clip(u, 0, b2.shape[1] - 1).astype(int)      # b2 puede medir uno menos
                 t = b2[i, j].astype(float)
                 t[fuera] = 255
                 tot += t
