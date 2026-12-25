@@ -1208,7 +1208,73 @@ def prueba_recortes(sem):
     c, m = cajas_a_medias(sem)
     d, k = fondos(sem)
     e, l = aplazados(sem)
-    return n + c + d + e, mal + m + k + l, 0
+    f, o = aplazados_en_serie(sem)
+    h, q = aplazados_caros()
+    return n + c + d + e + f + h, mal + m + k + l + o + q, 0
+
+
+def aplazados_en_serie(sem):
+    """Páginas de varios tamaños con recortes curvos, algunas con un error dentro de ellos: seguidas en el mismo proceso, y al
+    revés, salen igual que cada una por su cuenta."""
+    ruta, n, mal = os.path.join(TMP, f"serie{sem}.pdf"), 0, 0
+    for i in range(4):
+        r = random.Random(f"serie:{sem}:{i}")
+        c = lambda: "%.3f %.3f %.3f" % tuple(r.random() for _ in range(3))
+        p = lambda: f"{r.uniform(-10, 210):.2f} {r.uniform(-10, 210):.2f}"
+
+        def dentro(hondo):
+            t = [f"{p()} m {p()} {p()} {p()} c {p()} l h {r.choice(('W', 'W*'))} n"]
+            for _ in range(r.choice((3, 12, 30))):
+                x = r.random()
+                t.append(f"{c()} rg {p()} m {p()} l {p()} l f" if x < 0.6 else f"{c()} RG 2 w {p()} m {p()} l S" if x < 0.8 else
+                         "/F Do" if x < 0.9 or hondo > 3 else f"q {dentro(hondo + 1)} Q")
+            return " ".join(t)
+
+        malas = [r.random() < 0.3 for _ in range(6)]
+        objs, hijos = {}, []
+        for k, m in enumerate(malas):
+            t = f"{c()} rg 0 0 300 300 re f q {dentro(0)} " + ("/Pattern cs /NoHay scn 0 0 9 9 re f " if m else "") + dentro(2)
+            objs[5 + 2 * k] = ("", t + (" Q" if r.random() < 0.7 else ""))
+            objs[6 + 2 * k] = (f"<</Type/Page/Parent 2 0 R/MediaBox[0 0 {r.randint(60, 200)} {r.randint(60, 200)}]/Contents {5 + 2 * k} 0 R"
+                               "/Resources<</XObject<</F 17 0 R>>>>>>")
+            hijos.append(f"{6 + 2 * k} 0 R")
+        objs[17] = ("/Type/XObject/Subtype/Form/BBox[0 0 200 200]/Group<</S/Transparency/I true>>",
+                    "30 30 m 90 190 l 180 60 l h W n " + " ".join(f"{c()} rg {x * 9} 0 14 200 re f" for x in range(20)))
+        objs[2] = f"<</Type/Pages/Kids[{' '.join(hijos)}]/Count 6>>"
+        open(ruta, "wb").write(varios(objs, "", ""))
+        for exe in (EXE, UB):
+            res = []
+            for orden in ([str(k)] for k in range(1, 7)), (map(str, range(1, 7)),), (map(str, range(6, 0, -1)),):
+                que = {}
+                for o in orden:
+                    pre = tempfile.mkdtemp(dir=TMP)
+                    v = subprocess.run([exe, ruta, "160", os.path.join(pre, "s"), *o], capture_output=True, timeout=120)
+                    que.setdefault("cae", v.returncode in (0, 1))
+                    que["cae"] &= v.returncode in (0, 1)
+                    for x in os.listdir(pre):
+                        que[x] = open(os.path.join(pre, x), "rb").read()
+                res.append(que)
+            n += 1
+            if not res[0]["cae"] or res[1] != res[0] or res[2] != res[0] or len(res[0]) != 1 + malas.count(False):
+                mal += 1
+                print("MAL: aplazados en serie", sem, i, os.path.basename(exe), malas, [sorted(q) for q in res])
+    return n, mal
+
+
+def aplazados_caros():
+    """Guardar lo de debajo de un recorte no puede costar mucho más que un sombreado sencillo."""
+    vuelta = "300 10 m 460 10 590 140 590 300 c 590 460 460 590 300 590 c 140 590 10 460 10 300 c 10 140 140 10 300 10 c h W n"
+    rec = "/Shading << /Z << /ShadingType 1 /ColorSpace /DeviceRGB /Domain [0 600 0 600] /Function 5 0 R >> >>"
+    fun = {5: ("/FunctionType 4 /Domain [0 600 0 600] /Range [0 1 0 1 0 1]", "{ 600 div exch 600 div dup 2 index mul }")}
+    t = []
+    for corte in ("", vuelta, "9.5 9.5 580 580 re W n"):
+        ruta = os.path.join(TMP, "caros.pdf")
+        open(ruta, "wb").write(varios(fun, f"q {corte} /Z sh Q\n" * 100, rec, "0 0 600 600"))
+        t.append(min(float(re.search(r'"n":1,"s":([\d.]+)', dibuja(ruta, 1000, EXE, "caros")[1])[1]) for _ in range(3)))
+    mal = max(t) > 8 * t[0] + 0.8                  # con holgura: mide tiempos, y el PC puede estar cargado
+    if mal:
+        print("MAL: aplazados caros", t)
+    return 1, int(mal)
 
 
 def aplazados(sem, cuales=range(70)):

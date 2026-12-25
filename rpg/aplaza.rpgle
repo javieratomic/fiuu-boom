@@ -5,7 +5,7 @@
 // estado que la puso, se mezcla una sola vez: nuevo = viejo + (dibujado - viejo) x mascara, en los cuatro canales. Dentro
 // sale lo mismo; en el borde, mejor: lo que se toca dentro del recorte no deja ver el fondo por las juntas.
 //
-// Solo cuesta por los pixeles del borde y de fuera, dentro de la caja del recorte. Aun asi, lo que no es pesado de por si
+// Solo cuesta por los pixeles del borde y de fuera, dentro de la caja del recorte, que se guardan por tramos y entre varios hilos. Aun asi, lo que no es pesado de por si
 // (un relleno, una linea, un formulario) lo pide solo a la de AP_VECES con el mismo recorte, y con un tope por pagina.
 
 dcl-c AP_MAX    32;          // aplazados a la vez, unos dentro de otros
@@ -19,13 +19,19 @@ dcl-s apNivel  int(10) dim(AP_MAX);     // el nivel que puso el recorte
 dcl-s apCapa   pointer dim(AP_MAX);
 dcl-s apMasc   pointer dim(AP_MAX);
 dcl-s apTam    int(20) dim(AP_MAX);     // bytes de la mascara
-dcl-s apViejo  pointer dim(AP_MAX);     // lo que habia: los trozos de las filas, seguidos
-dcl-s apFilas  pointer dim(AP_MAX);     // por fila: de donde a donde
+dcl-s apSitio  int(20) dim(AP_MAX);     // bytes de lo que sigue
+dcl-s apViejo  pointer dim(AP_MAX);     // lo que habia: los tramos de las filas, seguidos
+dcl-s apFilas  pointer dim(AP_MAX);     // por fila, el primero de sus tramos y el primero de sus pixeles; y una fila de mas
+dcl-s apTramos pointer dim(AP_MAX);     // de cada tramo, de donde a donde
 dcl-s apY0     int(10) dim(AP_MAX);
 dcl-s apY1     int(10) dim(AP_MAX);
+dcl-s apX0     int(10) dim(AP_MAX);
+dcl-s apX1     int(10) dim(AP_MAX);
 dcl-s apN1     int(20) dim(AP_MAX);     // cuantos pixeles son
 dcl-s apVivo   float(8);                // los de todos los que siguen
 dcl-s apGasto  float(8);                // y los de toda la pagina
+dcl-s apSobra  pointer;                 // un sitio para pixeles que ya no hace falta: el siguiente no lo tiene que estrenar
+dcl-s apCabe   int(20);
 dcl-s apCuenta int(10) dim(MAXESTADO);  // las veces que se ha pedido, por el nivel que puso el recorte
 
 dcl-proc apEstrena;          // empieza una pagina
@@ -37,8 +43,15 @@ dcl-proc apEstrena;          // empieza una pagina
 end-proc;
 
 dcl-proc apSuelta;
-  libera(apViejo(apN));
+  if apSitio(apN) > apCabe and apSitio(apN) <= aEnt64(ancho) * alto * 16;
+    libera(apSobra);
+    apSobra = apViejo(apN);
+    apCabe = apSitio(apN);
+  else;
+    libera(apViejo(apN));
+  endif;
   libera(apFilas(apN));
+  libera(apTramos(apN));
   apVivo -= apN1(apN);
   apN -= 1;
 end-proc;
@@ -82,41 +95,136 @@ dcl-proc apPide;
   return apAplaza();
 end-proc;
 
-// Los pixeles [a, z) de la fila que la mascara no deja pasar enteros, contando desde el primero de la caja
-dcl-proc apBordes;
+// Lo que se hace por filas y entre hilos, con el ultimo aplazado
+dcl-c AP_CUENTA 1;           // cuantos tramos tiene cada fila, y cuantos pixeles
+dcl-c AP_GUARDA 2;           // apunta los tramos y guarda lo que hay debajo
+dcl-c AP_MEZCLA 3;
+dcl-s apObra int(10);
+
+dcl-proc apReparte;
   dcl-pi *n;
-    pR pointer value;
-    n  int(10) value;
-    a  int(10);
-    z  int(10);
+    cual int(10) value;
+    n    int(20) value;      // pixeles que se miran o se copian
   end-pi;
-  dcl-s r uns(3) dim(1) based(pR);
-  a = 0;
-  dow a + AP_BLOQUE <= n and apLleno(pR + a);
-    a += AP_BLOQUE;
-  enddo;
-  dow a < n and r(%min(a : n - 1) + 1) = 255;
-    a += 1;
-  enddo;
-  z = n;
-  dow z - AP_BLOQUE >= a and apLleno(pR + z - AP_BLOQUE);
-    z -= AP_BLOQUE;
-  enddo;
-  dow z > a and r(%max(z : 1)) = 255;
-    z -= 1;
-  enddo;
+  apObra = cual;
+  lanzaObreros(%paddr(apObrero) : apY0(apN) : apY1(apN) : 16 : %int(%min(%div(n : %si(cual = AP_CUENTA : 400000 : 30000)) + 1 : MAXREPARTO)));
+  apObrero(*null);
+  esperaObreros();
 end-proc;
 
-dcl-proc apLleno inline;     // AP_BLOQUE pixeles que lo dejan pasar todo?
+dcl-proc apObrero;
+  dcl-pi *n pointer;
+    arg pointer value;
+  end-pi;
+  dcl-s y int(10);
+  dcl-s f int(10);
+  f = siguienteFila();
+  dow f >= 0;
+    for y = f to %min(f + rpGrano : rpFin) - 1;
+      if apObra = AP_MEZCLA;
+        apFilaMezcla(y);
+      else;
+        apFila(y);
+      endif;
+    endfor;
+    f = siguienteFila();
+  enddo;
+  return *null;
+end-proc;
+
+// Los tramos de una fila que la mascara no deja pasar enteros, de bloque en bloque
+dcl-proc apFila;
+  dcl-pi *n;
+    y int(10) value;
+  end-pi;
+  dcl-s pF pointer;
+  dcl-s f  int(20) dim(2) based(pF);
+  dcl-s pT pointer;
+  dcl-s t  int(10) dim(2) based(pT);
+  dcl-s pR pointer;
+  dcl-s p  pointer;
+  dcl-s x  int(10);
+  dcl-s z  int(10);
+  dcl-s a  int(10) inz(-1);
+  dcl-s nT int(20) inz(0);
+  dcl-s nP int(20) inz(0);
+  dcl-s no ind;
+  pF = apFilas(apN) + aEnt64(y - apY0(apN)) * 16;
+  if apObra = AP_GUARDA;
+    pT = apTramos(apN) + f(1) * 8;
+    p = apViejo(apN) + f(2) * 16;
+  endif;
+  pR = apMasc(apN) + aEnt64(y) * ancho;
+  x = apX0(apN);
+  dow x < apX1(apN) or a >= 0;
+    z = %min(x + AP_BLOQUE : apX1(apN));
+    no = x < z;
+    if no;
+      no = not apLleno(pR + x : z - x);
+    endif;
+    if no and a < 0;
+      a = x;
+    elseif not no and a >= 0;            // se acaba un tramo
+      nT += 1;
+      nP += x - a;
+      if apObra = AP_GUARDA;
+        t(1) = a;
+        t(2) = x;
+        pT += 8;
+        liVale(apCapa(apN) : y : a : x);
+        copia(p : apCapa(apN) + (aEnt64(y) * ancho + a) * 16 : aEnt64(x - a) * 16);
+        p += aEnt64(x - a) * 16;
+      endif;
+      a = -1;
+    endif;
+    x = z;
+  enddo;
+  if apObra = AP_CUENTA;
+    f(1) = nT;
+    f(2) = nP;
+  endif;
+end-proc;
+
+dcl-proc apFilaMezcla;
+  dcl-pi *n;
+    y int(10) value;
+  end-pi;
+  dcl-s pF pointer;
+  dcl-s f  int(20) dim(4) based(pF);
+  dcl-s pT pointer;
+  dcl-s t  int(10) dim(2) based(pT);
+  dcl-s p  pointer;
+  dcl-s i  int(20);
+  dcl-s o  int(20);
+  pF = apFilas(apN) + aEnt64(y - apY0(apN)) * 16;
+  pT = apTramos(apN) + f(1) * 8;
+  p = apViejo(apN) + f(2) * 16;
+  for i = f(1) to f(3) - 1;
+    o = aEnt64(y) * ancho + t(1);
+    liVale(apCapa(apN) : y : t(1) : t(2));
+    apMezcla(apCapa(apN) + o * 16 : p : apMasc(apN) + o : t(2) - t(1));
+    p += aEnt64(t(2) - t(1)) * 16;
+    pT += 8;
+  endfor;
+end-proc;
+
+dcl-proc apLleno;            // n pixeles, AP_BLOQUE como mucho, que lo dejan pasar todo?
   dcl-pi *n ind;
     pR pointer value;
+    n  int(10) value;
   end-pi;
   dcl-s r uns(3) dim(AP_BLOQUE) based(pR);
   dcl-s t int(10) inz(255);
   dcl-s i int(10);
-  for i = 1 to AP_BLOQUE;
-    t = %bitand(t : r(i));
-  endfor;
+  if n = AP_BLOQUE;                      // lo normal: con el largo fijo va de una vez
+    for i = 1 to AP_BLOQUE;
+      t = %bitand(t : r(i));
+    endfor;
+  else;
+    for i = 1 to n;
+      t = %bitand(t : r(i));
+    endfor;
+  endif;
   return t = 255;
 end-proc;
 
@@ -125,75 +233,85 @@ dcl-proc apAplaza;
   dcl-pi *n ind;
   end-pi;
   dcl-s pF pointer;
-  dcl-s f  int(10) dim(1) based(pF);
+  dcl-s f  int(20) dim(1) based(pF);
   dcl-s pC pointer;
   dcl-s gd float(8) dim(NE) based(pC);
-  dcl-s p  pointer;
+  dcl-s p  pointer inz(*null);
+  dcl-s pT pointer inz(*null);
   dcl-s k  int(10);
   dcl-s i  int(10);
-  dcl-s y  int(10);
-  dcl-s y0 int(10);
-  dcl-s y1 int(10);
-  dcl-s x0 int(10);
-  dcl-s w  int(10);
-  dcl-s a  int(10);
-  dcl-s z  int(10);
-  dcl-s n  int(20) inz(0);
+  dcl-s h  int(10);
+  dcl-s nT int(20) inz(0);
+  dcl-s nP int(20) inz(0);
+  dcl-s v  int(20);
+  dcl-s u  int(20);
+  dcl-s area int(20);
+  dcl-s cabe int(20);
   k = apDueno();
   if k = 0;
     return *off;
   endif;
   pC = %addr(estados) + aEnt64(k - 1) * 512;       // lo que se pinte hasta entonces no se sale de aqui
-  x0 = %int(gd(G_REC + 1));
-  y0 = %int(gd(G_REC + 2));
-  w = %int(gd(G_REC + 3)) - x0;
-  y1 = %int(gd(G_REC + 4));
-  pF = reserva(aEnt64(y1 - y0) * 8);
+  h = %int(gd(G_REC + 4)) - %int(gd(G_REC + 2));
+  pF = reserva(aEnt64(h + 1) * 16);
   if pF = *null;
     return *off;
   endif;
-  for y = 0 to y1 - y0 - 1;
-    apBordes(pRecorte(k) + aEnt64(y0 + y) * ancho + x0 : w : a : z);
-    f(2 * y + 1) = x0 + a;
-    f(2 * y + 2) = x0 + z;
-    n += z - a;
-  endfor;
-  p = *null;
-  if apVivo + n <= AP_VIVO * aEnt64(ancho) * alto;
-    p = reserva((n + 1) * 16);
-  endif;
-  if p = *null;
-    libera(pF);
-    return *off;
-  endif;
-  apN += 1;
-  apNivel(apN) = k;
-  apCapa(apN) = pCapa;
-  apMasc(apN) = pRecorte(k);
-  apTam(apN) = tamMio(k);
-  apViejo(apN) = p;
-  apN1(apN) = n;
-  apVivo += n;
-  apFilas(apN) = pF;
-  apY0(apN) = y0;
-  apY1(apN) = y1;
-  apGasto += n + aEnt64(w) * (y1 - y0) / 16.0;
-  esMio(k) = *off;                                 // pasa a ser de aqui; sigue contando en nMias
-  tamMio(k) = 0;
   gcVuelca();                                      // lo que espera, con su mascara, va debajo
   franjasVuelca();
   if pCapa = liCapa;
     colaVuelca();
   endif;
-  for y = y0 to y1 - 1;
-    a = f(2 * (y - y0) + 1);
-    z = f(2 * (y - y0) + 2);
-    if z > a;
-      liVale(pCapa : y : a : z);
-      copia(p : pCapa + (aEnt64(y) * ancho + a) * 16 : aEnt64(z - a) * 16);
-      p += aEnt64(z - a) * 16;
-    endif;
+  apN += 1;                                        // de momento, para los hilos
+  apX0(apN) = %int(gd(G_REC + 1));
+  apY0(apN) = %int(gd(G_REC + 2));
+  apX1(apN) = %int(gd(G_REC + 3));
+  apY1(apN) = apY0(apN) + h;
+  apMasc(apN) = pRecorte(k);
+  apFilas(apN) = pF;
+  area = aEnt64(apX1(apN) - apX0(apN)) * h;
+  apReparte(AP_CUENTA : area);
+  for i = 0 to h - 1;                              // de cuantos a donde empiezan
+    v = f(2 * i + 1);
+    u = f(2 * i + 2);
+    f(2 * i + 1) = nT;
+    f(2 * i + 2) = nP;
+    nT += v;
+    nP += u;
   endfor;
+  f(2 * h + 1) = nT;
+  f(2 * h + 2) = nP;
+  cabe = (nP + 1) * 16;
+  if apVivo + nP <= AP_VIVO * aEnt64(ancho) * alto;
+    pT = reserva((nT + 1) * 8);
+    if apCabe >= cabe;
+      p = apSobra;
+      cabe = apCabe;
+      apSobra = *null;
+      apCabe = 0;
+    else;
+      p = reserva(cabe);
+    endif;
+  endif;
+  if p = *null or pT = *null;
+    libera(pF);
+    libera(pT);
+    libera(p);
+    apN -= 1;
+    return *off;
+  endif;
+  apNivel(apN) = k;
+  apCapa(apN) = pCapa;
+  apTam(apN) = tamMio(k);
+  apTramos(apN) = pT;
+  apViejo(apN) = p;
+  apSitio(apN) = cabe;
+  apN1(apN) = nP;
+  apVivo += nP;
+  apGasto += nP + area / 16.0;
+  esMio(k) = *off;                                 // pasa a ser de aqui; sigue contando en nMias
+  tamMio(k) = 0;
+  apReparte(AP_GUARDA : nP);
   for i = k to nivel;
     pRecorte(i) = *null;
   endfor;
@@ -202,12 +320,6 @@ end-proc;
 
 // Se acaba el nivel del ultimo aplazado: se mezcla con lo que habia
 dcl-proc apCierra;
-  dcl-s pF pointer;
-  dcl-s f  int(10) dim(1) based(pF);
-  dcl-s p  pointer;
-  dcl-s y  int(10);
-  dcl-s a  int(10);
-  dcl-s z  int(10);
   if reEstado > 0;
     reCierra();
   endif;
@@ -216,18 +328,8 @@ dcl-proc apCierra;
   if apCapa(apN) = liCapa;
     colaVuelca();
   endif;
-  pF = apFilas(apN);
-  p = apViejo(apN);
   if pError = *null;
-    for y = apY0(apN) to apY1(apN) - 1;
-      a = f(2 * (y - apY0(apN)) + 1);
-      z = f(2 * (y - apY0(apN)) + 2);
-      if z > a;
-        liVale(apCapa(apN) : y : a : z);
-        apMezcla(apCapa(apN) + (aEnt64(y) * ancho + a) * 16 : p : apMasc(apN) + aEnt64(y) * ancho + a : z - a);
-        p += aEnt64(z - a) * 16;
-      endif;
-    endfor;
+    apReparte(AP_MEZCLA : apN1(apN));
   endif;
   recorteSuelta(apMasc(apN) : apTam(apN));
   nMias -= 1;

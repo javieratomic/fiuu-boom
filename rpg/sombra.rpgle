@@ -964,8 +964,11 @@ dcl-proc sombraHilos;
       endif;
     endif;
   endif;
-  if bien and pRecorte(nivel) <> *null;   // mirarla en cada punto sale mucho mas caro que quitarla
-    bien = apAplaza();
+  if bien and pRecorte(nivel) <> *null;   // mirarla en cada punto sale mas caro que quitarla, si el programa es largo
+    bien = nRondas >= 8 or nOps >= 200;
+    if bien;
+      bien = apAplaza();
+    endif;
     if not bien;
       psSuelta();
       nRondas = 0;
