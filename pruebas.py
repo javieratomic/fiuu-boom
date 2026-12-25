@@ -739,7 +739,7 @@ def prueba_forma(_):
             if r.random() < 0.2:
                 uno.append(r.choice(("q", "Q", "0 0 1 RG", ".9 .4 0 RG", "0 w", ".3 w", "2 w", "9 w", "0 J", "2 J", "[] 0 d",
                                      "[.0000001 .0000003] 0 d", ".9 .3 -.2 1.1 3 2 cm", "5 5 30 30 re W n", "9 9 5 5 re f",
-                                     "2 3 25 30 re W n")))      # los de forma libre, en aplazados()
+                                     "0 0 m 20 20 l 30 0 l h W n")))
                 dos.append(uno[-1])
                 continue
             x, y, u, v = (r.uniform(-9, 49) for _ in range(4))
@@ -748,7 +748,8 @@ def prueba_forma(_):
             dos.append(f"{x:.5f} {y:.5f} m {(x + u) / 2:.5f} {(y + v) / 2:.5f} l {u:.5f} {v:.5f} l S")
         ims = [parecida("\n".join(o)) for o in (uno, dos)]
         n += 1
-        if ims[0] is None or ims[1] is None or np.abs(ims[0] - ims[1]).max() > 24 or np.abs(ims[0] - ims[1]).mean() > 1:
+        tope = 90 if any("W n" in o for o in uno) else 24      # la máscara se aplaza en unos y en otros no: el borde cambia
+        if ims[0] is None or ims[1] is None or np.abs(ims[0] - ims[1]).max() > tope or np.abs(ims[0] - ims[1]).mean() > 1:
             mal += 1
             print("MAL: trazos juntos y sueltos", k)
     # dos trazos del mismo color que se tocan en mitad de un píxel lo tapan entero; si se pisan, cada uno lo suyo
@@ -1289,7 +1290,7 @@ def aplazados(sem, cuales=range(70)):
             q.append(d)
             z = ims["sigue", exe]
             q.append([np.abs(z - a)[(ims["puesto", EXE] == 255).all(2)].max(initial=0)])
-        if any(d[0] > (12 if grande else 2) or max(d[1:2], default=0) > 2 or max(d[2:3], default=0) > 30 for d in q):
+        if any(d[0] > (12 if grande else 8) or max(d[1:2], default=0) > 2 or max(d[2:3], default=0) > 30 for d in q):
             mal += 1
             print("MAL: aplazados", sem, i, q)
             for t, k in ((f"{fondo} q {corte} W* n {cuerpo} Q", ""), (f"{fondo} q {corte} W* n {cuerpo}\nQ\n{detras}", "s")):

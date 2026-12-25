@@ -86,27 +86,33 @@ dcl-proc apBordes;
     z  int(10);
   end-pi;
   dcl-s r uns(3) dim(1) based(pR);
-  dcl-s pW pointer;
-  dcl-s w uns(20) based(pW);
-  dcl-s lleno uns(20) inz(18446744073709551615);
   a = 0;
-  pW = pR;
-  dow a + 8 <= n and w = lleno;
-    a += 8;
-    pW += 8;
+  dow a + AP_BLOQUE <= n and apLleno(pR + a);
+    a += AP_BLOQUE;
   enddo;
   dow a < n and r(%min(a : n - 1) + 1) = 255;
     a += 1;
   enddo;
   z = n;
-  pW = pR + n - 8;
-  dow z - 8 >= a and w = lleno;
-    z -= 8;
-    pW -= 8;
+  dow z - AP_BLOQUE >= a and apLleno(pR + z - AP_BLOQUE);
+    z -= AP_BLOQUE;
   enddo;
   dow z > a and r(%max(z : 1)) = 255;
     z -= 1;
   enddo;
+end-proc;
+
+dcl-proc apLleno inline;     // AP_BLOQUE pixeles que lo dejan pasar todo?
+  dcl-pi *n ind;
+    pR pointer value;
+  end-pi;
+  dcl-s r uns(3) dim(AP_BLOQUE) based(pR);
+  dcl-s t int(10) inz(255);
+  dcl-s i int(10);
+  for i = 1 to AP_BLOQUE;
+    t = %bitand(t : r(i));
+  endfor;
+  return t = 255;
 end-proc;
 
 // Quita la mascara de ahora, hasta que se acabe el nivel que la puso. *off si no se puede.
