@@ -2111,6 +2111,8 @@ dcl-proc leeContenido;
   dcl-s cap   int(20) inz(1);
   dcl-s b     uns(3) dim(1) based(todo);
   dcl-s dePega ind inz(*off);          // algun trozo no era contenido
+  dcl-s vAnt  int(20) inz(-1);         // el trozo anterior, y donde ha quedado
+  dcl-s iAnt  int(20) inz(0);
   dcl-c MAXTODO 4294967296;
   tam = 0;
   todo = reserva(1);
@@ -2154,6 +2156,24 @@ dcl-proc leeContenido;
       dePega = *on;
       iter;
     endif;
+    if v = vAnt;                       // el mismo otra vez: se copia
+      n = tam - iAnt;
+      if tam + n > cap;
+        cap = (tam + n) * 2;
+        p = amplia(todo : cap);
+        if p = *null;
+          falla('no hay memoria para el contenido');
+          return *null;
+        endif;
+        todo = p;
+      endif;
+      copia(todo + tam : todo + iAnt : n);
+      iAnt = tam;
+      tam += n;
+      iter;
+    endif;
+    vAnt = v;
+    iAnt = tam;
     ini = q;
     if pieza(pPdf : nPdf : ini) = T_CIERRAL;
       if tuboEmpieza(v : todo : tam);
