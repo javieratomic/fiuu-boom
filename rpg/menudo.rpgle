@@ -811,6 +811,9 @@ dcl-c I_GEN    8;            // numero de la matriz de texto activa
 dcl-c I_FU     9;            // fuente con la que se midio
 dcl-c I_CY0    10;           // filas pintadas de la capa
 dcl-c I_CY1    11;
+dcl-c I_VEZ    12;           // veces que se ha pintado,
+dcl-c I_ULT    13;           // con cual acabo el ultimo poligono grande (ver meRepite)
+dcl-c I_OTRA   14;           // y si el que se va a pintar es el mismo: lo que tapa del todo ya esta
 
 dcl-c F_TM     0;            // 1-6 y 7-12: matrices de texto
 dcl-c F_TLM    6;
@@ -819,7 +822,8 @@ dcl-c F_LIN    12;           // 13-16: parte lineal de em a pixeles de los glifo
 dcl-c ME_LADO  64;           // lado de la ventana pequena
 dcl-c ME_ANCHOV 66;
 dcl-c ME_MAXARI 4096;        // aristas de un camino por muestreo
-dcl-c ME_CTX   1024;
+dcl-c ME_ULT   1024;         // el ultimo poligono grande de tres o cuatro lados: 8 coordenadas, y color y recorte
+dcl-c ME_CTX   1232;
 
 dcl-proc meNuevoCtx;
   dcl-pi *n pointer;
@@ -1018,6 +1022,47 @@ dcl-proc meAristaRec;
   endfor;
 end-proc;
 
+dcl-proc ceros32 inline;                 // son cero esos 32 bytes?
+  dcl-pi *n ind;
+    p pointer value;
+  end-pi;
+  return %bitor(%bitor(fzLee8(p) : fzLee8(p + 8)) : %bitor(fzLee8(p + 16) : fzLee8(p + 24))) = 0;
+end-proc;
+
+// Compone n pixeles seguidos de la capa con el mismo color y la misma cobertura
+dcl-proc meRacha;
+  dcl-pi *n;
+    pD pointer value;
+    n  int(20) value;
+    r1 float(4) value;
+    g1 float(4) value;
+    b1 float(4) value;
+    f  float(4) value;
+  end-pi;
+  dcl-s d  float(4) dim(1) based(pD);
+  dcl-s i  int(20);
+  dcl-s q  float(4);
+  q = 1 - f;
+  r1 = r1 * f;
+  g1 = g1 * f;
+  b1 = b1 * f;
+  if q = 0;                              // lo tapa
+    for i = 0 to n - 1;
+      d(4 * i + 1) = r1;
+      d(4 * i + 2) = g1;
+      d(4 * i + 3) = b1;
+      d(4 * i + 4) = f;
+    endfor;
+    return;
+  endif;
+  for i = 0 to n - 1;
+    d(4 * i + 1) = d(4 * i + 1) * q + r1;
+    d(4 * i + 2) = d(4 * i + 2) * q + g1;
+    d(4 * i + 3) = d(4 * i + 3) * q + b1;
+    d(4 * i + 4) = d(4 * i + 4) * q + f;
+  endfor;
+end-proc;
+
 // Pinta en la capa del trozo una ventana de cobertura, y la deja a cero. incr: son incrementos.
 dcl-proc meCompon;
   dcl-pi *n;
@@ -1052,7 +1097,11 @@ dcl-proc meCompon;
   dcl-s b1 float(4);
   dcl-s al float(4);
   dcl-s i  int(20);
+  dcl-s k  int(20);
+  dcl-s otra   ind;
+  dcl-s largas ind;                      // hay trechos que merezca la pena buscar
   pI = pC + 128;
+  z(I_VEZ) = z(I_VEZ) + 1;
   z(I_CY0) = %min(z(I_CY0) : y0);
   z(I_CY1) = %max(z(I_CY1) : y0 + h);
   pE = p(P_EST);
@@ -1067,6 +1116,8 @@ dcl-proc meCompon;
   endif;
   cx0 = %int(e(G_REC + 1));
   cx1 = %int(e(G_REC + 3));
+  otra = z(I_OTRA) <> 0 and al = 1;
+  largas = incr and meSua = *null and meModo = 0 and w >= 32;
   for y = y0 to y0 + h - 1;
     pV2 = pV + (y - y0) * salto * 4;
     pD = p(P_CAPA) + y * ancho * 16;
@@ -1075,6 +1126,22 @@ dcl-proc meCompon;
       if incr;
         s += v(x - x0 + 1);
         f = %si(s < 0 : -s : s);
+        if largas and x + 16 < x0 + w;       // por dentro, la cobertura no cambia en un buen trecho
+          k = x - x0 + 1;
+          dow k + 8 < w and ceros32(pV2 + k * 4);
+            k += 8;
+          enddo;
+          if k > x - x0 + 1;
+            if f > ME_NADA and y >= e(G_REC + 2) and y < e(G_REC + 4);
+              i = %max(x : cx0);
+              if %min(x0 + k : cx1) > i and not (otra and f >= 1);
+                meRacha(pD + i * 16 : %min(x0 + k : cx1) - i : r1 : g1 : b1 : %si(f > 1 : al : f * al));
+              endif;
+            endif;
+            x = x0 + k - 1;
+            iter;
+          endif;
+        endif;
       else;
         f = v(x - x0 + 1);
       endif;
@@ -1564,6 +1631,38 @@ dcl-proc mePintaAcum;        // pinta lo acumulado y lo deja a cero
   meLimpiaZona(pC);
 end-proc;
 
+// ¿Es el poligono de n puntos que se va a pintar el que se acaba de pintar, igual y con el mismo color? Lo apunta si no
+dcl-proc meRepite;
+  dcl-pi *n ind;
+    pC pointer value;
+    n  int(20) value;
+  end-pi;
+  dcl-s pI pointer;
+  dcl-s pU pointer;
+  dcl-s p  pointer dim(16) based(pC);
+  dcl-s z  int(20) dim(32) based(pI);
+  dcl-s k  float(8) dim(20);
+  dcl-s i  int(10);
+  if n > 4;
+    return *off;
+  endif;
+  pI = pC + 128;
+  pU = pC + ME_ULT;
+  for i = 1 to 8;
+    k(i) = 0;
+  endfor;
+  copia(%addr(k) : p(P_TX) : n * 8);
+  copia(%addr(k) + 32 : p(P_TY) : n * 8);
+  copia(%addr(k) + 64 : p(P_EST) + G_REC * 8 : 32);
+  copia(%addr(k) + 96 : p(P_EST) + G_RELL * 8 : 56);
+  k(20) = n;
+  if z(I_ULT) = z(I_VEZ) + 1 and compara(%addr(k) : pU : 160) = 0;
+    return *on;
+  endif;
+  copia(pU : %addr(k) : 160);
+  return *off;
+end-proc;
+
 // Pasa el subcamino [a, b] a pixeles sin puntos repetidos seguidos. Devuelve cuantos quedan.
 dcl-proc mePixeles;
   dcl-pi *n int(20);
@@ -1720,6 +1819,9 @@ dcl-proc mePoligono;
   dcl-s iy int(20);
   dcl-s w  int(20);
   dcl-s h  int(20);
+  dcl-s pI pointer;
+  dcl-s z  int(20) dim(32) based(pI);
+  pI = pC + 128;
   pX = p(P_TX);
   pY = p(P_TY);
   x0 = x(1);
@@ -1742,7 +1844,10 @@ dcl-proc mePoligono;
     if not meAcumula(pC : n : s : *off);
       return *off;
     endif;
+    z(I_OTRA) = %si(meRepite(pC : n) : 1 : 0);
     mePintaAcum(pC : G_RELL);
+    z(I_OTRA) = 0;
+    z(I_ULT) = z(I_VEZ) + 1;             // cero es que no hay
     return *on;
   endif;
   ix = %int(x0);
@@ -2328,6 +2433,7 @@ dcl-proc mePon;
   pI = pC + 128;
   z(I_CY0) = %min(z(I_CY0) : y);
   z(I_CY1) = %max(z(I_CY1) : y + 1);
+  z(I_ULT) = 0;
   pD = p(P_CAPA) + (y * ancho + x) * 16;
   s(1) = e(G_RELL + 1);
   s(2) = e(G_RELL + 2);
