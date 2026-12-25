@@ -509,6 +509,7 @@ end-proc;
 // mayor. Antes, el 1,25 de TEXELS se acumulaba en cada nivel, y lo mas hondo se fundia a otra escala que la pagina: con
 // fusiones que no son lineales, eso cambia el color medio. No hay un limite al que se llegue pronto: contra una malla de
 // ocho por lado, el fractal a 1008 px se aleja 1,36 niveles con tres y 1,25; 1,41 con cuatro y 1,25; 1,32 con cuatro y uno.
+// Con infinitos puntos, en nueve trozos: 4,35, 4,08 y 4,72. De la respuesta de la arena: 0,60, 0,75 y 0,29.
 dcl-c TOPECO   64;
 dcl-c MUESTRASG 4;           // por lado, en las capas que no son una textura
 dcl-c PIXELESG  4194304;     // en una capa mayor, el pixel ya es pequeno: dos por lado
