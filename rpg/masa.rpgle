@@ -2155,7 +2155,11 @@ dcl-proc masa;
   if not msCompensa(pos : tam);
     return;
   endif;
-  apPide(1);
+  if pRecorte(nivel) <> *null;
+    if czCaja(nivel * 8 - 7) = 0;      // con los de caja, como las que se pintan una a una
+      apPide(1);
+    endif;
+  endif;
   czEntera();
   franjasVuelca();                 // lo guardado va debajo
   colaVuelca();
