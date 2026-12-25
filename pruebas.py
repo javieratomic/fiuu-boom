@@ -1208,7 +1208,8 @@ def prueba_recortes(sem):
     c, m = cajas_a_medias(sem)
     d, k = fondos(sem)
     e, l = aplazados(sem)
-    return n + c + d + e, mal + m + k + l, 0
+    f, o = tapado(sem)
+    return n + c + d + e + f, mal + m + k + l + o, 0
 
 
 def aplazados(sem, cuales=range(70)):
@@ -1295,6 +1296,44 @@ def aplazados(sem, cuales=range(70)):
             print("MAL: aplazados", sem, i, q)
             for t, k in ((f"{fondo} q {corte} W* n {cuerpo} Q", ""), (f"{fondo} q {corte} W* n {cuerpo}\nQ\n{detras}", "s")):
                 open(os.path.join(AQUI, "salida", f"aplazados_{sem}_{i}{k}.pdf"), "wb").write(varios(otros, t, rec, "0 0 120 120"))
+    return n, mal
+
+
+def tapado(sem):
+    """Varias cosas que tapan toda la página, una sobre otra, dentro de un recorte de forma libre: en el borde solo se ve lo
+    de antes y la última, por la parte que le toca. Vale también con dos, y con el recorte de otro nivel."""
+    n = mal = 0
+    L = 120
+    ruta = os.path.join(TMP, f"tapado{sem}.pdf")
+    rec = ("/XObject << /F 5 0 R >> /Shading << /Z << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 120 120] "
+           "/Extend [true true] /Function << /FunctionType 2 /Domain [0 1] /N 1 /C0 [1 0 0] /C1 [0 1 0.5] >> >> >>")
+    otros = {5: ("/Type /XObject /Subtype /Form /BBox [0 0 120 120] /Resources << >>", "0.2 0.9 0.1 rg 0 0 120 120 re f")}
+    for i in range(40):
+        r = random.Random(f"tapado:{sem}:{i}")
+        c = lambda: "%.3f %.3f %.3f" % tuple(r.random() for _ in range(3))
+        p = lambda: f"{r.uniform(-10, 130):.2f} {r.uniform(-10, 130):.2f}"
+        corte = f"{p()} m " + " ".join(f"{p()} l" for _ in range(r.randint(2, 5))) + " h" + (" 0 0 120 120 re" if i % 2 else "")
+        cosas = [r.choice((f"{c()} rg 0 0 120 120 re f", "/Z sh", "/F Do", f"q {c()} rg -9 -9 200 200 re f Q",
+                           f"{c()} RG 300 w 0 60 m 120 60 l S")) for _ in range(r.randint(1, 6))]
+        fin = c()
+        cosas.append(f"{fin} rg 0 0 120 120 re f")
+        cuerpo = "\n".join(cosas)
+        if i % 4 > 1:
+            cuerpo = f"q {cuerpo} Q"
+        fondo = f"{c()} rg 0 0 120 120 re f {c()} rg 10 10 60 70 re f"
+        ims = []
+        for t, exe in ((fondo, EXE), (f"0 g 0 0 120 120 re f 1 g {corte} f*", EXE), (f"{fin} rg 0 0 120 120 re f", EXE),
+                       (f"{fondo} q {corte} W* n {cuerpo} Q", EXE), (f"{fondo} q {corte} W* n {cuerpo} Q", UB)):
+            open(ruta, "wb").write(varios(otros, t, rec, "0 0 120 120"))
+            ims.append(dibuja(ruta, L, exe, f"tapado{sem}")[2])
+        n += 1
+        d = None
+        if not any(a is None for a in ims):
+            v, m, s = ims[:3]
+            d = max(np.abs(a - (v + (s - v) * m / 255)).max() for a in ims[3:])
+        if d is None or d > 3:
+            mal += 1
+            print("MAL: tapado", sem, i, d)
     return n, mal
 
 

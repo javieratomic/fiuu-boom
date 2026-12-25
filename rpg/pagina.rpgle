@@ -1488,6 +1488,12 @@ dcl-proc contenido;
       gcVuelca();                // grupos ya dibujados que esperan (grupos.rpgle): van debajo
     endif;
 
+    if pRecorte(nivel) <> *null and oculto = 0;
+      if (corte > 0 and not esMio(nivel)) or apPinta(cl);
+        apMira(pBuf : tam : pos : cl : suelo);
+      endif;
+    endif;
+
     if hoja;
       pinta = hoClase(cl);
       if pinta < 0;
