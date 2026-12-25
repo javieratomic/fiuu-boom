@@ -1544,7 +1544,7 @@ dcl-proc pintaFila;
     filaDeCapa(y : a : z);         // blanquea quien pinta la fila
     return;
   endif;
-  if diVa;
+  if diVa or faSuelta;
     apuntaFila(y : a : z);
     return;
   endif;
@@ -1711,7 +1711,7 @@ dcl-proc colorFila;
   elseif fuente = F_SOMBRA;
     x = a;
     dow x < z;
-      sombraLote(x : y : %min(TANDA : z - x));
+      sombraLote(x : y : %min(TANDA : z - x) : pFila);
       x += TANDA;
     enddo;
   elseif fuente = F_ESTAMPA;

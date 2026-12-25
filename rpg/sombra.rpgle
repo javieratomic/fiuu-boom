@@ -183,14 +183,15 @@ dcl-proc esVerdad;
   return esTexto(pPdf : tkIni : tkFin : 'true');
 end-proc;
 
-// Color del sombreado activo en n pixeles seguidos, a pFila
+// Color del sombreado activo en n pixeles seguidos, a pFil. Los de tipo 2 y 3, desde varios hilos si hace falta
 dcl-proc sombraLote;
   dcl-pi *n;
     x0 int(10) value;
     y  int(10) value;
     n  int(10) value;
+    pFil pointer value;
   end-pi;
-  dcl-s fil  float(4) dim(1) based(pFila);
+  dcl-s fil  float(4) dim(1) based(pFil);
   dcl-s tab  float(8) dim(3072) based(pTabla);
   dcl-s t    float(8) dim(1) based(pLote);
   dcl-s hay  uns(3) dim(TANDA);
