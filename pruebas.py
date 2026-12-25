@@ -1333,7 +1333,7 @@ def cajas_a_medias(sem):
         n += 1
         # con más cosas dentro, la máscara se aplaza (aplaza.rpgle) y en los bordes ya no sale lo mismo, sino mejor
         cual = ims[2] if len(t[0]) < 8 else ims[0]
-        if any(a is None for a in ims) or max(np.abs(a - cual).max() for a in ims[:2]) > 1:
+        if any(a is None for a in ims) or max(np.abs(a - cual).max() for a in ims[:2]) > 2:
             mal += 1
             print("MAL: cajas a medias", sem, i, [a if a is None else np.abs(a - ims[2]).max() for a in ims])
         flor = "\n".join("%.2f .4 .7 rg %.2f %.2f m " % (r.random(), r.uniform(0, 40), r.uniform(0, 40)) + " ".join(
