@@ -250,6 +250,18 @@ for bpc in (4, 16):
     dat = (ma[:, ::2] << 4 | ma[:, 1::2]).tobytes() if bpc == 4 else (ma.astype(">u2") * 4369).tobytes()
     caso(f"SMask de {bpc} bits", pdf(FONDO + "q 180 0 0 180 10 10 cm /I Do Q", "/XObject<</I 10 0 R>>", {10: imagen(1, 1, b"\x20\x40\xc0", mas="/SMask 11 0 R"), 11: imagen(64, 64, dat, "/DeviceGray", bpc)}),
          pdf(FONDO + "q 180 0 0 180 10 10 cm /I Do Q", "/XObject<</I 10 0 R>>", {10: imagen(1, 1, b"\x20\x40\xc0", mas="/SMask 11 0 R"), 11: imagen(64, 64, ma * 17, "/DeviceGray")}))
+# mas de 300 megapixeles, que no caben enteras: se reducen al cargarlas
+cuartos = np.zeros((30000, 30000), bool)
+cuartos[:15000, :15000] = cuartos[15000:, 15000:] = True
+paquete, puesta = np.packbits(cuartos, 1), FONDO + "1 0 0 rg q 180 0 0 180 10 10 cm /I Do Q"
+dos_col = lambda a, b: pdf(FONDO + (f"{a} rg 10 100 90 90 re 100 10 90 90 re f " if a else "") + (f"{b} rg 10 10 90 90 re 100 100 90 90 re f" if b else ""))
+caso("un bit de 900 megapixeles, con tinta", pdf(puesta, "/XObject<</I 10 0 R>>", {10: imagen(30000, 30000, paquete, "[/Indexed/DeviceRGB 1<ff00000000ff>]", 1)}), dos_col("0 0 1", "1 0 0"))
+caso("estampa de 900 megapixeles", pdf(puesta, "/XObject<</I 10 0 R>>", {10: ("/Type/XObject/Subtype/Image/ImageMask true/Width 30000/Height 30000", paquete.tobytes())}), dos_col("", "1 0 0"))
+ajedrez = (np.add.outer(np.arange(20000), np.arange(20000)) % 2 * 2).astype(np.uint8)
+ajedrez[:10000, :10000] = ajedrez[10000:, 10000:] = 1
+caso("Indexed de 400 megapixeles", pdf(puesta, "/XObject<</I 10 0 R>>", {10: imagen(20000, 20000, ajedrez, "[/Indexed/DeviceRGB 2<ff000000ff000000ff>]")}), dos_col("0 1 0", ".5 0 .5"))
+caso("Indexed de 400 megapixeles, con un color que no se pinta", pdf(puesta, "/XObject<</I 10 0 R>>", {10: imagen(20000, 20000, ajedrez // 2 * 0 + (ajedrez == 1), "[/Indexed/DeviceRGB 2<ff000000ff000000ff>]", mas="/Mask[1 1]")}), dos_col("", "1 0 0"))
+del cuartos, paquete, ajedrez
 caso("miniatura de la pagina", pdf("1 0 0 rg 20 20 100 100 re f", "", {10: imagen(600, 600, np.zeros((600, 600, 3), np.uint8))}, "/Thumb 10 0 R"), pdf("1 0 0 rg 20 20 100 100 re f"))
 
 # ------------------------------------------------------------------ contenidos
