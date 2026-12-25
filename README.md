@@ -60,7 +60,7 @@ el RPG de IBM i:
 | `rpg/tintas.rpgle` | CMYK a pantalla y los últimos colores puestos |
 | `rpg/sombra.rpgle` | Sombreados de función, axiales y radiales; los de función PostScript, repartidos entre hilos |
 | `rpg/malla.rpgle` | Mallas de triángulos y de parches (sombreados 4 a 7) |
-| `rpg/imagen.rpgle` | Imágenes y sus máscaras |
+| `rpg/imagen.rpgle` | Imágenes y sus máscaras; las que se amplían poco y ocupan poco, suavizadas |
 | `rpg/imagenes.rpgle` | Rutas rápidas de imagen, la reserva de imágenes ya convertidas, /Matte y máscaras con patrón |
 | `rpg/directa.rpgle` | Imágenes derechas que ocupan un buen trozo de página: las de un bit sin convertir, las filas repetidas una vez, y directas a los bytes |
 | `rpg/gigante.rpgle` | Imágenes enormes: se reducen promediando por área mientras se descomprimen, sin guardarlas |

@@ -2541,6 +2541,22 @@ def propios():
         q = d.obj(f"<</Type/Font/Subtype/Type3/FontBBox[0 0 1 1]/FontMatrix[1 0 0 1 0 0]/CharProcs<</a {d.flujo('', prog)}>>/Resources<<{rec}>>"
                   "/Encoding<</Differences[97/a]>>/FirstChar 97/LastChar 97/Widths[1]>>")
         return f"BT /{d.res('Font', q)} 60 Tf 7 3 Td (a) Tj ET"
+
+    def rampa(d, q, foto):
+        m = "1.2 .4 -.4 1.2 40 5" if q == "girada" else "1.75 0 0 1.75 1.25 1.25"
+        marco = f"q {m} cm 3.2 0 43.6 50 re W n "       # sin la media muestra de cada lado, que es lisa
+        if foto:
+            x = np.broadcast_to((np.arange(8) * 25 + 20).astype(np.uint8), (8, 8)).tobytes()
+            k = "/Subtype/Image/Width 8/Height 8/BitsPerComponent 8/ColorSpace/DeviceGray/Interpolate true"
+            if q == "con opacidad":
+                s = d.flujo(k, x, False)
+                return marco + f"50 0 0 50 0 0 cm {d.do(d.flujo(k + '/SMask ' + s, bytes(64), False))}Q"
+            return marco + f"50 0 0 50 0 0 cm {d.do(d.flujo(k, x, False))}Q"
+        c0, c1 = 7.5 / 255, 207.5 / 255
+        if q == "con opacidad":
+            c0, c1 = 1 - c0, 1 - c1
+        f = f"<</FunctionType 2/Domain[0 1]/C0[{c0:.5f}]/C1[{c1:.5f}]/N 1>>"
+        return marco + f"0 0 50 50 re W n /{d.res('Shading', f'<</ShadingType 2/ColorSpace/DeviceGray/Coords[0 0 50 0]/Extend[true true]/Function {f}>>')} sh Q"
     derecho = lambda d: elige(d) + "7 3 60 60 re f"
     casos += [
         ("patron heredado por un formulario", lambda d: elige(d) + d.do(d.form("0 0 60 60 re f", mas=hereda)), derecho),
@@ -2566,6 +2582,8 @@ def propios():
         # dentro de otro con cuerpo no hacen un hueco, y una letra no las lleva
         ("raya dentro de una caja", lambda d: "0 .5 0 rg 5 5 80 80 re 10 45.1 70 0 re f", lambda d: "0 .5 0 rg 5 5 80 80 re f"),
         ("nombre que no esta en la fuente", lambda d: notdef(d, "noesta"), lambda d: "0 g 7 8 24 36 re f"),      # la caja de su .notdef
+        # una rampa de 8 muestras con /Interpolate: como el degradado, sin escalones
+        *((f"imagen que se suaviza, {q}", lambda d, q=q: rampa(d, q, True), lambda d, q=q: rampa(d, q, False)) for q in ("recta", "girada", "con opacidad")),
         ("espacio que no esta en la fuente", lambda d: notdef(d, "space") + " 0 g 60 60 9 9 re f", lambda d: "0 g 60 60 9 9 re f"),
         ("codigo de control en MacRoman", control, lambda d: "0 g 60 60 9 9 re f"),
         ("patron de un glifo d0", lambda d: letra(d, "1 0 d0 /Pattern cs /Q scn 0 0 1 1 re f", f"/Pattern<</Q {franjas_p(d, .5)}>>"),
