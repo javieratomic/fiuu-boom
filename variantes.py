@@ -30,7 +30,7 @@ TODOS = ["fractal", "abismo", "gigapixel", "malla", "babel", "oraculo", "firmame
          "helipuerto", "infinito", "pergamino"]
 # Lo que no se puede comparar con el dibujo sin tocar: el Enigma es ruido pixel a pixel, y un patron no se mueve con cm
 SIN_RESPUESTA = {("enigma", "form_girado"), ("enigma", "form_medio"), ("enigma", "inclinada"), ("enigma", "todo_junto"),
-                 ("babel", "inclinada"), ("babel", "patron"), ("enigma", "trozo"), ("babel", "corrida"), ("infinito", "fondo"),
+                 ("babel", "inclinada"), ("enigma", "trozo"), ("babel", "corrida"), ("infinito", "fondo"),
                  ("infinito", "trozo"), ("pergamino", "vuelta")}     # medio pixel de diferencia, y es todo detalle fino
 # Lo que se sabe que sigue siendo lento: se dice, pero no cuenta
 CONOCIDAS = {("cebolla", "suave"), ("helipuerto", "fusion_suelta")}
