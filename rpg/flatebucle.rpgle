@@ -70,6 +70,7 @@ dcl-proc fzBloque$T;
   dcl-s k    int(10);
   dcl-s b    uns(20);
   dcl-s lit  int(20);                // todo unos si es un literal
+  dcl-s mezcla ind;
   dcl-s i    int(20);
   dcl-s pA   pointer;
   dcl-s pDe  pointer;
@@ -85,6 +86,14 @@ dcl-proc fzBloque$T;
   nb = e(FZ_NB);
   tam = e(FZ_TAM);
   tope = e(FZ_TOPE);
+  mezcla = *off;
+  if $B = 2;                        // con casi todo literales, mejor de tres en tres
+    s = 0;
+    for i = 1 to FZ_NT;
+      s += %si(%bitand(tab(i) : 49152) = 16384 : 1 : 0);
+    endfor;
+    mezcla = s < 600;
+  endif;
   lim = e(FZ_VISTO) - 16;           // caben dos lecturas de 8 bytes por vuelta
   dow tam <= tope;
     // A toda marcha, lejos del final de la entrada. Tras lo mas corriente aun quedan en el deposito FZ_LT bits, y se
@@ -96,9 +105,9 @@ dcl-proc fzBloque$T;
       x = tab(%bitand(bits : FZ_NT - 1) + 1);
     endif;
     dow pos <= lim and tam <= tope;
-      // Al adivinar un trozo casi todo son copias, con algun literal suelto. Se hace lo mismo para los dos, que nadie adivina
+      // Al adivinar un trozo, si hay de todo, se hace lo mismo para los dos, que nadie adivina
       // cual toca: el literal se copia de una lista. Caben dos por carga: gastan 23 bits como mucho cada uno
-      if $B = 2;
+      if mezcla;
         if %bitand(x + 16384 : 32768) <> 0;
           lit = -%bitand(%shr(x : 14) : 1);
           dist = %bitand(%shr(x : 16) : 65535)
