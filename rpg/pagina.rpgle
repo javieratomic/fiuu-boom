@@ -510,6 +510,7 @@ dcl-c MAXLOSAS   400000;       // si se pueden copiar unas de otras
 dcl-c MAXMOSAICO 12;
 dcl-s moPat int(20) dim(MAXMOSAICO);
 dcl-s moHay int(10);
+dcl-s moCaja ind;              // el camino se rellena sin mas: si es una caja, el patron puede ir directo
 
 // Dibuja en una capa nueva todas las teselas que toca el recorte. *null si no se puede.
 dcl-proc mosaico;
@@ -553,6 +554,8 @@ dcl-proc mosaico;
   dcl-s gn    int(20);
   dcl-s gc    int(20);
   dcl-s chica ind;
+  dcl-s directo ind;
+  dcl-s limpio ind;
   dcl-s fonP  pointer;
   dcl-s fon   pointer;
   dcl-s propio ind inz(*off);
@@ -617,9 +620,31 @@ dcl-proc mosaico;
   i1 = %int(u1);
   j0 = %int(v0);
   j1 = %int(v1);
-  capa = nuevaCapa();
+  // Las teselas grandes, dentro de una caja que se rellena sin mas, van directas a la capa de ahora con esa caja de recorte
+  directo = moCaja and not chica and pCapa <> *null
+            and %abs(m(1) * m(4) - m(2) * m(3)) * %abs((caja(3) - caja(1)) * (caja(4) - caja(2))) >= LS_GRANDE;
+  if directo;
+    aristasRelleno();
+    directo = esCaja() and (ariX1 - ariX0) * (ariY1 - ariY0) >= LS_GRANDE;
+  endif;
+  moCaja = *off;
+  if directo;
+    if not apila();
+      return *null;
+    endif;
+    recorta(*off);
+    for i = 1 to 4;
+      visto(i) = %int(g(G_REC + i));
+    endfor;
+    capa = pCapa;
+  else;
+    capa = capaDeGrupo();
+  endif;
   datos = leeOperadores(pat : tam);
   if capa = *null or datos = *null;
+    if directo;
+      desapila();
+    endif;
     return *null;
   endif;
   if dato(pat : '/Resources') >= 0;
@@ -642,10 +667,12 @@ dcl-proc mosaico;
   copia(%addr(bAnt) : %addr(matBase) : 48);
   copia(%addr(col) : %addr(g) + base * 8 : 24);
   franjasVuelca();               // lo que espera, antes de cambiar de capa y de medidas
-  colaVuelca();
+  if not directo;
+    colaVuelca();
+  endif;
   fonP = fondoPara;
   fon = pFondo;
-  if not chica and not capaKo and usaFusion(recursos : 0);   // la celda es un grupo no aislado; las diminutas van por su media
+  if not directo and not chica and not capaKo and usaFusion(recursos : 0);   // la celda es un grupo no aislado; las diminutas van por su media
     pFondo = fondoDeGrupo(propio);
     fondoPara = capa;
   endif;
@@ -654,7 +681,16 @@ dcl-proc mosaico;
   sinColor = *off;
   moHay += 1;
   moPat(moHay) = pat;
-  if apilaLimpio(*off);
+  if directo;
+    limpio = apila();
+    if limpio;
+      estadoInicial();
+    endif;
+  else;
+    limpio = apilaLimpio(*off);
+  endif;
+  if limpio;
+    lsDirecto = directo;
     if numero(dato(pat : '/PaintType') : 1) = 2;
       for i = 1 to 3;
         g(G_RELL + i) = col(i);
@@ -669,6 +705,7 @@ dcl-proc mosaico;
     endif;
     desapila();
   endif;
+  lsDirecto = *off;
   moHay -= 1;
   if propio;
     libera(pFondo);
@@ -688,6 +725,10 @@ dcl-proc mosaico;
   capaKo = koAnt;
   sinColor = scAnt;
   copia(%addr(matBase) : %addr(bAnt) : 48);
+  if directo;                      // ya esta pintado
+    desapila();
+    return *null;
+  endif;
   return capa;
 end-proc;
 
@@ -856,8 +897,14 @@ dcl-proc pintaCamino;
   if rellena > 0;
     limitaPatron(G_RELL : %addr(rec4) : 0);
     teDirecto = not capaKo;
+    moCaja = g(G_RELL + C_PAT) >= 0 and rellena < 3 and not capaKo and g(G_FUSION) = 0 and g(G_RELL + C_ALFA) = 1 and pSuave(nivel) = *null
+             and reEstado = 0 and fondoPara <> pCapa;
+    if moCaja and pRecorte(nivel) <> *null;
+      moCaja = czCaja(nivel * 8 - 7) = 1;
+    endif;
     hay = ponFuente(G_RELL : recursos : prof);
     teDirecto = *off;
+    moCaja = *off;
     copia(%addr(g) + G_REC * 8 : %addr(rec4) : 32);
     if hay;
       if not caAristas();

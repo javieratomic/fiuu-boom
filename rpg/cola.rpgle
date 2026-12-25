@@ -11,7 +11,7 @@
 
 dcl-c CO_MAX  32768;         // rellenos apuntados
 dcl-c CO_ARI  4194304;       // aristas entre todos
-dcl-c CO_ARI0 4194304;       // el sitio se pide entero: solo ocupa lo que se usa, y crecer es copiar
+dcl-c CO_ARI0 1048576;       // el sitio se pide de una vez, que solo ocupa lo que se usa: crecer es copiar
 dcl-c CO_UNO  1048576;       // y en uno solo
 dcl-c CO_BLO  64;            // de tantas en tantas se sabe de que fila a que fila van
 

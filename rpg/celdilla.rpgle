@@ -307,6 +307,7 @@ dcl-proc cdFilas;                // hilo
       leave;
     endif;
     for y = f to %min(f + rpGrano : rpFin) - 1;
+      capaMarca(pCapa : y : cdX0 : cdX1);
       pO = pCapa + (aEnt64(y) * ancho + cdX0) * 16;
       for x = cdX0 to cdX1 - 1;
         if not cdLisa;

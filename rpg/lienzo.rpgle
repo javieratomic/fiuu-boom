@@ -252,6 +252,46 @@ dcl-proc liOpaca;
   endif;
 end-proc;
 
+// Entre dos imagenes una al lado de otra quedan uno o dos pixeles con un poco de cada una, que van en la capa. Para que el trozo que
+// esta en bytes siga siendo uno solo, esos pocos pasan tambien a bytes y sumas. *off si no se pueden escribir asi.
+dcl-c LI_HUECO 4;
+dcl-proc liTapaHueco;
+  dcl-pi *n ind;
+    y   int(10) value;
+    a   int(10) value;
+    z   int(10) value;
+    t   int(10) value;
+    inv float(4) value;
+  end-pi;
+  dcl-s f  float(4) dim(16);
+  dcl-s pS pointer;
+  dcl-s s  uns(5) dim(1) based(pS);
+  dcl-s n  int(10);
+  dcl-s i  int(10);
+  dcl-s k  int(10);
+  dcl-s o  int(20);
+  n = z - a;
+  liLee(y : a : z : %addr(f) - aEnt64(a) * 16);
+  if t = 1;
+    for i = 0 to n - 1;
+      if f(4 * i + 1) <> f(4 * i + 2) or f(4 * i + 1) <> f(4 * i + 3);
+        return *off;
+      endif;
+    endfor;
+  endif;
+  o = aEnt64(y) * ancho;
+  liPasa(pImagen + (o + a) * 3 : %addr(f) : n);
+  if t > 0;
+    pS = liSumas + o * 6 + aEnt64(a) * t * 2;
+    for i = 0 to n - 1;
+      for k = 1 to t;
+        s(i * t + k) = %int(%min(%max(f(4 * i + k) : 0) / inv + 0.5 : 65535.0));
+      endfor;
+    endfor;
+  endif;
+  return *on;
+end-proc;
+
 // Apunta que [a, z) de la fila y pasa a estar en bytes, y lo tapa todo: quien llama los escribe despues en pImagen
 dcl-proc liEnBytes;
   dcl-pi *n;
@@ -264,11 +304,18 @@ dcl-proc liEnBytes;
   dcl-s p  pointer;
   dcl-s c  int(10);
   dcl-s d  int(10);
+  dcl-s junta ind;
   p = liCapa + aEnt64(y) * ancho * 16;
   c = a;
   d = z;
   if liD(y + 1) > liC(y + 1) and (a > liC(y + 1) or z < liD(y + 1));     // no tapa todo lo que habia en bytes
-    if liT(y + 1) = t and liInv(y + 1) = inv and a <= liD(y + 1) and z >= liC(y + 1);
+    junta = liT(y + 1) = t and liInv(y + 1) = inv and a <= liD(y + 1) + LI_HUECO and z >= liC(y + 1) - LI_HUECO;
+    if junta and a > liD(y + 1);
+      junta = liTapaHueco(y : liD(y + 1) : a : t : inv);
+    elseif junta and z < liC(y + 1);
+      junta = liTapaHueco(y : z : liC(y + 1) : t : inv);
+    endif;
+    if junta;
       c = %min(a : liC(y + 1));
       d = %max(z : liD(y + 1));
     else;
