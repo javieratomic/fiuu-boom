@@ -1243,7 +1243,7 @@ dcl-proc raHilo;
       if pBit = *null;
         i = xb - xa + 2;
         pBit = reservaCeros(i * FI_ANCHO : 8);
-        pK = reserva(FI_TOPE * 4 + 64);
+        pK = reserva(FI_SITIO);
       endif;
       if pBit <> *null and pK <> *null;
         if raFina(%int(b) : pT : y0 : y1 : xa : xb : pBit : pK : pSal : pRaLim + b * FILASB * 8);
