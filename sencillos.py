@@ -2755,6 +2755,42 @@ def casos_grupos():
     ]
 
 
+def casos_cruces():
+    """Atajos que se cruzan: lo que uno deja a medias o da por hecho, y otro que viene detras."""
+    eje = "/ShadingType 2/ColorSpace/DeviceRGB/Coords[20 0 70 0]/Extend[true true]/Function<</FunctionType 2/Domain[0 1]/N 1/C0[%s]/C1[%s]>>"
+    luz = "/Group<</S/Transparency/CS/DeviceRGB>>"
+
+    def otra_mascara(d, que, antes):     # la segunda, que es un degradado y se calcula sin capa, usa el sitio de la primera
+        sh = d.obj("<<" + eje % ("1 1 1", ".2 .2 .2") + ">>")
+        pat = d.obj(f"<</Type/Pattern/PatternType 2/Shading {sh}>>")
+        c = {"sh": ("/S sh", {"Shading": {"S": sh}}), "un rectangulo": ("/Pattern cs /P scn 0 0 90 90 re f", {"Pattern": {"P": pat}})}[que]
+        g = d.form(c[0], "20 20 70 70", luz, c[1])
+        x = f"q {mascara(d, d.form('1 g 0 0 90 90 re f', mas=luz))}1 0 0 rg 0 0 3 3 re f Q " if antes else "1 0 0 rg 0 0 3 3 re f "
+        return x + mascara(d, g) + "0 0 1 rg 0 0 90 90 re f"
+
+    def mascara(d, g):
+        return d.gs(f"<</SMask<</S/Luminosity/G {g}>>>>")
+
+    def al_final(d, que):                # y luego una fusion que solo esta en los recursos de un formulario
+        psf = d.flujo("/FunctionType 4/Domain[0 90 0 90]/Range[0 1 0 1 0 1]", "{ pop 60 gt { 1 0 0 } { pop 1 0 0 } ifelse }")
+        fun = f"/ShadingType 1/ColorSpace/DeviceRGB/Domain[0 90 0 90]/Function {psf}"
+        rojo = "<<" + eje % ("1 0 0", "1 0 0") + ">>"
+        c = {"un degradado de un color": f"/{d.res('Shading', rojo)} sh ",
+             "un sombreado que falla": f"/{d.res('Shading', '<<' + fun + '>>')} sh ",
+             "un patron que apenas asoma": "/Pattern cs /" + d.res("Pattern", d.flujo(
+                 "/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 88 88]/XStep 88/YStep 88/Resources<<>>", "1 0 0 rg 0 0 88 88 re f")) + " scn 0 0 90 90 re f ",
+             "mucho dibujo menudo": "1 0 0 rg " + "".join(f"{i % 90} {i // 90} 1.2 1.2 re f " for i in range(8100)),
+             "blanco sobre nada": "1 g 0 0 90 90 re f "}[que]
+        return "q 0 0 90 90 re W n " + c + "Q " + d.do(d.form("/M gs .2 .9 .4 rg 0 0 90 90 re f", rec={"ExtGState": {"M": "<</BM/Difference>>"}}))
+    return [
+        *((f"una mascara suave que es un degradado, con {q}, tras otra mayor", lambda d, q=q: otra_mascara(d, q, True), lambda d, q=q: otra_mascara(d, q, False))
+          for q in ("sh", "un rectangulo")),
+        *((f"el papel, al final, tras {q}", lambda d, q=q: al_final(d, q), v) for q, v in (
+            ("un degradado de un color", (204, 230, 102)), ("un sombreado que falla", (51, 230, 102)), ("un patron que apenas asoma", (204, 230, 102)),
+            ("mucho dibujo menudo", (204, 230, 102)), ("blanco sobre nada", (204, 25, 153)))),
+    ]
+
+
 def casos_letras():
     """Fuentes raras o mal hechas."""
     def tt(d, t, texto, x=10, enc="/Encoding/WinAnsiEncoding"):
@@ -3614,7 +3650,7 @@ def propios():
             "/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 200 200]/XStep 200/YStep 200/Resources<<>>", "0 g 0 0 200 200 re f 1 g 0 0 200 200 re f"))
          + " scn 45.2 -105 160 200 re f", (255, 255, 255)),
         ("mas de mil marcas entre mucho dibujo menudo", lambda d: marcas(d, True), (0, 255, 0)),
-    ] + casos_web() + casos_grupos() + casos_letras() + casos_fichero()
+    ] + casos_web() + casos_grupos() + casos_letras() + casos_fichero() + casos_cruces()
     os.makedirs(SAL, exist_ok=True)
     mal = 0
     for i, (nom, x, y) in enumerate(casos):

@@ -967,7 +967,9 @@ dcl-proc mascaraSombra;
   if not esLuz;
     cpFondo(1) = 0;
   endif;
-  if cpFondo(1) = 0;               // lo de fuera ya vale cero
+  if cpFondo(1) = 0 and suAntes(4) > 0;      // lo de fuera ya vale cero, salvo lo que tuviera de la mascara anterior
+    obra(OB_MASCARA : %min(%int(g(G_REC + 2)) : suAntes(2)) : %max(%int(g(G_REC + 4)) : suAntes(4)) : %max(cpX1 - cpX0 : suAntes(3) - suAntes(1)) : 8);
+  elseif cpFondo(1) = 0;
     obra(OB_MASCARA : %int(g(G_REC + 2)) : %int(g(G_REC + 4)) : cpX1 - cpX0 : 8);
   else;
     obra(OB_MASCARA : 0 : alto : ancho : 8);
@@ -1120,6 +1122,14 @@ dcl-proc mascaraFila;
   pH = pY + BYTESV;
   pMu = pH + TANDA * 4;
   pD = cpA + aEnt64(y) * ancho * 4;
+  if cpFondo(1) = 0;
+    if y >= suAntes(2) and y < suAntes(4);       // lo que tenia de la vez anterior
+      llena(pD + aEnt64(suAntes(1)) * 4 : 0 : aEnt64(suAntes(3) - suAntes(1)) * 4);
+    endif;
+    if y < g(G_REC + 2) or y >= g(G_REC + 4) or cpX1 <= cpX0;
+      return;
+    endif;
+  endif;
   if y < g(G_REC + 2) or y >= g(G_REC + 4) or cpX1 <= cpX0;
     for i = 1 to ancho;
       d(i) = cpFondo(1);

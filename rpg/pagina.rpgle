@@ -560,7 +560,7 @@ dcl-proc mascaraSuave;
     perdona();                   // mal escrita: la mascara vale tal cual
   endif;
   copia(%addr(suAntes) : %addr(era) : 16);
-  if hecha;                        // la ha escrito entera
+  if hecha and pError = *null;     // esa ya lo ha limpiado
     llena(%addr(suAntes) : 0 : 16);
   endif;
   if suAntes(4) > 0 or (pError = *null and (capa <> *null or pSuTab <> *null or lf <> 0));
@@ -588,7 +588,7 @@ dcl-proc mascaraSuave;
   endif;
   libera(pT);
   capaSuelta(capa);
-  if hecha;
+  if hecha and suFon <> 0;         // la ha escrito entera; y si no, solo dentro de vis
     den(1) = 0;
     den(2) = 0;
     den(3) = ancho;
