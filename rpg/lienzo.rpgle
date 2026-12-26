@@ -120,7 +120,9 @@ dcl-s biP      pointer;      // la pagina: no cambian mientras haya hilos
 dcl-s biFila   int(20);      // bytes de cada fila
 dcl-s biAlto   int(10);
 dcl-s biPara   ind;
-dcl-s biVivos  int(10);
+dcl-s biVivos  int(10);      // los que estan en ello: quien aun no ha empezado no cuenta, y ya no empezara
+dcl-s biIds    int(20) dim(2);
+dcl-s biHay    int(10);      // hilos por recoger. Solo lo toca el hilo principal
 dcl-s biSig    int(10);      // la primera fila sin dar
 dcl-s biBlancas int(10);
 dcl-s biPSucia pointer;
@@ -133,6 +135,7 @@ dcl-proc biHilo;
   dcl-s y int(10);
   dcl-s n int(10);
   cierreEcha(%addr(biCierre));
+  biVivos += 1;
   dow not biPara and biSig < biAlto;
     y = biSig;
     n = %int(%min(%div(BI_TANDA : biFila) + 1 : biAlto - y));
@@ -147,8 +150,7 @@ dcl-proc biHilo;
   return *null;
 end-proc;
 
-dcl-proc biEmpieza;          // pImagen esta recien reservada
-  dcl-s id int(20);
+dcl-proc biEmpieza;          // pImagen esta recien reservada, y los hilos de la pagina anterior, recogidos
   dcl-s i  int(10);
   if aEnt64(ancho) * alto * 3 < BI_MIN or numHilos < 4;
     return;
@@ -169,16 +171,10 @@ dcl-proc biEmpieza;          // pImagen esta recien reservada
   biPara = *off;
   biSig = 0;
   biVa = *on;
+  // hiloSuelta aqui no vale: en Windows, si el hilo ya ha acabado, el siguiente puede coger su ficha a medio soltar y no llegar a empezar
   for i = 1 to 2;
-    cierreEcha(%addr(biCierre));
-    biVivos += 1;
-    cierreQuita(%addr(biCierre));
-    if hiloCrear(%addr(id) : %paddr(biHilo) : *null) = 0;
-      hiloSuelta(id);                  // nadie lo recoge: se espera por biVivos
-    else;
-      cierreEcha(%addr(biCierre));
-      biVivos -= 1;
-      cierreQuita(%addr(biCierre));
+    if hiloCrear(%addr(biIds(biHay + 1)) : %paddr(biHilo) : *null) = 0;
+      biHay += 1;
     endif;
   endfor;
 end-proc;
@@ -196,8 +192,16 @@ dcl-proc biCorta;            // que lo dejen, y a esperar a la tanda que tengan 
   cierreQuita(%addr(biCierre));
 end-proc;
 
-dcl-proc biAcaba;            // antes de soltar o volver a usar pImagen
+dcl-proc biRecoge;           // que no quede ninguno. Solo desde el hilo principal
   biCorta();
+  dow biHay > 0;
+    hiloEsperar(biIds(biHay) : *null);
+    biHay -= 1;
+  enddo;
+end-proc;
+
+dcl-proc biAcaba;            // antes de soltar o volver a usar pImagen
+  biRecoge();
   biVa = *off;
   biBlancas = 0;
 end-proc;

@@ -1630,13 +1630,17 @@ dcl-proc ponSatura;
   n = %min(c(1) : %min(c(2) : c(3)));
   x = %max(c(1) : %max(c(2) : c(3)));
   for i = 1 to 3;
-    if x > n;
+    if x - n > FU_NADA;              // un gris con el redondeo de cada canal sigue siendo un gris
       c(i) = (c(i) - n) * s / (x - n);
     else;
       c(i) = 0;
     endif;
   endfor;
 end-proc;
+
+// Hay modos (Overlay, ColorDodge, ColorBurn...) que doblan, o mas, lo que el fondo se aparta de 0 o de 1: tras muchos objetos, un error
+// de redondeo se convierte en motas. Lo que se queda a menos de FU_NADA de 0 o de 1 es eso, tanto en el color como en la opacidad del fondo.
+dcl-c FU_NADA 0.00001;
 
 dcl-proc fundeTres;
   dcl-pi *n;
@@ -1651,6 +1655,11 @@ dcl-proc fundeTres;
   dcl-s i int(10);
   if m < 12;
     for i = 1 to 3;
+      if b(i) < FU_NADA;
+        b(i) = 0;
+      elseif b(i) > 1 - FU_NADA;
+        b(i) = 1;
+      endif;
       r(i) = funde(m : b(i) : s(i));
     endfor;
     return;
@@ -1847,6 +1856,9 @@ dcl-proc pintaFila;
       endif;
       if pB <> *null and modo > 0;     // se funde con lo de debajo del grupo, no con lo que haya ya en el
         ab = deb(i + 4);
+        if ab > 1 - FU_NADA;
+          ab = 1;
+        endif;
         if ab > 0;
           for k = 1 to 3;
             b(k) = deb(i + k) / ab;
@@ -1876,6 +1888,9 @@ dcl-proc pintaFila;
     ab = d(i + 4);
     if pB <> *null;
       ab = ab + deb(i + 4) * (1 - ab);
+    endif;
+    if ab > 1 - FU_NADA;
+      ab = 1;
     endif;
     if modo > 0 and ab > 0;
       for k = 1 to 3;
@@ -1959,6 +1974,13 @@ dcl-proc colorFila;
     enddo;
   elseif fuente = F_ESTAMPA;
     estampaFila(y : a : z);
+  elseif fuente = F_LISO;            // tambien un patron: un degradado de un solo color
+    for x = a to z - 1;
+      fil(4 * x + 1) = fuR;
+      fil(4 * x + 2) = fuG;
+      fil(4 * x + 3) = fuB;
+      fil(4 * x + 4) = 1;
+    endfor;
   else;
     imagenFila(y : a : z);
   endif;
