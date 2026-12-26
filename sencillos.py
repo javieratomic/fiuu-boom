@@ -2646,6 +2646,57 @@ def seguidas():
     return sum(bool((la2("1", "2") != sola).any()) for _ in range(6))
 
 
+def estreno():
+    """Una pagina muy grande con un patron: lo que no se pinta queda en blanco aunque la pagina se blanquee mientras se dibuja la
+    tesela, que tiene otras medidas. Devuelve cuantas veces no."""
+    r = random.Random(5)
+    v = lambda: f"{r.uniform(0, 13):.2f}"
+    d = Doc(r)
+    t = d.flujo("/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 13 13]/XStep 13/YStep 13/Resources<<>>",
+                "".join(f"{r.random():.2f} g {v()} {v()} m {v()} {v()} {v()} {v()} {v()} {v()} c f\n" for _ in range(500)))
+    d.pon("/Pattern cs /" + d.res("Pattern", t) + " scn 0 0 40 40 re f")
+    f = os.path.join(SAL, "estreno.pdf")
+    with open(f, "wb") as g:
+        g.write(d.bytes())
+    mal = 0
+    for _ in range(6):
+        a = p.dibuja(f, 4000, os.environ.get("EXE", p.EXE), "estreno", 60)[2]
+        mal += a is None or a[:, 2000:].min() < 255 or a[2000:].min() < 255 or a[:2000, :2000].min() == 255
+    return mal
+
+
+def sueltos():
+    """Paginas cada vez mayores en un proceso: cada una estrena memoria y crea sus hilos, y Windows no los suelta si no se recogen.
+    Devuelve cuantos recursos del sistema (handles) ha ido dejando, o 0 en otros sistemas, donde no se cuentan asi."""
+    if os.name != "nt":
+        return 0
+    import ctypes
+    n = 40
+    objs = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Count %d/Kids[%s]>>" % (n, b" ".join(b"%d 0 R" % (3 + i) for i in range(n)))]
+    objs += [b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 1000 %d]/Resources<<>>>>" % (500 + 10 * i) for i in range(n)]
+    o, off = b"%PDF-1.7\n", []
+    for i, x in enumerate(objs):
+        off.append(len(o))
+        o += b"%d 0 obj\n%s\nendobj\n" % (i + 1, x)
+    x = len(o)
+    o += b"xref\n0 %d\n0000000000 65535 f \n" % (n + 3) + b"".join(b"%010d 00000 n \n" % k for k in off)
+    o += b"trailer<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % (n + 3, x)
+    f = os.path.join(SAL, "sueltos.pdf")
+    with open(f, "wb") as g:
+        g.write(o)
+    q = subprocess.Popen([os.environ.get("EXE", p.EXE), f, "2500", os.path.join(SAL, "sueltos"), *(str(i + 1) for i in range(n))], stdout=subprocess.PIPE)
+    k, v = ctypes.c_ulong(), []
+    for _ in q.stdout:                     # una linea por pagina
+        if ctypes.windll.kernel32.GetProcessHandleCount(ctypes.c_void_p(int(q._handle)), ctypes.byref(k)) and k.value:
+            v.append(k.value)
+    q.wait()
+    for i in range(n):
+        s = os.path.join(SAL, f"sueltos_p{i + 1}.ppm")
+        if os.path.exists(s):
+            os.remove(s)
+    return v[-1] - v[4] if len(v) > 4 else 0    # en las primeras se crean los hilos que se quedan
+
+
 def propios():
     """Un caso por cada fallo corregido: (nombre, celda, celda que tiene que salir igual o color del centro de la celda)."""
     r = random.Random(7)
@@ -2947,7 +2998,15 @@ def propios():
     if k:
         print("MAL paginas seguidas de ancho parecido:", k, "de 6 veces")
         mal += 1
-    print(f"propios: {len(casos) + 1} pruebas, {mal} mal")
+    k = estreno()
+    if k:
+        print("MAL pagina muy grande con un patron:", k, "de 6 veces")
+        mal += 1
+    k = sueltos()
+    if k > 20:
+        print("MAL hilos sin soltar: quedan", k, "handles")
+        mal += 1
+    print(f"propios: {len(casos) + 3} pruebas, {mal} mal")
     return mal
 
 

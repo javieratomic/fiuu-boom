@@ -31,12 +31,17 @@ dcl-s liSumas pointer;       // 3 uns(5) por pixel de la pagina
 // Una pagina grande y recien reservada cuesta tanto estrenarla, al ponerla en blanco, como pintar el texto que lleva. La blanquean un par
 // de hilos mientras se lee el contenido, por tandas desde arriba, hasta que alguien va a escribir en ella (biCorta). Las filas de antes de
 // biBlancas ya estan a 255, salvo las que se hayan escrito luego (biSucia): liTrozo se las ahorra.
+// Llevan su propia copia de las medidas: ancho y alto cambian mientras se dibuja una tesela o un grupo.
+// biVa solo lo toca el hilo principal, sin obreros en marcha; de biPara a biBlancas, con biCierre echado.
 dcl-c BI_MIN   8388608;      // bytes de la pagina
 dcl-c BI_TANDA 262144;
 dcl-s biCierre int(20) dim(16);
 dcl-s biAviso  int(20) dim(16);
 dcl-s biListo  ind;
 dcl-s biVa     ind;          // hay hilos en ello, o los ha habido en esta pagina
+dcl-s biP      pointer;      // la pagina: no cambian mientras haya hilos
+dcl-s biFila   int(20);      // bytes de cada fila
+dcl-s biAlto   int(10);
 dcl-s biPara   ind;
 dcl-s biVivos  int(10);
 dcl-s biSig    int(10);      // la primera fila sin dar
@@ -51,12 +56,12 @@ dcl-proc biHilo;
   dcl-s y int(10);
   dcl-s n int(10);
   cierreEcha(%addr(biCierre));
-  dow not biPara and biSig < alto;
+  dow not biPara and biSig < biAlto;
     y = biSig;
-    n = %min(%div(BI_TANDA : ancho * 3) + 1 : alto - y);
+    n = %int(%min(%div(BI_TANDA : biFila) + 1 : biAlto - y));
     biSig += n;
     cierreQuita(%addr(biCierre));
-    llena(pImagen + aEnt64(y) * ancho * 3 : 255 : aEnt64(n) * ancho * 3);
+    llena(biP + y * biFila : 255 : n * biFila);
     cierreEcha(%addr(biCierre));
   enddo;
   biVivos -= 1;
@@ -81,6 +86,9 @@ dcl-proc biEmpieza;          // pImagen esta recien reservada
   if biPSucia = *null;
     return;
   endif;
+  biP = pImagen;
+  biFila = aEnt64(ancho) * 3;
+  biAlto = alto;
   biPara = *off;
   biSig = 0;
   biVa = *on;
@@ -88,7 +96,9 @@ dcl-proc biEmpieza;          // pImagen esta recien reservada
     cierreEcha(%addr(biCierre));
     biVivos += 1;
     cierreQuita(%addr(biCierre));
-    if hiloCrear(%addr(id) : %paddr(biHilo) : *null) <> 0;
+    if hiloCrear(%addr(id) : %paddr(biHilo) : *null) = 0;
+      hiloSuelta(id);                  // nadie lo recoge: se espera por biVivos
+    else;
       cierreEcha(%addr(biCierre));
       biVivos -= 1;
       cierreQuita(%addr(biCierre));
@@ -414,11 +424,9 @@ dcl-proc liEnBytes;
   dcl-s c  int(10);
   dcl-s d  int(10);
   dcl-s junta ind;
-  if biVa;
-    if not biPara or biVivos > 0;
-      biCorta();
-    endif;
-    biSucia(y + 1) = *on;
+  if biVa and not biSucia(y + 1);      // la primera vez de cada fila, siempre por el cierre: sin el, en ARM el blanco puede llegar despues
+    biCorta();
+    biSucia(y + 1) = *on;              // una fila es de un solo hilo en cada obra
   endif;
   p = liCapa + aEnt64(y) * ancho * 16;
   c = a;
