@@ -1349,6 +1349,50 @@ dcl-proc cffPorCid;
   return 0;
 end-proc;
 
+// Deja apuntado el glifo de cada CID de una CFF por CID, como un /CIDToGIDMap: buscarlo por el charset en cada letra es
+// recorrerlo entero. Se hace con la primera letra, que hay documentos con miles de fuentes
+dcl-proc cffMapa;
+  dcl-s pM pointer;
+  dcl-s m  uns(3) dim(1) based(pM);
+  dcl-s o  int(20);
+  dcl-s f  int(20);
+  dcl-s k  int(20) inz(1);
+  dcl-s n  int(20);
+  dcl-s c  int(20);
+  dcl-s i  int(20);
+  dcl-s v  int(20);
+  o = ft(X_CST);
+  if o <= 2;
+    return;
+  endif;
+  pM = reservaCeros(65536 : 2);
+  if pM = *null;
+    return;
+  endif;
+  f = fb(o);
+  o += 1;
+  dow k < foNG(fA) and o < nFt;
+    n = 0;
+    if f = 1;
+      n = fb(o + 2);
+    elseif f = 2;
+      n = fw(o + 2);
+    endif;
+    c = fw(o);
+    for i = c to %min(c + n : 65535);
+      if m(2 * i + 1) = 0 and m(2 * i + 2) = 0 and i > 0;       // repetido, vale el primero
+        v = %min(k + i - c : 65535);
+        m(2 * i + 1) = %shr(v : 8);
+        m(2 * i + 2) = %bitand(v : 255);
+      endif;
+    endfor;
+    k += n + 1;
+    o += 2 + f;
+  enddo;
+  foMapa(fA) = pM;
+  foMapaN(fA) = 65536;
+end-proc;
+
 // El primer glifo de ese SID, o -1: de una pasada por el charset
 dcl-proc cffPorSid;
   dcl-pi *n int(10);
