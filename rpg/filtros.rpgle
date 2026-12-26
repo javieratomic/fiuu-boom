@@ -349,10 +349,11 @@ dcl-proc fPredice;
       fpCuantas = m;
       fpBpp = bpp;
       fpAparta = %div(m : fila) + 1;
+      fpSitioG = %div(fpAparta * fila + 23 : 8) * 8;
       i = %div(m + FI_GRUPO - 1 : FI_GRUPO);
       fpGuarda = *null;
       if fpAparta <= FI_GRUPO / 2;
-        fpGuarda = reserva(i * (fpAparta * fila + 16));
+        fpGuarda = reserva(i * fpSitioG);
       endif;
       fiReparte(FI_PRED : i : 1 : n);
       if fpGuarda = *null;
@@ -363,7 +364,7 @@ dcl-proc fPredice;
         return n - m;
       endif;
       for i = i - 1 downto 0;                   // lo apartado, a su sitio
-        pG = fpGuarda + i * (fpAparta * fila + 16);
+        pG = fpGuarda + i * fpSitioG;
         if primera(2) > 0;
           copia(p + primera(1) * fila : pG + 16 : %min(primera(2) * fila : n - m - primera(1) * fila));
         endif;
@@ -447,6 +448,7 @@ dcl-s fpBpp     int(20);
 // numero de la primera fila, cuantas son y hasta fpAparta filas
 dcl-s fpGuarda  pointer;
 dcl-s fpAparta  int(20);
+dcl-s fpSitioG  int(20);         // y sus bytes
 dcl-s fpTipos   pointer;         // los filtros, aparte: puede que ya haya otra cosa donde estaban
 
 dcl-pr mueve pointer extproc('memmove');
@@ -482,7 +484,7 @@ dcl-proc fpFilas;
   dcl-s primera int(20) dim(2) based(pG);
   dcl-s tipo uns(3) dim(1) based(fpTipos);
   if fpGuarda <> *null;
-    pG = fpGuarda + %div(r0 : FI_GRUPO) * (fpAparta * fpFila + 16);
+    pG = fpGuarda + %div(r0 : FI_GRUPO) * fpSitioG;
     primera(2) = 0;
   endif;
   pU = *null;
