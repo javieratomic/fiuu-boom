@@ -2712,6 +2712,19 @@ def casos_letras():
     def experta(d, enc, texto):    # glifo i, una caja de ancho 4 i: la 16 es zerooldstyle, y en la codificacion Expert, el codigo 48
         return una_cff(d, cff_suelta([b"\x0e"] + [caja(20 * i) for i in range(1, 30)], 1, 1), enc, texto)
 
+    def anchuras(d, veces):        # de punta a punta, y encima unos trozos y una lista
+        o, w, nom = datos()
+        g = [o.index(nom[c]) for c in "LAO"]
+        t = margen(0)
+        fd = descriptor(d, 4, "FontFile2", t, f"/Length1 {len(t)}")
+        v = d.obj("[" + "0 65535 300 " * veces + f"0 65535 500 {g[0]} 700 650 {g[1]}[720] {g[2]} {g[2]} 760]")
+        s = ""
+        for i in range(12 if veces > 1 else 1):      # la ultima es la que se ve
+            h = d.obj(f"<</Type/Font/Subtype/CIDFontType2/BaseFont/X/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>/FontDescriptor {fd}/DW 600/W {v}/CIDToGIDMap/Identity>>")
+            q = d.obj(f"<</Type/Font/Subtype/Type0/BaseFont/X/Encoding/Identity-H/DescendantFonts[{h}]>>")
+            s += f"/{d.res('Font', q)} 40 Tf <> Tj "
+        return f"BT {s}10 30 Td <{''.join(f'{k:04x}' for k in g[:2])}> Tj ET"
+
     return [
         *((f"compuesto por puntos{', girado' * q}", lambda d, q=q: tt(d, acento(True, q), "H"), lambda d, q=q: tt(d, acento(False, q), "H")) for q in (False, True)),
         ("compuesto por puntos que no existen: sin letra", lambda d: tt(d, acento(True, fuera=True), "HL"), lambda d: tt(d, margen(0), "L", 38)),
@@ -2720,6 +2733,7 @@ def casos_letras():
         ("Type 3 con una letra que no se lee: las demas, en su sitio", lambda d: tipo3(d, "(abc) Tj [(ab) 0 (c)] TJ"), lambda d: tipo3(d, "[(a) -1000 (c) 0 (a) -1000 (c)] TJ")),
         ("CFF con muchos glifos y suplementos que no estan", lambda d: suplementos(d, 65535, 255), lambda d: suplementos(d, 40, 1)),
         ("CFF con el charset Expert: por nombre y por codigo", lambda d: experta(d, "/Encoding<</Differences[65/zerooldstyle]>>", "(A)"), lambda d: experta(d, "", "(0)")),
+        ("un /W con el mismo tramo entero muchas veces", lambda d: anchuras(d, 700000), lambda d: anchuras(d, 1)),
         ("margen de hmtx que no es el de la letra", lambda d: tt(d, margen(300), "LA"), lambda d: tt(d, margen(0), "LA", 22)),
         ("margen de hmtx en un compuesto", lambda d: tt(d, compuesto(200, 90), "H"), lambda d: tt(d, compuesto(110, 0), "H")),
         ("compuesto con las medidas de una pieza", lambda d: tt(d, compuesto(200, 90, True), "H"), lambda d: tt(d, compuesto(200, 0), "H")),
