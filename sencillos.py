@@ -2630,6 +2630,7 @@ def casos_grupos():
         return f"q .8 1 .2 rg 0 0 90 90 re f 45 3 m 90 45 l 45 88 l 0 45 l W n {d.do(d.form(dentro, mas=G, rec=None if que else {'ExtGState': {'M': '<</BM/Multiply>>'}}))}Q"
     return [
         ("lo que un recorte no deja ver no tapa el papel", recorte_y_papel, (128, 51, 26)),
+        ("un grupo con un formulario sin datos dentro", sin_datos, (255, 0, 0)),
         ("un grupo aislado con un recorte", lambda d: fondo(d, True), lambda d: fondo(d, False)),
     ]
 

@@ -105,6 +105,9 @@ dcl-proc peso;
   pesoVal(mio) = 1;              // si se llama a si mismo, no se sigue
   datos = leeForm(xo : tam);
   if datos = *null;
+    if not grave();
+      pError = *null;            // si se ve, ya fallara al dibujarlo
+    endif;
     return 1;
   endif;
   dow *on;
