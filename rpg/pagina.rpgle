@@ -2783,6 +2783,8 @@ dcl-proc dibujaUna;
   dcl-s sx    float(8);
   dcl-s sy    float(8);
   dcl-s uu    float(8);
+  dcl-s nueva ind;
+  biAcaba();
   pImagen = *null;
   fGasto = 0;
   liberaPendiente();
@@ -2899,7 +2901,8 @@ dcl-proc dibujaUna;
 
   tam = ancho;
   tam = tam * alto;
-  if tam * 3 > imCabe;                 // la de la pagina anterior vale
+  nueva = tam * 3 > imCabe;            // la de la pagina anterior vale
+  if nueva;
     libera(pImCabe);
     imCabe = tam * 3;
     pImCabe = reserva(imCabe);
@@ -2907,6 +2910,8 @@ dcl-proc dibujaUna;
   pImagen = pImCabe;
   if pImagen = *null;
     imCabe = 0;
+  elseif nueva;
+    biEmpieza();
   endif;
   vaciaTexturas();
   msGasto = 0;
@@ -2979,6 +2984,7 @@ dcl-proc dibujaUna;
   if pError = *null;
     anotaciones(dato(pgPos : '/Annots'));
   endif;
+  biCorta();
   if pError = *null;
     if not colaAcaba();
       obra(OB_BYTES : 0 : alto : liPorPasar() : 16);

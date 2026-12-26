@@ -28,6 +28,93 @@ dcl-s liPT   pointer;
 dcl-s liT    uns(3) dim(1) based(liPT);      // colores por pixel de las sumas, 1 o 3; 0, bytes
 dcl-s liSumas pointer;       // 3 uns(5) por pixel de la pagina
 
+// Una pagina grande y recien reservada cuesta tanto estrenarla, al ponerla en blanco, como pintar el texto que lleva. La blanquean un par
+// de hilos mientras se lee el contenido, por tandas desde arriba, hasta que alguien va a escribir en ella (biCorta). Las filas de antes de
+// biBlancas ya estan a 255, salvo las que se hayan escrito luego (biSucia): liTrozo se las ahorra.
+dcl-c BI_MIN   8388608;      // bytes de la pagina
+dcl-c BI_TANDA 262144;
+dcl-s biCierre int(20) dim(16);
+dcl-s biAviso  int(20) dim(16);
+dcl-s biListo  ind;
+dcl-s biVa     ind;          // hay hilos en ello, o los ha habido en esta pagina
+dcl-s biPara   ind;
+dcl-s biVivos  int(10);
+dcl-s biSig    int(10);      // la primera fila sin dar
+dcl-s biBlancas int(10);
+dcl-s biPSucia pointer;
+dcl-s biSucia  ind dim(1) based(biPSucia);
+
+dcl-proc biHilo;
+  dcl-pi *n pointer;
+    arg pointer value;
+  end-pi;
+  dcl-s y int(10);
+  dcl-s n int(10);
+  cierreEcha(%addr(biCierre));
+  dow not biPara and biSig < alto;
+    y = biSig;
+    n = %min(%div(BI_TANDA : ancho * 3) + 1 : alto - y);
+    biSig += n;
+    cierreQuita(%addr(biCierre));
+    llena(pImagen + aEnt64(y) * ancho * 3 : 255 : aEnt64(n) * ancho * 3);
+    cierreEcha(%addr(biCierre));
+  enddo;
+  biVivos -= 1;
+  condAvisaTodos(%addr(biAviso));
+  cierreQuita(%addr(biCierre));
+  return *null;
+end-proc;
+
+dcl-proc biEmpieza;          // pImagen esta recien reservada
+  dcl-s id int(20);
+  dcl-s i  int(10);
+  if aEnt64(ancho) * alto * 3 < BI_MIN or numHilos < 4;
+    return;
+  endif;
+  if not biListo;
+    cierreInicia(%addr(biCierre) : *null);
+    condInicia(%addr(biAviso) : *null);
+    biListo = *on;
+  endif;
+  libera(biPSucia);
+  biPSucia = reservaCeros(alto : 1);
+  if biPSucia = *null;
+    return;
+  endif;
+  biPara = *off;
+  biSig = 0;
+  biVa = *on;
+  for i = 1 to 2;
+    cierreEcha(%addr(biCierre));
+    biVivos += 1;
+    cierreQuita(%addr(biCierre));
+    if hiloCrear(%addr(id) : %paddr(biHilo) : *null) <> 0;
+      cierreEcha(%addr(biCierre));
+      biVivos -= 1;
+      cierreQuita(%addr(biCierre));
+    endif;
+  endfor;
+end-proc;
+
+dcl-proc biCorta;            // que lo dejen, y a esperar a la tanda que tengan entre manos. Vale desde varios hilos
+  if not biVa;
+    return;
+  endif;
+  cierreEcha(%addr(biCierre));
+  biPara = *on;
+  dow biVivos > 0;
+    condEspera(%addr(biAviso) : %addr(biCierre));
+  enddo;
+  biBlancas = biSig;
+  cierreQuita(%addr(biCierre));
+end-proc;
+
+dcl-proc biAcaba;            // antes de soltar o volver a usar pImagen
+  biCorta();
+  biVa = *off;
+  biBlancas = 0;
+end-proc;
+
 // Prepara la capa de una pagina de ancho x alto y la devuelve, o *null si no hay memoria
 dcl-proc liNueva;
   dcl-pi *n pointer;
@@ -327,6 +414,12 @@ dcl-proc liEnBytes;
   dcl-s c  int(10);
   dcl-s d  int(10);
   dcl-s junta ind;
+  if biVa;
+    if not biPara or biVivos > 0;
+      biCorta();
+    endif;
+    biSucia(y + 1) = *on;
+  endif;
   p = liCapa + aEnt64(y) * ancho * 16;
   c = a;
   d = z;
@@ -500,7 +593,7 @@ dcl-proc liBytes;
   liTrozo(y : pImg + aEnt64(y) * ancho * 3 : 0 : ancho);
 end-proc;
 
-// Los pixeles [x0, x1) de la fila y, en bytes. En pD, el sitio del primero de la fila
+// Los pixeles [x0, x1) de la fila y, en bytes. En pD, el sitio de la fila en pImagen
 dcl-proc liTrozo;
   dcl-pi *n;
     y   int(10) value;
@@ -513,17 +606,27 @@ dcl-proc liTrozo;
   dcl-s z   int(10);
   dcl-s c   int(10);
   dcl-s d   int(10);
+  dcl-s ya  ind;
   if x1 <= x0;
     return;
   endif;
   a = %min(x1 : %max(x0 : liA(y + 1)));
   z = %max(a : %min(x1 : liB(y + 1)));
   if liB(y + 1) <= liA(y + 1) or z <= a;
-    llena(pD + aEnt64(x0) * 3 : 255 : aEnt64(x1 - x0) * 3);
+    a = x0;
+    z = x0;
+  endif;
+  ya = y < biBlancas;                  // ya esta en blanco?
+  if ya;
+    ya = not biSucia(y + 1);
+  endif;
+  if not ya;
+    llena(pD + aEnt64(x0) * 3 : 255 : aEnt64(a - x0) * 3);
+    llena(pD + aEnt64(z) * 3 : 255 : aEnt64(x1 - z) * 3);
+  endif;
+  if z <= a;
     return;
   endif;
-  llena(pD + aEnt64(x0) * 3 : 255 : aEnt64(a - x0) * 3);
-  llena(pD + aEnt64(z) * 3 : 255 : aEnt64(x1 - z) * 3);
   c = z;
   d = z;
   if liD(y + 1) > liC(y + 1);          // lo que ya esta
