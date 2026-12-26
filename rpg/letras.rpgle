@@ -334,6 +334,7 @@ dcl-proc t3Programa;
   pP = foT3p(f);
   pN = foT3n(f);
   if num(4 * c + 1) < 0;               // ya se intento, y no se lee
+    falla('~una letra Type 3 que no se lee');
     return *null;
   endif;
   if pro(c + 1) = *null;
