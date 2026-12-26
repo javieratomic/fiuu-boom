@@ -315,6 +315,10 @@ dcl-s aesInv int(10) dim(256);
 dcl-s aesHay ind;
 dcl-s aesW   int(10) dim(240);          // claves de ronda, por bytes
 dcl-s aesNr  int(10);
+// Una ronda entera menos la clave, por bytes de una columna: cuatro tablas seguidas de 256, para cifrar y para descifrar
+dcl-s aesTc  uns(10) dim(1024);
+dcl-s aesTd  uns(10) dim(1024);
+dcl-s aesK   uns(10) dim(60);           // claves de ronda por columnas, en el orden en que se gastan
 
 dcl-proc por2;               // en GF(2^8)
   dcl-pi *n int(10);
@@ -326,26 +330,11 @@ dcl-proc por2;               // en GF(2^8)
   return x * 2;
 end-proc;
 
-dcl-proc porG;
-  dcl-pi *n int(10);
-    x int(10) value;
-    y int(10) value;
-  end-pi;
-  dcl-s r int(10) inz(0);
-  dow y > 0;
-    if %bitand(y : 1) = 1;
-      r = %bitxor(r : x);
-    endif;
-    x = por2(x);
-    y = %shr(y : 1);
-  enddo;
-  return r;
-end-proc;
-
 dcl-proc aesClave;
   dcl-pi *n;
     pK pointer value;
     nK int(10) value;        // 16 o 32
+    cifra ind value;
   end-pi;
   dcl-s k uns(3) dim(1) based(pK);
   dcl-s i int(10);
@@ -355,6 +344,8 @@ dcl-proc aesClave;
   dcl-s x int(10);
   dcl-s t int(10) dim(4);
   dcl-s rc int(10) inz(1);
+  dcl-s u  uns(10);
+  dcl-s v  uns(10);
   if not aesHay;
     aesHay = *on;
     for i = 1 to 255;        // p recorre el grupo y q es su inverso
@@ -371,6 +362,25 @@ dcl-proc aesClave;
     aesS(1) = 99;
     for i = 0 to 255;
       aesInv(aesS(i + 1) + 1) = i;
+    endfor;
+    for i = 0 to 255;
+      x = aesS(i + 1);
+      q = por2(x);
+      u = %bitxor(q : x);
+      u = %bitor(%bitor(q : %shl(x : 8)) : %bitor(%shl(x : 16) : %shl(u : 24)));               // por 2, 1, 1 y 3
+      x = aesInv(i + 1);
+      q = por2(x);
+      p = por2(q);
+      t(1) = por2(p);
+      t(2) = %bitxor(t(1) : x);
+      v = %bitxor(t(2) : q);                                                                   // por 14, 9, 13 y 11
+      v = %bitor(%bitor(%bitxor(%bitxor(t(1) : p) : q) : %shl(t(2) : 8)) : %bitor(%shl(%bitxor(t(2) : p) : 16) : %shl(v : 24)));
+      for j = 0 to 3;
+        aesTc(j * 256 + i + 1) = u;
+        aesTd(j * 256 + i + 1) = v;
+        u = %bitor(%shl(u : 8) : %shr(u : 24));
+        v = %bitor(%shl(v : 8) : %shr(v : 24));
+      endfor;
     endfor;
   endif;
   aesNr = %div(nK : 4) + 6;
@@ -397,6 +407,19 @@ dcl-proc aesClave;
       aesW(i * 4 + j) = %bitxor(aesW((i - %div(nK : 4)) * 4 + j) : t(j));
     endfor;
   endfor;
+  for i = 0 to aesNr;
+    q = %si(cifra : i : aesNr - i);
+    for j = 0 to 3;
+      p = q * 16 + j * 4;
+      u = aesW(p + 4);
+      u = %bitor(%bitor(aesW(p + 1) : %shl(aesW(p + 2) : 8)) : %bitor(%shl(aesW(p + 3) : 16) : %shl(u : 24)));
+      if not cifra and i > 0 and i < aesNr;       // la mezcla de columnas pasa por delante de la clave
+        u = %bitxor(%bitxor(aesTd(aesS(aesW(p + 1) + 1) + 1) : aesTd(256 + aesS(aesW(p + 2) + 1) + 1))
+                    : %bitxor(aesTd(512 + aesS(aesW(p + 3) + 1) + 1) : aesTd(768 + aesS(aesW(p + 4) + 1) + 1)));
+      endif;
+      aesK(i * 4 + j + 1) = u;
+    endfor;
+  endfor;
 end-proc;
 
 dcl-proc rot8;
@@ -407,62 +430,96 @@ dcl-proc rot8;
   return %bitand(%bitor(%shl(x : n) : %shr(x : 8 - n)) : 255);
 end-proc;
 
+// Una columna, con los bytes de cuatro (de a el primero, de b el segundo...) por las tablas de t
+dcl-proc aesColumna;
+  dcl-pi *n uns(10);
+    pT pointer value;
+    a  uns(10) value;
+    b  uns(10) value;
+    c  uns(10) value;
+    d  uns(10) value;
+  end-pi;
+  dcl-s t uns(10) dim(1024) based(pT);
+  return %bitxor(%bitxor(t(%bitand(a : 255) + 1) : t(%bitand(%shr(b : 8) : 255) + 257))
+                 : %bitxor(t(%bitand(%shr(c : 16) : 255) + 513) : t(%shr(d : 24) + 769)));
+end-proc;
+
+// Y en la ultima ronda, que no mezcla: solo cambia los bytes
+dcl-proc aesUltima;
+  dcl-pi *n uns(10);
+    pT pointer value;
+    a  uns(10) value;
+    b  uns(10) value;
+    c  uns(10) value;
+    d  uns(10) value;
+  end-pi;
+  dcl-s t int(10) dim(256) based(pT);
+  dcl-s u uns(10);
+  u = t(%shr(d : 24) + 1);
+  return %bitor(%bitor(t(%bitand(a : 255) + 1) : %shl(t(%bitand(%shr(b : 8) : 255) + 1) : 8))
+                : %bitor(%shl(t(%bitand(%shr(c : 16) : 255) + 1) : 16) : %shl(u : 24)));
+end-proc;
+
 dcl-proc aesBloque;          // descifra (o cifra) 16 bytes en su sitio
   dcl-pi *n;
     pD    pointer value;
     cifra ind value;
   end-pi;
-  dcl-s d uns(3) dim(16) based(pD);
-  dcl-s s int(10) dim(16);
-  dcl-s t int(10) dim(16);
-  dcl-s r int(10);
-  dcl-s c int(10);
-  dcl-s f int(10);
-  dcl-s k int(10);
-  for k = 1 to 16;
-    s(k) = d(k);
-    if cifra;
-      s(k) = %bitxor(s(k) : aesW(k));
-    else;
-      s(k) = %bitxor(s(k) : aesW(aesNr * 16 + k));
-    endif;
-  endfor;
-  for r = 1 to aesNr;
-    for c = 0 to 3;
-      for f = 0 to 3;
-        if cifra;
-          t(c * 4 + f + 1) = aesS(s(%rem(c + f : 4) * 4 + f + 1) + 1);
-        else;
-          t(c * 4 + f + 1) = %bitxor(aesInv(s(%rem(c + 4 - f : 4) * 4 + f + 1) + 1)
-                                     : aesW((aesNr - r) * 16 + c * 4 + f + 1));
-        endif;
-      endfor;
+  dcl-s s  uns(10) dim(4);
+  dcl-s a  uns(10);
+  dcl-s b  uns(10);
+  dcl-s c  uns(10);
+  dcl-s d  uns(10);
+  dcl-s x  uns(10);
+  dcl-s y  uns(10);
+  dcl-s z  uns(10);
+  dcl-s r  int(10);
+  dcl-s k  int(10) inz(4);
+  dcl-s pT pointer;
+  copia(%addr(s) : pD : 16);
+  a = %bitxor(s(1) : aesK(1));
+  b = %bitxor(s(2) : aesK(2));
+  c = %bitxor(s(3) : aesK(3));
+  d = %bitxor(s(4) : aesK(4));
+  if cifra;
+    pT = %addr(aesTc);
+    for r = 2 to aesNr;
+      x = %bitxor(aesColumna(pT : a : b : c : d) : aesK(k + 1));
+      y = %bitxor(aesColumna(pT : b : c : d : a) : aesK(k + 2));
+      z = %bitxor(aesColumna(pT : c : d : a : b) : aesK(k + 3));
+      d = %bitxor(aesColumna(pT : d : a : b : c) : aesK(k + 4));
+      a = x;
+      b = y;
+      c = z;
+      k += 4;
     endfor;
-    if r < aesNr;
-      for c = 0 to 3;
-        for f = 0 to 3;
-          k = c * 4;
-          if cifra;
-            s(k + f + 1) = %bitxor(%bitxor(por2(t(k + f + 1)) : porG(t(k + %rem(f + 1 : 4) + 1) : 3))
-                                   : %bitxor(t(k + %rem(f + 2 : 4) + 1) : t(k + %rem(f + 3 : 4) + 1)));
-          else;
-            s(k + f + 1) = %bitxor(%bitxor(porG(t(k + f + 1) : 14) : porG(t(k + %rem(f + 1 : 4) + 1) : 11))
-                                   : %bitxor(porG(t(k + %rem(f + 2 : 4) + 1) : 13) : porG(t(k + %rem(f + 3 : 4) + 1) : 9)));
-          endif;
-        endfor;
-      endfor;
-    else;
-      copia(%addr(s) : %addr(t) : 64);
-    endif;
-    if cifra;
-      for k = 1 to 16;
-        s(k) = %bitxor(s(k) : aesW(r * 16 + k));
-      endfor;
-    endif;
+    pT = %addr(aesS);
+    s(1) = aesUltima(pT : a : b : c : d);
+    s(2) = aesUltima(pT : b : c : d : a);
+    s(3) = aesUltima(pT : c : d : a : b);
+    s(4) = aesUltima(pT : d : a : b : c);
+  else;                      // lo mismo, con las filas corridas hacia el otro lado
+    pT = %addr(aesTd);
+    for r = 2 to aesNr;
+      x = %bitxor(aesColumna(pT : a : d : c : b) : aesK(k + 1));
+      y = %bitxor(aesColumna(pT : b : a : d : c) : aesK(k + 2));
+      z = %bitxor(aesColumna(pT : c : b : a : d) : aesK(k + 3));
+      d = %bitxor(aesColumna(pT : d : c : b : a) : aesK(k + 4));
+      a = x;
+      b = y;
+      c = z;
+      k += 4;
+    endfor;
+    pT = %addr(aesInv);
+    s(1) = aesUltima(pT : a : d : c : b);
+    s(2) = aesUltima(pT : b : a : d : c);
+    s(3) = aesUltima(pT : c : b : a : d);
+    s(4) = aesUltima(pT : d : c : b : a);
+  endif;
+  for r = 1 to 4;
+    s(r) = %bitxor(s(r) : aesK(k + r));
   endfor;
-  for k = 1 to 16;
-    d(k) = s(k);
-  endfor;
+  copia(pD : %addr(s) : 16);
 end-proc;
 
 dcl-proc aesCbc;             // n multiplo de 16, en su sitio
@@ -472,30 +529,29 @@ dcl-proc aesCbc;             // n multiplo de 16, en su sitio
     pIv   pointer value;
     cifra ind value;
   end-pi;
-  dcl-s d   uns(3) dim(1) based(pD);
-  dcl-s ini uns(3) dim(16) based(pIv);
-  dcl-s iv  uns(3) dim(16);
-  dcl-s sig uns(3) dim(16);
+  dcl-s d   uns(20) dim(2);
+  dcl-s iv  uns(20) dim(2);
+  dcl-s sig uns(20) dim(2);
   dcl-s i   int(20);
-  dcl-s k   int(10);
-  for k = 1 to 16;
-    iv(k) = ini(k);
-  endfor;
+  copia(%addr(iv) : pIv : 16);
   for i = 0 to n - 16 by 16;
+    copia(%addr(d) : pD + i : 16);
     if cifra;
-      for k = 1 to 16;
-        d(i + k) = %bitxor(d(i + k) : iv(k));
-      endfor;
-      aesBloque(pD + i : *on);
-      copia(%addr(iv) : pD + i : 16);
+      d(1) = %bitxor(d(1) : iv(1));
+      d(2) = %bitxor(d(2) : iv(2));
+      aesBloque(%addr(d) : *on);
+      iv(1) = d(1);
+      iv(2) = d(2);
     else;
-      copia(%addr(sig) : pD + i : 16);
-      aesBloque(pD + i : *off);
-      for k = 1 to 16;
-        d(i + k) = %bitxor(d(i + k) : iv(k));
-      endfor;
-      copia(%addr(iv) : %addr(sig) : 16);
+      sig(1) = d(1);
+      sig(2) = d(2);
+      aesBloque(%addr(d) : *off);
+      d(1) = %bitxor(d(1) : iv(1));
+      d(2) = %bitxor(d(2) : iv(2));
+      iv(1) = sig(1);
+      iv(2) = sig(2);
     endif;
+    copia(pD + i : %addr(d) : 16);
   endfor;
 end-proc;
 
@@ -530,7 +586,7 @@ dcl-proc resumen6;
         copia(%addr(e) + j * (n + nu) + n : p48 : nu);
       endif;
     endfor;
-    aesClave(%addr(k) : 16);
+    aesClave(%addr(k) : 16 : *on);
     aesCbc(%addr(e) : 64 * (n + nu) : %addr(k) + 16 : *on);
     s = 0;
     for j = 1 to 16;
@@ -651,7 +707,7 @@ dcl-proc abreCifrado;        // *off si pide contrasena o no se entiende
     if pX = *null or nX < 32;
       return *off;
     endif;
-    aesClave(%addr(h) : 32);
+    aesClave(%addr(h) : 32 : *off);
     aesCbc(pX : 32 : %addr(cero) : *off);
     copia(%addr(ciClave) : pX : 32);
     ciLargo = 32;
@@ -790,9 +846,9 @@ dcl-proc descifraDe;
       rc4(%addr(h) : %min(ciLargo + 5 : 16) : p : n);
       return n;
     endif;
-    aesClave(%addr(h) : 16);
+    aesClave(%addr(h) : 16 : *off);
   else;
-    aesClave(%addr(ciClave) : 32);
+    aesClave(%addr(ciClave) : 32 : *off);
   endif;
   if n < 32;
     return 0;
