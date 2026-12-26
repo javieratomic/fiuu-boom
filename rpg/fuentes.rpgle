@@ -315,8 +315,6 @@ end-proc;
 
 // ------------------------------------------------------------------ contorno: pasa por matG
 dcl-s matG    float(8) dim(6);          // de unidades de glifo a usuario
-dcl-s gIx     float(8);
-dcl-s gIy     float(8);
 dcl-s gX      float(8);
 dcl-s gY      float(8);
 dcl-s gAbierto ind;

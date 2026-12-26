@@ -358,6 +358,7 @@ end-proc;
 dcl-s pAri   pointer;        // x0 y0 x1 y1 (y0 < y1) y sentido: 5 numeros por arista
 dcl-s nAri   int(20);
 dcl-s capAri int(20);
+dcl-c MAXARI 100000000;
 dcl-s ariX0  float(8);
 dcl-s ariX1  float(8);
 dcl-s ariY0  float(8);
@@ -399,9 +400,9 @@ dcl-proc arista;
     return;
   endif;
   if nAri >= capAri;
-    capAri = %max(4096 : capAri * 2);
+    capAri = %max(4096 : %min(capAri * 2 : MAXARI + 1));
     p = *null;
-    if nAri <= 100000000;            // rasteriza no puede con mas
+    if nAri <= MAXARI;               // rasteriza no puede con mas
       p = amplia(pAri : capAri * 40);
     endif;
     if p = *null;
@@ -937,10 +938,30 @@ end-proc;
 
 dcl-s finoPix float(8) inz(1);    // lo que mide, en puntos de la capa (mas de 1 en las ampliadas)
 
+// ¿Los n puntos desde a son los mismos que los n desde b? Trazar dos veces lo mismo no cambia nada
+dcl-proc mismoSub;
+  dcl-pi *n ind;
+    a int(20) value;
+    b int(20) value;
+    n int(20) value;
+  end-pi;
+  dcl-s cx  float(8) dim(1) based(pCx);
+  dcl-s cy  float(8) dim(1) based(pCy);
+  dcl-s cm  uns(3) dim(1) based(pCm);
+  dcl-s i   int(20);
+  for i = 0 to n - 1;
+    if cx(a + i) <> cx(b + i) or cy(a + i) <> cy(b + i) or cm(a + i) <> cm(b + i);
+      return *off;
+    endif;
+  endfor;
+  return *on;
+end-proc;
+
 dcl-proc aristasTrazo;
   dcl-s cm  uns(3) dim(1) based(pCm);
   dcl-s i   int(20);
   dcl-s ini int(20) inz(1);
+  dcl-s ant int(20) inz(0);          // donde empieza el subcamino de antes de ese
   dcl-s esc float(8);
   dcl-s nd  float(8);
   ariEmpieza();
@@ -956,15 +977,18 @@ dcl-proc aristasTrazo;
   if medio * esc < 0.00001 and esc > 0;
     medio = 0.5 * finoPix / esc;     // grosor 0: la linea mas fina que se ve
   endif;
-  for i = 2 to nCam;
-    if cm(i) = 1;
-      trazaSub(ini : i - 1);
+  for i = 2 to nCam + 1;
+    if i > nCam or cm(%min(i : nCam)) = 1;
+      if ant = 0 or ini - ant <> i - ini or not mismoSub(ant : ini : i - ini);
+        trazaSub(ini : i - 1);
+        if pError <> *null;
+          leave;                     // no cabe: lo que falta da igual
+        endif;
+      endif;
+      ant = ini;
       ini = i;
     endif;
   endfor;
-  if nCam > 0;
-    trazaSub(ini : nCam);
-  endif;
   g(G_NGUION) = nd;
 end-proc;
 

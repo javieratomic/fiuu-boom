@@ -474,6 +474,7 @@ dcl-proc preparaSitios;
     libera(pSitX);
     libera(pSitA);
     nSit = 0;
+    sitDe(8) = 0;                       // si no hay memoria, que no se crea que ya estan
     pSitX = reserva(ancho * nx * 8);
     pSitA = reserva(ancho * nx * 8);
     if pSitX = *null or pSitA = *null;

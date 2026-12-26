@@ -621,6 +621,8 @@ dcl-proc sinCifrar;
   return dato(p : '/Name') < 0 or esNombre(dato(p : '/Name') : '/Identity');
 end-proc;
 
+dcl-s fConte ind;            // el siguiente leeStream() es un contenido: ver inBlancos en flate.rpgle
+
 // Datos de un stream, ya sin filtros. Hay que liberarlos. *null si falla.
 dcl-proc leeStream;
   dcl-pi *n pointer;
@@ -636,6 +638,9 @@ dcl-proc leeStream;
   dcl-s nuevo  pointer;
   dcl-s i      int(10);
   dcl-s propio ind inz(*off);
+  dcl-s conte  ind;
+  conte = fConte;
+  fConte = *off;
   tam = 0;
   fRoto = *off;
   if fGasto > MAXGASTO;
@@ -687,7 +692,14 @@ dcl-proc leeStream;
     if f < 0;
       leave;
     endif;
+    if conte;                     // de lo que sale del ultimo filtro, que ya son operadores
+      inBlancos = entero(dato(d : '/Predictor') : 1) < 2;
+      if inBlancos and esLista(filtro);
+        inBlancos = elemento(filtro : i + 1) < 0;
+      endif;
+    endif;
     nuevo = aplica(f : d : p : tam);
+    inBlancos = *off;
     if propio;
       libera(p);
     endif;
@@ -715,6 +727,7 @@ dcl-proc leeOperadores;
   dcl-s p   pointer;
   dcl-s ant pointer;
   ant = pError;
+  fConte = *on;
   p = leeStream(dic : tam);
   if p = *null and fRoto and ant = *null;
     pError = *null;

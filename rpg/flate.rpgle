@@ -603,6 +603,82 @@ end-proc;
 
 dcl-s inEspera int(20);       // bytes que se esperan del siguiente descomprime(), o 0
 
+// En un contenido, millones de blancos seguidos valen lo que uno, y no hace falta guardarlos. *on: lo que da el siguiente
+// descomprime(), y solo ese, es un contenido, y se quitan. Solo de los que no tienen delante un ID, que serian los datos de una imagen
+// en linea, ni un parentesis sin cerrar, que serian letras.
+dcl-s inBlancos ind;
+dcl-c FZ_RACHA  1048576;     // los blancos seguidos que ya no se guardan
+dcl-c FZ_APRIETA 2097152;    // con cuanta salida se mira
+
+// Quita los blancos que sobran de los n bytes de p, menos de los ultimos 32 KB. Devuelve cuantos quedan
+dcl-proc fzAprieta;
+  dcl-pi *n int(20);
+    p pointer value;
+    n int(20) value;
+  end-pi;
+  dcl-s b    uns(3) dim(1) based(p);
+  dcl-s fin  int(20);
+  dcl-s de   int(20) inz(0);   // hasta donde se ha pasado,
+  dcl-s o    int(20) inz(0);   // y donde ha quedado
+  dcl-s a    int(20);
+  dcl-s z    int(20);
+  dcl-s k    int(20);
+  dcl-s i    int(20);
+  dcl-s c    uns(3);
+  dcl-s par  int(20) inz(0);   // parentesis abiertos
+  fin = n - FZ_VENTANA;
+  k = %div(FZ_RACHA : 2);
+  dow k < fin;                 // en una racha de esas cae siempre uno de estos sitios
+    c = b(k + 1);
+    if esBlanco(c);
+      z = saltaIguales(p : k : fin);
+      dow z < fin and b(%min(z : fin) + 1) = c;
+        z += 1;
+      enddo;
+      if z - k >= %div(FZ_RACHA : 2);
+        a = k;
+        dow a > de and b(a) = c;
+          a -= 1;
+        enddo;
+        for i = de + 1 to a;
+          if b(i) = 68 and b(%max(i - 1 : 1)) = 73;         // un ID: de aqui en adelante no se toca nada
+            leave;
+          endif;
+          if (b(i) = 40 or b(i) = 41) and b(%max(i - 1 : 1)) <> 92;
+            par += %si(b(i) = 40 : 1 : -1);
+          endif;
+        endfor;
+        if i <= a or par > 0;
+          leave;
+        endif;
+        a += 16;                                    // de cada racha se dejan unos pocos
+        o = fzBaja(p : o : de : a - de);
+        de = z;
+      endif;
+      k = %max(k : z);
+    endif;
+    k = %div(k : %div(FZ_RACHA : 2)) * %div(FZ_RACHA : 2) + %div(FZ_RACHA : 2);
+  enddo;
+  return fzBaja(p : o : de : n - de);
+end-proc;
+
+dcl-proc fzBaja;             // lleva n bytes de p + de a p + o, que esta antes o es lo mismo. Devuelve donde acaban
+  dcl-pi *n int(20);
+    p  pointer value;
+    o  int(20) value;
+    de int(20) value;
+    n  int(20) value;
+  end-pi;
+  dcl-s b uns(3) dim(1) based(p);
+  dcl-s i int(20);
+  if o < de;
+    for i = 1 to n;
+      b(o + i) = b(de + i);
+    endfor;
+  endif;
+  return o + n;
+end-proc;
+
 // Descomprime n bytes. Devuelve la salida (hay que liberarla) y su tamano, o *null.
 dcl-proc descomprime;
   dcl-pi *n pointer;
@@ -616,6 +692,9 @@ dcl-proc descomprime;
   dcl-s cap int(20);
   dcl-s tope int(20);
   dcl-s p   pointer;
+  dcl-s aprieta ind;
+  aprieta = inBlancos;
+  inBlancos = *off;
   fzPrepara();
   tam = 0;
   if not fzZlib(entrada : n);
@@ -631,6 +710,9 @@ dcl-proc descomprime;
     fzEstrena(pE : entrada : n : 16);
   endif;
   cap = %max(%max(%min(n * 32 : 65536) : %min(n * 8 : 268435456)) : %min(inEspera : 1073741824)) + 2 * FZ_MARGEN;
+  if aprieta;                                // que quepa en la cache, si casi todo se va a quitar
+    cap = %min(cap : FZ_APRIETA + 2 * FZ_MARGEN);
+  endif;
   p = reserva(cap);
   if pE = *null or p = *null;
     dejaBloque(pE);
@@ -642,6 +724,14 @@ dcl-proc descomprime;
   dow e(FZ_EST) < 3;
     fzSigue(pE);
     if e(FZ_EST) < 3 and e(FZ_TAM) > e(FZ_TOPE);
+      if aprieta and e(FZ_TAM) >= FZ_APRIETA;
+        tam = e(FZ_TAM);
+        e(FZ_TAM) = fzAprieta(ep(FZ_SAL) : tam);
+        fGasto += tam - e(FZ_TAM);
+        if e(FZ_TAM) <= %div(cap : 2);
+          iter;
+        endif;
+      endif;
       if cap >= tope;
         falla('datos comprimidos demasiado grandes');
         leave;
@@ -658,6 +748,9 @@ dcl-proc descomprime;
     endif;
   enddo;
   p = ep(FZ_SAL);
+  if aprieta and e(FZ_TAM) >= FZ_APRIETA;
+    e(FZ_TAM) = fzAprieta(p : e(FZ_TAM));
+  endif;
   tam = e(FZ_TAM);                           // de unos datos rotos vale lo que se pudo leer
   if e(FZ_EST) < 3 or (e(FZ_EST) = 4 and tam = 0);   // ni cortado ni vacio
     libera(p);
