@@ -3105,15 +3105,32 @@ def graba(objs, nombre):
     return f, os.path.join(SAL, nombre)
 
 
-def gasta():
-    """Una letra que montan sus instrucciones, tras una pagina que ha gastado muchisimas: sale como si esa no estuviera. 0 si es asi."""
+def tarda(objs, nombre):
+    """Lo que dice el lector que tarda en dibujar la primera pagina, en segundos; 60 si no sale."""
+    f, pre = graba(objs, nombre)
+    x = subprocess.run([os.environ.get("EXE", p.EXE), f, "300", pre, "1"], capture_output=True, timeout=200).stdout.decode("latin1")
+    m = re.search(r'"n":1,"s":([\d.]+)', x)
+    return float(m[1]) if m else 60
+
+
+def gastadora():
+    """Una fuente en la que montar la L cuesta casi un millon de instrucciones, y la O es una L y 1900 piezas vacias."""
     from fontTools.ttLib import newTable
+    from fontTools.ttLib.tables._g_l_y_f import Glyph, GlyphComponent
     from fontTools.ttLib.tables.ttProgram import Program
     f = abre()
     gs = f["glyf"]
-    x = gs[f.getBestCmap()[76]]
+    cm = f.getBestCmap()
+    x = gs[cm[76]]
     x.expand(gs)
     k = len(x.coordinates)
+    o = Glyph()
+    o.numberOfContours, o.components = -1, []
+    for i in range(1900):
+        z = GlyphComponent()
+        z.glyphName, z.x, z.y, z.flags = cm[32] if i else cm[72], 0, 0, 2
+        o.components.append(z)
+    gs[cm[79]] = o
     f["fpgm"] = newTable("fpgm")
     f["fpgm"].program, x.program = Program(), Program()
     f["fpgm"].program.fromBytecode(b"\xb0\0\x2c" + b"\x18" * 12500 + b"\x2d")
@@ -3123,20 +3140,52 @@ def gasta():
     x.program.fromBytecode(vueltas * 4 + b"\1\x40" + bytes([k, *range(k)]) + bytes([0xB0, k, 0x17, 0xB8, 4, 0, 0x38]))
     g = io.BytesIO()
     f.save(g)
-    t = g.getvalue()
+    return g.getvalue()
+
+
+def con_gastadora(*pags):
+    """Los objetos de un PDF con esa fuente y dos paginas, con esos contenidos."""
     flujo = lambda z: b"<</Length %d>>stream\n%s\nendstream" % (len(z), z)
     pag = b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Resources<</Font<</F 7 0 R>>>>/Contents %d 0 R>>"
-    objs = {1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R 5 0 R]/Count 2>>", 3: pag % 4, 5: pag % 6,
-            4: flujo(b"BT 5 5 Td " + b"".join(b"/F %.2f Tf (L) Tj " % (5 + i / 20) for i in range(150)) + b"ET"), 6: flujo(b"BT /F 80 Tf 60 50 Td (L) Tj ET"),
-            7: b"<</Type/Font/Subtype/TrueType/BaseFont/X/FirstChar 76/LastChar 76/Widths[0]/Encoding/WinAnsiEncoding/FontDescriptor 8 0 R>>",
-            8: b"<</Type/FontDescriptor/FontName/X/Flags 32/FontBBox[0 0 999 999]/ItalicAngle 0/Ascent 999/Descent 0/CapHeight 700/StemV 80/FontFile2 9 0 R>>", 9: flujo(t)}
-    f, pre = graba(objs, "gasta")
+    return {1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R 5 0 R]/Count 2>>", 3: pag % 4, 5: pag % 6,
+            4: flujo(pags[0]), 6: flujo(pags[1]),
+            7: b"<</Type/Font/Subtype/TrueType/BaseFont/X/FirstChar 76/LastChar 79/Widths[0 0 0 0]/Encoding/WinAnsiEncoding/FontDescriptor 8 0 R>>",
+            8: b"<</Type/FontDescriptor/FontName/X/Flags 32/FontBBox[0 0 999 999]/ItalicAngle 0/Ascent 999/Descent 0/CapHeight 700/StemV 80/FontFile2 9 0 R>>", 9: flujo(gastadora())}
+
+
+MUCHAS = b"BT 5 5 Td " + b"".join(b"/F %.2f Tf (L) Tj " % (5 + i / 20) for i in range(150)) + b"ET "
+
+
+def gasta(mas=b""):
+    """Una letra que montan sus instrucciones, tras una pagina que ha gastado muchisimas: sale como si esa no estuviera. 0 si es asi."""
+    f, pre = graba(con_gastadora(MUCHAS + mas, b"BT /F 80 Tf 60 50 Td (L) Tj ET"), "gasta")
 
     def la2(*ks):
         subprocess.run([os.environ.get("EXE", p.EXE), f, "400", pre, *ks], capture_output=True, timeout=60)
         return p.ppm(pre + "_p2.ppm")
     sola = la2("2")
     return int(sola.min() == 255 or (la2("1", "2") != sola).any())
+
+
+def repetidas():
+    """Una letra cara y repetida se monta una vez, aunque la pagina ya no tenga instrucciones. Veces mas que tardan 100000 que una."""
+    t = lambda n: tarda(con_gastadora(MUCHAS + b"BT /F 30 Tf 50 50 Td (" + b"O" * n + b") Tj ET", b""), "repetidas")
+    return min(t(100000) / t(1) for _ in range(3))
+
+
+def teselas_jpx():
+    """JPEG 2000 de 64 componentes con teselas de un pixel: seis veces mas teselas de una resolucion tardan menos que las de 33."""
+    n2, n4 = (lambda n: n.to_bytes(2, "big")), (lambda n: n.to_bytes(4, "big"))
+    flujo = lambda z, d=b"": b"<<%s/Length %d>>stream\n%s\nendstream" % (d, len(z), z)
+
+    def t(w, h, niv):
+        z = b"\xff\x4f\xff\x51" + n2(230) + n2(0) + n4(w) + n4(h) + n4(0) * 2 + n4(1) * 2 + n4(0) * 2 + n2(64) + b"\7\1\1" * 64
+        z += b"\xff\x52" + n2(12) + bytes([0, 0, 0, 1, 0, niv, 4, 4, 0, 1]) + b"\xff\x5c" + n2(4 + 3 * niv) + b"\x40" + b"\x40" * (3 * niv + 1)
+        z += b"".join(b"\xff\x90" + n2(10) + n2(k) + n4(15) + b"\0\1\xff\x93\0" for k in range(w * h)) + b"\xff\xd9"
+        return tarda({1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R]/Count 1>>", 4: flujo(b"300 0 0 300 0 0 cm /I Do"),
+                      3: b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 300]/Resources<</XObject<</I 5 0 R>>>>/Contents 4 0 R>>",
+                      5: flujo(z, b"/Type/XObject/Subtype/Image/Width %d/Height %d/BitsPerComponent 8/Filter/JPXDecode" % (w, h))}, "teselas_jpx")
+    return min(t(300, 200, 0) / t(100, 100, 32) for _ in range(3))
 
 
 def tramos_w():
@@ -3147,19 +3196,15 @@ def tramos_w():
     t = g.getvalue()
     flujo = lambda z: b"<</Length %d>>stream\n%s\nendstream" % (len(z), z)
 
-    def tarda(q):
-        objs = {1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R]/Count 1>>", 4: flujo(b"BT /F 40 Tf 9 9 Td <0005> Tj ET"),
+    def con(q):
+        return tarda({1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R]/Count 1>>", 4: flujo(b"BT /F 40 Tf 9 9 Td <0005> Tj ET"),
                 3: b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Resources<</Font<</F 5 0 R>>>>/Contents 4 0 R>>",
                 5: b"<</Type/Font/Subtype/Type0/BaseFont/X/Encoding/Identity-H/DescendantFonts[6 0 R]>>",
                 6: b"<</Type/Font/Subtype/CIDFontType2/BaseFont/X/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>/FontDescriptor 7 0 R"
                    b"/W 9 0 R/CIDToGIDMap/Identity>>",
                 7: b"<</Type/FontDescriptor/FontName/X/Flags 4/FontBBox[0 0 999 999]/ItalicAngle 0/Ascent 999/Descent 0/CapHeight 700/StemV 80/FontFile2 8 0 R>>",
-                8: flujo(t), 9: b"[" + q * 200000 + b"]"}
-        f, pre = graba(objs, "tramos_w")
-        x = subprocess.run([os.environ.get("EXE", p.EXE), f, "200", pre, "1"], capture_output=True, timeout=60).stdout.decode("latin1")
-        m = re.search(r'"n":1,"s":([\d.]+)', x)
-        return float(m[1]) if m else 60
-    return min(tarda(b"0 65535 300 ") / tarda(b"0 00015 300 ") for _ in range(3))
+                8: flujo(t), 9: b"[" + q * 200000 + b"]"}, "tramos_w")
+    return min(con(b"0 65535 300 ") / con(b"0 00015 300 ") for _ in range(3))
 
 
 def tras_otra(nom, pags, veces):
@@ -3782,11 +3827,22 @@ def propios():
     if gasta():
         print("MAL una letra montada por sus instrucciones, tras una pagina que gasta muchas")
         mal += 1
+    if gasta(b"BT /F 80 Tf 60 50 Td (LLL) Tj ET"):
+        print("MAL una letra montada por sus instrucciones, tras una pagina en la que ya no se pudo montar")
+        mal += 1
+    k = repetidas()
+    if k > 2:
+        print(f"MAL una letra cara y repetida, en una pagina sin instrucciones que gastar: {k:.1f} veces lo que una sola")
+        mal += 1
+    k = teselas_jpx()
+    if k > 1.5:
+        print(f"MAL muchas teselas de una resolucion y 64 componentes: {k:.1f} veces lo que menos teselas de 33")
+        mal += 1
     k = tramos_w()
     if k > 6:
         print(f"MAL un /W con tramos de punta a punta: {k:.1f} veces lo que con tramos cortos")
         mal += 1
-    print(f"propios: {len(casos) + 35} pruebas, {mal} mal")
+    print(f"propios: {len(casos) + 38} pruebas, {mal} mal")
     return mal
 
 

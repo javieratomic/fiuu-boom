@@ -14,6 +14,8 @@ dcl-c JX_COMPS 64;
 dcl-c JX_LOTE  64;           // teselas por lote, como mucho
 dcl-c JX_CHICA 600000;       // muestras por componente de una tesela que va en lote
 dcl-c JX_CABE  8000000;      // y todas las de un lote
+dcl-c JX_TABLAS 1000000;     // y lo que ocupan sus tablas: si no caben en la cache, cada tesela las trae de la memoria
+dcl-c JX_GUARDA 262144;      // bytes: el bloque de una tesela que pase de aqui no se guarda para otra
 
 // Lo que dejan cargado para quien pinta la imagen
 dcl-s jxHay    ind;          // la ultima imagen era JPEG 2000
@@ -59,6 +61,7 @@ dcl-s jxNPocG  int(10);
 
 // La tesela que se esta leyendo
 dcl-s jxD      pointer;                    // sus paquetes, seguidos
+dcl-s jxCapD   int(20);
 dcl-s jxDN     int(20);
 dcl-s jxDP     int(20);
 dcl-s jxBuf    int(10);                    // lector de bits de las cabeceras
@@ -75,7 +78,8 @@ dcl-s jxCapNod int(20);
 dcl-s jxTro    pointer;                    // trozos de datos: siguiente, donde, largo, pasadas, empieza segmento
 dcl-s jxNTro   int(20);
 dcl-s jxCapTro int(20);
-dcl-s jxRe     pointer;                    // resoluciones: 33 por componente
+dcl-s jxNR     int(10);                    // resoluciones por componente en las tablas: las del que mas tiene
+dcl-s jxRe     pointer;                    // resoluciones: jxNR por componente
 dcl-s jxBa     pointer;                    // bandas: 4 por resolucion (1 a 3)
 dcl-s jxSte    pointer;                    // float(4): paso de cada banda
 dcl-s jxMal    ind;
@@ -90,6 +94,13 @@ dcl-s jzSte    pointer dim(JX_LOTE);
 dcl-s jzCb     pointer dim(JX_LOTE);
 dcl-s jzTro    pointer dim(JX_LOTE);
 dcl-s jzD      pointer dim(JX_LOTE);
+dcl-s jzNR     int(10) dim(JX_LOTE);
+// Esos bloques no se sueltan con la tesela: la que tenga luego ese numero escribe encima. Pedirlos cada vez costaba mas que
+// leerla, si son miles y pequenas. Lo que cabe en cada uno: componentes por resoluciones, bloques, trozos y bytes
+dcl-s jzCapR   int(20) dim(JX_LOTE);
+dcl-s jzCapCb  int(20) dim(JX_LOTE);
+dcl-s jzCapTro int(20) dim(JX_LOTE);
+dcl-s jzCapD   int(20) dim(JX_LOTE);
 dcl-s jzMezcla ind dim(JX_LOTE);           // los tres primeros componentes van mezclados
 dcl-s jzCoef   pointer dim(4096);          // coeficientes: int(10) o float(4), en jxMont
 dcl-s jxMont   pointer;                    // los de todo el lote. Se queda de una imagen a otra: estrenarlo cuesta mas que leer
@@ -568,7 +579,7 @@ dcl-proc jxPaquete;
   dcl-s lb  int(10);
   dcl-s ini int(20);
   dcl-s nue int(10);
-  pR = jxRe + (c * 33 + r) * JX_RE * 4;
+  pR = jxRe + (c * jxNR + r) * JX_RE * 4;
   pA = jxPar + c * JX_PAR * 4;
   if jxDP >= jxDN;
     return *off;
@@ -695,7 +706,7 @@ dcl-proc jxToca;
   dcl-s re int(10) dim(JX_RE) based(pR);
   dcl-s pP pointer;
   dcl-s pb int(10) dim(JX_PR) based(pP);
-  pR = jxRe + (c * 33 + r) * JX_RE * 4;
+  pR = jxRe + (c * jxNR + r) * JX_RE * 4;
   if k < 0 or k >= re(5) * re(6);
     return *on;
   endif;
@@ -729,7 +740,7 @@ dcl-proc jxPrecinto;
   if r > a(1);
     return -1;
   endif;
-  pR = jxRe + (c * 33 + r) * JX_RE * 4;
+  pR = jxRe + (c * jxNR + r) * JX_RE * 4;
   if re(5) = 0 or re(6) = 0;
     return -1;
   endif;
@@ -772,7 +783,7 @@ dcl-proc jxPasos;                          // de los componentes [c0, c1) y las 
   for c = c0 to c1 - 1;
     pA = jxPar + c * JX_PAR * 4;
     for r = r0 to %min(r1 - 1 : a(1));
-      pR = jxRe + (c * 33 + r) * JX_RE * 4;
+      pR = jxRe + (c * jxNR + r) * JX_RE * 4;
       jxPasX = %min(jxPasX : jxDX(c + 1) * %shl(uno : %min(re(9) + a(1) - r : 34)));
       jxPasY = %min(jxPasY : jxDY(c + 1) * %shl(uno : %min(re(10) + a(1) - r : 34)));
     endfor;
@@ -819,7 +830,7 @@ dcl-proc jxProgresa;
         l = %si(ord = 0 : a1 : a2);
         r = %si(ord = 0 : a2 : a1);
         for c = c0 to c1 - 1;
-          pR = jxRe + (c * 33 + r) * JX_RE * 4;
+          pR = jxRe + (c * jxNR + r) * JX_RE * 4;
           for k = 0 to re(5) * re(6) - 1;
             if not jxToca(c : r : k : l);
               return *off;
@@ -919,13 +930,13 @@ dcl-proc jxMonta;
   x1 = jxSube(x1 : jxDX(c + 1));
   y0 = jxSube(y0 : jxDY(c + 1));
   y1 = jxSube(y1 : jxDY(c + 1));
-  for r = a(1) + 1 to 32;                  // las que pudo dejar otra tesela
-    pR = jxRe + (c * 33 + r) * JX_RE * 4;
+  for r = a(1) + 1 to jxNR - 1;            // las que pudo dejar otra tesela
+    pR = jxRe + (c * jxNR + r) * JX_RE * 4;
     re(5) = 0;
     re(6) = 0;
   endfor;
   for r = 0 to a(1);
-    pR = jxRe + (c * 33 + r) * JX_RE * 4;
+    pR = jxRe + (c * jxNR + r) * JX_RE * 4;
     re(1) = jxSube2(x0 : a(1) - r);
     re(2) = jxSube2(y0 : a(1) - r);
     re(3) = jxSube2(x1 : a(1) - r);
@@ -945,7 +956,7 @@ dcl-proc jxMonta;
     re(8) = %si(r = 0 : 1 : 3);
     nb = %si(r = 0 : a(1) : a(1) - r + 1);
     for b = 0 to re(8) - 1;
-      pB = jxBa + ((c * 33 + r) * 4 + b) * JX_BA * 4;
+      pB = jxBa + ((c * jxNR + r) * 4 + b) * JX_BA * 4;
       o = %si(r = 0 : 0 : b + 1);          // 0 LL, 1 HL, 2 LH, 3 HH
       ox = 0;
       oy = 0;
@@ -971,7 +982,7 @@ dcl-proc jxMonta;
       ba(8) = a(8) + e - 1;                // planos de bits
       ba(9) = c;
       // los valores llevan un bit de fraccion
-      st((c * 33 + r) * 4 + b + 1) = 0.5 * (1 + v / 2048.0)
+      st((c * jxNR + r) * 4 + b + 1) = 0.5 * (1 + v / 2048.0)
         * cPotencia(2 : jxPre(c + 1) + %si(o = 0 : 0 : %si(o = 3 : 2 : 1)) - e);
     endfor;
     lx = re(3) - re(1);
@@ -990,7 +1001,7 @@ dcl-proc jxMonta;
     for py = 0 to h - 1;
       for px = 0 to w - 1;
         for b = 0 to re(8) - 1;
-          pB = jxBa + ((c * 33 + r) * 4 + b) * JX_BA * 4;
+          pB = jxBa + ((c * jxNR + r) * 4 + b) * JX_BA * 4;
           pP = jxPb + jxNPb * JX_PR * 4;
           jxNPb += 1;
           ax = %max(ba(1) : %shl(p0 + px : re(9) - u));
@@ -1033,7 +1044,7 @@ dcl-proc jxMonta;
               cb(7) = 0;
               cb(8) = -1;
               cb(9) = -1;
-              cb(10) = (c * 33 + r) * 4 + b;
+              cb(10) = (c * jxNR + r) * 4 + b;
               cb(11) = 0;
               cb(12) = 0;
             endfor;
@@ -1700,7 +1711,7 @@ dcl-proc jxAncho;
   dcl-s i   int(20);
   m = (t1 - 1) * JX_COMPS + comp + 1;
   pA = jzPar(t1) + comp * JX_PAR * 4;
-  pR = jzRe(t1) + (comp * 33 + res) * JX_RE * 4;
+  pR = jzRe(t1) + (comp * jzNR(t1) + res) * JX_RE * 4;
   w = re(3) - re(1);
   cas = %bitand(re(1) : 1);
   pR -= JX_RE * 4;
@@ -1817,7 +1828,7 @@ dcl-proc jxAlto;                           // tiras [a0, a1)
   dcl-s t   int(20);
   m = (t1 - 1) * JX_COMPS + comp + 1;
   pA = jzPar(t1) + comp * JX_PAR * 4;
-  pR = jzRe(t1) + (comp * 33 + res) * JX_RE * 4;
+  pR = jzRe(t1) + (comp * jzNR(t1) + res) * JX_RE * 4;
   w = re(3) - re(1);
   h = re(4) - re(2);
   cas = %bitand(re(2) : 1);
@@ -1965,7 +1976,7 @@ dcl-proc jxOndas;                          // todas las resoluciones de un compo
   dcl-s r  int(10);
   pA = jzPar(t1) + c * JX_PAR * 4;
   for r = 1 to a(1) - jxQuita;
-    pR = jzRe(t1) + (c * 33 + r) * JX_RE * 4;
+    pR = jzRe(t1) + (c * jzNR(t1) + r) * JX_RE * 4;
     if re(3) > re(1) and re(4) > re(2);
       jxAncho(t1 : c : r : 0 : re(4) - re(2));
       jxAlto(t1 : c : r : 0 : jxSube(re(3) - re(1) : JX_TIRA));
@@ -2185,31 +2196,50 @@ dcl-proc jxTesela;
   dcl-s i    int(20);
   dcl-s niv  int(10);
   dcl-s m    int(10);
-  jxRe = reservaCeros(jxNC * 33 : JX_RE * 4);
-  jxBa = reservaCeros(jxNC * 132 : JX_BA * 4);
-  jxSte = reservaCeros(jxNC * 132 : 4);
+  dcl-s pV   pointer;
+  dcl-s n    int(20);
   jxNCb = 0;
   jxNPb = 0;
   jxNNod = 0;
   jxNTro = 0;
-  jzN += 1;                                // ya es suya la memoria: jzSuelta la libera pase lo que pase
-  jzRe(jzN) = jxRe;
-  jzBa(jzN) = jxBa;
-  jzSte(jzN) = jxSte;
-  if jxRe = *null or jxBa = *null or jxSte = *null;
-    return *off;
+  jzN += 1;
+  jxCb = jzCb(jzN);                        // los bloques y los trozos, donde los tuvo la anterior con este numero
+  jxCapCb = jzCapCb(jzN);
+  jxTro = jzTro(jzN);
+  jxCapTro = jzCapTro(jzN);
+  jzCb(jzN) = *null;
+  jzCapCb(jzN) = 0;
+  jzTro(jzN) = *null;
+  jzCapTro(jzN) = 0;
+  niv = 0;
+  for c = 0 to jxNC - 1;
+    pA = jxPar + c * JX_PAR * 4;
+    niv = %max(niv : a(1));
+  endfor;
+  jxNR = niv + 1;
+  jzNR(jzN) = jxNR;
+  if jxNC * jxNR > jzCapR(jzN);            // sin ceros: jxMonta escribe todo lo que luego se lee
+    jzCapR(jzN) = 0;
+    libera(jzRe(jzN));
+    libera(jzBa(jzN));
+    libera(jzSte(jzN));
+    jzRe(jzN) = reserva(jxNC * jxNR * JX_RE * 4);
+    jzBa(jzN) = reserva(jxNC * jxNR * JX_BA * 16);
+    jzSte(jzN) = reserva(jxNC * jxNR * 16);
+    if jzRe(jzN) = *null or jzBa(jzN) = *null or jzSte(jzN) = *null;
+      return *off;
+    endif;
+    jzCapR(jzN) = jxNC * jxNR;
   endif;
+  jxRe = jzRe(jzN);
+  jxBa = jzBa(jzN);
+  jxSte = jzSte(jzN);
   for c = 0 to jxNC - 1;
     if not jxMonta(c : x0 : y0 : x1 : y1);
       return *off;
     endif;
   endfor;
   jxDP = 0;
-  niv = 0;
-  for c = 0 to jxNC - 1;
-    pA = jxPar + c * JX_PAR * 4;
-    niv = %max(niv : a(1));
-  endfor;
   if jxNPoc = 0;
     jxProgresa(0 : 0 : jxOrden(3) : niv + 1 : jxNC : jxOrden(2) : x0 : y0 : x1 : y1);
   else;
@@ -2225,7 +2255,7 @@ dcl-proc jxTesela;
   for c = 0 to jxNC - 1;
     m = (jzN - 1) * JX_COMPS + c + 1;
     pA = jxPar + c * JX_PAR * 4;
-    pR = jxRe + (c * 33 + a(1) - jxQuita) * JX_RE * 4;
+    pR = jxRe + (c * jxNR + a(1) - jxQuita) * JX_RE * 4;
     jzCW(m) = re(3) - re(1);
     jzCH(m) = re(4) - re(2);
     jzMX(m) = re(1) - jxPX(c + 1);
@@ -2240,16 +2270,23 @@ dcl-proc jxTesela;
   if jzMezcla(jzN);
     jzMezcla(jzN) = jzCW(m + 1) = jzCW(m + 2) and jzCW(m + 1) = jzCW(m + 3) and jzCH(m + 1) = jzCH(m + 2) and jzCH(m + 1) = jzCH(m + 3);
   endif;
-  jzPar(jzN) = jxPar;                      // y se quedan en el lote
-  jzCb(jzN) = jxCb;
+  jzCb(jzN) = jxCb;                        // pueden haber crecido
+  jzCapCb(jzN) = jxCapCb;
   jzTro(jzN) = jxTro;
-  jzD(jzN) = jxD;
-  jxPar = *null;
+  jzCapTro(jzN) = jxCapTro;
   jxCb = *null;
   jxCapCb = 0;
   jxTro = *null;
   jxCapTro = 0;
-  jxD = *null;
+  pV = jzPar(jzN);                         // y los que tenia, para leer la siguiente
+  jzPar(jzN) = jxPar;
+  jxPar = pV;
+  pV = jzD(jzN);
+  jzD(jzN) = jxD;
+  jxD = pV;
+  n = jzCapD(jzN);
+  jzCapD(jzN) = jxCapD;
+  jxCapD = n;
   return jxListaMas();
 end-proc;
 
@@ -2271,8 +2308,9 @@ dcl-proc jxListaMas;                       // los bloques de la ultima tesela de
     return *off;
   endif;
   for i = 0 to jxNCb - 1;
-    c = %div(cb(i * JX_CB + 10) : 132);
-    r = %div(%rem(cb(i * JX_CB + 10) : 132) : 4);
+    r = %shr(cb(i * JX_CB + 10) : 2);
+    c = %div(r : jxNR);
+    r -= c * jxNR;
     pA = jzPar(jzN) + c * JX_PAR * 4;
     if r <= a(1) - jxQuita;                // tambien los que no traen nada: hay que dejar sus ceros
       li(2 * jxNLis + 1) = jzN;
@@ -2287,20 +2325,21 @@ end-proc;
 dcl-proc jzSuelta;                         // vacia el lote
   dcl-s t int(10);
   for t = 1 to jzN;
-    libera(jzPar(t));
-    libera(jzRe(t));
-    libera(jzBa(t));
-    libera(jzSte(t));
-    libera(jzCb(t));
-    libera(jzTro(t));
-    libera(jzD(t));
-    jzPar(t) = *null;
-    jzRe(t) = *null;
-    jzBa(t) = *null;
-    jzSte(t) = *null;
-    jzCb(t) = *null;
-    jzTro(t) = *null;
-    jzD(t) = *null;
+    if jzCapCb(t) * JX_CB * 4 > JX_GUARDA;
+      libera(jzCb(t));
+      jzCb(t) = *null;
+      jzCapCb(t) = 0;
+    endif;
+    if jzCapTro(t) * 24 > JX_GUARDA;
+      libera(jzTro(t));
+      jzTro(t) = *null;
+      jzCapTro(t) = 0;
+    endif;
+    if jzCapD(t) > JX_GUARDA;
+      libera(jzD(t));
+      jzD(t) = *null;
+      jzCapD(t) = 0;
+    endif;
   endfor;
   jzN = 0;
   jxNLis = 0;
@@ -2364,7 +2403,7 @@ dcl-proc jxLoteHaz;
       pR = jzRe(1) + r * JX_RE * 4;
       i = re(3) - re(1);
       n = re(4) - re(2);
-      pR = jzRe(1) + (c * 33 + r) * JX_RE * 4;
+      pR = jzRe(1) + (c * jzNR(1) + r) * JX_RE * 4;
       juntos = juntos and re(3) - re(1) = i and re(4) - re(2) = n;
     endfor;
   endfor;
@@ -2373,7 +2412,7 @@ dcl-proc jxLoteHaz;
     pA = jzPar(1) + c * JX_PAR * 4;
     jxTComp = c;
     for r = 1 to a(1) - jxQuita;
-      pR = jzRe(1) + (c * 33 + r) * JX_RE * 4;
+      pR = jzRe(1) + (c * jzNR(1) + r) * JX_RE * 4;
       jxTRes = r;
       i = re(3) - re(1);
       n = re(4) - re(2);
@@ -2430,6 +2469,8 @@ dcl-proc jxCorriente;
   dcl-s niv  int(10) inz(32);
   dcl-s alguna ind inz(*off);
   dcl-s llevan int(20) inz(0);             // muestras del lote
+  dcl-s tablas int(20) inz(0);             // y bytes de sus tablas
+  dcl-s nt   int(20);
   dcl-s igual ind;                         // todos los componentes miden lo mismo
   dcl-s poc  int(10) dim(384);
   if jx2(e) <> 65359 or jx2(e + 2) <> 65361;      // SOC, SIZ
@@ -2575,7 +2616,7 @@ dcl-proc jxCorriente;
     if pt(2 * t + 1) = 0;
       iter;                                // no ha llegado: se queda en negro
     endif;
-    if jxPar = *null;                      // la anterior se la ha quedado el lote
+    if jxPar = *null;                      // el de antes se lo ha quedado el lote
       jxPar = reserva(jxNC * JX_PAR * 4);
       if jxPar = *null;
         bien = *off;
@@ -2592,8 +2633,11 @@ dcl-proc jxCorriente;
       l += tp(3 * i) - tp(3 * i - 1);
       i = tp(3 * i - 2);
     enddo;
-    libera(jxD);
-    jxD = reserva(l + 16);
+    if jxD = *null or l + 16 > jxCapD;
+      libera(jxD);
+      jxCapD = l + 16;
+      jxD = reserva(jxCapD);
+    endif;
     jxDN = 0;
     if jxD = *null or l > 2000000000;
       bien = *off;
@@ -2617,14 +2661,20 @@ dcl-proc jxCorriente;
     elseif x1 > x0 and y1 > y0;
       // cuantas muestras tiene, y si no caben con las de antes, van esas
       l = 0;
+      nt = 0;
       for c = 1 to jxNC;
+        pA = jxPar + (c - 1) * JX_PAR * 4;
+        nt = %max(nt : a(1) + 1);
         l += %shr(%div(x1 - x0 : jxDX(c)) * %div(y1 - y0 : jxDY(c)) : 2 * jxQuita);
       endfor;
-      if jzN > 0 and (jzN = JX_LOTE or l + llevan > JX_CABE or l > aEnt64(JX_CHICA) * jxNC);
+      nt = jxNC * (JX_PAR * 4 + nt * (JX_RE * 4 + JX_BA * 16 + 16));
+      if jzN > 0 and (jzN = JX_LOTE or l + llevan > JX_CABE or nt + tablas > JX_TABLAS or l > aEnt64(JX_CHICA) * jxNC);
         jxLoteHaz();
         llevan = 0;
+        tablas = 0;
       endif;
       llevan += l;
+      tablas += nt;
       bien = not jxMal;
       if bien;
         bien = jxTesela(x0 : y0 : x1 : y1);
@@ -2632,6 +2682,7 @@ dcl-proc jxCorriente;
       if bien and l > aEnt64(JX_CHICA) * jxNC;           // las grandes, solas: se reparten por filas
         jxLoteHaz();
         llevan = 0;
+        tablas = 0;
       endif;
     endif;
     alguna = *on;
@@ -2655,7 +2706,27 @@ dcl-proc jxLimpia;
     endif;
     jxPlano(c) = *null;
   endfor;
-  jzSuelta();                              // con ellas van jxRe, jxBa y jxSte
+  jzSuelta();
+  for c = 1 to JX_LOTE;                    // con las tablas van jxRe, jxBa y jxSte
+    libera(jzPar(c));
+    libera(jzRe(c));
+    libera(jzBa(c));
+    libera(jzSte(c));
+    libera(jzCb(c));
+    libera(jzTro(c));
+    libera(jzD(c));
+    jzPar(c) = *null;
+    jzRe(c) = *null;
+    jzBa(c) = *null;
+    jzSte(c) = *null;
+    jzCb(c) = *null;
+    jzTro(c) = *null;
+    jzD(c) = *null;
+    jzCapR(c) = 0;
+    jzCapCb(c) = 0;
+    jzCapTro(c) = 0;
+    jzCapD(c) = 0;
+  endfor;
   if jxPar <> jxParG;
     libera(jxPar);
   endif;
@@ -2677,6 +2748,7 @@ dcl-proc jxLimpia;
   jxNod = *null;
   jxTro = *null;
   jxLista = *null;
+  jxCapD = 0;
   jxCapCb = 0;
   jxCapPb = 0;
   jxCapNod = 0;
