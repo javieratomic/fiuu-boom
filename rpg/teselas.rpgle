@@ -1181,7 +1181,7 @@ dcl-s viHijo   int(10) dim(3904);          // vista de lo que llena cada pieza: 
 dcl-s viTex    pointer dim(MAXVISTA);      // nivel de la textura que toca, y su lado
 dcl-s viLado   int(10) dim(MAXVISTA);
 dcl-s viFil    pointer dim(MAXVISTA);      // lo que se ve en un pixel segun donde caiga su centro (filtraVista), o *null
-dcl-s viDe     float(8) dim(384);          // de las casillas de la vista de fuera a celdas de esta
+dcl-s viDe     float(8) dim(23424);        // y de las casillas de esta a celdas de aquella: 6 por pieza
 
 // Lo mismo que piezaEn, en una casilla con un solo lado: q es lo que hay en el mapa
 dcl-proc piezaUno inline;
@@ -1893,7 +1893,7 @@ dcl-proc vistaDe;
         return 0;
       endif;
       viHijo((v - 1) * 61 + i) = h;
-      deCasillas(n : h);
+      deCasillas(n : h : %addr(viDe) + ((v - 1) * 61 + i - 1) * 48);
     endif;
   endfor;
   return v;
@@ -1902,12 +1902,12 @@ end-proc;
 // Como pasar de casillas del mapa del nodo n a celdas de la vista h, sin negativos
 dcl-proc deCasillas;
   dcl-pi *n;
-    n int(10) value;
-    h int(10) value;
+    n  int(10) value;
+    h  int(10) value;
+    pD pointer value;            // depende de las dos: a una vista se puede llegar desde varias
   end-pi;
   dcl-s pK pointer;
   dcl-s k  float(8) dim(16) based(pK);
-  dcl-s pD pointer;
   dcl-s d  float(8) dim(6) based(pD);
   dcl-s icx float(8);
   dcl-s icy float(8);
@@ -1921,7 +1921,6 @@ dcl-proc deCasillas;
   x0 = k(K_X0);
   y0 = k(K_Y0);
   pK = %addr(noK) + (viNodo(h) - 1) * 128;
-  pD = %addr(viDe) + (h - 1) * 48;
   d(1) = icx * k(K_INV + 1) * k(K_IPX);
   d(2) = icy * k(K_INV + 3) * k(K_IPX);
   d(3) = (x0 * k(K_INV + 1) + y0 * k(K_INV + 3) + k(K_INV + 5) - k(K_X0)) * k(K_IPX);
@@ -2062,7 +2061,7 @@ dcl-proc miraBorde;
       cor(4) = 16;
       return;
     endif;
-    pD = %addr(viDe) + (h - 1) * 48;
+    pD = %addr(viDe) + ((v - 1) * 61 + q - 1) * 48;
     x = d(3) + a * d(1) + b * d(2);
     y = d(6) + a * d(4) + b * d(5);
     if viFil(h) <> *null;
@@ -2316,7 +2315,7 @@ dcl-proc miraGrupo;
     lw = w;
     la = kh(K_CX) * kh(K_PX) * w / LADOM;
     lb = kh(K_CY) * kh(K_PY) * w / LADOM;
-    pP = %addr(viDe) + (h - 1) * 48;
+    pP = %addr(viDe) + ((v - 1) * 61 + q - 1) * 48;
     fua = p(1);
     fva = p(2);
     fa = p(3);
