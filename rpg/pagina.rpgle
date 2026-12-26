@@ -915,7 +915,7 @@ dcl-proc quitaFuente;
   pFuCapa = *null;
 end-proc;
 
-// Un relleno con un patron de mosaico solo necesita la parte del patron que cae en su camino: deja el
+// Un relleno con un patron de mosaico, o con una malla, solo necesita la parte del patron que cae en su camino: deja el
 // recorte rectangular en eso, y el que habia en pRe
 dcl-proc limitaPatron;
   dcl-pi *n;
@@ -937,8 +937,11 @@ dcl-proc limitaPatron;
   if g(base + C_PAT) < 0;
     return;
   endif;
-  if numero(dato(aInt(g(base + C_PAT)) : '/PatternType') : 0) <> 1;
-    return;
+  if numero(dato(aInt(g(base + C_PAT)) : '/PatternType') : 0) <> 1;      // de los sombreados, solo las mallas
+    x = numero(dato(dato(aInt(g(base + C_PAT)) : '/Shading') : '/ShadingType') : 0);
+    if x < 4 or x = 5;
+      return;
+    endif;
   endif;
   for i = 1 to nCam;
     x = entre(cx(i) * g(1) + cy(i) * g(3) + g(5) : -1e9 : 1e9);      // como arista()
