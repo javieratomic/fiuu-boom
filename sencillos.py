@@ -2599,33 +2599,107 @@ def casos_web():
     return casos
 
 
+def casos_grupos():
+    """Grupos, y el papel que se pone al final."""
+    G = "/Group<</S/Transparency/I true>>"
+
+    def recorte_y_papel(d):       # lo que tapa la pagina, pero recortado en diagonal, no la tapa: fuera se funde con nada
+        return ("q -6 -106 m 196 -106 l 196 96 l h W n 0 0 1 rg 0 0 9 9 re f 1 0 0 rg -300 -300 900 900 re f 0 1 0 rg 60 9 5 5 re f Q "
+                + d.gs("<</BM/Screen>>") + ".5 .2 .1 rg 30 30 50 50 re f")
+
+    def sin_datos(d):             # el grupo lleva dentro un formulario que no es un stream
+        x = d.obj("<</Type/XObject/Subtype/Form/BBox[0 0 1 1]>>")
+        return d.do(d.form("1 0 0 rg 10 10 70 70 re f /A Do", mas=G, rec={"XObject": {"A": x}}))
+
+    def repetidos(d, celda, nada):
+        """Un grupo de mas de mil formularios. Uno que se repite rellena con un patron que lleva otro dentro, o con su color."""
+        otro = d.form("0 0 1 rg 0 0 10 10 re f", "0 0 10 10", G if celda == "un grupo" else "")
+        m = ".05 0 0 .05 0 0" if celda == "miles de formularios" else "1 0 0 1 0 0"
+        pat = d.flujo(f"/Type/Pattern/Matrix[{m}]/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 10 10]/XStep 10/YStep 10/Resources{d.recursos({'XObject': {'B': otro}})}", "/B Do")
+        pinta = "0 0 1 rg" if nada else "/Pattern cs /P scn"
+        hoja = d.form(f"{pinta} 0 0 40 40 re f", "0 0 40 40", rec={"Pattern": {"P": pat}})
+        rec = {"XObject": {"A": hoja, "B": otro}}
+        x = d.form("/A Do q 1 0 0 1 42 0 cm /B Do Q q 1 0 0 1 0 42 cm /A Do Q", "0 0 85 85", G, rec)
+        for _ in range(7):
+            x = d.form("/X Do q .3 0 0 .3 60 60 cm /X Do /X Do Q", "0 0 85 85", G, {"XObject": {"X": x}})
+        return d.do(x)
+
+    def fondo(d, que):
+        """Un grupo aislado y con un recorte de forma libre, sin capa y con ella: la pide una fusion que no se usa"""
+        dentro = "1 0 0 rg 0 0 60 60 re f 0 .5 0 rg 30 30 60 60 re f .3 w 0 0 1 RG 0 0 m 90 90 l S"
+        return f"q .8 1 .2 rg 0 0 90 90 re f 45 3 m 90 45 l 45 88 l 0 45 l W n {d.do(d.form(dentro, mas=G, rec=None if que else {'ExtGState': {'M': '<</BM/Multiply>>'}}))}Q"
+
+    def al_final(d, que):         # la fusion esta en un formulario, y antes solo hay algo que va directo a los bytes de la pagina
+        im = "/" + d.res("XObject", d.flujo("/Type/XObject/Subtype/Image/Width 64/Height 64/BitsPerComponent 8/ColorSpace/DeviceRGB", bytes((200, 40, 90)) * 4096)) + " Do"
+        if que == "unas rayas":
+            c = d.gs("<</BM/Multiply>>") + ".8 w 1 0 0 RG " + "".join(f"{5 + 3 * i} 10 m {5 + 3 * i} 80 l S " for i in range(26))
+        elif que == "un patron con huecos":
+            pat = d.flujo("/Type/Pattern/Matrix[.5 0 0 .5 0 0]/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 4 4]/XStep 4/YStep 4/Resources<<>>", "1 0 0 rg 2 0 2 4 re f")
+            c = f"/Pattern cs /{d.res('Pattern', pat)} scn 0 0 90 90 re f "
+        elif que == "el borde de una imagen":
+            c = f"q 140 0 0 180 45.25 -95 cm {im} Q "
+        else:
+            c = f"q 50 0 0 190 -5 -100 cm {im} Q q 140 0 0 190 46 -100 cm {im} Q "
+        return c + d.do(d.form("/M gs .2 .9 .4 rg 0 0 90 90 re f", rec={"ExtGState": {"M": "<</BM/Difference>>"}}))
+
+    def cruce(d, suave):          # dos trazos del mismo color que se cruzan: en el cruce se notan los dos
+        g = d.form(".5 g 0 0 90 90 re f", mas="/Group<</S/Transparency/CS/DeviceGray>>")
+        gs = d.gs(f"<</SMask<</S/Luminosity/G {g}>>>>") + "0 G " if suave else d.gs("<</BM/Multiply>>") + ".5 G "
+        return gs + "20 w 0 45 m 90 45 l S 45 0 m 45 90 l S"
+    return [
+        *((f"el papel, al final, tras {q}", lambda d, q=q: al_final(d, q), v) for q, v in (
+            ("unas rayas", (51, 230, 102)), ("un patron con huecos", (51, 230, 102)), ("el borde de una imagen", (100, 209, 57)),
+            ("dos imagenes casi juntas", (51, 230, 102)))),
+        *((f"dos trazos que se cruzan, con {q}", lambda d, q=q: cruce(d, q == "mascara suave"), (64, 64, 64)) for q in ("Multiply", "mascara suave")),
+        ("lo que un recorte no deja ver no tapa el papel", recorte_y_papel, (128, 51, 26)),
+        ("un grupo con un formulario sin datos dentro", sin_datos, (255, 0, 0)),
+        *((f"un patron con {q} dentro de una hoja", lambda d, q=q: repetidos(d, q, False), lambda d, q=q: repetidos(d, q, True)) for q in ("un formulario", "un grupo", "miles de formularios")),
+        ("un grupo aislado con un recorte", lambda d: fondo(d, True), lambda d: fondo(d, False)),
+    ]
+
+
 # ------------------------------------------------------------------ casos propios, sin PDFium
-def seguidas():
-    """Paginas casi del mismo ancho, en un proceso: la ultima sale como si fuera sola. Devuelve cuantas veces no."""
-    r = random.Random(3)
-    def cont(n):
-        return "".join(f"{r.random():.2f} {r.random():.2f} .5 rg {r.uniform(0, 380):.1f} {r.uniform(0, 550):.1f} {r.uniform(1, 90):.1f} {r.uniform(1, 90):.1f} re f\n" for _ in range(n)).encode()
+def tras_otra(nom, pags, veces):
+    """Dos paginas (ancho, alto, recursos, contenido) en un proceso: la segunda sale como si fuera sola. Devuelve cuantas veces no."""
     objs = {1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R 5 0 R]/Count 2>>"}
-    for k, (w, h) in ((3, (461.5, 637.3)), (5, (419.5, 595.3))):
-        c = cont(3000)
-        objs[k] = f"<</Type/Page/Parent 2 0 R/MediaBox[0 0 {w} {h}]/Resources<<>>/Contents {k + 1} 0 R>>".encode()
-        objs[k + 1] = b"<</Length %d>>stream\n%s\nendstream" % (len(c), c)
+    for k, (w, h, rec, c) in zip((3, 5), pags):
+        objs[k] = f"<</Type/Page/Parent 2 0 R/MediaBox[0 0 {w} {h}]/Resources<<{rec}>>/Contents {k + 1} 0 R>>".encode()
+        objs[k + 1] = b"<</Length %d>>stream\n%s\nendstream" % (len(c), b(c))
+        objs[k + 4] = b(f"<</Type/XObject/Subtype/Form/BBox[0 0 {w} {h}]/Group<</S/Transparency/CS/DeviceGray>>/Length 27>>stream\n1 g 10 10 150 200 re f      \nendstream")
     o, off = b"%PDF-1.7\n", {}
     for k in sorted(objs):
         off[k] = len(o)
         o += b"%d 0 obj\n%s\nendobj\n" % (k, objs[k])
     x = len(o)
-    o += b"xref\n0 7\n0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % off[k] for k in range(1, 7)) + b"trailer<</Size 7/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % x
-    f = os.path.join(SAL, "seguidas.pdf")
-    with open(f, "wb") as g:
+    o += b"xref\n0 10\n0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % off.get(k, 0) for k in range(1, 10)) + b"trailer<</Size 10/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % x
+    pre = os.path.join(SAL, nom)
+    with open(pre + ".pdf", "wb") as g:
         g.write(o)
-    pre = os.path.join(SAL, "seguidas")
 
     def la2(*ks):
-        subprocess.run([os.environ.get("EXE", p.EXE), f, "500", pre, *ks], capture_output=True, timeout=60)
-        return p.ppm(pre + "_p2.ppm")
+        f = pre + "_p2.ppm"
+        if os.path.exists(f):
+            os.remove(f)
+        subprocess.run([os.environ.get("EXE", p.EXE), pre + ".pdf", "500", pre, *ks], capture_output=True, timeout=60)
+        return p.ppm(f) if os.path.exists(f) else None
     sola = la2("2")
-    return sum(bool((la2("1", "2") != sola).any()) for _ in range(6))
+    if sola is None:
+        return veces
+    return sum(a is None or bool((a != sola).any()) for a in (la2("1", "2") for _ in range(veces)))
+
+
+def seguidas():
+    """Paginas casi del mismo ancho."""
+    r = random.Random(3)
+    def cont(n):
+        return "".join(f"{r.random():.2f} {r.random():.2f} .5 rg {r.uniform(0, 380):.1f} {r.uniform(0, 550):.1f} {r.uniform(1, 90):.1f} {r.uniform(1, 90):.1f} re f\n" for _ in range(n))
+    return tras_otra("seguidas", [(461.5, 637.3, "", cont(3000)), (419.5, 595.3, "", cont(3000))], 6)
+
+
+def giradas():
+    """Una pagina de pie y otra apaisada, con los mismos pixeles y las dos con mascara suave."""
+    return tras_otra("giradas", [(w, h, f"/ExtGState<</G<</SMask<</S/Luminosity/G {k} 0 R>>>>>>", f"/G gs 1 0 0 rg 0 0 {w} {h} re f")
+                                 for w, h, k in ((300, 400, 7), (400, 300, 9))], 3)
 
 
 def propios():
@@ -2897,7 +2971,7 @@ def propios():
         ("mucho dibujo menudo y dos fuentes que se turnan", lambda d: turnos(d, 1), lambda d: turnos(d, 0)),
         ("mucho dibujo menudo y una fuente que no se lee", lambda d: d.do(d.form(menudencias(f"BT /{d.res('Font', mala(d))} 9 Tf 9 9 Td <0001> Tj ET\n"), rec={"Font": d.rec["Font"]})),
          lambda d: d.do(d.form(menudencias("")))),
-    ] + casos_web()
+    ] + casos_web() + casos_grupos()
     os.makedirs(SAL, exist_ok=True)
     mal = 0
     for i, (nom, x, y) in enumerate(casos):
@@ -2923,7 +2997,11 @@ def propios():
     if k:
         print("MAL paginas seguidas de ancho parecido:", k, "de 6 veces")
         mal += 1
-    print(f"propios: {len(casos) + 1} pruebas, {mal} mal")
+    k = giradas()
+    if k:
+        print("MAL mascaras suaves en paginas de pie y apaisadas:", k, "de 3 veces")
+        mal += 1
+    print(f"propios: {len(casos) + 2} pruebas, {mal} mal")
     return mal
 
 

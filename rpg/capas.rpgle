@@ -15,6 +15,7 @@ dcl-c OB_MASCARA 7;
 dcl-c OB_CERO    8;
 dcl-c OB_SUAVE   9;
 dcl-c OB_LOSA    10;
+dcl-c OB_PAPEL   11;
 dcl-s cpX0     int(10);
 dcl-s cpX1     int(10);
 dcl-s cpRec    pointer;
@@ -104,6 +105,8 @@ dcl-proc obrero;
         suaveFila(y);
       elseif cpObra = OB_LOSA;
         losaFila(y);
+      elseif cpObra = OB_PAPEL;
+        papelFila(y);
       else;
         blancoFila(y);
       endif;
@@ -285,6 +288,8 @@ end-proc;
 // filas se reparten.
 
 dcl-s pFaCob  pointer;       // las filas de cobertura distintas, seguidas; *null si no se apunta
+dcl-s pFaSitio pointer;      // su memoria, que se queda para la vez siguiente, y sus bytes
+dcl-s faCabe  int(20);
 dcl-s pFaFila pointer;       // por fila: a, z y su cobertura (como la de cuantoSeVe; *null, toda)
 dcl-s faHay   int(20);       // filas guardadas en pFaCob
 dcl-s faUlt   int(10);       // la ultima apuntada, y la primera
@@ -328,10 +333,17 @@ dcl-proc empiezaFilas;
   if n > 67108864 and fuente = F_CAPA;
     return;
   endif;
-  pFaCob = reserva(n * 4);       // solo se estrena lo que se usa
+  if faCabe < n * 4;
+    libera(pFaSitio);
+    faCabe = n * 4;
+    pFaSitio = reserva(faCabe);    // solo se estrena lo que se usa
+    if pFaSitio = *null;
+      faCabe = 0;
+    endif;
+  endif;
+  pFaCob = pFaSitio;
   pFaFila = reservaCeros(alto : 24);
   if pFaCob = *null or pFaFila = *null;
-    libera(pFaCob);
     libera(pFaFila);
     pFaCob = *null;
     pFaFila = *null;
@@ -424,7 +436,6 @@ dcl-proc acabaFilas;
         obra(OB_FILAS : faPri : faUlt + 1 : cpX1 - cpX0 : 4);
       endif;
     endif;
-    libera(pFaCob);
     libera(pFaFila);
     pFaCob = *null;
     pFaFila = *null;
@@ -1101,6 +1112,12 @@ dcl-proc suaveFila;
   dcl-s z   int(10);
   dcl-s i   int(20);
   pM = cpA + aEnt64(y) * ancho * 4;
+  if y >= suAntes(2) and y < suAntes(4);       // lo que tenia de la vez anterior
+    llena(pM + aEnt64(suAntes(1)) * 4 : 0 : aEnt64(suAntes(3) - suAntes(1)) * 4);
+  endif;
+  if y < suVis(2) or y >= suVis(4);
+    return;
+  endif;
   a = suVis(3);
   z = suVis(3);
   if y >= suDen(2) and y < suDen(4);

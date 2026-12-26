@@ -442,6 +442,7 @@ dcl-proc mascaraSuave;
   dcl-s lf    float(4);          // luminosidad del fondo
   dcl-s vis   int(10) dim(4);    // parte que se ve
   dcl-s den   int(10) dim(4);    // y dentro de ella, la de la /BBox
+  dcl-s era   int(10) dim(4);    // la que hay que limpiar, de la mascara anterior
   dcl-s pT    pointer;
   dcl-s t     float(8) dim(1) based(pT);
   perdona();                     // lo que deje la /Font del mismo gs no es cosa de la mascara
@@ -454,9 +455,10 @@ dcl-proc mascaraSuave;
     falla('~demasiadas mascaras anidadas');
     return;
   endif;
-  pM = reservaCeros(n : 4);
+  pM = suavePide(n * 4);
+  copia(%addr(era) : %addr(suAntes) : 16);
   if pM = *null or prof > MAXHONDO;
-    libera(pM);
+    suaveSuelta(pM);
     falla('~mascara suave no soportada');
     return;
   endif;
@@ -536,6 +538,7 @@ dcl-proc mascaraSuave;
     lf = 0.3 * fondo(1) + 0.59 * fondo(2) + 0.11 * fondo(3);
   endif;
   suFon = lf;
+  suLf = 0;
   pT = *null;
   pSuTab = *null;
   tr = dato(sm : '/TR');
@@ -550,22 +553,42 @@ dcl-proc mascaraSuave;
     endif;
     perdona();                   // mal escrita: la mascara vale tal cual
   endif;
-  if pError = *null and (capa <> *null or pSuTab <> *null or lf <> 0);
+  copia(%addr(suAntes) : %addr(era) : 16);
+  if hecha;                        // la ha escrito entera
+    llena(%addr(suAntes) : 0 : 16);
+  endif;
+  if suAntes(4) > 0 or (pError = *null and (capa <> *null or pSuTab <> *null or lf <> 0));
     suLf = lf;
     for k = 1 to 4;
       suVis(k) = vis(k);
       suDen(k) = den(k);
     endfor;
     cpDe = capa;
+    if pError <> *null;            // se queda a cero
+      suLf = 0;
+      cpDe = *null;
+      pSuTab = *null;
+    endif;
     cpA = pM;
     cpLuz = luzM;
     libre = coLibre;
     coLibre = *on;                 // no toca la pagina
-    obra(OB_SUAVE : vis(2) : vis(4) : vis(3) - vis(1) : 16);
+    if suAntes(4) > 0;             // y las filas que haya que limpiar
+      obra(OB_SUAVE : %min(vis(2) : suAntes(2)) : %max(vis(4) : suAntes(4)) : %max(den(3) - den(1) : suAntes(3) - suAntes(1)) : 16);
+    else;
+      obra(OB_SUAVE : vis(2) : vis(4) : vis(3) - vis(1) : 16);
+    endif;
     coLibre = libre;
   endif;
   libera(pT);
   capaSuelta(capa);
+  if hecha;
+    den(1) = 0;
+    den(2) = 0;
+    den(3) = ancho;
+    den(4) = alto;
+  endif;
+  copia(pM - SU_CABE + 8 : %si(suLf <> 0 and not hecha : %addr(vis) : %addr(den)) : 16);
   pSuave(nivel) = pM;
   suaveMio(nivel) = *on;
   nMias += 1;
@@ -751,7 +774,7 @@ dcl-proc mosaico;
   endif;
   fonP = fondoPara;
   fon = pFondo;
-  if not directo and not chica and not capaKo and usaFusion(recursos : 0);   // la celda es un grupo no aislado; las diminutas van por su media
+  if not directo and not chica and not capaKo and usaFusion(recursos : 0) > UF_NO;   // la celda es un grupo no aislado; las diminutas van por su media
     pFondo = fondoDeGrupo(propio);
     fondoPara = capa;
   endif;
@@ -1352,8 +1375,9 @@ dcl-proc formulario;
   dcl-s gAnt  ind;
   dcl-s fonP  pointer;
   dcl-s fon   pointer;
+  dcl-s fonG  pointer;
   dcl-s propio ind;
-  dcl-s alfaT float(8);
+  dcl-s simple ind;                      // se pone entero sobre lo que hay, sin mas
   if oculto > 0 or not seVe(dato(xo : '/OC') : 0);
     return;
   endif;
@@ -1368,13 +1392,9 @@ dcl-proc formulario;
   endif;
   ko = esVerdad(dato(gr : '/K') : *off);
   solo = esVerdad(dato(gr : '/I') : *off);
-  if not solo and not ko and not capaKo and g(G_FUSION) = 0 and pSuave(nivel) = *null
-     and g(G_RELL + C_ALFA) = 1;
-    gcVuelca();
-    alfaT = g(G_TRAZ + C_ALFA);
-    g(G_TRAZ + C_ALFA) = 1;                // al entrar en un grupo, el alfa vuelve a 1
-    formDirecto(xo : recursos : prof);     // es lo mismo que dibujarlo aqui
-    g(G_TRAZ + C_ALFA) = alfaT;
+  simple = not ko and not capaKo and g(G_FUSION) = 0 and pSuave(nivel) = *null and g(G_RELL + C_ALFA) = 1;
+  if simple and not solo;
+    grupoAqui(xo : recursos : prof);
     return;
   endif;
   if apuntando;
@@ -1387,6 +1407,12 @@ dcl-proc formulario;
       return;
     endif;
     guardando = guardando or peso(xo : recursos : 0) > MINPESO;
+    if simple and not guardando;           // aislado, pero si dentro nada se funde da igual lo que haya debajo
+      if usaFusion(%si(dato(xo : '/Resources') >= 0 : dato(xo : '/Resources') : recursos) : 0) = UF_NO and grupoSinMasc();
+        grupoAqui(xo : recursos : prof);
+        return;
+      endif;
+    endif;
   endif;
   gcVuelca();
   capa = capaDeGrupo();
@@ -1399,9 +1425,16 @@ dcl-proc formulario;
   fon = pFondo;
   propio = *off;
   if not solo and not capaKo;
-    if usaFusion(%si(dato(xo : '/Resources') >= 0 : dato(xo : '/Resources') : recursos) : 0);
-      pFondo = fondoDeGrupo(propio);
-      fondoPara = capa;
+    if usaFusion(%si(dato(xo : '/Resources') >= 0 : dato(xo : '/Resources') : recursos) : 0) > UF_NO;
+      if apila();
+        encogeForm(xo);                    // fuera no se mira: lo que espere alli, que siga
+        colaAparta(g(G_REC + 1) : g(G_REC + 2) : g(G_REC + 3) : g(G_REC + 4));
+        fonG = fondoDeGrupo(propio);
+        colaJunta();
+        desapila();
+        pFondo = fonG;
+        fondoPara = capa;
+      endif;
     endif;
   endif;
   pCapa = capa;
@@ -1441,6 +1474,32 @@ dcl-proc formulario;
   endif;
   pFuCapa = *null;
   capaSuelta(capa);
+end-proc;
+
+dcl-proc grupoAqui;          // un grupo que es lo mismo que dibujarlo en la capa de ahora
+  dcl-pi *n;
+    xo       int(20) value;
+    recursos int(20) value;
+    prof     int(10) value;
+  end-pi;
+  dcl-s alfaT float(8);
+  gcVuelca();
+  alfaT = g(G_TRAZ + C_ALFA);
+  g(G_TRAZ + C_ALFA) = 1;                  // al entrar en un grupo, el alfa vuelve a 1
+  formDirecto(xo : recursos : prof);
+  g(G_TRAZ + C_ALFA) = alfaT;
+end-proc;
+
+// Con un recorte de forma libre, el grupo pasa por la mascara una vez, no cada cosa suya: tiene que poder aplazarse
+dcl-proc grupoSinMasc;
+  dcl-pi *n ind;
+  end-pi;
+  if pRecorte(nivel) <> *null;
+    if czCaja(nivel * 8 - 7) = 0;
+      return apPide(1);
+    endif;
+  endif;
+  return *on;
 end-proc;
 
 // Deja el recorte rectangular en lo que ocupa la /BBox de un formulario: fuera, su capa esta vacia
@@ -1946,7 +2005,7 @@ dcl-proc contenido;
       gcVuelca();                // grupos ya dibujados que esperan (grupos.rpgle): van debajo
     endif;
 
-    if not papelTapa and not papelAparte;
+    if not papelTapa;
       if apPinta(cl);
         papelMira(cl);
         if papelPide;
@@ -2156,12 +2215,13 @@ dcl-proc contenido;
         falla('~XObject no soportado');
       elseif oculto = 0 and seVe(dato(v : '/OC') : 0);
         tapa = *off;
-        if not papelTapa and not papelAparte;
+        if not papelTapa;
           tapa = papelImagen(v);
         endif;
         if pError = *null;
           pintaImagen(v : recursos);
           papelTapa = papelTapa or (tapa and imPuesta);
+          papelYa();
         endif;
       endif;
     elseif cl = c_BmayImay;
@@ -2612,8 +2672,9 @@ dcl-s imCabe  int(20);
 
 // La pagina es un grupo aislado: empieza transparente, y el papel se pone al final (ISO 32000-1, 11.4.7). Donde no hay nada
 // pintado, los modos de fusion no actuan. Solo se nota si algo se funde sin que la pagina haya pintado antes su fondo, y es
-// raro: se empieza sobre blanco, y si pasa eso (papelMira) se vuelve a empezar, esta vez en una capa aparte.
-dcl-s papelAparte ind;       // ya va en una capa aparte
+// raro: se empieza sobre blanco, salvo que la pagina avise (papelPronto), y si pasa eso (papelMira) la capa pasa a ser transparente
+// (lienzo.rpgle). Si ya habia algo mezclado con el blanco, se vuelve a empezar.
+dcl-s papelAparte ind;       // ya es transparente
 dcl-s papelTapa   ind;       // algo opaco cubre toda la pagina: el papel no se ve
 dcl-s papelPide   ind;
 
@@ -2636,14 +2697,17 @@ dcl-proc papelMira;
     return;
   endif;
   if g(G_FUSION) > 1;        // con Multiply da lo mismo que haya un blanco o que no haya nada
+    if papelAparte;
+      return;
+    endif;
     if pCapa = liCapa or (fondoPara = pCapa and pFondo <> *null);
-      papelPide = *on;
-      falla('hay que poner el papel al final');
+      papelQuita();
     endif;
     return;
   endif;
   if pCapa <> liCapa or nCam < 4 or nCam > 6 or not (cl = c_f or cl = c_Fmay or cl = c_fast)
      or g(G_RELL + C_ALFA) <> 1 or g(G_RELL + C_PAT) >= 0 or g(G_RELL + C_ESP) = E_PATRON or capaKo
+     or apN > 0 or reEstado > 0          // un recorte que aun no se ha aplicado
      or pRecorte(nivel) <> *null or pSuave(nivel) <> *null
      or g(G_REC + 1) > 0 or g(G_REC + 2) > 0 or g(G_REC + 3) < ancho or g(G_REC + 4) < alto;
     return;
@@ -2674,6 +2738,55 @@ dcl-proc papelMira;
     py(n) = y;
   endfor;
   papelTapa = n = 4 and cuatroTapan(%addr(px) : %addr(py));
+  papelYa();
+end-proc;
+
+// Si algo ha tapado la pagina entera, el papel se puede poner ya, y lo demas va como en una pagina corriente
+dcl-proc papelYa;
+  if papelTapa and liVacio = 0;
+    liPapel();
+  endif;
+end-proc;
+
+// Hay en los estados graficos de la pagina alguna fusion que se note con el papel? No hace falta acertar: si no se ve aqui, ya lo
+// vera papelMira. Mirar tambien en los formularios costaba mas de lo que ahorraba.
+dcl-proc papelPronto;
+  dcl-pi *n ind;
+  end-pi;
+  dcl-s q int(20);
+  dcl-s v int(20);
+  dcl-s i int(10);
+  q = dato(pgRecursos : '/ExtGState');
+  if q < 0;
+    return *off;
+  endif;
+  if pieza(pPdf : nPdf : q) <> T_ABRED;
+    return *off;
+  endif;
+  for i = 1 to 100;
+    if pieza(pPdf : nPdf : q) <> T_NOMBRE;
+      leave;
+    endif;
+    v = dato(valor(q) : '/BM');
+    if v >= 0;
+      if modoFusion(v) > 1;
+        return *on;
+      endif;
+    endif;
+    if not saltaValor(q);
+      leave;
+    endif;
+  endfor;
+  return *off;
+end-proc;
+
+dcl-proc papelQuita;
+  if liQuitaPapel();
+    papelAparte = *on;
+    return;
+  endif;
+  papelPide = *on;
+  falla('hay que poner el papel al final');
 end-proc;
 
 // La pagina entera cae dentro de esos cuatro puntos, seguidos? Si giran todos hacia el mismo lado, es convexo
@@ -2713,7 +2826,7 @@ dcl-proc cuatroTapan;
 end-proc;
 
 // Una imagen en la pagina, antes de pintarla: tapara la pagina, y el papel no se vera? Si no, y es enorme y luego puede
-// fundirse algo, mejor empezar ya en una capa aparte que descomprimirla dos veces.
+// fundirse algo, mejor pasar ya a la capa transparente que descomprimirla dos veces.
 dcl-proc papelImagen;
   dcl-pi *n ind;
     im int(20) value;
@@ -2723,7 +2836,7 @@ dcl-proc papelImagen;
   if pCapa <> liCapa or oculto > 0 or apuntando;
     return *off;
   endif;
-  if g(G_RELL + C_ALFA) = 1 and g(G_FUSION) <= 1 and not capaKo and pRecorte(nivel) = *null and pSuave(nivel) = *null
+  if g(G_RELL + C_ALFA) = 1 and g(G_FUSION) <= 1 and not capaKo and apN = 0 and reEstado = 0 and pRecorte(nivel) = *null and pSuave(nivel) = *null
      and g(G_REC + 1) <= 0 and g(G_REC + 2) <= 0 and g(G_REC + 3) >= ancho and g(G_REC + 4) >= alto;
     x(1) = g(5);
     y(1) = g(6);
@@ -2740,9 +2853,8 @@ dcl-proc papelImagen;
       endif;
     endif;
   endif;
-  if numero(dato(im : '/Width') : 0) * numero(dato(im : '/Height') : 0) >= GZMINPIX and usaFusion(pgRecursos : 0);
-    papelPide = *on;
-    falla('hay que poner el papel al final');
+  if numero(dato(im : '/Width') : 0) * numero(dato(im : '/Height') : 0) >= GZMINPIX and not papelAparte and usaFusion(pgRecursos : 0) = UF_SI;
+    papelQuita();
   endif;
   return *off;
 end-proc;
@@ -2771,7 +2883,6 @@ dcl-proc dibujaUna;
     cual int(20) value;
     lado int(10) value;
   end-pi;
-  dcl-s capa  pointer inz(*null);
   dcl-s caja  float(8) dim(4);
   dcl-s corte float(8) dim(4);
   dcl-s x     int(20);
@@ -2908,6 +3019,7 @@ dcl-proc dibujaUna;
   if pImagen = *null;
     imCabe = 0;
   endif;
+  capasFuera(CA_GRANDE);
   vaciaTexturas();
   msGasto = 0;
   vaciaLosas();
@@ -2933,15 +3045,12 @@ dcl-proc dibujaUna;
     return *off;
   endif;
   papelTapa = *off;
-  if papelAparte;
-    capa = nuevaCapa();
-    if capa = *null;
-      return *off;
-    endif;
-    pCapa = capa;
-  endif;
   datos = leeContenido(dato(pgPos : '/Contents') : x);
   perdona();
+  papelAparte = papelAparte or papelPronto();
+  if papelAparte;
+    liVacio = 0;
+  endif;
   if datos <> *null;
     tubDic = %si(fpVivo : tubDic : -1);
     if apila();                  // lo que deje cambiado el contenido no va con las anotaciones
@@ -2960,18 +3069,11 @@ dcl-proc dibujaUna;
       tubDic = -1;
     endif;
   endif;
-  if capa <> *null;
+  if liVacio = 0;
     franjasVuelca();
     gcVuelca();
-    pCapa = liCapa;
-    if pError = *null;               // y ahora, el papel
-      fuente = F_CAPA;
-      pFuCapa = capa;
-      fuAlfa = 1;
-      pintaTodo();
-      quitaFuente();                 // libera la capa
-    else;
-      libera(capa);
+    if pError = *null;
+      liPapel();
     endif;
   endif;
   perdona();

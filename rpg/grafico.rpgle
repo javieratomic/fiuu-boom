@@ -144,8 +144,9 @@ end-proc;
 // pintado (dos int(10)): fuera de ahi es transparente, y no hace falta ni leerla. Lo apunta capaMarca(), que llaman liVale,
 // liPrepara, liCaja y liCubre. Cuando ya no hace falta se queda para la siguiente, que solo limpia lo tocado: devolverla y
 // estrenar otra costaba mas que componerla.
-dcl-c MAXCASUE 2;
-dcl-c CA_TOPE  536870912;    // bytes de las que se guardan
+dcl-c MAXCASUE 6;             // si caben en CA_TOPE: las mascaras y los grupos se anidan
+dcl-c CA_TOPE  536870912;    // bytes de las que se guardan, entre todas
+dcl-c CA_GRANDE 67108864;    // y de una que no se deja para una pagina de otro tamano
 dcl-c MAXVIVA  16;
 dcl-s caSue    pointer dim(MAXCASUE);
 dcl-s nCaSue   int(10);
@@ -163,12 +164,7 @@ dcl-proc capaDeGrupo;
   if nCaViva >= MAXVIVA;
     return nuevaCapa();
   endif;
-  if nCaSue > 0 and (caAncho <> ancho or caAlto <> alto);
-    dow nCaSue > 0;
-      libera(caSue(nCaSue));
-      nCaSue -= 1;
-    enddo;
-  endif;
+  capasFuera(0);
   if nCaSue > 0;
     p = caSue(nCaSue);
     nCaSue -= 1;
@@ -188,6 +184,71 @@ dcl-proc capaDeGrupo;
   nCaViva += 1;
   caViva(nCaViva) = p;
   return p;
+end-proc;
+
+dcl-proc capasFuera;         // las guardadas de otro tamano, si pasan de n bytes
+  dcl-pi *n;
+    n int(20) value;
+  end-pi;
+  if (caAncho <> ancho or caAlto <> alto) and aEnt64(caAncho) * caAlto * 16 > n;
+    dow nCaSue > 0;
+      libera(caSue(nCaSue));
+      nCaSue -= 1;
+    enddo;
+  endif;
+end-proc;
+
+// Las mascaras suaves que se sueltan, igual: valen para otra de las mismas medidas. Delante de sus numeros llevan sus bytes, la caja
+// fuera de la cual todo es cero, que es lo que hay que limpiar la vez siguiente (suaveFila), y el ancho y el alto: con los mismos
+// bytes, una pagina de pie y otra apaisada no tienen las filas en el mismo sitio.
+dcl-c SU_CABE 64;
+dcl-c SU_TOPE 134217728;     // bytes de las guardadas
+dcl-s suLibre pointer dim(2);
+dcl-s suN     int(10);
+dcl-s suAntes int(10) dim(4);      // la caja de la ultima que se ha pedido: nada, si es nueva
+
+dcl-proc suavePide;
+  dcl-pi *n pointer;
+    n int(20) value;         // bytes
+  end-pi;
+  dcl-s p pointer;
+  dcl-s t int(20) dim(1) based(p);
+  dcl-s c int(10) dim(8) based(p);
+  dow suN > 0;
+    p = suLibre(suN);
+    suN -= 1;
+    if t(1) = n and c(7) = ancho and c(8) = alto;
+      copia(%addr(suAntes) : p + 8 : 16);
+      return p + SU_CABE;
+    endif;
+    libera(p);
+  enddo;
+  llena(%addr(suAntes) : 0 : 16);
+  p = reservaCeros(n + SU_CABE : 1);
+  if p = *null;
+    return p;
+  endif;
+  t(1) = n;
+  c(7) = ancho;
+  c(8) = alto;
+  return p + SU_CABE;
+end-proc;
+
+dcl-proc suaveSuelta;
+  dcl-pi *n;
+    p pointer value;
+  end-pi;
+  dcl-s t int(20) dim(1) based(p);
+  if p = *null;
+    return;
+  endif;
+  p -= SU_CABE;
+  if suN < 2 and (suN + 1) * t(1) <= SU_TOPE;
+    suN += 1;
+    suLibre(suN) = p;
+    return;
+  endif;
+  libera(p);
 end-proc;
 
 dcl-proc capaTocado;         // pixeles tocados
@@ -230,7 +291,7 @@ dcl-proc capaSuelta;         // la que salio de capaDeGrupo ya no hace falta
     if caViva(i) = p;
       nCaViva -= 1;
       caViva(i) = caViva(nCaViva + 1);
-      if nCaSue < MAXCASUE and aEnt64(ancho) * alto * 16 <= CA_TOPE and (nCaSue = 0 or (caAncho = ancho and caAlto = alto));
+      if nCaSue < MAXCASUE and aEnt64(nCaSue + 1) * ancho * alto * 16 <= CA_TOPE and (nCaSue = 0 or (caAncho = ancho and caAlto = alto));
         nCaSue += 1;
         caSue(nCaSue) = p;
         caAncho = ancho;

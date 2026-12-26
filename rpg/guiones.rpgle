@@ -692,6 +692,29 @@ dcl-proc franjasSueltas;
   return *on;
 end-proc;
 
+// Con una fusion o una mascara suave, donde se cruzan dos franjas del mismo color se nota cada una: las que se pisan, de una en una
+dcl-proc franjasSepara;
+  dcl-s gru  int(10) dim(4097);
+  dcl-s suma ind dim(FR_MAX);
+  dcl-s m    int(10);
+  dcl-s i    int(10);
+  dcl-s j    int(10);
+  m = frNGru;
+  copia(%addr(gru) : %addr(frGru) : (m + 1) * 4);
+  for i = 1 to m;
+    suma(i) = frSuma(i);
+  endfor;
+  frNGru = 0;
+  for i = 1 to m;
+    for j = gru(i) to %si(suma(i) : gru(i) : gru(i + 1) - 1);
+      frNGru += 1;
+      frGru(frNGru) = j;
+      frSuma(frNGru) = *on;
+    endfor;
+  endfor;
+  frGru(frNGru + 1) = gru(m + 1);
+end-proc;
+
 // Pinta todo lo guardado
 dcl-proc franjasVuelca;
   dcl-s n    int(10);
@@ -732,6 +755,9 @@ dcl-proc franjasVuelca;
   for i = 1 to frNGru;
     frSuma(i) = franjasSueltas(frGru(i) : frGru(i + 1) - 1);
   endfor;
+  if frModo <> 0 or frSua <> *null;
+    franjasSepara();
+  endif;
   if frCapa = liCapa and frModo = 0 and frSua = *null;
     for i = 1 to frNGru;
       colaFranjas(frGru(i) : frGru(i + 1) - frGru(i) : frSuma(i));
@@ -821,7 +847,7 @@ dcl-proc franjasHilo;
     ini(frNGru + 1) = n + 1;
     for y = y0 to y1 - 1;
       // en una fila de la pagina que sigue en blanco se compone aparte, y se deja ya en bytes (ver liEnBytes)
-      aqui = frCapa = liCapa and liB(y + 1) <= liA(y + 1);
+      aqui = frCapa = liCapa and liB(y + 1) <= liA(y + 1) and liVacio = 1;
       if aqui;
         liBlanco(pL : 0 : ancho);
       endif;
@@ -845,6 +871,7 @@ dcl-proc franjasHilo;
         z = %max(z : cB);
       endfor;
       if aqui and z > a;
+        liCallado = *on;                 // van mezclados con el blanco
         liEnBytes(y : a : z : 0 : 0.00392156862745098);
         liPasa(pImagen + (aEnt64(y) * ancho + a) * 3 : pL + a * 16 : z - a);
       endif;

@@ -28,6 +28,81 @@ dcl-s liPT   pointer;
 dcl-s liT    uns(3) dim(1) based(liPT);      // colores por pixel de las sumas, 1 o 3; 0, bytes
 dcl-s liSumas pointer;       // 3 uns(5) por pixel de la pagina
 
+// Si algo se funde con el papel (papelMira, en pagina.rpgle), lo que no se ha pintado no es blanco, sino transparente, y el papel
+// se pone al acabar el contenido (liPapel). Todo lo demas va igual.
+dcl-s liVacio  float(4) inz(1);    // los cuatro numeros de un pixel sin pintar: 1 o 0
+dcl-s liCallado ind;         // el papel ya no se puede quitar aunque no se vea en las filas: no se ha pintado un blanco, por caer sobre
+                             // blanco, o se ha dejado en bytes algo mezclado con el
+
+// Pasa a la capa transparente sin volver a empezar. *off si ya hay algo mezclado con el blanco
+dcl-proc liQuitaPapel;
+  dcl-pi *n ind;
+  end-pi;
+  dcl-s y int(10);
+  if liCallado;
+    return *off;
+  endif;
+  for y = 1 to alto;
+    if liB(y) > liA(y) and (liC(y) > liA(y) or liD(y) < liB(y));     // en bytes es opaco, o lo dice liCallado
+      return *off;
+    endif;
+  endfor;
+  liVacio = 0;
+  return *on;
+end-proc;
+
+// El papel, debajo de lo pintado. Lo que espera en la cola puede seguir ahi: va encima, y da lo mismo
+dcl-proc liPapel;
+  dcl-s y int(10);
+  dcl-s n int(20) inz(0);
+  dcl-s libre ind;
+  for y = 1 to alto;
+    n += %max(0 : liB(y) - liA(y) - (liD(y) - liC(y)));
+  endfor;
+  if n > 0;
+    libre = coLibre;
+    coLibre = *on;                     // lanzaObreros no tiene que vaciar la cola
+    obra(OB_PAPEL : 0 : alto : %int(%div(n : alto)) + 1 : 16);
+    coLibre = libre;
+  endif;
+  liVacio = 1;
+end-proc;
+
+dcl-proc papelFila;
+  dcl-pi *n;
+    y int(10) value;
+  end-pi;
+  dcl-s p pointer;
+  if liB(y + 1) <= liA(y + 1);
+    return;
+  endif;
+  p = liCapa + aEnt64(y) * ancho * 16;
+  if liD(y + 1) > liC(y + 1);
+    papelTrozo(p + aEnt64(liA(y + 1)) * 16 : liC(y + 1) - liA(y + 1));
+    papelTrozo(p + aEnt64(liD(y + 1)) * 16 : liB(y + 1) - liD(y + 1));
+  else;
+    papelTrozo(p + aEnt64(liA(y + 1)) * 16 : liB(y + 1) - liA(y + 1));
+  endif;
+end-proc;
+
+dcl-proc papelTrozo;         // n pixeles
+  dcl-pi *n;
+    pD pointer value;
+    n  int(10) value;
+  end-pi;
+  dcl-s d float(4) dim(1) based(pD);
+  dcl-s i int(10);
+  dcl-s f float(4);
+  dcl-s u float(4) inz(1);
+  for i = 0 to n - 1;
+    f = u - d(4 * i + 4);
+    d(4 * i + 1) = d(4 * i + 1) + f;
+    d(4 * i + 2) = d(4 * i + 2) + f;
+    d(4 * i + 3) = d(4 * i + 3) + f;
+    d(4 * i + 4) = u;
+  endfor;
+end-proc;
+
 // Prepara la capa de una pagina de ancho x alto y la devuelve, o *null si no hay memoria
 dcl-proc liNueva;
   dcl-pi *n pointer;
@@ -51,6 +126,8 @@ dcl-proc liNueva;
   libera(liPT);
   libera(liSumas);
   liSumas = *null;
+  liVacio = 1;
+  liCallado = *off;
   liPC = reservaCeros(alto : 4);
   liPD = reservaCeros(alto : 4);
   liPInv = reservaCeros(alto : 4);
@@ -70,7 +147,7 @@ dcl-proc liAcaba;            // la pagina ya esta
   endif;
 end-proc;
 
-dcl-proc liBlanco;           // pixeles [a, z) de una fila
+dcl-proc liBlanco;           // pixeles [a, z) de una fila, sin pintar
   dcl-pi *n;
     pD pointer value;
     a  int(10) value;
@@ -78,8 +155,10 @@ dcl-proc liBlanco;           // pixeles [a, z) de una fila
   end-pi;
   dcl-s d float(4) dim(1) based(pD);
   dcl-s i int(10);
+  dcl-s v float(4);
+  v = liVacio;
   for i = a * 4 + 1 to z * 4;
-    d(i) = 1;
+    d(i) = v;
   endfor;
 end-proc;
 
@@ -264,9 +343,20 @@ dcl-proc liTapaHueco;
     inv float(4) value;
   end-pi;
   dcl-s f  float(4) dim(16);
+  dcl-s i  int(10);
   liLee(y : a : z : %addr(f) - aEnt64(a) * 16);
   if t = 1 and not liGris(%addr(f) : z - a);
     return *off;
+  endif;
+  if liVacio = 0;                      // en bytes solo cabe lo opaco
+    for i = 1 to z - a;
+      if f(4 * i) < 1;
+        return *off;
+      endif;
+    endfor;
+  endif;
+  if liVacio = 1;
+    liCallado = *on;                   // el hueco es blanco, o lleva blanco
   endif;
   liEscribe(y : a : z - a : %addr(f) : t : inv);
   return *on;
@@ -314,7 +404,8 @@ dcl-proc liEscribe;          // n pixeles, en bytes y en sumas, desde el a de la
   endif;
 end-proc;
 
-// Apunta que [a, z) de la fila y pasa a estar en bytes, y lo tapa todo: quien llama los escribe despues en pImagen
+// Apunta que [a, z) de la fila y pasa a estar en bytes, y lo tapa todo: quien llama los escribe despues en pImagen. Si algun pixel
+// no es opaco de por si, sino por el blanco que tiene debajo, tiene que poner liCallado
 dcl-proc liEnBytes;
   dcl-pi *n;
     y   int(10) value;
@@ -404,7 +495,10 @@ dcl-proc liPrepara;
     return *on;
   endif;
   colaVuelca();
-  if fuente = F_LISO and fuR = 1 and fuG = 1 and fuB = 1 and g(G_FUSION) = 0 and not capaKo;
+  if fuente = F_LISO and fuR = 1 and fuG = 1 and fuB = 1 and g(G_FUSION) = 0 and not capaKo and liVacio = 1;
+    if a < liA(y + 1) or z > liB(y + 1);
+      liCallado = *on;
+    endif;
     a = %max(a : liA(y + 1));
     z = %min(z : liB(y + 1));
     if z <= a;

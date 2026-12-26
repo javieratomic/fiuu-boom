@@ -82,10 +82,9 @@ dcl-proc peso;
   dcl-s datos pointer;
   dcl-s tam   int(20);
   dcl-s b     uns(3) dim(1) based(datos);
-  dcl-s pos   int(20) inz(0);
-  dcl-s ini   int(20) inz(-1);
+  dcl-s pos   int(20);
+  dcl-s ini   int(20);
   dcl-s fin   int(20);
-  dcl-s t     int(10);
   dcl-s v     int(20);
   dcl-s total float(8) inz(1);
   for i = 1 to hayPesos;
@@ -105,23 +104,42 @@ dcl-proc peso;
   pesoVal(mio) = 1;              // si se llama a si mismo, no se sigue
   datos = leeForm(xo : tam);
   if datos = *null;
+    if not grave();
+      pError = *null;            // si se ve, ya fallara al dibujarlo
+    endif;
     return 1;
   endif;
-  dow *on;
-    t = pieza(datos : tam : pos);
-    if t = T_FIN;
-      leave;
-    elseif t = T_NOMBRE;
-      ini = tkIni;
-      fin = tkFin;
-    elseif t = T_PALABRA and ini >= 0 and tkFin - tkIni = 2 and b(tkIni + 1) = 68 and b(tkIni + 2) = 111;   // Do
-      v = recurso(recursos : '/XObject' : datos : ini : fin);
+  // Se buscan los «Do» sin leer lo demas, y de ahi hacia atras su nombre
+  for pos = 3 to tam - 1;
+    if b(pos + 1) <> 111;
+      iter;
+    endif;
+    if b(pos) <> 68 or not esBlanco(b(pos - 1));
+      iter;
+    endif;
+    if pos + 1 < tam;
+      if not esBlanco(b(pos + 2)) and not esDelim(b(pos + 2));
+        iter;
+      endif;
+    endif;
+    fin = pos - 2;
+    dow fin > 0 and esBlanco(b(%max(fin : 1)));
+      fin -= 1;
+    enddo;
+    ini = fin;
+    dow ini > 0 and fin - ini < 250 and not esBlanco(b(%max(ini : 1))) and b(%max(ini : 1)) <> 47;
+      ini -= 1;
+    enddo;
+    if ini < 1;
+      iter;
+    endif;
+    if b(ini) = 47;
+      v = recurso(recursos : '/XObject' : datos : ini - 1 : fin);
       if v >= 0 and esNombre(dato(v : '/Subtype') : '/Form');
         total += peso(v : recursos : prof + 1);
       endif;
-      ini = -1;
     endif;
-  enddo;
+  endfor;
   sueltaForm(datos);
   total = %min(total : 1e30);
   pesoVal(mio) = total;
@@ -144,6 +162,7 @@ dcl-s txPartes int(10) dim(TOPETEX);         // texturas de este dibujo, contand
 dcl-s txTrazo  ind dim(TOPETEX);             // la pieza es un trazo: su opacidad es /CA
 
 dcl-c MAXPARTES 4;                           // piezas de una hoja
+dcl-s hoDentro ind;                          // se esta dibujando una hoja: lo que lleven sus patrones no se guarda
 dcl-s hoToca   ind;                          // el contenido que se va a interpretar es el de una hoja
 dcl-s hoMal    ind;                          // no vale: hay que dibujarla cada vez
 dcl-s hoPrim   int(10);                      // sus texturas: primera y cuantas
@@ -171,6 +190,7 @@ dcl-proc vaciaTexturas;      // entre paginas
   hayPesos = 0;
   nHoNo = 0;
   hoToca = *off;
+  hoDentro = *off;
   guardando = *off;
   enTextura = *off;
   gcN = 0;
@@ -351,6 +371,7 @@ dcl-proc texturaDe;
   capa = nuevaCapa();            // si solo hay colocaciones no se llega a estrenar
   if hoja;
     tex = capa;                  // las suyas las hace hoGuarda
+    hoDentro = *on;
     hoToca = *on;
     hoMal = *off;
     hoPrim = nTex + 1;
@@ -405,6 +426,7 @@ dcl-proc texturaDe;
   gcVirgen = viAn;
   copia(%addr(matBase) : %addr(bAn) : 48);
   if hoja;
+    hoDentro = *off;
     if hoMal or pError <> *null;
       dow nTex >= hoPrim;                    // lo que se llego a hacer no sirve
         libera(txMip((nTex - 1) * NMIP + 1));
@@ -701,7 +723,7 @@ dcl-proc gcVuelca;
     if gcTam(i) > 0;
       recorteSuelta(gcSuelta(i) : gcTam(i));
     else;
-      libera(gcSuelta(i));
+      suaveSuelta(gcSuelta(i));
     endif;
   endfor;
   gcNSuelta = 0;
@@ -758,7 +780,7 @@ dcl-proc sueltaMascara;
   if tam > 0;
     recorteSuelta(p : tam);
   else;
-    libera(p);
+    suaveSuelta(p);
   endif;
 end-proc;
 
@@ -1271,7 +1293,7 @@ dcl-proc grupoRepetido;
   dcl-s h    float(8);
   dcl-s i    int(10);
   dcl-s k    int(10);
-  if not guardando or capaKo or (enTipo3 > 0 and sinColor) or (fondoPara = pCapa and pFondo <> *null)
+  if not guardando or capaKo or hoDentro or apuntando or (enTipo3 > 0 and sinColor) or (fondoPara = pCapa and pFondo <> *null)
      or numeros(dato(xo : '/BBox') : %addr(caja) : 4) <> 4;
     return *off;
   endif;
@@ -1399,17 +1421,18 @@ dcl-c MAXUF 4096;                        // potencia de dos
 dcl-c UF_NOMBRES 200000;                 // que se miran para contestar una vez
 dcl-c UF_HONDO   200;
 dcl-c UF_NO      0;
-dcl-c UF_SI      1;
-dcl-c UF_MIRANDO 2;
+dcl-c UF_MULTI   1;           // solo /Multiply
+dcl-c UF_SI      2;
+dcl-c UF_MIRANDO 3;
 dcl-s ufRe int(20) dim(MAXUF);           // diccionario de recursos + 1 y lo que se vio en el
 dcl-s ufQue int(10) dim(MAXUF);
 dcl-s ufN  int(10);
 dcl-s ufCiclo ind;                       // se ha llegado a uno que se esta mirando
 
 // Hay algun /BM que no sea /Normal en estos recursos, o en los de los formularios, mosaicos y letras Type3 que llevan? Si hay
-// tantos que no se pueden mirar todos, se dice que si: solo cuesta tiempo. En hondo, un 0
+// tantos que no se pueden mirar todos, se dice que si: solo cuesta tiempo. Devuelve UF_NO, UF_MULTI o UF_SI. En hondo, un 0
 dcl-proc usaFusion;
-  dcl-pi *n ind;
+  dcl-pi *n int(10);
     re    int(20) value;
     hondo int(10) value;
   end-pi;
@@ -1417,9 +1440,9 @@ dcl-proc usaFusion;
   dcl-s v  int(20);
   dcl-s s  int(10);
   dcl-s cual int(10);
-  dcl-s si ind inz(*off);
+  dcl-s si int(10) inz(UF_NO);
   if re < 0;
-    return *off;
+    return UF_NO;
   endif;
   if hondo = 0;
     ufN = 0;
@@ -1427,11 +1450,14 @@ dcl-proc usaFusion;
   endif;
   s = %int(%bitand(%shr(re * 40503 : 7) : MAXUF - 1)) + 1;
   if ufRe(s) = re + 1;
-    ufCiclo = ufCiclo or ufQue(s) = UF_MIRANDO;
-    return ufQue(s) = UF_SI;
+    if ufQue(s) = UF_MIRANDO;
+      ufCiclo = *on;
+      return UF_NO;
+    endif;
+    return ufQue(s);
   endif;
   if hondo > UF_HONDO;
-    return *on;
+    return UF_SI;
   endif;
   ufRe(s) = re + 1;
   ufQue(s) = UF_MIRANDO;
@@ -1451,29 +1477,33 @@ dcl-proc usaFusion;
     if pieza(pPdf : nPdf : q) <> T_ABRED;
       iter;
     endif;
-    dow not si and pieza(pPdf : nPdf : q) = T_NOMBRE;
+    dow si < UF_SI and pieza(pPdf : nPdf : q) = T_NOMBRE;
       ufN += 1;
       v = valor(q);
       if ufN > UF_NOMBRES;
-        si = *on;
+        si = UF_SI;
       elseif cual = 1;
         v = dato(v : '/BM');
-        si = v >= 0 and not esNombre(v : '/Normal') and not esNombre(v : '/Compatible');
+        if esNombre(v : '/Multiply');
+          si = UF_MULTI;
+        elseif v >= 0 and not esNombre(v : '/Normal') and not esNombre(v : '/Compatible');
+          si = UF_SI;
+        endif;
       elseif (cual = 2 and esNombre(dato(v : '/Subtype') : '/Form')) or cual = 3
              or (cual = 4 and esNombre(dato(v : '/Subtype') : '/Type3'));
-        si = usaFusion(dato(v : '/Resources') : hondo + 1);      // sin ellos valen los de fuera, que son estos
+        si = %max(si : usaFusion(dato(v : '/Resources') : hondo + 1));      // sin ellos valen los de fuera, que son estos
       endif;
       if not saltaValor(q);
         leave;
       endif;
     enddo;
-    if si;
+    if si = UF_SI;
       leave;
     endif;
   endfor;
   ufRe(s) = re + 1;                      // otro ha podido quitarle el sitio
-  ufQue(s) = %si(si : UF_SI : UF_NO);
-  if not si and ufCiclo and hondo > 0;
+  ufQue(s) = si;
+  if si < UF_SI and ufCiclo and hondo > 0;
     ufRe(s) = 0;                         // no se sabe: lo que falta lo mira quien lo ha llamado
   endif;
   return si;
@@ -1491,7 +1521,9 @@ dcl-proc fondoDeGrupo;
   dcl-s n int(20);
   dcl-s a float(4);
   propio = *off;
-  liCaja();
+  if pCapa = liCapa;                     // en la de otro grupo, lo que no se ha tocado ya vale: es cero
+    liCaja();
+  endif;
   if fondoPara <> pCapa or pFondo = *null;
     return pCapa;
   endif;
