@@ -1353,7 +1353,7 @@ dcl-proc formulario;
   dcl-s fonP  pointer;
   dcl-s fon   pointer;
   dcl-s propio ind;
-  dcl-s alfaT float(8);
+  dcl-s simple ind;                      // se pone entero sobre lo que hay, sin mas
   if oculto > 0 or not seVe(dato(xo : '/OC') : 0);
     return;
   endif;
@@ -1368,13 +1368,9 @@ dcl-proc formulario;
   endif;
   ko = esVerdad(dato(gr : '/K') : *off);
   solo = esVerdad(dato(gr : '/I') : *off);
-  if not solo and not ko and not capaKo and g(G_FUSION) = 0 and pSuave(nivel) = *null
-     and g(G_RELL + C_ALFA) = 1;
-    gcVuelca();
-    alfaT = g(G_TRAZ + C_ALFA);
-    g(G_TRAZ + C_ALFA) = 1;                // al entrar en un grupo, el alfa vuelve a 1
-    formDirecto(xo : recursos : prof);     // es lo mismo que dibujarlo aqui
-    g(G_TRAZ + C_ALFA) = alfaT;
+  simple = not ko and not capaKo and g(G_FUSION) = 0 and pSuave(nivel) = *null and g(G_RELL + C_ALFA) = 1;
+  if simple and not solo;
+    grupoAqui(xo : recursos : prof);
     return;
   endif;
   if apuntando;
@@ -1387,6 +1383,12 @@ dcl-proc formulario;
       return;
     endif;
     guardando = guardando or peso(xo : recursos : 0) > MINPESO;
+    if simple and not guardando;           // aislado, pero si dentro nada se funde da igual lo que haya debajo
+      if usaFusion(%si(dato(xo : '/Resources') >= 0 : dato(xo : '/Resources') : recursos) : 0) = UF_NO and grupoSinMasc();
+        grupoAqui(xo : recursos : prof);
+        return;
+      endif;
+    endif;
   endif;
   gcVuelca();
   capa = capaDeGrupo();
@@ -1441,6 +1443,32 @@ dcl-proc formulario;
   endif;
   pFuCapa = *null;
   capaSuelta(capa);
+end-proc;
+
+dcl-proc grupoAqui;          // un grupo que es lo mismo que dibujarlo en la capa de ahora
+  dcl-pi *n;
+    xo       int(20) value;
+    recursos int(20) value;
+    prof     int(10) value;
+  end-pi;
+  dcl-s alfaT float(8);
+  gcVuelca();
+  alfaT = g(G_TRAZ + C_ALFA);
+  g(G_TRAZ + C_ALFA) = 1;                  // al entrar en un grupo, el alfa vuelve a 1
+  formDirecto(xo : recursos : prof);
+  g(G_TRAZ + C_ALFA) = alfaT;
+end-proc;
+
+// Con un recorte de forma libre, el grupo pasa por la mascara una vez, no cada cosa suya: tiene que poder aplazarse
+dcl-proc grupoSinMasc;
+  dcl-pi *n ind;
+  end-pi;
+  if pRecorte(nivel) <> *null;
+    if czCaja(nivel * 8 - 7) = 0;
+      return apPide(1);
+    endif;
+  endif;
+  return *on;
 end-proc;
 
 // Deja el recorte rectangular en lo que ocupa la /BBox de un formulario: fuera, su capa esta vacia
