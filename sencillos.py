@@ -2362,6 +2362,34 @@ def nuestro(f):
 
 
 # ------------------------------------------------------------------ casos propios, sin PDFium
+def seguidas():
+    """Paginas casi del mismo ancho, en un proceso: la ultima sale como si fuera sola. Devuelve cuantas veces no."""
+    r = random.Random(3)
+    def cont(n):
+        return "".join(f"{r.random():.2f} {r.random():.2f} .5 rg {r.uniform(0, 380):.1f} {r.uniform(0, 550):.1f} {r.uniform(1, 90):.1f} {r.uniform(1, 90):.1f} re f\n" for _ in range(n)).encode()
+    objs = {1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R 5 0 R]/Count 2>>"}
+    for k, (w, h) in ((3, (461.5, 637.3)), (5, (419.5, 595.3))):
+        c = cont(3000)
+        objs[k] = f"<</Type/Page/Parent 2 0 R/MediaBox[0 0 {w} {h}]/Resources<<>>/Contents {k + 1} 0 R>>".encode()
+        objs[k + 1] = b"<</Length %d>>stream\n%s\nendstream" % (len(c), c)
+    o, off = b"%PDF-1.7\n", {}
+    for k in sorted(objs):
+        off[k] = len(o)
+        o += b"%d 0 obj\n%s\nendobj\n" % (k, objs[k])
+    x = len(o)
+    o += b"xref\n0 7\n0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % off[k] for k in range(1, 7)) + b"trailer<</Size 7/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % x
+    f = os.path.join(SAL, "seguidas.pdf")
+    with open(f, "wb") as g:
+        g.write(o)
+    pre = os.path.join(SAL, "seguidas")
+
+    def la2(*ks):
+        subprocess.run([os.environ.get("EXE", p.EXE), f, "500", pre, *ks], capture_output=True, timeout=60)
+        return p.ppm(pre + "_p2.ppm")
+    sola = la2("2")
+    return sum(bool((la2("1", "2") != sola).any()) for _ in range(6))
+
+
 def propios():
     """Un caso por cada fallo corregido: (nombre, celda, celda que tiene que salir igual o color del centro de la celda)."""
     r = random.Random(7)
@@ -2628,7 +2656,11 @@ def propios():
         if m:
             print("MAL", i, nom, m)
             mal += 1
-    print(f"propios: {len(casos)} pruebas, {mal} mal")
+    k = seguidas()
+    if k:
+        print("MAL paginas seguidas de ancho parecido:", k, "de 6 veces")
+        mal += 1
+    print(f"propios: {len(casos) + 1} pruebas, {mal} mal")
     return mal
 
 

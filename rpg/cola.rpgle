@@ -637,11 +637,11 @@ dcl-proc colaReparte;
   quMal = *off;
   h = %int(%min(pesa / 40000 + 1 : %min(MAXREPARTO : %max(1 : numHilos))));
   quPasoS = %div(aEnt64(ancho + 16) * (8 + FILASB * 4) + 4095 : 4096) * 4096;     // primero, lo que tiene que estar a cero
-  if quPasoS <> quAncho1;
-    quAncho1 = quPasoS;
+  quTam = quPasoS + aEnt64(ancho + 16) * FILASB * 16;
+  if quTam <> quAncho1;                          // con otro ancho lo de cada hilo empieza en otro sitio, y ahi puede haber colores
+    quAncho1 = quTam;
     quCapS = 0;
   endif;
-  quTam = quPasoS + aEnt64(ancho + 16) * FILASB * 16;
   if h * quTam > quCapS;
     libera(pQuSit);
     quCapS = h * quTam;
@@ -660,11 +660,12 @@ dcl-proc colaReparte;
   esperaObreros();
   coLibre = libre;
   if quMal;
+    quCapS = 0;                                  // a medias: puede no estar a cero
     falla('no hay memoria para pintar');
   endif;
 end-proc;
 dcl-s quHay int(10);         // cuantos estan pintando los hilos
-dcl-s quAncho1 int(20);
+dcl-s quAncho1 int(20);      // y los que tenia la vez anterior
 dcl-s quTam int(20);         // bytes de cada hilo
 
 dcl-proc quObrero;
