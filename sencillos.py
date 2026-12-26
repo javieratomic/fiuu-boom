@@ -2677,12 +2677,49 @@ def casos_letras():
                   f"/c {d.flujo('', '1 0 0 0 1 1 d1 0 0 .5 .5 re f')}>>/Encoding<</Differences[97/a/b/c]>>/FirstChar 97/LastChar 99/Widths[1 1 1]>>")
         return f"BT /{d.res('Font', q)} 14 Tf 2 30 Td {texto} ET"
 
+    def indice(xs):
+        q, o = 1, b""
+        for x in [b"", *xs]:
+            q += len(x)
+            o += struct.pack(">I", q)
+        return struct.pack(">HB", len(xs), 4) + o + b"".join(xs) if xs else b"\0\0"
+
+    def cff_suelta(cs, ros, enc):   # charset y codificacion: los datos, o el numero de una de la norma
+        num = lambda v: b"\x1d" + struct.pack(">i", v)
+        cab = b"\1\0\4\4" + indice([b"X"])
+        fin = indice([]) + indice([])
+        pos = lambda z, x: x if isinstance(x, int) else z
+        top = b""
+        for _ in range(2):
+            a = len(cab) + len(indice([top or bytes(18)])) + len(fin)
+            c = a + (0 if isinstance(ros, int) else len(ros))
+            e = c + (0 if isinstance(enc, int) else len(enc))
+            top = num(pos(a, ros)) + b"\x0f" + num(pos(c, enc)) + b"\x10" + num(e) + b"\x11"
+        return cab + indice([top]) + fin + b"".join(x for x in (ros, enc) if isinstance(x, bytes)) + indice(cs)
+
+    def caja(x):                   # 100 0 rmoveto x hlineto 600 vlineto -x hlineto endchar
+        return b"".join(b"\x1c" + struct.pack(">h", v) + o for v, o in ((100, b""), (0, b"\x15"), (x, b"\x06"), (600, b"\x07"), (-x, b"\x06"))) + b"\x0e"
+
+    def una_cff(d, t, enc, texto):
+        q = d.obj(f"<</Type/Font/Subtype/Type1/BaseFont/X/FirstChar 0/LastChar 255/Widths[{'600 ' * 256}]{enc}/FontDescriptor {descriptor(d, 4, 'FontFile3', t, '/Subtype/Type1C')}>>")
+        return f"BT /{d.res('Font', q)} 40 Tf 10 30 Td {texto} Tj ET"
+
+    def suplementos(d, k, veces):  # el charset, de glifo en glifo; casi todos los codigos piden uno que no esta, y la A, el 34
+        ros = b"\1" + b"".join(struct.pack(">HB", 34 if i == 1 else 1000 + i % 50, 0) for i in range(1, k))
+        enc = b"\x80\0" + bytes([veces]) + b"".join(struct.pack(">BH", c, 34 if c == 65 else 60000) for c in ([65] if veces == 1 else range(1, 256)))
+        return una_cff(d, cff_suelta([b"\x0e", caja(300)] + [b"\x0e"] * (k - 2), ros, enc), "", "(A)")
+
+    def experta(d, enc, texto):    # glifo i, una caja de ancho 4 i: la 16 es zerooldstyle, y en la codificacion Expert, el codigo 48
+        return una_cff(d, cff_suelta([b"\x0e"] + [caja(20 * i) for i in range(1, 30)], 1, 1), enc, texto)
+
     return [
         *((f"compuesto por puntos{', girado' * q}", lambda d, q=q: tt(d, acento(True, q), "H"), lambda d, q=q: tt(d, acento(False, q), "H")) for q in (False, True)),
         ("compuesto por puntos que no existen: sin letra", lambda d: tt(d, acento(True, fuera=True), "HL"), lambda d: tt(d, margen(0), "L", 38)),
         ("cmap de Unicode con la tabla de variantes detras", lambda d: tt(d, unicode0(True), "LA"), lambda d: tt(d, unicode0(False), "LA")),
         *((f"acento con seac y sin /Widths, {q}", lambda d, q=q: seac(d, q, "(\\351D) Tj"), lambda d, q=q: seac(d, q, f"(\\351) Tj {n(ancho_seac[q] * .04)} 0 Td (D) Tj")) for q in ancho_seac),
         ("Type 3 con una letra que no se lee: las demas, en su sitio", lambda d: tipo3(d, "(abc) Tj [(ab) 0 (c)] TJ"), lambda d: tipo3(d, "[(a) -1000 (c) 0 (a) -1000 (c)] TJ")),
+        ("CFF con muchos glifos y suplementos que no estan", lambda d: suplementos(d, 65535, 255), lambda d: suplementos(d, 40, 1)),
+        ("CFF con el charset Expert: por nombre y por codigo", lambda d: experta(d, "/Encoding<</Differences[65/zerooldstyle]>>", "(A)"), lambda d: experta(d, "", "(0)")),
         ("margen de hmtx que no es el de la letra", lambda d: tt(d, margen(300), "LA"), lambda d: tt(d, margen(0), "LA", 22)),
         ("margen de hmtx en un compuesto", lambda d: tt(d, compuesto(200, 90), "H"), lambda d: tt(d, compuesto(110, 0), "H")),
         ("compuesto con las medidas de una pieza", lambda d: tt(d, compuesto(200, 90, True), "H"), lambda d: tt(d, compuesto(200, 0), "H")),

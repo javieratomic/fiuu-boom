@@ -1349,6 +1349,26 @@ dcl-proc cffPorCid;
   return 0;
 end-proc;
 
+// El primer glifo de ese SID, o -1: de una pasada por el charset
+dcl-proc cffPorSid;
+  dcl-pi *n int(10);
+    sid int(20) value;
+  end-pi;
+  dcl-s i int(20);
+  if sid <= 0;
+    return -1;
+  elseif ft(X_CST) = 1 or ft(X_CST) = 2;
+    for i = 1 to %min(foNG(fA) - 1 : 165);     // no tienen mas
+      if cffExpert(ft(X_CST) : i) = sid;
+        return %int(i);
+      endif;
+    endfor;
+    return -1;
+  endif;
+  i = cffPorCid(sid);
+  return %si(i > 0 and i < foNG(fA) : %int(i) : -1);
+end-proc;
+
 dcl-proc cffPorNombre;                  // glifo por su nombre, o -1
   dcl-pi *n int(10);
     nom pointer value;
@@ -1370,13 +1390,7 @@ dcl-proc cffCodigo;                     // glifo de un codigo por la codificacio
   dcl-s g1 int(20) inz(1);
   o = ft(X_ENC);
   if o = 1;                              // la Expert
-    n = cffExpert(0 : c);
-    for g1 = 1 to %si(n > 0 : foNG(fA) - 1 : 0);
-      if cffSid(g1) = n;
-        return %int(g1);
-      endif;
-    endfor;
-    return -1;
+    return cffPorSid(cffExpert(0 : c));
   elseif o <= 0;
     return cffPorNombre(nombreEn(2 : c));
   endif;
@@ -1399,11 +1413,10 @@ dcl-proc cffCodigo;                     // glifo de un codigo por la codificacio
     o += n * (1 + f);
     for i = 0 to fb(o) - 1;
       if fb(o + 1 + 3 * i) = c;
-        for g1 = 1 to foNG(fA) - 1;
-          if cffSid(g1) = fw(o + 2 + 3 * i);
-            return %int(g1);
-          endif;
-        endfor;
+        g1 = cffPorSid(fw(o + 2 + 3 * i));
+        if g1 > 0;
+          return %int(g1);
+        endif;
       endif;
     endfor;
   endif;

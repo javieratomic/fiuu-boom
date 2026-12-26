@@ -122,7 +122,7 @@ dcl-proc nombresCff;
   for i = 0 to foNG(fA) - 1;
     if i > 0;                           // como cffSid(i), pero siguiendo los tramos
       if cst <= 2;
-        sid = i;
+        sid = cffSid(i);
       elseif f = 0;
         sid = fw(cst + 1 + 2 * (i - 1));
       elseif que > 0;
