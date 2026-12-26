@@ -2771,6 +2771,10 @@ def casos_cruces():
     def mascara(d, g):
         return d.gs(f"<</SMask<</S/Luminosity/G {g}>>>>")
 
+    def en_tesela(d):                    # la fusion esta en la tesela, que tiene sus medidas, y debajo no hay nada
+        pat = d.flujo("/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 30 30]/XStep 30/YStep 30/Resources<</ExtGState<</M<</BM/Overlay>>>>>>", "/M gs 1 0 1 rg 0 0 30 30 re f")
+        return d.do(d.form("/Pattern cs /P scn 0 0 90 90 re f", rec={"Pattern": {"P": pat}}))
+
     def al_final(d, que):                # y luego una fusion que solo esta en los recursos de un formulario
         psf = d.flujo("/FunctionType 4/Domain[0 90 0 90]/Range[0 1 0 1 0 1]", "{ pop 60 gt { 1 0 0 } { pop 1 0 0 } ifelse }")
         fun = f"/ShadingType 1/ColorSpace/DeviceRGB/Domain[0 90 0 90]/Function {psf}"
@@ -2785,6 +2789,7 @@ def casos_cruces():
     return [
         *((f"una mascara suave que es un degradado, con {q}, tras otra mayor", lambda d, q=q: otra_mascara(d, q, True), lambda d, q=q: otra_mascara(d, q, False))
           for q in ("sh", "un rectangulo")),
+        ("una fusion en la tesela de un patron, sobre nada", en_tesela, (255, 0, 255)),
         *((f"el papel, al final, tras {q}", lambda d, q=q: al_final(d, q), v) for q, v in (
             ("un degradado de un color", (204, 230, 102)), ("un sombreado que falla", (51, 230, 102)), ("un patron que apenas asoma", (204, 230, 102)),
             ("mucho dibujo menudo", (204, 230, 102)), ("blanco sobre nada", (204, 25, 153)))),

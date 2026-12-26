@@ -34,6 +34,8 @@ dcl-s liVacio  float(4) inz(1);    // los cuatro numeros de un pixel sin pintar:
 dcl-s liCallado ind;         // el papel ya no se puede quitar aunque no se vea en las filas: no se ha pintado un blanco, por caer sobre
                              // blanco, o se ha dejado en bytes algo mezclado con el
 
+dcl-s liAlto   int(10);      // filas de la pagina: alto es otro mientras se dibuja una tesela o una textura
+
 // Pasa a la capa transparente sin volver a empezar. *off si ya hay algo mezclado con el blanco
 dcl-proc liQuitaPapel;
   dcl-pi *n ind;
@@ -42,7 +44,7 @@ dcl-proc liQuitaPapel;
   if liCallado;
     return *off;
   endif;
-  for y = 1 to alto;
+  for y = 1 to liAlto;
     if liB(y) > liA(y) and (liC(y) > liA(y) or liD(y) < liB(y));     // en bytes es opaco, o lo dice liCallado
       return *off;
     endif;
@@ -225,6 +227,7 @@ dcl-proc liNueva;
   liSumas = *null;
   liVacio = 1;
   liCallado = *off;
+  liAlto = alto;
   liPC = reservaCeros(alto : 4);
   liPD = reservaCeros(alto : 4);
   liPInv = reservaCeros(alto : 4);
