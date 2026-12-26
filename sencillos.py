@@ -2600,6 +2600,48 @@ def casos_web():
 
 
 # ------------------------------------------------------------------ casos propios, sin PDFium
+def casos_fichero():
+    """Ficheros mal hechos o guardados por partes, escritos enteros aqui: la pagina tiene que salir verde."""
+    V = (0, 255, 0)
+
+    def st(dic, z):
+        return b"<<%s/Length %d>>stream\n" % (dic, len(z)) + z + b"\nendstream"
+
+    def ostm(o):
+        cab = cue = b""
+        for k, x in o.items():
+            cab += b"%d %d " % (k, len(cue))
+            cue += x + b" "
+        return st(b"/Type/ObjStm/N %d/First %d" % (len(o), len(cab)), cab + cue)
+
+    def forma(c):
+        return st(b"/Type/XObject/Subtype/Form/BBox[0 0 200 200]", c + b" rg 0 0 200 200 re f")
+
+    def pagina(rec=b"", cont=b"/F Do", mas=b""):       # sin /Resources, los del objeto 5; el 6 es rojo y el 7 verde
+        return {1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R]/Count 1>>", 4: st(b"", cont), 6: forma(b"1 0 0"), 7: forma(b"0 1 0"),
+                3: b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents 4 0 R%s/Resources<<%s>>>>" % (mas, rec or b"/XObject 5 0 R")}
+
+    def junta(*o):                                     # sin tabla
+        return b"%PDF-1.5\n" + b"".join(b"%d 0 obj\n" % k + x + b"\nendobj\n" for k, x in o)
+
+    rojo, verde = b"<</F 6 0 R>>", b"<</F 7 0 R>>"
+    basta = junta(*pagina(b"/XObject<</F 7 0 R>>").items())
+    casos = [
+        # sin tabla hay que buscar los objetos, y estas tiras se leian enteras una y otra vez
+        *((f"sin tabla y con una tira de {nom}", basta + q * n) for nom, q, n in (
+            ("parentesis", b"1 (\n", 1 << 18), ("parentesis tras dos numeros", b"1 0 (\n", 1 << 18), ("diccionarios", b"1 0 obj<</A<<\n", 1 << 17),
+            ("cadenas sin cerrar", b"1 0 obj<</A(\n", 1 << 17), ("jotas", b"j1", 1 << 21))),
+        ("sin tabla y con un objeto pegado al de antes", junta(*pagina().items())[:-1] + b"5 0 obj" + verde + b"endobj"),
+    ]
+
+    def pone(z):
+        def x(d):
+            d.hecho = z
+            return ""
+        return x
+    return [(f"fichero: {nom}", pone(z), V) for nom, z in casos]
+
+
 def seguidas():
     """Paginas casi del mismo ancho, en un proceso: la ultima sale como si fuera sola. Devuelve cuantas veces no."""
     r = random.Random(3)
@@ -2897,7 +2939,7 @@ def propios():
         ("mucho dibujo menudo y dos fuentes que se turnan", lambda d: turnos(d, 1), lambda d: turnos(d, 0)),
         ("mucho dibujo menudo y una fuente que no se lee", lambda d: d.do(d.form(menudencias(f"BT /{d.res('Font', mala(d))} 9 Tf 9 9 Td <0001> Tj ET\n"), rec={"Font": d.rec["Font"]})),
          lambda d: d.do(d.form(menudencias("")))),
-    ] + casos_web()
+    ] + casos_web() + casos_fichero()
     os.makedirs(SAL, exist_ok=True)
     mal = 0
     for i, (nom, x, y) in enumerate(casos):
