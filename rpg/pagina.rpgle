@@ -442,6 +442,7 @@ dcl-proc mascaraSuave;
   dcl-s lf    float(4);          // luminosidad del fondo
   dcl-s vis   int(10) dim(4);    // parte que se ve
   dcl-s den   int(10) dim(4);    // y dentro de ella, la de la /BBox
+  dcl-s era   int(10) dim(4);    // la que hay que limpiar, de la mascara anterior
   dcl-s pT    pointer;
   dcl-s t     float(8) dim(1) based(pT);
   perdona();                     // lo que deje la /Font del mismo gs no es cosa de la mascara
@@ -454,9 +455,10 @@ dcl-proc mascaraSuave;
     falla('~demasiadas mascaras anidadas');
     return;
   endif;
-  pM = reservaCeros(n : 4);
+  pM = suavePide(n * 4);
+  copia(%addr(era) : %addr(suAntes) : 16);
   if pM = *null or prof > MAXHONDO;
-    libera(pM);
+    suaveSuelta(pM);
     falla('~mascara suave no soportada');
     return;
   endif;
@@ -536,6 +538,7 @@ dcl-proc mascaraSuave;
     lf = 0.3 * fondo(1) + 0.59 * fondo(2) + 0.11 * fondo(3);
   endif;
   suFon = lf;
+  suLf = 0;
   pT = *null;
   pSuTab = *null;
   tr = dato(sm : '/TR');
@@ -550,22 +553,42 @@ dcl-proc mascaraSuave;
     endif;
     perdona();                   // mal escrita: la mascara vale tal cual
   endif;
-  if pError = *null and (capa <> *null or pSuTab <> *null or lf <> 0);
+  copia(%addr(suAntes) : %addr(era) : 16);
+  if hecha;                        // la ha escrito entera
+    llena(%addr(suAntes) : 0 : 16);
+  endif;
+  if suAntes(4) > 0 or (pError = *null and (capa <> *null or pSuTab <> *null or lf <> 0));
     suLf = lf;
     for k = 1 to 4;
       suVis(k) = vis(k);
       suDen(k) = den(k);
     endfor;
     cpDe = capa;
+    if pError <> *null;            // se queda a cero
+      suLf = 0;
+      cpDe = *null;
+      pSuTab = *null;
+    endif;
     cpA = pM;
     cpLuz = luzM;
     libre = coLibre;
     coLibre = *on;                 // no toca la pagina
-    obra(OB_SUAVE : vis(2) : vis(4) : vis(3) - vis(1) : 16);
+    if suAntes(4) > 0;             // y las filas que haya que limpiar
+      obra(OB_SUAVE : %min(vis(2) : suAntes(2)) : %max(vis(4) : suAntes(4)) : %max(den(3) - den(1) : suAntes(3) - suAntes(1)) : 16);
+    else;
+      obra(OB_SUAVE : vis(2) : vis(4) : vis(3) - vis(1) : 16);
+    endif;
     coLibre = libre;
   endif;
   libera(pT);
   capaSuelta(capa);
+  if hecha;
+    den(1) = 0;
+    den(2) = 0;
+    den(3) = ancho;
+    den(4) = alto;
+  endif;
+  copia(pM - SU_CABE + 8 : %si(suLf <> 0 and not hecha : %addr(vis) : %addr(den)) : 16);
   pSuave(nivel) = pM;
   suaveMio(nivel) = *on;
   nMias += 1;

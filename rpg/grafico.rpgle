@@ -144,7 +144,7 @@ end-proc;
 // pintado (dos int(10)): fuera de ahi es transparente, y no hace falta ni leerla. Lo apunta capaMarca(), que llaman liVale,
 // liPrepara, liCaja y liCubre. Cuando ya no hace falta se queda para la siguiente, que solo limpia lo tocado: devolverla y
 // estrenar otra costaba mas que componerla.
-dcl-c MAXCASUE 2;
+dcl-c MAXCASUE 6;             // si caben en CA_TOPE: las mascaras y los grupos se anidan
 dcl-c CA_TOPE  536870912;    // bytes de las que se guardan, entre todas
 dcl-c CA_GRANDE 67108864;    // y de una que no se deja para una pagina de otro tamano
 dcl-c MAXVIVA  16;
@@ -196,6 +196,55 @@ dcl-proc capasFuera;         // las guardadas de otro tamano, si pasan de n byte
       nCaSue -= 1;
     enddo;
   endif;
+end-proc;
+
+// Las mascaras suaves que se sueltan, igual: valen para otra del mismo tamano. Delante de sus numeros llevan sus bytes y la caja
+// fuera de la cual todo es cero, que es lo que hay que limpiar la vez siguiente (suaveFila).
+dcl-c SU_CABE 64;
+dcl-c SU_TOPE 134217728;     // bytes de las guardadas
+dcl-s suLibre pointer dim(2);
+dcl-s suN     int(10);
+dcl-s suAntes int(10) dim(4);      // la caja de la ultima que se ha pedido: nada, si es nueva
+
+dcl-proc suavePide;
+  dcl-pi *n pointer;
+    n int(20) value;         // bytes
+  end-pi;
+  dcl-s p pointer;
+  dcl-s t int(20) dim(1) based(p);
+  dow suN > 0;
+    p = suLibre(suN);
+    suN -= 1;
+    if t(1) = n;
+      copia(%addr(suAntes) : p + 8 : 16);
+      return p + SU_CABE;
+    endif;
+    libera(p);
+  enddo;
+  llena(%addr(suAntes) : 0 : 16);
+  p = reservaCeros(n + SU_CABE : 1);
+  if p = *null;
+    return p;
+  endif;
+  t(1) = n;
+  return p + SU_CABE;
+end-proc;
+
+dcl-proc suaveSuelta;
+  dcl-pi *n;
+    p pointer value;
+  end-pi;
+  dcl-s t int(20) dim(1) based(p);
+  if p = *null;
+    return;
+  endif;
+  p -= SU_CABE;
+  if suN < 2 and (suN + 1) * t(1) <= SU_TOPE;
+    suN += 1;
+    suLibre(suN) = p;
+    return;
+  endif;
+  libera(p);
 end-proc;
 
 dcl-proc capaTocado;         // pixeles tocados
