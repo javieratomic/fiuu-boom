@@ -473,6 +473,16 @@ for nom, donde, corte in (("la pagina", "-5 -5 210 210 re f", "-5 -5 210 210"), 
 caso("fondo girado y Difference", pdf("q .8 .6 -.6 .8 60 -40 cm .9 .6 .2 rg -200 -200 600 600 re f Q " + FUSION, GSD), pdf(".9 .6 .2 rg " + TODA + ".7 .3 .4 rg 40 40 100 100 re f"))
 caso("fondo girado que no llega y Difference", pdf("q .8 .6 -.6 .8 60 -40 cm .9 .6 .2 rg 20 20 160 160 re f Q " + FUSION, GSD), tope=0.02)
 caso("imagen que tapa la pagina y Difference", pdf("q 200 0 0 200 0 0 cm /I Do Q " + FUSION, "/XObject<</I 10 0 R>>" + GSD, {10: imagen(1, 1, bytes((230, 153, 51)))}), pdf(".9 .6 .2 rg " + TODA + ".7 .3 .4 rg 40 40 100 100 re f"))
+# lo que parece que va a tapar la pagina y no la tapa
+for nom, d in (("corrupta", ("/Subtype/Image/Width 1/Height 1/BitsPerComponent 8/ColorSpace/DeviceGray/Filter/FlateDecode", b"esto no es zlib")), ("sin medidas", ("/Subtype/Image/Width 0/Height 1/BitsPerComponent 8/ColorSpace/DeviceGray", b"0"))):
+    caso("imagen %s que taparia la pagina y Difference" % nom, pdf("q 200 0 0 200 0 0 cm /I Do Q " + FUSION, "/XObject<</I 10 0 R>>" + GSD, {10: d}), pdf(FUSION, GSD))
+caso("camino que vuelve al principio y Difference", pdf(".9 .6 .2 rg 0 0 m 200 0 l 0 0 l 200 200 l 0 200 l f " + FUSION, GSD), pdf(".9 .6 .2 rg 0 0 m 200 200 l 0 200 l f " + FUSION, GSD))
+caso("campo con una fuente Type0 en /DA", anota("Widget", "20 40 140 80", "/FT/Tx/T(a)/V(Hola mundo)/DA(/C0 14 Tf 1 0 0 rg)/DR<</Font<</C0 81 0 R>>>>/MK<</BG[1 1 0]/BC[0 0 1]>>",
+     {81: "<</Type/Font/Subtype/Type0/BaseFont/Arial/Encoding/Identity-H/DescendantFonts[<</Type/Font/Subtype/CIDFontType2/BaseFont/Arial/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>>>]>>"}, cat=CAMPOS % ""),
+     pdf(MARCO + "BT /F 14 Tf 1 0 0 rg 22 55.1 Td (Hola mundo) Tj ET"), tope=0.02)
+caso("40 desplegables de 9000 opciones", pdf("", objs={1: "<</Type/Catalog/Pages 2 0 R" + CAMPOS % "" + ">>", 90: "[" + "".join(f"[(k{i})(t{i})]" for i in range(9000)) + "]",
+     **{100 + i: f"<</Type/Annot/Subtype/Widget/Rect[{5 + i % 5 * 38} {5 + i // 5 * 20} {40 + i % 5 * 38} {20 + i // 5 * 20}]/F 4/FT/Ch/Ff 131072/V(k8999)/Opt 90 0 R/DA(/Helv 8 Tf 0 g)>>" for i in range(40)}},
+     pag="/Annots[" + " ".join(f"{100 + i} 0 R" for i in range(40)) + "]"), pdf("BT /F 8 Tf " + " ".join(f"1 0 0 1 {7 + i % 5 * 38} {9.7 + i // 5 * 20:.1f} Tm (t8999) Tj" for i in range(40)) + " ET"), tope=0.02)
 
 
 def nuestro(d, f):

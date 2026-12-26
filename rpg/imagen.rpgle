@@ -781,12 +781,15 @@ dcl-proc esJpx;              // su ultimo filtro es JPXDecode?
   return *off;
 end-proc;
 
+dcl-s imPuesta ind;            // la ultima se ha pintado, y es opaca
+
 dcl-proc pintaImagen;
   dcl-pi *n;
     im       int(20) value;
     recursos int(20) value;
   end-pi;
   dcl-s sua pointer;
+  imPuesta = *off;
   if not invierte(%addr(g) : %addr(imInv));
     return;                  // aplastada: no se ve
   endif;
@@ -824,6 +827,7 @@ dcl-proc pintaImagen;
       acabaFilas();
       diVa = *off;
       nCam = 0;
+      imPuesta = pError = *null and pImA = *null;
     endif;
   endif;
   if pGz = *null;

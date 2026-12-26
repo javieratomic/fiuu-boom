@@ -1738,6 +1738,7 @@ dcl-proc contenido;
   dcl-s corte  int(10) inz(0);     // W pendiente: 1 no nula, 2 par-impar
   dcl-s marca  uns(3) dim(1024);    // por cada BMC/BDC abierto, si oculta
   dcl-s nMarca int(10) inz(0);
+  dcl-s tapa   ind;
   dcl-s ocIni  int(10);
   dcl-s base   int(10);
   dcl-s v      int(20);
@@ -2055,11 +2056,13 @@ dcl-proc contenido;
       elseif not esNombre(dato(v : '/Subtype') : '/Image');
         avisa('un XObject que no es ni imagen ni formulario');
       elseif oculto = 0 and seVe(dato(v : '/OC') : 0);
+        tapa = *off;
         if not papelTapa and not papelAparte;
-          papelImagen(v : recursos);
+          tapa = papelImagen(v);
         endif;
         if pError = *null;
           pintaImagen(v : recursos);
+          papelTapa = papelTapa or (tapa and imPuesta);
         endif;
       endif;
     elseif cl = c_BmayImay;
@@ -2500,6 +2503,7 @@ dcl-proc papelMira;
   dcl-s px float(8) dim(4);
   dcl-s py float(8) dim(4);
   dcl-s n  int(10) inz(0);
+  dcl-s vuelto ind inz(*off);
   if oculto > 0 or apuntando;
     return;
   endif;
@@ -2527,11 +2531,14 @@ dcl-proc papelMira;
     x = cx(i) * g(1) + cy(i) * g(3) + g(5);
     y = cx(i) * g(2) + cy(i) * g(4) + g(6);
     if n > 0;
-      if (x = px(n) and y = py(n)) or (x = px(1) and y = py(1));
+      if x = px(n) and y = py(n);
+        iter;
+      elseif x = px(1) and y = py(1);
+        vuelto = *on;                    // de vuelta al principio: ya no puede haber mas
         iter;
       endif;
     endif;
-    if n = 4;
+    if n = 4 or vuelto;
       return;
     endif;
     n += 1;
@@ -2577,17 +2584,16 @@ dcl-proc cuatroTapan;
   return *on;
 end-proc;
 
-// Una imagen en la pagina, antes de pintarla: si es opaca y tapa la pagina, el papel no se ve. Y si es enorme y luego puede
+// Una imagen en la pagina, antes de pintarla: tapara la pagina, y el papel no se vera? Si no, y es enorme y luego puede
 // fundirse algo, mejor empezar ya en una capa aparte que descomprimirla dos veces.
 dcl-proc papelImagen;
-  dcl-pi *n;
-    im       int(20) value;
-    recursos int(20) value;
+  dcl-pi *n ind;
+    im int(20) value;
   end-pi;
   dcl-s x float(8) dim(4);
   dcl-s y float(8) dim(4);
   if pCapa <> liCapa or oculto > 0 or apuntando;
-    return;
+    return *off;
   endif;
   if g(G_RELL + C_ALFA) = 1 and g(G_FUSION) <= 1 and not capaKo and pRecorte(nivel) = *null and pSuave(nivel) = *null
      and g(G_REC + 1) <= 0 and g(G_REC + 2) <= 0 and g(G_REC + 3) >= ancho and g(G_REC + 4) >= alto;
@@ -2602,8 +2608,7 @@ dcl-proc papelImagen;
     if cuatroTapan(%addr(x) : %addr(y));
       if dato(im : '/SMask') < 0 and dato(im : '/Mask') < 0 and not esVerdad(dato(im : '/ImageMask') : *off)
          and dato(im : '/SMaskInData') < 0;
-        papelTapa = *on;
-        return;
+        return *on;
       endif;
     endif;
   endif;
@@ -2611,6 +2616,7 @@ dcl-proc papelImagen;
     papelPide = *on;
     falla('hay que poner el papel al final');
   endif;
+  return *off;
 end-proc;
 
 // Dibuja la pagina en pImagen, que vale hasta la siguiente. *off si hay error.

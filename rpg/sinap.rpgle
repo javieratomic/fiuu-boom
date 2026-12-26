@@ -547,7 +547,7 @@ dcl-s siFu    int(10);           // y ella
 dcl-s siRec   int(20);           // unos recursos que la llevan con el nombre /SiF, o -1
 
 // Los ultimos hechos: todos los campos de un documento suelen llevar la misma
-dcl-c SI_MAXREC 16;
+dcl-c SI_MAXREC 256;
 dcl-s siReDe  int(20) dim(SI_MAXREC);    // diccionario de la fuente + 1; si falta en el PDF, - su clase
 dcl-s siReEs  int(20) dim(SI_MAXREC);
 dcl-s siReN   int(10);
@@ -764,6 +764,9 @@ dcl-proc siAspecto;
     v = siFuente(%si(t = 1 : siDato(an : '/DR') : dato(siForm : '/DR')) : i);
     t += 1;
   enddo;
+  if esNombre(dato(v : '/Subtype') : '/Type0');
+    v = -1;                              // sus codigos no son letras: vale mas una de las de siempre
+  endif;
   siPonRec(v);
 end-proc;
 
@@ -1119,18 +1122,42 @@ dcl-proc siMarco;
   return bor;
 end-proc;
 
-// El texto de una opcion de una lista: el que se ensena, que puede no ser el que se guarda
+// La opcion que hay en sig, y sig pasa a la siguiente; -1 si no quedan. Con elemento() se volveria a empezar en cada una
 dcl-proc siOpcion;
   dcl-pi *n int(20);
-    opt int(20) value;
-    i   int(10) value;
+    sig int(20);
   end-pi;
+  dcl-s q int(20);
   dcl-s v int(20);
-  v = elemento(opt : i);
-  if esLista(v);
-    return elemento(v : 2);
+  if sig < 0;
+    return -1;
   endif;
-  return v;
+  q = sig;
+  if pieza(pPdf : nPdf : q) = T_CIERRAL;
+    return -1;
+  endif;
+  v = valor(sig);
+  return %si(saltaValor(sig) : v : -1);
+end-proc;
+
+// Donde empieza la primera, o -1
+dcl-proc siOpciones;
+  dcl-pi *n int(20);
+    opt int(20) value;
+  end-pi;
+  if not esLista(opt);
+    return -1;
+  endif;
+  pieza(pPdf : nPdf : opt);
+  return opt;
+end-proc;
+
+// El texto de una opcion: el que se ensena, que puede no ser el que se guarda
+dcl-proc siLetrero;
+  dcl-pi *n int(20);
+    o int(20) value;
+  end-pi;
+  return %si(esLista(o) : elemento(o : 2) : o);
 end-proc;
 
 dcl-proc siCampo;
@@ -1143,6 +1170,7 @@ dcl-proc siCampo;
   dcl-s ff   int(20);
   dcl-s v    int(20);
   dcl-s opt  int(20);
+  dcl-s una  int(20);
   dcl-s p    pointer;
   dcl-s b    uns(3) dim(1) based(p);
   dcl-s o    pointer;
@@ -1209,7 +1237,7 @@ dcl-proc siCampo;
   siAspecto(an : *off);
   bor = siMarco(an : w : h : *off);
   v = siDato(an : '/V');
-  opt = siDato(an : '/Opt');
+  opt = siOpciones(siDato(an : '/Opt'));
   if esNombre(ft : '/Ch') and %bitand(ff : 131072) = 0;      // una lista, con lo elegido marcado
     if siCuerpo <= 0;
       siCuerpo = 12;
@@ -1220,21 +1248,28 @@ dcl-proc siCampo;
     siPar(bor : bor);
     siPar(%max(w - 2 * bor : 0) : %max(h - 2 * bor : 0));
     siTxt('re W n ');
-    i = %max(entero(siDato(an : '/TI') : 0) : 0) + 1;
-    dow y > 0 and i < 100000 and elemento(opt : i) >= 0 and pError = *null;
-      o = siTexto(siOpcion(opt : i) : nO);
+    una = siOpcion(opt);
+    for i = 1 to entero(siDato(an : '/TI') : 0);
+      if una < 0;
+        leave;
+      endif;
+      una = siOpcion(opt);
+    endfor;
+    i = 0;
+    dow y > 0 and i < 100000 and una >= 0 and pError = *null;
+      o = siTexto(siLetrero(una) : nO);
       hay = *off;
       if p <> *null and o <> *null and nO = tam;
         hay = compara(p : o : tam) = 0;
       endif;
-      if not hay and p <> *null and esLista(elemento(opt : i));
+      if not hay and p <> *null and esLista(una);
         libera(o);
-        o = siTexto(elemento(elemento(opt : i) : 1) : nO);
+        o = siTexto(elemento(una : 1) : nO);
         if o <> *null and nO = tam;
           hay = compara(p : o : tam) = 0;
         endif;
         libera(o);
-        o = siTexto(siOpcion(opt : i) : nO);
+        o = siTexto(siLetrero(una) : nO);
       endif;
       if hay;
         siTxt('0.6 0.7569 0.8549 rg ');
@@ -1252,6 +1287,7 @@ dcl-proc siCampo;
       libera(o);
       y -= siCuerpo * 1.15;
       i += 1;
+      una = siOpcion(opt);
     enddo;
     siTxt('Q ');
     libera(p);
@@ -1262,10 +1298,13 @@ dcl-proc siCampo;
   endif;
   p = siTexto(v : tam);
   if esNombre(ft : '/Ch') and p <> *null;          // el valor guardado puede tener otro letrero
-    i = 1;
-    dow i < 10000 and elemento(opt : i) >= 0;
-      if esLista(elemento(opt : i));
-        o = siTexto(elemento(elemento(opt : i) : 1) : nO);
+    una = siOpcion(opt);
+    for i = 1 to 100000;
+      if una < 0;
+        leave;
+      endif;
+      if esLista(una);
+        o = siTexto(elemento(una : 1) : nO);
         hay = *off;
         if o <> *null and nO = tam;
           hay = compara(p : o : tam) = 0;
@@ -1273,12 +1312,12 @@ dcl-proc siCampo;
         libera(o);
         if hay;
           libera(p);
-          p = siTexto(siOpcion(opt : i) : tam);
+          p = siTexto(siLetrero(una) : tam);
           leave;
         endif;
       endif;
-      i += 1;
-    enddo;
+      una = siOpcion(opt);
+    endfor;
   endif;
   if p <> *null and %bitand(ff : 8192) <> 0;       // contrasena
     for i = 1 to tam;
