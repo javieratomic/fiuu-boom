@@ -9,6 +9,7 @@ import itertools
 import json
 import os
 import random
+import struct
 import subprocess
 import sys
 import zlib
@@ -22,6 +23,7 @@ class Arbol:
         self.libre = list(range(3, 3 * n + 100))
         r.shuffle(self.libre)
         self.raiz = self.libre.pop()
+        self.justo = False
         self.relleno = 0                            # parte de los object streams que acaban en el relleno
         # pila de (objeto, paginas que cuelgan, caja, giro, padre)
         pila, self.nodos = [(self.raiz, n, None, 0, None)], []
@@ -107,7 +109,14 @@ class Arbol:
                 o += len(cuerpo[n]) + 1
                 pos[n] = (2, sig, j)
             cab = (" ".join(ind) + "\n").encode()
-            z = zlib.compress(self.rompe(cab + "\n".join(t).encode(), roto and self.r.randrange(roto)))
+            if self.justo and i // por_stm % 20 == 0:   # sin comprimir y acabando justo donde acaba la memoria que se pide de entrada
+                cab = cab.ljust(257408)
+                b = (cab + "\n".join(t).encode()).ljust(262144)
+                assert len(b) == 262144
+                k = range(0, len(b), 52429)
+                z = b"\x78\1" + b"".join(bytes([q == k[-1]]) + struct.pack("<HH", len(b[q:q + 52429]), len(b[q:q + 52429]) ^ 65535) + b[q:q + 52429] for q in k) + struct.pack(">I", zlib.adler32(b))
+            else:
+                z = zlib.compress(self.rompe(cab + "\n".join(t).encode(), roto and self.r.randrange(roto)))
             if roto and self.r.random() < 0.05:
                 z = self.rompe(z, 3)
             pos[sig] = (1, donde, 0)
@@ -208,8 +217,28 @@ def recorre(a):
             pila += [(int(h.split()[0]), caja, giro) for h in reversed(d["Kids"][1:-1].split("R")[:-1])]
 
 
+def justo():
+    """Object streams que llenan justo la memoria: ni un byte detras (lo ve el binario con ASan, si esta)."""
+    a = Arbol(random.Random(5), 9000, "cadena")
+    a.justo = True
+    ruta = os.path.join(p.TMP, "arbol_justo.pdf")
+    with open(ruta, "wb") as f:
+        f.write(a.pdf(37))
+    asan = p.EXE.replace("fiuuboom", "fiuuboom_asan")
+    pags, mal = [1, 4500, 9000], 0
+    for exe in [p.EXE, p.UB] + [asan] * os.path.exists(asan):
+        rc, sal = pide(exe, ruta, pags)
+        for q in pags:
+            _, caja, giro = a.pags[q - 1]
+            if rc or sal.get(q) != [float(x) for x in (caja[::-1] if giro % 180 else caja)]:
+                print("MAL justo", os.path.basename(exe), rc, q, sal.get(q, sal))
+                mal += 1
+    os.remove(ruta)
+    return mal
+
+
 if __name__ == "__main__":
-    total = 0
+    total = justo()
     for s in sys.argv[1:] or ["1"]:
         total += sum(caso(s, k) for k in range(35))
-    print("arbol:", 35 * max(1, len(sys.argv) - 1), "casos,", total, "mal")
+    print("arbol:", 35 * max(1, len(sys.argv) - 1) + 1, "casos,", total, "mal")

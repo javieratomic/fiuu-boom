@@ -1185,6 +1185,7 @@ dcl-proc gzCarga;
   elseif bien;
     imW = gzNc;
     imH = gzNr;
+    imPaso = 3;
     pImRgb = reserva(imW * imH * 3);
     bien = pImRgb <> *null;
   endif;

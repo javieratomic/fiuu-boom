@@ -896,7 +896,7 @@ dcl-proc tiCorre;
         k = tiSaca();
       endif;
       j = %si(%bitand(c : 1) <> 0 : 1 : 2);
-      r = tiPt(%int(j) : tiRp(4 - j));
+      r = tiPt(%int(j) : tiRp(j + 1));             // impar, rp1 en zp0; par, rp2 en zp1
       if r > 0;
         d = tiProy(tiX(r) - tiOx(r) : tiY(r) - tiOy(r));
         a = tiPorEntre(d : tiFvx : tiFP);

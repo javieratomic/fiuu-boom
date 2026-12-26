@@ -731,8 +731,8 @@ dcl-proc arMas;
   end-pi;
   dcl-s e  int(20) dim(64) based(pT);
   dcl-s ep pointer dim(64) based(pT);
-  if pide + FZ_MARGEN > cap;
-    if not inCrece(pS : cap : pide + FZ_MARGEN : AR_TEXTO + 65536);
+  if pide + FZ_MARGEN + 8 > cap;             // y los ocho ceros que van detras
+    if not inCrece(pS : cap : pide + FZ_MARGEN + 8 : AR_TEXTO + 65536);
       return *off;
     endif;
   endif;

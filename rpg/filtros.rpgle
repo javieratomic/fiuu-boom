@@ -880,6 +880,10 @@ dcl-proc leeStream;
         inBlancos = elemento(filtro : i + 1) < 0;
       endif;
     endif;
+    if not esNombre(f : '/Crypt');
+      fJpeg = *off;               // solo cuenta el ultimo: detras de un JPEG, otro filtro da otro tamano
+      jxHay = *off;
+    endif;
     nuevo = aplica(f : d : p : tam);
     inBlancos = *off;
     if propio;

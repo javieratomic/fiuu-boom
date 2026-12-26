@@ -203,6 +203,11 @@ dcl-proc cargaMascara;
     imAW = jW;
     imAH = jH;
     bits = 8;
+    if imAW < 1 or imAH < 1;     // roto: no llega ni a decir sus medidas
+      falla('~mascara sin medidas');
+      libera(datos);
+      return *off;
+    endif;
   endif;
   if imAW * imAH > MAXPIX;
     datos = imMengua(datos : tam : imAW : imAH : 1 : bits : *null : *off);

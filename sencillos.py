@@ -2412,7 +2412,7 @@ def casos_web():
         Image.new("L", (32, 32), 0 if dec else 255).save(g, "JPEG2000")
         return img(d, f"/Width 32/Height 32/BitsPerComponent 8/Filter/JPXDecode/ColorSpace[/Separation/X/DeviceRGB {f1}]{dec}", g.getvalue())
 
-    def mueve(d):                 # unas instrucciones que corren la letra un cuarto de eme, como las de las fuentes que se montan asi
+    def mueve(d, sigue=False):    # unas instrucciones que corren la letra un cuarto de eme, como las de las fuentes que se montan asi
         from fontTools.ttLib import newTable
         from fontTools.ttLib.tables.ttProgram import Program
         f = abre()
@@ -2426,12 +2426,29 @@ def casos_web():
         x.expand(gs)
         k = len(x.coordinates)
         x.program = Program()
-        x.program.fromBytecode(b"\1\x40" + bytes([k, *range(k)]) + bytes([0xB0, k, 0x17, 0xB8, 4, 0, 0x38]))
+        if sigue:                 # SHPIX mueve solo el punto 0, y SHP[0] corre los demas lo que se haya movido rp2, que es el 0; rp1 es el 1, quieto
+            x.program.fromBytecode(b"\1\x40" + bytes([k + 3, *range(1, k), k - 1, 0, 1, 0]) + bytes([0xB8, 4, 0, 0x38, 0x11, 0x12, 0x17, 0x32]))
+        else:
+            x.program.fromBytecode(b"\1\x40" + bytes([k, *range(k)]) + bytes([0xB0, k, 0x17, 0xB8, 4, 0, 0x38]))
         g = io.BytesIO()
         f.save(g)
         fd = descriptor(d, 32, "FontFile2", g.getvalue(), f"/Length1 {len(g.getvalue())}")
         q = d.obj(f"<</Type/Font/Subtype/TrueType/BaseFont/X/FirstChar 65/LastChar 90/Widths[{'700 ' * 26}]/Encoding/WinAnsiEncoding/FontDescriptor {fd}>>")
         return f"BT /{d.res('Font', q)} 40 Tf 29.4 30 Td (L) Tj ET"
+
+    def fax_tras_jpeg(d, estampa):  # el JPEG dice 256 x 256 y el fax, que es lo que sale, una fila de 8
+        from PIL import Image
+        g = io.BytesIO()
+        Image.new("RGB", (256, 256), (200, 0, 0)).save(g, "JPEG")
+        x = "/Filter[/DCTDecode/CCITTFaxDecode]/DecodeParms[null<</K -1/Columns 8/Rows 1>>]"
+        if estampa:
+            return verde + img(d, "/Width 8/Height 1/BitsPerComponent 1/ImageMask true" + x, g.getvalue())
+        return verde + img(d, rgb + "/SMask " + d.flujo("/Subtype/Image/Width 8/Height 1/BitsPerComponent 1/ColorSpace/DeviceGray/Decode[1 0]" + x, g.getvalue(), False), b"\xff\0\0")
+
+    def enorme_girada(d):           # mas de 16 millones de pixeles, de lado, detras de una en grises
+        z = zlib.compress(bytes((200, 40, 10)) * 4200 * 4200, 9)
+        x = d.do(d.flujo("/Subtype/Image/Width 4200/Height 4200/BitsPerComponent 8/ColorSpace/DeviceRGB/Filter/FlateDecode", z, False))
+        return img(d, "/Width 1/Height 1/BitsPerComponent 8/ColorSpace/DeviceGray", b"\x80") + f"q 0 88 -88 0 89 1 cm {x}Q "
 
     def simb(d, enc):
         t = truetype(((3, 0, 0),), False)
@@ -2483,6 +2500,12 @@ def casos_web():
         ("texto sin su BT", lambda d: simb(d, "").replace("BT ", "").replace(" ET", ""), lambda d: simb(d, "")),
         ("un operador dentro de la lista de TJ", lambda d: simb(d, "").replace("(ABC) Tj", "[(A) 0.0 Tc 0 (B) 0 Tc (C)] TJ"), lambda d: simb(d, "")),
         ("instrucciones que montan la letra", mueve, (0, 0, 0)),         # el palo de la L, en el centro
+        ("instrucciones que mueven un punto, y los demas detras", lambda d: mueve(d, True), mueve),
+        ("mascara de estampar: un fax detras de un JPEG", lambda d: fax_tras_jpeg(d, True), V),
+        ("/SMask: un fax detras de un JPEG", lambda d: fax_tras_jpeg(d, False), V),
+        ("mascara de estampar en un JPEG sin medidas", lambda d: verde + img(d, "/Width 10/Height 10/BitsPerComponent 1/ImageMask true/Filter/DCTDecode", b"x"), V),
+        ("/SMask en un JPEG sin medidas", lambda d: img(d, rgb + "/SMask " + d.flujo("/Subtype/Image/Width 10/Height 10/BitsPerComponent 8/ColorSpace/DeviceGray/Filter/DCTDecode", b"x", False), b"\0\xff\0"), V),
+        ("imagen enorme girada, detras de una en grises", enorme_girada, (200, 40, 10)),
         ("simbolica con nombres que parecen numeros de glifo", lambda d: simb(d, "/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[65/c5/c6/c7]>>"), lambda d: simb(d, "")),
     ]
     if os.name == "nt" or sys.platform == "darwin":        # con las del sistema
