@@ -190,26 +190,88 @@ dcl-proc meDicc;
 end-proc;
 
 // Las capas opcionales de /Properties que se ven, para saber sin leer el PDF si lo de /OC /Nombre BDC pinta. Los nombres,
-// seguidos, en meOcNom. Se rellena antes de poner a mirar a los hilos.
+// seguidos, en meOcNom. Se rellena antes de poner a mirar a los hilos. Un plano puede tener cientos de capas y usar unas
+// pocas en cada pagina: solo se miran las que nombra su contenido, salvo que sea enorme.
 dcl-c ME_OC 256;
 dcl-s meOcRe  int(20) inz(-2);           // de que recursos
 dcl-s meOcN   int(10);
 dcl-s meOcFin int(10) dim(256);
 dcl-s meOcNom uns(3) dim(8192);
+dcl-s meOcDe  pointer;                   // de que contenido son; *null, estan todas
+
+// Apunta los nombres distintos que van detras de un /OC. Devuelve cuantos
+dcl-proc meOcUsa;
+  dcl-pi *n int(10);
+    pB   pointer value;
+    tam  int(20) value;
+    pIni pointer value;                  // donde empieza cada uno, y donde acaba
+    pFin pointer value;
+  end-pi;
+  dcl-s b   uns(3) dim(1) based(pB);
+  dcl-s ini int(20) dim(ME_OC) based(pIni);
+  dcl-s fin int(20) dim(ME_OC) based(pFin);
+  dcl-s p   pointer;
+  dcl-s i   int(20) inz(0);
+  dcl-s j   int(20);
+  dcl-s n   int(10) inz(0);
+  dcl-s k   int(10);
+  dow n < ME_OC and i + 4 < tam;
+    p = buscaLetra(pB + i : 47 : tam - 4 - i);
+    if p = *null;
+      leave;
+    endif;
+    i = p - pB + 1;
+    if b(i + 1) <> 79 or b(i + 2) <> 67;
+      iter;
+    endif;
+    i += 2;
+    dow i < tam and esBlanco(b(%min(i + 1 : tam)));
+      i += 1;
+    enddo;
+    if i >= tam or b(%min(i + 1 : tam)) <> 47;
+      iter;
+    endif;
+    j = i;
+    i += 1;
+    dow i < tam and not esBlanco(b(%min(i + 1 : tam))) and not esDelim(b(%min(i + 1 : tam)));
+      i += 1;
+    enddo;
+    for k = 1 to n;
+      if fin(k) - ini(k) = i - j;
+        if compara(pB + ini(k) : pB + j : i - j) = 0;
+          leave;
+        endif;
+      endif;
+    endfor;
+    if k > n;
+      n += 1;
+      ini(n) = j;
+      fin(n) = i;
+    endif;
+  enddo;
+  return n;
+end-proc;
 
 dcl-proc meCapasDe;
   dcl-pi *n;
     recursos int(20) value;
+    pBuf     pointer value;              // el contenido, o *null si aun no esta entero
+    tam      int(20) value;
   end-pi;
+  dcl-s uIni int(20) dim(ME_OC);
+  dcl-s uFin int(20) dim(ME_OC);
+  dcl-s nU   int(10) inz(0);
+  dcl-s j    int(10);
   dcl-s q   int(20);
   dcl-s v   int(20);
   dcl-s ini int(20);
   dcl-s n   int(10);
   dcl-s k   int(10) inz(0);
-  if recursos = meOcRe or meTu or meHay > 0;      // con hilos mirando ya, es la suya
+  if (recursos = meOcRe and (meOcDe = *null or meOcDe = pBuf)) or meTu or meHay > 0;      // con hilos mirando ya, es la suya
     return;
   endif;
   meOcRe = recursos;
+  meOcDe = %si(tam > ME_ADEL : *null : pBuf);
   meOcN = 0;
   q = dato(recursos : '/Properties');
   if q < 0;
@@ -218,10 +280,28 @@ dcl-proc meCapasDe;
   if pieza(pPdf : nPdf : q) <> T_ABRED;
     return;
   endif;
+  if meOcDe <> *null;
+    nU = meOcUsa(pBuf : tam : %addr(uIni) : %addr(uFin));
+    if nU = 0;
+      return;
+    endif;
+  endif;
   dow meOcN < ME_OC and pieza(pPdf : nPdf : q) = T_NOMBRE;
     ini = tkIni;
     n = %int(tkFin - tkIni);
     v = valor(q);
+    if meOcDe <> *null;
+      for j = 1 to nU;
+        if uFin(j) - uIni(j) = n;
+          if compara(pBuf + uIni(j) : pPdf + ini : n) = 0;
+            leave;
+          endif;
+        endif;
+      endfor;
+      if j > nU;
+        v = -1;
+      endif;
+    endif;
     if k + n <= 8192 and v >= 0;
       if seVe(v : 0);
         copia(%addr(meOcNom) + k : pPdf + ini : n);
@@ -4030,7 +4110,7 @@ dcl-proc mePinta;
     meLibera();
   endif;
   if not adel;
-    meCapasDe(recursos);
+    meCapasDe(recursos : pBuf : tam);
   endif;
   if adel and (tam <> meTam or pos >= meIni(2));
     meLibera();
@@ -4288,7 +4368,7 @@ dcl-proc menudo;
   hasta = tam;
   antes = pos;
   if tubDic >= 0;
-    meCapasDe(recursos);
+    meCapasDe(recursos : *null : 0);
     meTuEmpieza(pBuf : pos);
   endif;
   dow meFallos < 3 and hasta - pos >= ME_MIN;
