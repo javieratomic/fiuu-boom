@@ -1105,7 +1105,7 @@ dcl-proc abrePdf;
       falla('no se puede abrir el fichero');
       return 0;
     endif;
-    cap = 1048576;
+    cap = %max(nPdf : 0) + 1048576;     // mapaAbre deja lo que ocupa: se lee de una vez, y sobra para lo que se anada
     pPdf = reserva(cap);
     nPdf = 0;
   endif;
