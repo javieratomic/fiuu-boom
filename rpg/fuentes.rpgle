@@ -221,6 +221,7 @@ dcl-s foCmap  pointer dim(MAXFU);       // tramos del CMap: tipo, bytes, desde, 
 dcl-s foCmapN int(10) dim(MAXFU);
 dcl-s foDic   int(20) dim(MAXFU);
 dcl-s foNG    int(10) dim(MAXFU);
+dcl-s foHmtx  int(20) dim(MAXFU);       // TrueType: cuanto ocupa su hmtx
 // Tablas: TrueType usa glyf loca hmtx post cmaps; CFF, sus indices
 dcl-s foT     int(20) dim(131072);      // 16 por fuente
 dcl-s nFu     int(10);
@@ -463,7 +464,9 @@ dcl-proc ttAbre;
   if t > 0;
     ponFt(X_NHM : fw(t + 34));
   endif;
-  ponFt(X_HMTX : %si(t = 0 : 0 : ttTabla(dir : clave('hmtx') : l)));
+  i = ttTabla(dir : clave('hmtx') : l);
+  ponFt(X_HMTX : %si(t = 0 : 0 : i));
+  foHmtx(fA) = %si(l > nFt - i : %bitand(nFt - i : -4) : l);     // cortada: lo que haya
   ponFt(X_POST : ttTabla(dir : clave('post') : l));
   ttTabla(dir : clave('fpgm') : l);
   ponFt(X_PIS : %si(l >= TI_MINPROG : 1 : 0));
@@ -597,13 +600,11 @@ dcl-proc ttHmtx;
   dcl-s i int(20);
   av = 0;
   mar = 0;
-  t = ttTabla(ft(X_DIR) : clave('hmtx') : l);
+  t = ft(X_HMTX);
+  l = foHmtx(fA);
   n = ft(X_NHM);
   if t = 0 or n = 0;
     return;
-  endif;
-  if l > nFt - t;                       // cortada
-    l = %bitand(nFt - t : -4);
   endif;
   i = %min(gid : n - 1);
   if 4 * i + %si(gid > i : 2 : 4) > l;
