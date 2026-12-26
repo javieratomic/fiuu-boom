@@ -1017,6 +1017,10 @@ dcl-proc fuenteDe;
   dcl-s gb int(20);
   for i = 1 to nFu;          // una que no esta en los recursos (dic = -1) sale con una del sistema
     if foPos(i) = dic + 2;
+      if foMal(i) <> *null;    // ya se intento: ni se lee otra vez, ni gasta otro sitio
+        falla(foMal(i));
+        return 0;
+      endif;
       return i;
     endif;
   endfor;
@@ -1041,7 +1045,7 @@ dcl-proc fuenteDe;
     cargaSimple(dic);
   endif;
   if pError <> *null;
-    foPos(i) = 0;
+    foMal(i) = pError;
     return 0;
   endif;
   return i;

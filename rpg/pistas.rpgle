@@ -9,11 +9,13 @@ dcl-c TI_MINPROG 12000;                 // /fpgm desde el que se prueba
 dcl-c TI_PPEM    64;
 dcl-c TI_MUEVE   128;                   // desplazamiento, en 1/64 de pixel, que ya no es afinar
 dcl-c TI_MAXPASOS 1000000;              // instrucciones por glifo
+dcl-c TI_TODOS   100000000;             // y entre todos los glifos de una fuente
 dcl-c TI_LLAMADAS 64;
 dcl-c TI_UNO     16384;                 // 1 en los vectores (2.14)
 
 dcl-s tiFu    int(10);                  // fuente preparada; negativo: no se pudo
 dcl-s tiMem   pointer;                  // un solo bloque
+dcl-s pTiCop  pointer;                  // memoria, CVT y zona 0, como los deja el /prep: cada glifo parte de ahi
 dcl-s pTiPila pointer;
 dcl-s tiPila  int(10) dim(1) based(pTiPila);
 dcl-s tiTopeP int(20);
@@ -331,6 +333,7 @@ dcl-proc tiSalta;
   dow o < fin;
     c = fb(o);
     o += tiLargo(o);
+    tiPasos += 1;
     if c = 88;
       n += 1;
     elseif c = 89;
@@ -365,6 +368,7 @@ dcl-proc tiInterpola;
   dcl-s u   int(10) dim(1) based(pO);
   dcl-s d   int(20);
   ini = 0;
+  tiPasos += %int(tiBaseN);
   for k = 1 to tiCN;
     fin = tiFin(tiCIni + k) - (tiBase - tiCre);
     if fin >= tiBaseN or fin < ini;
@@ -512,6 +516,7 @@ dcl-proc tiCorre;
   dcl-s k     int(20);
   dcl-s p     int(20);
   dcl-s r     int(20);
+  dcl-s a0    int(20);
   dcl-s cre   ind;
   dcl-s vx    float(8);
   dcl-s vy    float(8);
@@ -769,6 +774,7 @@ dcl-proc tiCorre;
       endif;
       a = tiPila(tiP - k + 1);
       if c = 38;
+        tiPasos += %int(%shr(k : 3));
         for i = tiP - k + 1 to tiP - 1;
           tiPila(i) = tiPila(i + 1);
         endfor;
@@ -919,17 +925,22 @@ dcl-proc tiCorre;
             j = %min(j : tiFin(tiCIni + k + 1) - (tiBase - tiCre));
           endif;
         elseif c >= 54;
-          tiZona(3 : k);
+          a0 = tiGep(3);
+          tiZona(3 : k);                           // solo para esto
           j = tiZn(3) - 1;
           if tiGep(3) = 1;
-            j = %min(j : j - 4);
+            j -= 4;
           endif;
         endif;
+        tiPasos += %int(%max(j - i : 0));
         for p = i to j;
           if tiZi(3) + p + 1 <> r;
             tiDesplaza(tiZi(3) + p + 1 : a : b : c <= 53);
           endif;
         endfor;
+        if c >= 54;
+          tiZona(3 : a0);
+        endif;
       endif;
     elseif c = 56;                                 // SHPIX
       d = tiSaca();
@@ -1182,6 +1193,7 @@ dcl-proc tiCorre;
       b = tiSaca();
       a = tiSaca();
       if a >= 0 and b < tiBaseN;
+        tiPasos += %int(%max(b - a : 0));
         for i = a to b;
           tiM(tiBase + i + 1) = %bitor(%bitand(tiM(tiBase + i + 1) : 6) : 130 - c);
         endfor;
@@ -1257,7 +1269,7 @@ dcl-proc tiPrepara;
     tiNCvt = 0;
   endif;
   // de mas a menos ancho, para que quede alineado
-  l = (tiNFn + 256) * 16 + (tiCre + tiCap) * 33 + (tiTopeP + tiNSto + tiNCvt + tiCap) * 4 + 64;
+  l = (tiNFn + 256) * 16 + (tiCre + tiCap) * 33 + (tiTopeP + 2 * (tiNSto + tiNCvt) + tiCap) * 4 + tiCre * 17 + 64;
   tiMem = reservaCeros(l : 1);
   if tiMem = *null;
     return *off;
@@ -1275,6 +1287,8 @@ dcl-proc tiPrepara;
   p += tiNCvt * 4;
   pTiFin = p;
   p += tiCap * 4;
+  pTiCop = p;
+  p += (tiNSto + tiNCvt) * 4 + tiCre * 16;
   l = (tiCre + tiCap) * 4;
   pTiOx = p;
   pTiOy = p + l;
@@ -1318,8 +1332,41 @@ dcl-proc tiPrepara;
     endif;
   endif;
   copia(%addr(tiEg0) : %addr(tiEg) : 64);
+  tiVuelca(*on);
   tiFu = fA;
   return *on;
+end-proc;
+
+// Guarda, o repone, la memoria, el CVT y la zona 0: lo que cambie un glifo no pasa al siguiente, venga en el orden que venga
+dcl-proc tiVuelca;
+  dcl-pi *n;
+    guarda ind value;
+  end-pi;
+  dcl-s p  pointer;
+  dcl-s q  pointer;
+  dcl-s l  int(20);
+  dcl-s i  int(10);
+  p = pTiCop;
+  q = pTiSto;                           // detras va el CVT
+  l = (tiNSto + tiNCvt) * 4;
+  for i = 1 to 5;
+    if guarda;
+      copia(p : q : l);
+    else;
+      copia(q : p : l);
+    endif;
+    p += l;
+    l = tiCre * 4;
+    if i = 1;
+      q = pTiOx;
+    elseif i = 2;
+      q = pTiOy;
+    elseif i = 3;
+      q = pTiX;
+    else;
+      q = pTiY;
+    endif;
+  endfor;
 end-proc;
 
 // Ejecuta las instrucciones de un glifo: los n puntos desde ini (los cuatro ultimos, los de las medidas)
@@ -1397,6 +1444,7 @@ dcl-proc tiCarga;
   end-pi;
   dcl-s o   int(20);
   dcl-s z   int(20);
+  dcl-s z0  int(20);
   dcl-s nc  int(20);
   dcl-s np  int(20);
   dcl-s n0  int(20);
@@ -1442,6 +1490,7 @@ dcl-proc tiCarga;
     tiPpX(k) = 0;
     tiPpY(k) = 0;
   endfor;
+  z0 = o;
   if z = o;
     tiPpX(2) = tiPorFijo(a : tiEsc);
     return *on;
@@ -1570,6 +1619,10 @@ dcl-proc tiCarga;
     j = i;
     tiFin(tiNC + k) = tiN + i;
   endfor;
+  j = nFt;
+  if z > z0;
+    j = %min(j : ft(X_GLYF) + z);
+  endif;
   q = o + 10 + 2 * nc;
   z = q;                                // sus instrucciones
   q += 2 + fw(q);
@@ -1611,6 +1664,9 @@ dcl-proc tiCarga;
       endif;
     endfor;
   endfor;
+  if q > j;                             // se sale de su sitio: esta roto
+    return *off;
+  endif;
   tiN += np;
   tiMedidas(*on);
   i = tiCre + tiN;
@@ -1646,14 +1702,23 @@ dcl-proc tiGlifo;
   dcl-s pY  pointer;
   dcl-s y   float(8) dim(1) based(pY);
   dcl-s f   float(8);
+  dcl-s gasto int(20);
+  dcl-s bien ind;
+  tiPasos = 0;
   if not tiPrepara();
+    ponFt(X_PIS : 0);                   // no se vuelve a probar
     return *off;
   endif;
+  gasto = tiPasos;
+  tiVuelca(*off);
   tiN = 0;
   tiNC = 0;
   tiMal = *off;
   tiPasos = 0;
-  if not tiCarga(gid : 0) or tiN = 0;
+  bien = tiCarga(gid : 0);
+  gasto += tiPasos + 100 + ft(X_PIS);
+  ponFt(X_PIS : %si(gasto > TI_TODOS : 0 : gasto));
+  if not bien or tiN = 0;
     return *off;
   endif;
   for i = tiCre + 1 to tiCre + tiN;

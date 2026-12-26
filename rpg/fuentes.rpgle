@@ -203,6 +203,7 @@ end-proc;
 // ------------------------------------------------------------------ datos de la fuente activa
 dcl-s foPos   int(20) dim(MAXFU);       // posicion + 2 del diccionario; 0 = libre
 dcl-s foTipo  int(10) dim(MAXFU);
+dcl-s foMal   pointer dim(MAXFU);           // por que no se pudo cargar; *null si se pudo
 dcl-s foCid   ind dim(MAXFU);           // Type0
 dcl-s foDat   pointer dim(MAXFU);
 dcl-s foTam   int(20) dim(MAXFU);
@@ -2046,6 +2047,7 @@ dcl-proc contorno;
       if tiGlifo(gid);
         return;
       endif;
+      gPasos = 0;
     endif;
     ttGlifo(gid : %addr(m) : 0);
   elseif foTipo(fA) = FU_CFF;
