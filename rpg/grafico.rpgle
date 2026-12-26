@@ -110,22 +110,33 @@ end-proc;
 
 // r = a x b (primero a, luego b), los tres en formato PDF
 // Las capas de los grupos y de las mascaras suaves se usan un momento y casi siempre en un trozo. Pedir una nueva cada vez
-// hace que el sistema la estrene y la tire: al soltarla se pone a cero lo que se ha podido tocar, y vale para la siguiente.
+// hace que el sistema la estrene y la tire: se guarda, con lo que se ha podido tocar de ella, y si hace falta otra se pone
+// eso a cero.
 dcl-c MAXLIMPIAS 3;
 dcl-c LIMPIATOPE 67108864;   // bytes de una
 dcl-s pLimpias pointer dim(MAXLIMPIAS);
 dcl-s nLimpias int(10);
-dcl-s tamLimpia int(20);     // todas miden esto
+dcl-s reLimpia int(10) dim(12);  // de cada una, lo tocado: x0 y0 x1 y1
+dcl-s anLimpia int(10);      // todas miden esto
+dcl-s alLimpia int(10);
 
 dcl-proc capaLimpia;
   dcl-pi *n pointer;
   end-pi;
-  if nLimpias > 0 and tamLimpia = aEnt64(ancho) * alto * 16;
+  dcl-s p pointer;
+  dcl-s i int(10);
+  if nLimpias > 0 and anLimpia = ancho and alLimpia = alto;
+    p = pLimpias(nLimpias);
+    i = nLimpias * 4 - 4;
     nLimpias -= 1;
-    if pLimpias(nLimpias + 1) = moCapa;
+    if p = moCapa;
       moCapa = *null;
     endif;
-    return pLimpias(nLimpias + 1);
+    cpA = p;
+    cpX0 = reLimpia(i + 1);
+    cpX1 = reLimpia(i + 3);
+    obra(OB_LIMPIA : reLimpia(i + 2) : reLimpia(i + 4) : %div(cpX1 - cpX0 + 3 : 4) : 16);
+    return p;
   endif;
   return nuevaCapa();
 end-proc;
@@ -136,29 +147,24 @@ dcl-proc capaDevuelve;
     p  pointer value;
     pR pointer value;
   end-pi;
-  dcl-s r int(10) dim(4) based(pR);
-  dcl-s n int(20);
   if p = *null;
     return;
   endif;
-  n = aEnt64(ancho) * alto * 16;
-  if n <> tamLimpia;
+  if ancho <> anLimpia or alto <> alLimpia;
     dow nLimpias > 0;
       libera(pLimpias(nLimpias));
       nLimpias -= 1;
     enddo;
-    tamLimpia = n;
+    anLimpia = ancho;
+    alLimpia = alto;
   endif;
-  if nLimpias >= MAXLIMPIAS or n > LIMPIATOPE or pError <> *null;
+  if nLimpias >= MAXLIMPIAS or aEnt64(ancho) * alto * 16 > LIMPIATOPE or pError <> *null;
     libera(p);
     return;
   endif;
-  cpA = p;
-  cpX0 = r(1);
-  cpX1 = r(3);
-  obra(OB_LIMPIA : r(2) : r(4) : %div(r(3) - r(1) + 3 : 4) : 16);
   nLimpias += 1;
   pLimpias(nLimpias) = p;
+  copia(%addr(reLimpia) + (nLimpias - 1) * 16 : pR : 16);
 end-proc;
 
 dcl-proc multiplica;
