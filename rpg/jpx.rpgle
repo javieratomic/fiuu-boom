@@ -1145,7 +1145,8 @@ dcl-proc jxCrudo inline;                   // un bit sin comprimir; tras un FF v
   return %bitand(%shr(c : ct) : 1);
 end-proc;
 
-// La muestra o pasa a ser distinta de cero: su signo, su valor, y se avisa a los vecinos
+// Las banderas van por franjas de cuatro filas, y en cada una por columnas: las cuatro de una columna se leen de un golpe.
+// La muestra k (0 a 3) de la columna que empieza en o pasa a ser distinta de cero: su signo, su valor, y se avisa a los vecinos
 dcl-proc jxNace inline;
   dcl-pi *n;
     a  uns(10);
@@ -1157,15 +1158,18 @@ dcl-proc jxNace inline;
     pF pointer value;
     pV pointer value;                      // su valor
     o  int(20) value;
-    fw1 int(20) value;
+    k  int(20) value;
+    fr int(20) value;                      // de una franja a la siguiente
     f0 int(10) value;                      // sus vecinos
     val int(10) value;
+    causal ind value;
     crudo ind value;
   end-pi;
   dcl-s f  uns(5) dim(1) based(pF);
   dcl-s vv int(10) dim(1) based(pV);
   dcl-s s  int(10);
   dcl-s x  int(10);
+  dcl-s u  int(20);
   if crudo;
     s = jxCrudo(c : ct : bp : pD);
   else;
@@ -1173,16 +1177,23 @@ dcl-proc jxNace inline;
     s = %bitxor(jxMq(a : c : ct : bp : pD : pS : %bitand(x : 127)) : %shr(x : 7));
   endif;
   vv(1) = %si(s = 1 : -val : val);
-  f(o - fw1) = %bitor(f(o - fw1) : 2);                     // al NO de esta le queda al SE
-  f(o - fw1 + 1) = %bitor(f(o - fw1 + 1) : 64 + s * 1024);
-  f(o - fw1 + 2) = %bitor(f(o - fw1 + 2) : 4);
-  f(o) = %bitor(f(o) : 32 + s * 512);
-  f(o + 1) = %bitor(f(o + 1) : JF_SIG);
-  f(o + 2) = %bitor(f(o + 2) : 128 + s * 2048);
-  f(o + fw1) = %bitor(f(o + fw1) : 1);
-  f(o + fw1 + 1) = %bitor(f(o + fw1 + 1) : 16 + s * 256);
-  f(o + fw1 + 2) = %bitor(f(o + fw1 + 2) : 8);
+  if k > 0 or not causal;                  // con causal, la franja de arriba no mira esta
+    u = %si(k = 0 : o - fr + 3 : o + k - 1);
+    f(u - 3) = %bitor(f(u - 3) : 2);                       // al NO de esta le queda al SE
+    f(u + 1) = %bitor(f(u + 1) : 64 + s * 1024);
+    f(u + 5) = %bitor(f(u + 5) : 4);
+  endif;
+  u = o + k;
+  f(u - 3) = %bitor(f(u - 3) : 32 + s * 512);
+  f(u + 1) = %bitor(f(u + 1) : JF_SIG);
+  f(u + 5) = %bitor(f(u + 5) : 128 + s * 2048);
+  u = %si(k = 3 : o + fr : u + 1);
+  f(u - 3) = %bitor(f(u - 3) : 1);
+  f(u + 1) = %bitor(f(u + 1) : 16 + s * 256);
+  f(u + 5) = %bitor(f(u + 5) : 8);
 end-proc;
+
+dcl-c JF_CUATRO 281479271743489;           // un 1 en cada una de las cuatro
 
 dcl-proc jxPasaSig inline;                 // pasada de propagacion
   dcl-pi *n;
@@ -1202,20 +1213,25 @@ dcl-proc jxPasaSig inline;                 // pasada de propagacion
     crudo ind value;
   end-pi;
   dcl-s f  uns(5) dim(1) based(pF);
+  dcl-s pQ pointer;
+  dcl-s q  uns(20) based(pQ);
   dcl-s y0 int(20);
-  dcl-s y  int(20);
   dcl-s x  int(20);
   dcl-s o  int(20);
+  dcl-s k  int(20);
+  dcl-s n  int(20);
   dcl-s f0 int(10);
   dcl-s b  int(10);
   for y0 = 0 to h - 1 by 4;
+    n = %min(4 : h - y0);
     for x = 0 to w - 1;
-      for y = y0 to %min(y0 + 3 : h - 1);
-        o = (y + 1) * (w + 2) + x + 1;
-        f0 = f(o + 1);
-        if causal and y = y0 + 3;
-          f0 = %bitand(f0 : 31673);        // no mira la franja siguiente
-        endif;
+      o = (y0 + 4) * (w + 2) + 4 * x + 4;
+      pQ = pF + 2 * o;
+      if %bitand(q : 255 * JF_CUATRO) = 0; // nada alrededor
+        iter;
+      endif;
+      for k = 0 to n - 1;
+        f0 = f(o + k + 1);
         if %bitand(f0 : 255) <> 0 and %bitand(f0 : JF_SIG) = 0;
           if crudo;
             b = jxCrudo(c : ct : bp : pD);
@@ -1223,9 +1239,9 @@ dcl-proc jxPasaSig inline;                 // pasada de propagacion
             b = jxMq(a : c : ct : bp : pD : pS : jxZc(ori * 256 + %bitand(f0 : 255) + 1));
           endif;
           if b = 1;
-            jxNace(a : c : ct : bp : pD : pS : pF : pV + (y * w + x) * 4 : o : w + 2 : f0 : val : crudo);
+            jxNace(a : c : ct : bp : pD : pS : pF : pV + ((y0 + k) * w + x) * 4 : o : k : 4 * (w + 2) : f0 : val : causal : crudo);
           endif;
-          f(o + 1) = %bitor(f(o + 1) : JF_VIS);
+          f(o + k + 1) = %bitor(f(o + k + 1) : JF_VIS);
         endif;
       endfor;
     endfor;
@@ -1245,38 +1261,38 @@ dcl-proc jxPasaRef inline;                 // pasada de refinamiento
     w  int(20) value;
     h  int(20) value;
     medio int(10) value;
-    causal ind value;
     crudo ind value;
   end-pi;
   dcl-s f  uns(5) dim(1) based(pF);
   dcl-s v  int(10) dim(1) based(pV);
+  dcl-s pQ pointer;
+  dcl-s q  uns(20) based(pQ);
+  dcl-s m  uns(20);
   dcl-s y0 int(20);
-  dcl-s y  int(20);
   dcl-s x  int(20);
   dcl-s o  int(20);
+  dcl-s k  int(20);
   dcl-s f0 int(10);
   dcl-s b  int(10);
   for y0 = 0 to h - 1 by 4;
     for x = 0 to w - 1;
-      for y = y0 to %min(y0 + 3 : h - 1);
-        o = (y + 1) * (w + 2) + x + 1;
-        f0 = f(o + 1);
-        if %bitand(f0 : JF_SIG + JF_VIS) = JF_SIG;
-          if crudo;
-            b = jxCrudo(c : ct : bp : pD);
-          else;
-            if causal and y = y0 + 3;
-              f0 = %bitand(f0 : 31673);
-            endif;
-            b = jxMq(a : c : ct : bp : pD : pS :
-                     %si(%bitand(f0 : JF_REF) <> 0 : 16 : %si(%bitand(f0 : 255) <> 0 : 15 : 14)));
-          endif;
-          o = y * w + x + 1;
-          v(o) = v(o) + %si((b = 1) = (v(o) >= 0) : medio : -medio);
-          o = (y + 1) * (w + 2) + x + 1;
-          f(o + 1) = %bitor(f(o + 1) : JF_REF);
+      o = (y0 + 4) * (w + 2) + 4 * x + 4;
+      pQ = pF + 2 * o;
+      m = %bitand(%shr(%bitand(q : %bitxor(%shr(q : 2) : JF_SIG * JF_CUATRO)) : 12) : JF_CUATRO);
+      dow m <> 0;                          // las que ya eran distintas de cero antes de este plano
+        k = %shr(%ceros(m) : 4);
+        m = %bitand(m : m - 1);
+        f0 = f(o + k + 1);
+        if crudo;
+          b = jxCrudo(c : ct : bp : pD);
+        else;
+          b = jxMq(a : c : ct : bp : pD : pS :
+                   %si(%bitand(f0 : JF_REF) <> 0 : 16 : %si(%bitand(f0 : 255) <> 0 : 15 : 14)));
         endif;
-      endfor;
+        f(o + k + 1) = %bitor(f0 : JF_REF);
+        k = (y0 + k) * w + x + 1;
+        v(k) = v(k) + %si((b = 1) = (v(k) >= 0) : medio : -medio);
+      enddo;
     endfor;
   endfor;
 end-proc;
@@ -1298,36 +1314,35 @@ dcl-proc jxPasaLim inline;                 // pasada de limpieza
     causal ind value;
   end-pi;
   dcl-s f  uns(5) dim(1) based(pF);
+  dcl-s pQ pointer;
+  dcl-s q  uns(20) based(pQ);
   dcl-s y0 int(20);
-  dcl-s y  int(20);
   dcl-s x  int(20);
   dcl-s o  int(20);
+  dcl-s k  int(20);
+  dcl-s n  int(20);
   dcl-s f0 int(10);
   dcl-s b  int(10);
   dcl-s sig1 ind;                          // la primera del tramo ya se sabe que es distinta de cero
   for y0 = 0 to h - 1 by 4;
+    n = %min(4 : h - y0);
     for x = 0 to w - 1;
-      y = y0;
+      o = (y0 + 4) * (w + 2) + 4 * x + 4;
+      pQ = pF + 2 * o;
+      k = 0;
       sig1 = *off;
-      if y0 + 3 < h;
-        o = (y0 + 1) * (w + 2) + x + 2;
-        f0 = %bitor(%bitor(f(o) : f(o + w + 2)) : %bitor(f(o + 2 * (w + 2)) :
-                    %si(causal : %bitand(f(o + 3 * (w + 2)) : 31673) : f(o + 3 * (w + 2)))));
-        if %bitand(f0 : 255 + JF_SIG + JF_VIS) = 0;       // cuatro sin nada alrededor: todas cero, o cual es la primera
+      if n = 4;
+        if %bitand(q : (255 + JF_SIG + JF_VIS) * JF_CUATRO) = 0;    // cuatro sin nada alrededor: todas cero, o cual es la primera
           if jxMq(a : c : ct : bp : pD : pS : 17) = 0;
             iter;
           endif;
-          y = jxMq(a : c : ct : bp : pD : pS : 18);
-          y = y0 + 2 * y + jxMq(a : c : ct : bp : pD : pS : 18);
+          k = jxMq(a : c : ct : bp : pD : pS : 18);
+          k = 2 * k + jxMq(a : c : ct : bp : pD : pS : 18);
           sig1 = *on;
         endif;
       endif;
-      dow y < y0 + 4 and y < h;
-        o = (y + 1) * (w + 2) + x + 1;
-        f0 = f(o + 1);
-        if causal and y = y0 + 3;
-          f0 = %bitand(f0 : 31673);
-        endif;
+      dow k < n;
+        f0 = f(o + k + 1);
         if sig1;
           b = 1;
         elseif %bitand(f0 : JF_SIG + JF_VIS) = 0;
@@ -1337,11 +1352,11 @@ dcl-proc jxPasaLim inline;                 // pasada de limpieza
         endif;
         sig1 = *off;
         if b = 1;
-          jxNace(a : c : ct : bp : pD : pS : pF : pV + (y * w + x) * 4 : o : w + 2 : f0 : val : *off);
+          jxNace(a : c : ct : bp : pD : pS : pF : pV + ((y0 + k) * w + x) * 4 : o : k : 4 * (w + 2) : f0 : val : causal : *off);
         endif;
-        f(o + 1) = %bitand(f(o + 1) : 65535 - JF_VIS);
-        y += 1;
+        k += 1;
       enddo;
+      q = %bitand(q : (65535 - JF_VIS) * JF_CUATRO);
     endfor;
   endfor;
 end-proc;
@@ -1360,7 +1375,7 @@ dcl-proc jxContextos inline;               // estados iniciales
   st(19) = 92;
 end-proc;
 
-dcl-c JX_ZONA 8192;                        // muestras con su marco: 1026 x 6 como mucho
+dcl-c JX_ZONA 12352;                       // banderas con su marco: tres franjas de 1026 columnas como mucho
 
 dcl-proc jxVacio;                          // un bloque sin datos: sus coeficientes, a cero
   dcl-pi *n;
@@ -1450,8 +1465,8 @@ dcl-proc jxBloque;
     return;
   endif;
   pV = pZ + JX_ZONA * 2;
-  pS = pZ + JX_ZONA * 6;
-  for k = 1 to (w + 2) * (h + 2);
+  pS = pV + 16384;
+  for k = 1 to (w + 2) * %bitand(h + 11 : -4);
     f(k) = 0;
   endfor;
   for k = 1 to w * h;
@@ -1503,9 +1518,9 @@ dcl-proc jxBloque;
         endif;
       elseif tipo = 1;
         if crudo;
-          jxPasaRef(a : c : ct : bp : pD : pS : pZ : pV : w : h : %shr(val : 1) : causal : *on);
+          jxPasaRef(a : c : ct : bp : pD : pS : pZ : pV : w : h : %shr(val : 1) : *on);
         else;
-          jxPasaRef(a : c : ct : bp : pD : pS : pZ : pV : w : h : %shr(val : 1) : causal : *off);
+          jxPasaRef(a : c : ct : bp : pD : pS : pZ : pV : w : h : %shr(val : 1) : *off);
         endif;
       else;
         jxPasaLim(a : c : ct : bp : pD : pS : pZ : pV : w : h : val + %shr(val : 1) : ba(5) : causal);
@@ -1869,7 +1884,7 @@ dcl-proc jxTrabaja;                        // lo llama cada hilo de fiReparte
   dcl-s i int(20);
   dcl-s c int(10);
   if jxQue = JX_BLOQUES;
-    p = reserva(JX_ZONA * 6 + 64);
+    p = reserva(JX_ZONA * 2 + 16384 + 64);
     if p = *null;
       jxMal = *on;
       return;
