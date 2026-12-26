@@ -396,6 +396,97 @@ caso("900 fuentes en una pagina", pdf("".join(f"BT /F{i} 7 Tf {5 + i % 30 * 6.4:
 caso("marcas sin cerrar", pdf("/P BMC " * 3000 + "1 0 0 rg 20 20 160 160 re f"), pdf("1 0 0 rg 20 20 160 160 re f"))
 
 
+# ------------------------------------------------------------------ anotaciones y campos sin apariencia
+RENGLON = ".95 g " + TODA + "BT /F 24 Tf 0 g 20 100 Td (Subrayado) Tj ET "
+CUATRO = "/QuadPoints[20 120 140 120 20 95 140 95]"
+
+
+def anota(sub, rect, mas, objs=None, cat="", cont=RENGLON):
+    return pdf(cont, objs={1: f"<</Type/Catalog/Pages 2 0 R{cat}>>", 80: f"<</Type/Annot/Subtype/{sub}/Rect[{rect}]/F 4{mas}>>", **(objs or {})}, pag="/Annots[80 0 R]")
+
+
+caso("Highlight sin AP", anota("Highlight", "20 95 140 120", CUATRO + "/C[1 1 0]"), pdf(RENGLON + "/M gs 1 1 0 rg 20 95 120 25 re f", "/ExtGState<</M<</BM/Multiply>>>>"))
+caso("Highlight sin AP, puntos en redondo y CA", anota("Highlight", "20 95 140 120", "/QuadPoints[20 95 140 95 140 120 20 120]/C[1 .5 0]/CA .5"),
+     pdf(RENGLON + "/M gs 1 .5 0 rg 20 95 120 25 re f", "/ExtGState<</M<</BM/Multiply/ca .5>>>>"))
+caso("Highlight sin AP ni QuadPoints: nada", anota("Highlight", "20 95 140 120", "/C[1 1 0]"), pdf(RENGLON))
+caso("Underline sin AP", anota("Underline", "20 95 140 120", CUATRO + "/C[1 0 0]"), pdf(RENGLON + "1 0 0 RG 20 96 m 140 96 l S"))
+caso("StrikeOut sin AP", anota("StrikeOut", "20 95 140 120", CUATRO + "/C[1 0 0]"), pdf(RENGLON + "1 0 0 RG 20 107.5 m 140 107.5 l S"))
+caso("Squiggly sin AP", anota("Squiggly", "20 95 140 120", CUATRO + "/C[1 0 0]"), tope=0.02)
+caso("Square sin AP", anota("Square", "20 40 140 80", "/C[1 0 0]/IC[0 1 1]/BS<</W 4>>"), pdf(RENGLON + "4 w 1 0 0 RG 0 1 1 rg 22 42 116 36 re B"))
+caso("Circle sin AP", anota("Circle", "20 40 140 80", "/C[1 0 0]/IC[0 1 0]/Border[0 0 3]"))
+caso("Ink sin AP", anota("Ink", "20 40 140 80", "/InkList[[25 45 60 75 100 50 135 75]]/C[1 0 0]/BS<</W 4>>"), pdf(RENGLON + "4 w 1 J 1 j 1 0 0 RG 25 45 m 60 75 l 100 50 l 135 75 l S"))
+caso("Line sin AP", anota("Line", "20 40 140 80", "/L[25 45 135 75]/C[1 0 0]/BS<</W 4>>"), pdf(RENGLON + "4 w 1 0 0 RG 25 45 m 135 75 l S"))
+caso("Polygon sin AP", anota("Polygon", "20 40 140 80", "/Vertices[25 45 60 75 135 50]/C[1 0 0]/IC[1 1 0]/BS<</W 4>>"), pdf(RENGLON + "4 w 1 0 0 RG 1 1 0 rg 25 45 m 60 75 l 135 50 l b"))
+CAMPOS = "/AcroForm<</Fields[80 0 R]/DA(/Helv 12 Tf 0 g)/DR<</Font<</Helv 4 0 R>>>>%s>>"
+MARCO = RENGLON + "1 1 0 rg 20 40 120 40 re f 0 0 1 RG 20.5 40.5 119 39 re S "
+caso("campo de texto sin AP", anota("Widget", "20 40 140 80", "/FT/Tx/T(a)/V(Hola mundo)/DA(/Helv 14 Tf 1 0 0 rg)/MK<</BG[1 1 0]/BC[0 0 1]>>", cat=CAMPOS % ""),
+     pdf(MARCO + "BT /F 14 Tf 1 0 0 rg 22 55.1 Td (Hola mundo) Tj ET"), tope=0.02)
+caso("campo heredado, en UTF-16 y centrado", anota("Widget", "20 40 140 80", "/Parent 81 0 R/MK<</BG[1 1 0]/BC[0 0 1]>>", {81: "<</FT/Tx/T(a)/Q 1/V<FEFF0048006F006C0061>/Kids[80 0 R]>>"}, cat=CAMPOS % ""),
+     pdf(MARCO + "BT /F 12 Tf 0 g 67.34 55.8 Td (Hola) Tj ET"), tope=0.02)
+caso("campo con una apariencia vacia y NeedAppearances", anota("Widget", "20 40 140 80", "/FT/Tx/T(a)/V(Hola)/AP<</N 82 0 R>>", {82: (forma("0 0 120 40"), "/Tx BMC EMC")}, cat=CAMPOS % "/NeedAppearances true"),
+     pdf(RENGLON + "BT /F 12 Tf 0 g 22 55.8 Td (Hola) Tj ET"), tope=0.02)
+caso("Widget sin clase de campo: nada", anota("Widget", "20 40 140 80", "/T(a)/MK<</BG[1 1 0]>>", cat=CAMPOS % ""), pdf(RENGLON))
+caso("casilla sin AP", anota("Widget", "20 40 60 80", "/FT/Btn/T(a)/V/Yes/AS/Yes/DA(/ZaDb 0 Tf 0 g)/MK<</CA(4)/BC[0 0 0]>>", cat=CAMPOS % ""), tope=0.02)
+caso("pulsador sin AP", anota("Widget", "20 40 140 80", "/FT/Btn/Ff 65536/T(a)/MK<</CA(Pulsa)/BC[0 0 0]/BG[.8 .8 .8]>>", cat=CAMPOS % ""),
+     pdf(RENGLON + ".8 g 20 40 120 40 re f 0 G 20.5 40.5 119 39 re S BT /F 12 Tf 0 g 64.65 55.8 Td (Pulsa) Tj ET"), tope=0.02)
+
+# ------------------------------------------------------------------ lo mal escrito se salta, y se dibuja lo demas
+DESPUES = " 0 0 1 rg 0 0 60 60 re f"
+SOLO = pdf(DESPUES)
+f3 = "/Function<</FunctionType 2/Domain[0 1]/C0[1 0 0]/C1[0 0 1]/N 1>>"
+for nom, cont, rec in (("sh que no esta", "/Nada sh", ""), ("sh de un tipo que no existe", "/S sh", "/Shading<</S<</ShadingType 9/ColorSpace/DeviceRGB/Coords[0 0 200 0]" + f3 + ">>>>"),
+                       ("sh sin Function", "/S sh", "/Shading<</S<</ShadingType 2/ColorSpace/DeviceRGB/Coords[0 0 200 0]>>>>"), ("patron que no esta", "1 0 0 rg /Pattern cs /Nada scn " + TODA, ""),
+                       ("mosaico sin paso", "/Pattern cs /P scn " + TODA, "/Pattern<</P 90 0 R>>"), ("Form con una caja de tres", "/X Do", "/XObject<</X 91 0 R>>"),
+                       ("XObject de otra clase", "/Y Do", "/XObject<</Y 92 0 R>>"), ("texto sin Tf", "BT 20 100 Td (Hola) Tj ET", ""), ("imagen sin espacio de color", "q 200 0 0 200 0 0 cm /I Do Q", "/XObject<</I 93 0 R>>"),
+                       ("imagen corrupta", "q 200 0 0 200 0 0 cm /I Do Q", "/XObject<</I 94 0 R>>")):
+    caso(nom, pdf(cont + DESPUES, rec, {90: (baldosa("0 0 20 20", 0, 0), "1 0 0 rg 0 0 9 9 re f"), 91: (forma("0 0 200"), "1 0 0 rg " + TODA), 92: ("/Subtype/Otra", "nada"),
+                                        93: ("/Subtype/Image/Width 1/Height 1/BitsPerComponent 8", b"0"), 94: ("/Subtype/Image/Width 1/Height 1/BitsPerComponent 8/ColorSpace/DeviceGray/Filter/FlateDecode", b"esto no es zlib")}), SOLO)
+caso("axial con Coords de sobra", pdf("/S sh", "/Shading<</S<</ShadingType 2/ColorSpace/DeviceRGB/Coords[0 0 200 0 5 5]" + f3 + ">>>>"), pdf("/S sh", "/Shading<</S<</ShadingType 2/ColorSpace/DeviceRGB/Coords[0 0 200 0]" + f3 + ">>>>"))
+caso("espacio de color que no esta", pdf("1 0 0 rg /Nada cs " + TODA), pdf("1 0 0 rg " + TODA))
+caso("numeros con dos signos", pdf("1 0 0 rg --20 20-5 160 160 re f"), pdf("1 0 0 rg -20 20 160 160 re f"))
+rampa = (np.indices((40, 40)).sum(0) * 3).astype(np.uint8)
+color3 = np.stack([255 - rampa, rampa, rampa * 0], 2).tobytes()
+P_IM = FONDO + "q 180 0 0 180 10 10 cm /I Do Q"
+sm = lambda d: {10: imagen(40, 40, color3, mas=d), 11: imagen(40, 40, np.stack([rampa] * 3, 2).tobytes()), 12: imagen(40, 40, rampa.tobytes(), "/DeviceGray"),
+                13: imagen(40, 40, rampa.tobytes(), "[/Indexed/DeviceGray 255<" + "".join(f"{i:02x}" for i in range(256)) + ">]")}
+caso("SMask None", pdf(P_IM, "/XObject<</I 10 0 R>>", sm("/SMask/None")), pdf(P_IM, "/XObject<</I 10 0 R>>", sm("")))
+caso("SMask en RGB", pdf(P_IM, "/XObject<</I 10 0 R>>", sm("/SMask 11 0 R")), pdf(P_IM, "/XObject<</I 10 0 R>>", sm("/SMask 12 0 R")))
+caso("SMask Indexed", pdf(P_IM, "/XObject<</I 10 0 R>>", sm("/SMask 13 0 R")), pdf(P_IM, "/XObject<</I 10 0 R>>", sm("/SMask 12 0 R")))
+dos_oc = "/OC /A BDC 1 0 0 rg 20 20 70 160 re f EMC /OC /B BDC 0 0 1 rg 110 20 70 160 re f EMC"
+caso("capa con otro /Intent: no cuenta", pdf(dos_oc, "/Properties<</A 70 0 R/B 71 0 R>>", {1: "<</Type/Catalog/Pages 2 0 R/OCProperties<</OCGs[70 0 R 71 0 R]/D<</OFF[70 0 R 71 0 R]>>>>>>",
+     70: "<</Type/OCG/Name(a)/Intent/Design>>", 71: "<</Type/OCG/Name(b)/Intent[/View/Design]>>"}), pdf("1 0 0 rg 20 20 70 160 re f"))
+caso("Type 3 con Tr 7: no recorta", pdf("BT /T 60 Tf 7 Tr 20 100 Td (a) Tj ET" + DESPUES, "/Font<</F 4 0 R/T<</Type/Font/Subtype/Type3/FontBBox[0 0 100 100]/FontMatrix[.01 0 0 .01 0 0]/CharProcs<</a 60 0 R>>"
+     "/Encoding<</Differences[97/a]>>/FirstChar 97/LastChar 97/Widths[100]/Resources<<>>>>>>", {60: ("", "100 0 0 0 90 90 d1 0 0 90 90 re f")}), pdf("0 g 20 100 54 54 re f" + DESPUES))
+# un fondo girado, o una imagen, que tapan la pagina entera, y luego una fusion que se nota si debajo no hubiera nada
+FUSION = "/D gs .2 .9 .6 rg 40 40 100 100 re f"
+GSD = "/ExtGState<</D<</BM/Difference>>>>"
+# un mosaico de una sola tesela, que se dibuja como un formulario; y muchos grupos repetidos dentro de otro que no llega a todo
+SOLA = "/Pattern cs /P scn "
+arbol = {20 + k: (forma("0 0 100 100", "/Group<</S/Transparency/I true>>/Resources<</XObject<</X %d 0 R>>/ExtGState<</M<</BM/Multiply/ca .8>>>>>>" % (21 + k)),
+                  "/M gs " + "".join(f"q .45 0 0 .45 {x} {y} cm /X Do Q " for x in (2, 53) for y in (2, 53))) for k in range(6)}
+arbol[26] = (forma("0 0 100 100"), ".2 .6 .3 rg 10 10 80 60 re f .8 .3 .3 rg 40 30 50 60 re f")
+hojas = "q 2 0 0 2 0 0 cm /X Do Q"
+for nom, donde, corte in (("la pagina", "-5 -5 210 210 re f", "-5 -5 210 210"), ("casi toda", "10 10 180 180 re f", "10 10 180 180")):
+    caso("grupos hondos en un mosaico que cubre " + nom, pdf(SOLA + donde, "/Pattern<</P 90 0 R>>", {**arbol, 90: (baldosa("0 0 200 200", 200, 200, "/Resources<</XObject<</X 20 0 R>>>>"), hojas)}),
+         pdf(f"q {corte} re W n {hojas} Q", "/XObject<</X 20 0 R>>", arbol))
+    caso("una tesela con de todo que cubre " + nom, pdf(SOLA + donde, "/Pattern<</P 90 0 R>>", {90: (baldosa("0 0 200 200", 900, 900, "/Matrix[.8 .1 -.1 .8 20 10]/Resources<</Font<</F 4 0 R>>/ExtGState<</D<</BM/Difference>>>>>>"),
+         FONDO + "1 0 0 RG 9 w 20 20 m 180 90 l S /D gs .2 .9 .6 rg 40 40 100 100 re f BT /F 60 Tf 30 80 Td (Ag) Tj ET")}),
+         pdf(f"q {corte} re W n .8 .1 -.1 .8 20 10 cm 0 0 200 200 re W n " + FONDO + "1 0 0 RG 9 w 20 20 m 180 90 l S /D gs .2 .9 .6 rg 40 40 100 100 re f BT /F 60 Tf 30 80 Td (Ag) Tj ET Q", "/ExtGState<</D<</BM/Difference>>>>"))
+caso("fondo girado y Difference", pdf("q .8 .6 -.6 .8 60 -40 cm .9 .6 .2 rg -200 -200 600 600 re f Q " + FUSION, GSD), pdf(".9 .6 .2 rg " + TODA + ".7 .3 .4 rg 40 40 100 100 re f"))
+caso("fondo girado que no llega y Difference", pdf("q .8 .6 -.6 .8 60 -40 cm .9 .6 .2 rg 20 20 160 160 re f Q " + FUSION, GSD), tope=0.02)
+caso("imagen que tapa la pagina y Difference", pdf("q 200 0 0 200 0 0 cm /I Do Q " + FUSION, "/XObject<</I 10 0 R>>" + GSD, {10: imagen(1, 1, bytes((230, 153, 51)))}), pdf(".9 .6 .2 rg " + TODA + ".7 .3 .4 rg 40 40 100 100 re f"))
+# lo que parece que va a tapar la pagina y no la tapa
+for nom, d in (("corrupta", ("/Subtype/Image/Width 1/Height 1/BitsPerComponent 8/ColorSpace/DeviceGray/Filter/FlateDecode", b"esto no es zlib")), ("sin medidas", ("/Subtype/Image/Width 0/Height 1/BitsPerComponent 8/ColorSpace/DeviceGray", b"0"))):
+    caso("imagen %s que taparia la pagina y Difference" % nom, pdf("q 200 0 0 200 0 0 cm /I Do Q " + FUSION, "/XObject<</I 10 0 R>>" + GSD, {10: d}), pdf(FUSION, GSD))
+caso("camino que vuelve al principio y Difference", pdf(".9 .6 .2 rg 0 0 m 200 0 l 0 0 l 200 200 l 0 200 l f " + FUSION, GSD), pdf(".9 .6 .2 rg 0 0 m 200 200 l 0 200 l f " + FUSION, GSD))
+caso("campo con una fuente Type0 en /DA", anota("Widget", "20 40 140 80", "/FT/Tx/T(a)/V(Hola mundo)/DA(/C0 14 Tf 1 0 0 rg)/DR<</Font<</C0 81 0 R>>>>/MK<</BG[1 1 0]/BC[0 0 1]>>",
+     {81: "<</Type/Font/Subtype/Type0/BaseFont/Arial/Encoding/Identity-H/DescendantFonts[<</Type/Font/Subtype/CIDFontType2/BaseFont/Arial/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>>>]>>"}, cat=CAMPOS % ""),
+     pdf(MARCO + "BT /F 14 Tf 1 0 0 rg 22 55.1 Td (Hola mundo) Tj ET"), tope=0.02)
+caso("40 desplegables de 9000 opciones", pdf("", objs={1: "<</Type/Catalog/Pages 2 0 R" + CAMPOS % "" + ">>", 90: "[" + "".join(f"[(k{i})(t{i})]" for i in range(9000)) + "]",
+     **{100 + i: f"<</Type/Annot/Subtype/Widget/Rect[{5 + i % 5 * 38} {5 + i // 5 * 20} {40 + i % 5 * 38} {20 + i // 5 * 20}]/F 4/FT/Ch/Ff 131072/V(k8999)/Opt 90 0 R/DA(/Helv 8 Tf 0 g)>>" for i in range(40)}},
+     pag="/Annots[" + " ".join(f"{100 + i} 0 R" for i in range(40)) + "]"), pdf("BT /F 8 Tf " + " ".join(f"1 0 0 1 {7 + i % 5 * 38} {9.7 + i // 5 * 20:.1f} Tm (t8999) Tj" for i in range(40)) + " ET"), tope=0.02)
+
+
 def nuestro(d, f):
     ruta = os.path.join(SAL, f)
     with open(ruta + ".pdf", "wb") as g:

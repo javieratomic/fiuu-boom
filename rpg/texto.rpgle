@@ -1189,7 +1189,7 @@ dcl-proc muestra2;
   dcl-s ve   float(8) dim(196608) based(pVe);
   f = %int(g(G_TF));
   if f < 1;
-    falla('texto sin fuente');
+    avisa('un texto sin fuente');
     return;
   endif;
   elige(f);
@@ -1311,7 +1311,7 @@ dcl-proc muestra2;
     endif;
     pintaCamino(3 : *off : recursos : prof);
   endif;
-  if modo >= 4;
+  if modo >= 4 and foTipo(f) <> FU_T3;     // en una Type 3 el modo no cuenta
     rHay = *on;
   endif;
   nCam = 0;

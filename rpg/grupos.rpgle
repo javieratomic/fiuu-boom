@@ -1266,7 +1266,7 @@ dcl-proc grupoRepetido;
   dcl-s h    float(8);
   dcl-s i    int(10);
   dcl-s k    int(10);
-  if not guardando or capaKo or enTipo3 > 0 or (fondoPara = pCapa and pFondo <> *null)
+  if not guardando or capaKo or (enTipo3 > 0 and sinColor) or (fondoPara = pCapa and pFondo <> *null)
      or numeros(dato(xo : '/BBox') : %addr(caja) : 4) <> 4;
     return *off;
   endif;

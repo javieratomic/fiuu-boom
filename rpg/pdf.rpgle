@@ -200,6 +200,9 @@ dcl-proc pieza;
     if c = 43 or c = 45;
       if c = 45;
         signo = -1;
+        dow i < n and b(i + 1) = 45;     // --5: los hay, y todos leen -5
+          i += 1;
+        enddo;
       endif;
     else;
       i -= 1;
@@ -236,6 +239,15 @@ dcl-proc pieza;
       endif;
       i += 1;
     enddo;
+    if cifras > 0 and i < n and b(%min(i + 1 : n)) = 45;       // 20-30: vale 20
+      cola1 = i;
+      dow cola1 < n and ((b(cola1 + 1) >= 48 and b(cola1 + 1) <= 57) or b(cola1 + 1) = 45 or b(cola1 + 1) = 46);
+        cola1 += 1;
+      enddo;
+      if cola1 >= n or esBlanco(b(%min(cola1 + 1 : n))) or esDelim(b(%min(cola1 + 1 : n)));
+        i = cola1;
+      endif;
+    endif;
     if cifras > 0 and (i >= n or esBlanco(b(i + 1)) or esDelim(b(i + 1)));
       // acotado, para que pasarlo a entero este siempre definido
       tkNum = signo * %min(val / esc : 1000000000000000.0);

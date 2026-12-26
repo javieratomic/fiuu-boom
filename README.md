@@ -7,8 +7,9 @@ Lector de PDF escrito en **RPG IV**, el lenguaje de los AS/400, para [PDF Arena]
 - **Conformidad: 68 de 68.**
 - **PDF reales: 798 de 816** de los que juzga la arena, comparando solo con PDFium (la arena usa cuatro jueces).
 - **Monstruos: los 13**, y las páginas sueltas del infinito y de babel. Todos pasan los testigos de la arena que tienen.
-- Lo que sabe que no sabe dibujar da error, nunca una página a medias. La excepción: un contenido tan roto que no se
-  descomprime ni un byte no dibuja nada, y la salida lleva un `"aviso"`.
+- Lo que sabe que no sabe dibujar da error, nunca una página a medias. La excepción: lo que está mal
+  escrito en el PDF (un contenido o una imagen que no se descomprimen, un patrón o un sombreado que no existen...) se salta,
+  como hacen los demás lectores, y la salida lleva un `"aviso"`.
 
 ## Es RPG, con un asterisco
 
@@ -40,6 +41,7 @@ el RPG de IBM i:
 | `rpg/jpx.rpgle` | JPEG 2000: teselas, paquetes, planos de bits, ondículas 5/3 y 9/7, paletas y opacidad |
 | `rpg/cifra.rpgle` | PDF cifrados con contraseña vacía (la del usuario o, con AES-256, la del dueño): RC4, AES-128 y AES-256 |
 | `rpg/pagina.rpgle` | Contenido de la página, formularios, grupos, máscaras suaves, mosaicos, capas opcionales y anotaciones |
+| `rpg/sinap.rpgle` | Anotaciones y campos de formulario que vienen sin apariencia: se les escribe una y se dibuja como las demás |
 | `rpg/teselas.rpgle` | Mosaicos de mosaicos: el color de cada píxel se busca bajando por los niveles, con el color medio de las celdas diminutas |
 | `rpg/losas.rpgle` | Mosaicos corrientes: cada tesela se dibuja en un lienzo de su tamaño y se guarda por si otra cae igual en los píxeles |
 | `rpg/guiones.rpgle` | Guiones: patrones largos, los más finos que el muestreo y los de fuera de la página; trazos rectos, juntos y por área exacta |

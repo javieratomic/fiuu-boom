@@ -623,13 +623,13 @@ def prueba_forma(_):
             mal += 1
             print("MAL", nombre, sal[-150:])
 
-    def da_error(nombre, datos):
+    def da_error(nombre, datos, aviso=False):          # aviso: se salta lo que esta mal, y se dice
         nonlocal n, mal
         n += 1
         ruta = os.path.join(TMP, "forma.pdf")
         open(ruta, "wb").write(datos)
         rc, sal, img = dibuja(ruta, 40, nombre="forma")
-        if rc != 1 or '"error"' not in sal:
+        if not (rc == 1 and '"error"' in sal or aviso and rc == 0 and '"aviso"' in sal and img is not None and img.min() == 255):
             mal += 1
             print("MAL, debía dar error:", nombre, rc, sal[-150:])
     def parecida(cont):
@@ -841,7 +841,7 @@ def hondos(da_error):
     for e in (b"[6 0 R]", b"[/Indexed 6 0 R 1 <00>]", b"[" * 5000 + b"/DeviceRGB" + b"]" * 5000):
         o = h.pagina_simple(b"/C cs 1 scn 0 0 9 9 re f", b"/ColorSpace << /C 6 0 R >>")
         o[6] = e
-        da_error("espacio de color que no acaba", h.ensamblar(o, 1))
+        da_error("espacio de color que no acaba", h.ensamblar(o, 1), aviso=True)
     # 40 componentes sin espacio: bastan los tres primeros
     datos = h.jpx_componentes(40)
     comprueba("JPEG 2000 de 40 componentes", datos, np.full((40, 40, 3), 128.0), 1)
@@ -1321,13 +1321,14 @@ def aplazados_en_serie(sem):
         malas = [r.random() < 0.3 for _ in range(6)]
         objs, hijos = {}, []
         for k, m in enumerate(malas):
-            t = f"{c()} rg 0 0 300 300 re f q {dentro(0)} " + ("/Pattern cs /NoHay scn 0 0 9 9 re f " if m else "") + dentro(2)
+            t = f"{c()} rg 0 0 300 300 re f q {dentro(0)} " + ("/Mal sh " if m else "") + dentro(2)
             objs[5 + 2 * k] = ("", t + (" Q" if r.random() < 0.7 else ""))
             objs[6 + 2 * k] = (f"<</Type/Page/Parent 2 0 R/MediaBox[0 0 {r.randint(60, 200)} {r.randint(60, 200)}]/Contents {5 + 2 * k} 0 R"
-                               "/Resources<</XObject<</F 17 0 R>>>>>>")
+                               "/Resources<</XObject<</F 17 0 R>>/Shading<</Mal<</ShadingType 1/ColorSpace/DeviceRGB/Function 18 0 R>>>>>>>>")
             hijos.append(f"{6 + 2 * k} 0 R")
         objs[17] = ("/Type/XObject/Subtype/Form/BBox[0 0 200 200]/Group<</S/Transparency/I true>>",
                     "30 30 m 90 190 l 180 60 l h W n " + " ".join(f"{c()} rg {x * 9} 0 14 200 re f" for x in range(20)))
+        objs[18] = ("/FunctionType 4/Domain[0 1 0 1]/Range[0 1 0 1 0 1]", "{ esto no existe }")
         objs[2] = f"<</Type/Pages/Kids[{' '.join(hijos)}]/Count 6>>"
         open(ruta, "wb").write(varios(objs, "", ""))
         for exe in (EXE, UB):
@@ -2182,6 +2183,30 @@ def prueba_envueltos(sem):
             que = "/Z sh"
         franjas = " ".join(f"q 0 {y} 200 40 re W n {que} Q" for y in range(0, 200, 40))
         mira(f"sombreado {i} {esp} {f1} {pone}", objs, rec, f"{tinte} q {pone} {que} Q", f"{tinte} q {pone} {franjas} Q", 2, 0.3)
+
+    for i in range(8):                                  # contenidos de varios MB con marcas y capas, contra lo mismo sin ellas
+        r = random.Random(f"envueltos:marcas:{sem}:{i}")
+        puntos = i % 2                                  # millones de puntos del mismo color (masa), o cosas menudas (menudo)
+        frase = lambda: (f"{r.randint(100, 1900)} {r.randint(100, 1900)} m {r.randint(100, 1900)} {r.randint(100, 1900)} l S\n" if puntos else
+                         f"q {r.random():.2f} .4 .6 rg {num(*(r.uniform(5, 180) for _ in range(2)))} {r.randint(1, 9)} 3 re f Q\n")
+        nada = ("/P <</MCID 7 /ActualText (a \\) >> Tj) /A [<</B<41>>>]>> BDC", "/Span BMC", "/X MP", "/Y <</Z 1>> DP", "EMC", "/OC /Ve BDC", "EMC")
+        con, sin, abiertas = [], [], []
+        for j in range(60000):
+            t = frase()
+            if r.random() < 0.002:
+                m = r.choice(nada + ("/OC /NoVe BDC",) * (i > 3))
+                con.append(m + "\n")
+                if m == "EMC":
+                    abiertas and abiertas.pop()
+                elif m[-1] == "C":
+                    abiertas.append("NoVe" in m)
+            con.append(t)
+            if not any(abiertas):
+                sin.append(t)
+        pre = "0.1 0 0 0.1 0 0 cm 1 J 6 w 0.8 0.2 0.1 RG\n" if puntos else ""
+        capas = "/Properties << /Ve 22 0 R /NoVe 23 0 R >>"
+        objs = {1: "<</Type/Catalog/Pages 2 0 R/OCProperties<</OCGs[22 0 R 23 0 R]/D<</OFF[23 0 R]>>>>>>", 22: "<</Type/OCG/Name(a)>>", 23: "<</Type/OCG/Name(b)>>"}
+        mira(f"marcas {i}", objs, capas, pre + "".join(con), pre + "".join(sin), *((1, 0.3) if puntos else (8, 0.8)))    # el redondeo, según cómo se repartan
 
     for i in range(18):                                 # recortes seguidos, con la página girada o sin girar
         r = random.Random(f"envueltos:recortes:{sem}:{i}")

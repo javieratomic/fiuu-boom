@@ -675,6 +675,12 @@ dcl-proc leeStream;
   parms = dato(dic : '/DecodeParms');
   if filtro < 0;                  // nombres cortos de las imagenes en linea
     filtro = dato(dic : '/F');
+    if filtro >= 0 and not esLista(filtro);
+      f = filtro;
+      if pieza(pPdf : nPdf : f) <> T_NOMBRE;
+        filtro = -1;              // /F tambien es el fichero de fuera donde estan los datos
+      endif;
+    endif;
     parms = dato(dic : '/DP');
   endif;
   jbDic = dic;

@@ -86,6 +86,67 @@ dcl-proc conView;            // esta /View entre las categorias?
   return *off;
 end-proc;
 
+// Comparten /Intent la configuracion y la capa? Si no, la capa no cuenta y lo suyo se ve (8.11.2.1). Lo de fabrica, /View
+dcl-proc mismoFin;
+  dcl-pi *n ind;
+    conf int(20) value;
+    oc   int(20) value;
+  end-pi;
+  dcl-s a int(20);
+  dcl-s b int(20);
+  dcl-s i int(10);
+  dcl-s j int(10);
+  dcl-s v int(20);
+  dcl-s w int(20);
+  dcl-s k int(10);
+  a = dato(conf : '/Intent');
+  b = dato(oc : '/Intent');
+  if a < 0 and b < 0;
+    return *on;
+  endif;
+  for i = 1 to 8;
+    v = %si(esLista(a) : elemento(a : i) : %si(i = 1 : a : -1));
+    if v < 0 and i > 1;
+      leave;
+    endif;
+    if esNombre(v : '/All');
+      return *on;
+    endif;
+    for j = 1 to 8;
+      w = %si(esLista(b) : elemento(b : j) : %si(j = 1 : b : -1));
+      if w < 0 and j > 1;
+        leave;
+      endif;
+      if v < 0 and w < 0;
+        return *on;
+      elseif v < 0 or w < 0;
+        if esNombre(%max(v : w) : '/View');
+          return *on;
+        endif;
+      else;
+        k = pieza(pPdf : nPdf : w);              // w ya no vale: tkIni y tkFin dicen donde esta
+        w = tkIni;
+        if k = T_NOMBRE and tkFin - tkIni < 60 and mismoNombre(v : w : tkFin);
+          return *on;
+        endif;
+      endif;
+    endfor;
+  endfor;
+  return *off;
+end-proc;
+
+dcl-proc mismoNombre;            // el nombre de pos, igual byte a byte que el de [ini, fin)
+  dcl-pi *n ind;
+    pos int(20) value;
+    ini int(20) value;
+    fin int(20) value;
+  end-pi;
+  if pieza(pPdf : nPdf : pos) <> T_NOMBRE or tkFin - tkIni <> fin - ini;
+    return *off;
+  endif;
+  return compara(pPdf + tkIni : pPdf + ini : fin - ini) = 0;
+end-proc;
+
 dcl-proc seVe;
   dcl-pi *n ind;
     oc   int(20) value;
@@ -171,6 +232,9 @@ dcl-proc seVe;
     return alguna;
   endif;
   conf = dato(dato(pRaiz : '/OCProperties') : '/D');
+  if not mismoFin(conf : oc);
+    return *on;
+  endif;
   // /AS: al abrir para ver, manda el /ViewState de las capas que nombra
   lista = dato(conf : '/AS');
   if lista >= 0 and dato(oc : '/Usage') >= 0;
@@ -590,8 +654,14 @@ dcl-proc mosaico;
   endif;
   px1 = %abs(numero(dato(pat : '/XStep') : 0));
   py1 = %abs(numero(dato(pat : '/YStep') : 0));
-  if numeros(dato(pat : '/BBox') : %addr(caja) : 4) <> 4 or not (px1 > 0) or not (py1 > 0)
-     or not invierte(%addr(m) : %addr(inv)) or prof > MAXHONDO or moHay >= MAXMOSAICO;
+  if numeros(dato(pat : '/BBox') : %addr(caja) : 4) <> 4 or not (px1 > 0) or not (py1 > 0);
+    avisa('un patron mal escrito');
+    return *null;
+  endif;
+  if not invierte(%addr(m) : %addr(inv));
+    return *null;                  // aplastado: no se ve
+  endif;
+  if prof > MAXHONDO or moHay >= MAXMOSAICO;
     falla('patron de mosaico no soportado');
     return *null;
   endif;
@@ -841,6 +911,140 @@ dcl-proc limitaPatron;
   encoge(%max(cSuelo(x0 - mas) - 2 : 0) : %max(cSuelo(y0 - mas) - 2 : 0) : cTecho(x1 + mas) + 2 : cTecho(y1 + mas) + 2);
 end-proc;
 
+// Un relleno que cubre la pagina con un mosaico del que solo se ve una tesela: su contenido se dibuja directamente, como el
+// de un formulario, y le valen los mismos atajos. *off si no es el caso, y no ha cambiado nada
+dcl-proc patronSolo;
+  dcl-pi *n ind;
+    recursos int(20) value;
+    prof     int(10) value;
+  end-pi;
+  dcl-s pat   int(20);
+  dcl-s m     float(8) dim(6);
+  dcl-s inv   float(8) dim(6);
+  dcl-s bAnt  float(8) dim(6);
+  dcl-s caja  float(8) dim(4);
+  dcl-s x     float(8) dim(4);
+  dcl-s y     float(8) dim(4);
+  dcl-s cam   pointer dim(3);
+  dcl-s num   int(20) dim(2);
+  dcl-s cx    float(8) dim(1) based(pCx);
+  dcl-s cy    float(8) dim(1) based(pCy);
+  dcl-s cm    uns(3) dim(1) based(pCm);
+  dcl-s datos pointer;
+  dcl-s tam   int(20);
+  dcl-s i     int(10);
+  dcl-s px1   float(8);
+  dcl-s py1   float(8);
+  dcl-s u     float(8);
+  dcl-s v     float(8);
+  dcl-s u0    float(8) inz(1e30);
+  dcl-s u1    float(8) inz(-1e30);
+  dcl-s v0    float(8) inz(1e30);
+  dcl-s v1    float(8) inz(-1e30);
+  if g(G_RELL + C_PAT) < 0 or nCam < 4 or nCam > 5 or g(G_RELL + C_ALFA) <> 1 or g(G_FUSION) <> 0 or capaKo or sinColor
+     or pRecorte(nivel) <> *null or pSuave(nivel) <> *null or moHay >= MAXMOSAICO or prof > MAXHONDO
+     or g(G_REC + 1) > 0 or g(G_REC + 2) > 0 or g(G_REC + 3) < ancho or g(G_REC + 4) < alto;
+    return *off;
+  endif;
+  pat = g(G_RELL + C_PAT);
+  if numero(dato(pat : '/PatternType') : 0) <> 1 or numero(dato(pat : '/PaintType') : 1) <> 1;
+    return *off;
+  endif;
+  for i = 1 to moHay;
+    if moPat(i) = pat;
+      return *off;
+    endif;
+  endfor;
+  for i = 1 to 4;
+    if (cm(i) = 1) <> (i = 1) or cm(i) > 2;
+      return *off;
+    endif;
+    x(i) = cx(i) * g(1) + cy(i) * g(3) + g(5);
+    y(i) = cx(i) * g(2) + cy(i) * g(4) + g(6);
+  endfor;
+  if nCam = 5;
+    if cm(5) <> 3 and (cm(5) <> 2 or cx(5) <> cx(1) or cy(5) <> cy(1));
+      return *off;
+    endif;
+  endif;
+  if not cuatroTapan(%addr(x) : %addr(y));
+    return *off;
+  endif;
+  m(1) = 1;
+  m(4) = 1;
+  matrizPatron(pat : %addr(m));
+  i = %int(g(G_RELL));
+  if i >= 1 and i <= baN;
+    multiplica(%addr(m) : pBases + aEnt64(i - 1) * 48 : %addr(m));
+  else;
+    multiplica(%addr(m) : %addr(matBase) : %addr(m));
+  endif;
+  px1 = %abs(numero(dato(pat : '/XStep') : 0));
+  py1 = %abs(numero(dato(pat : '/YStep') : 0));
+  if numeros(dato(pat : '/BBox') : %addr(caja) : 4) <> 4 or not (px1 > 0) or not (py1 > 0)
+     or not invierte(%addr(m) : %addr(inv));
+    return *off;
+  endif;
+  for i = 0 to 3;                      // la pagina, en el espacio del patron, con un pixel de sobra por dentro
+    u = %si(%rem(i : 2) = 1 : ancho - 0.01 : 0.01);
+    v = %si(i > 1 : alto - 0.01 : 0.01);
+    x(i + 1) = inv(1) * u + inv(3) * v + inv(5);
+    y(i + 1) = inv(2) * u + inv(4) * v + inv(6);
+    u0 = %min(u0 : x(i + 1));
+    u1 = %max(u1 : x(i + 1));
+    v0 = %min(v0 : y(i + 1));
+    v1 = %max(v1 : y(i + 1));
+  endfor;
+  u0 = cTecho((u0 - %max(caja(1) : caja(3))) / px1);
+  u1 = cSuelo((u1 - %min(caja(1) : caja(3))) / px1);
+  v0 = cTecho((v0 - %max(caja(2) : caja(4))) / py1);
+  v1 = cSuelo((v1 - %min(caja(2) : caja(4))) / py1);
+  if u0 <> u1 or v0 <> v1 or not (%abs(u0) < 1e8 and %abs(v0) < 1e8);
+    return *off;
+  endif;
+  datos = leeOperadores(pat : tam);
+  if datos = *null;
+    return *on;
+  endif;
+  if dato(pat : '/Resources') >= 0;
+    recursos = dato(pat : '/Resources');
+  endif;
+  cam(1) = pCx;                        // el contenido usa su propio camino
+  cam(2) = pCy;
+  cam(3) = pCm;
+  num(1) = nCam;
+  num(2) = capCam;
+  pCx = *null;
+  pCy = *null;
+  pCm = *null;
+  nCam = 0;
+  capCam = 0;
+  copia(%addr(bAnt) : %addr(matBase) : 48);
+  moHay += 1;
+  moPat(moHay) = pat;
+  if apilaLimpio(*off);
+    m(5) = m(5) + u0 * px1 * m(1) + v0 * py1 * m(3);
+    m(6) = m(6) + u0 * px1 * m(2) + v0 * py1 * m(4);
+    copia(%addr(g) : %addr(m) : 48);
+    copia(%addr(matBase) : %addr(m) : 48);
+    recortaCaja(%addr(caja));
+    contenido(datos : tam : recursos : prof + 1);
+    desapila();
+  endif;
+  moHay -= 1;
+  copia(%addr(matBase) : %addr(bAnt) : 48);
+  libera(datos);
+  libera(pCx);
+  libera(pCy);
+  libera(pCm);
+  pCx = cam(1);
+  pCy = cam(2);
+  pCm = cam(3);
+  nCam = num(1);
+  capCam = num(2);
+  return *on;
+end-proc;
+
 dcl-proc pintaCamino;
   dcl-pi *n;
     rellena  int(10) value;      // 0 no, 1 no nula, 2 par-impar, 3 no nula y es de letras: sin rayas de un pixel
@@ -869,6 +1073,11 @@ dcl-proc pintaCamino;
     endif;
   endif;
   franjasVuelca();
+  if rellena > 0 and not traza and g(G_RELL + C_PAT) >= 0;
+    if patronSolo(recursos : prof);
+      return;
+    endif;
+  endif;
   if rellena > 0 and traza and not capaKo and (g(G_TRAZ + C_ALFA) < 1 or g(G_FUSION) <> 0 or pSuave(nivel) <> *null);
     pintaJuntos(rellena : recursos : prof);
     return;
@@ -1060,7 +1269,7 @@ dcl-proc interpretaForm;
 
   conCaja = numeros(dato(xo : '/BBox') : %addr(caja) : 4) = 4;
   if not conCaja and dato(xo : '/BBox') >= 0;
-    falla('formulario con una /BBox mal escrita');
+    avisa('un formulario mal escrito');
     return;
   endif;
   if not apila();
@@ -1129,6 +1338,10 @@ dcl-proc formulario;
     g(G_TRAZ + C_ALFA) = 1;                // al entrar en un grupo, el alfa vuelve a 1
     formDirecto(xo : recursos : prof);     // es lo mismo que dibujarlo aqui
     g(G_TRAZ + C_ALFA) = alfaT;
+    return;
+  endif;
+  if apuntando;
+    noApto = *on;                          // y sin dibujarlo: sus texturas saldrian vacias, y se quedarian para luego
     return;
   endif;
   gAnt = guardando;
@@ -1480,6 +1693,27 @@ dcl-proc tuboAcaba;
   endif;
 end-proc;
 
+// Las marcas que han abierto y cerrado masa() o menudo() por el camino, que no ocultan nada
+dcl-proc marcasMas;
+  dcl-pi *n;
+    n      int(10);
+    pMarca pointer value;
+  end-pi;
+  dcl-s marca uns(3) dim(1024) based(pMarca);
+  dcl-s t int(10);
+  dcl-s i int(10);
+  if meMaB = 0 and meMaN = 0;
+    return;
+  endif;
+  t = %max(n + meMaB : 0);
+  n = t + meMaN - meMaB;
+  for i = t + 1 to %min(n : 1024);
+    marca(i) = 0;
+  endfor;
+  meMaB = 0;
+  meMaN = 0;
+end-proc;
+
 dcl-c MAXNUM 40;
 
 dcl-proc contenido;
@@ -1504,6 +1738,7 @@ dcl-proc contenido;
   dcl-s corte  int(10) inz(0);     // W pendiente: 1 no nula, 2 par-impar
   dcl-s marca  uns(3) dim(1024);    // por cada BMC/BDC abierto, si oculta
   dcl-s nMarca int(10) inz(0);
+  dcl-s tapa   ind;
   dcl-s ocIni  int(10);
   dcl-s base   int(10);
   dcl-s v      int(20);
@@ -1552,6 +1787,9 @@ dcl-proc contenido;
     pos = tubPos;
     vez = pos + 65536;
   elseif prof = 0;
+    if tam >= ME_ADEL;
+      meCapasDe(recursos : *null : 0);
+    endif;
     meAdelanta(pBuf : tam);
   endif;
   dow pError = *null;
@@ -1694,10 +1932,17 @@ dcl-proc contenido;
         seguidas += 1;
         if seguidas = 16;            // quiza vengan millones
           seguidas = 0;
+          if lim < TUB_SIN;
+            meCapasDe(recursos : *null : 0);
+          elseif tam - pos >= 262144;    // en lo pequeno no compensa: si hay capas, sigue el camino general
+            meCapasDe(recursos : pBuf : tam);
+          endif;
+          msOc = meOcRe = recursos;
           masa(pBuf : tam : pos : cl = c_Smay);
           if pos - antes > 65536;    // vinieron: igual detras hay mas, y menudo() querria antes todo el contenido
             vez = %max(vez : pos + 65536);
           endif;
+          marcasMas(nMarca : %addr(marca));
         endif;
       endif;
       nCam = 0;
@@ -1758,7 +2003,11 @@ dcl-proc contenido;
           deEsp = recurso(recursos : '/ColorSpace' : pBuf : nomIni : nomFin);
           v = espacio(deEsp : -1);
         endif;
-        ponEspacio(base : v);
+        if v = E_NADA;                // PDFium se queda con el que hubiera
+          avisa('un espacio de color que no esta o mal escrito');
+        else;
+          ponEspacio(base : v);
+        endif;
         if v = E_CMYK and esNombre(elemento(deEsp : 1) : '/ICCBased');   // empieza sin tinta, no en negro
           for i = 1 to 4;
             num(i) = 0;
@@ -1783,7 +2032,8 @@ dcl-proc contenido;
         g(base + C_PAT) = recurso(recursos : '/Pattern' : pBuf : nomIni : nomFin);
         g(base) = baseApunta();
         if g(base + C_PAT) < 0;
-          falla('no encuentro un patron');
+          avisa('un patron que no esta en el PDF');
+          g(base + C_ESP) = E_PATRON;      // no pinta nada, hasta que se elija otro color
         endif;
       elseif nNum > 0;           // sin numeros no dice nada
         ponColor(base : %addr(num) : nNum);
@@ -1816,9 +2066,16 @@ dcl-proc contenido;
       elseif esNombre(dato(v : '/Subtype') : '/PS');
         nNum = 0;                // solo para imprimir en PostScript
       elseif not esNombre(dato(v : '/Subtype') : '/Image');
-        falla('XObject no soportado');
+        avisa('un XObject que no es ni imagen ni formulario');
       elseif oculto = 0 and seVe(dato(v : '/OC') : 0);
-        pintaImagen(v : recursos);
+        tapa = *off;
+        if not papelTapa and not papelAparte;
+          tapa = papelImagen(v);
+        endif;
+        if pError = *null;
+          pintaImagen(v : recursos);
+          papelTapa = papelTapa or (tapa and imPuesta);
+        endif;
       endif;
     elseif cl = c_BmayImay;
       if lim < TUB_SIN;
@@ -1920,6 +2177,7 @@ dcl-proc contenido;
         if hoja or not menudoVale(suelo);
           vez = pos + 65536;
         else;
+          meCapasDe(recursos : *null : 0);
           meTuEmpieza(pBuf : pos);
           tuboAcaba(pBuf : tam);
           lim = TUB_SIN;
@@ -1931,6 +2189,7 @@ dcl-proc contenido;
     endif;
     if pos >= vez and nCam = 0 and corte = 0 and not enTex and reEstado = 0 and not apuntando and not hoja;
       vez = menudo(pBuf : tam : pos : recursos : suelo);
+      marcasMas(nMarca : %addr(marca));
     endif;
     if nCam >= largo and not apuntando;              // un camino larguisimo: lo que falta, entre todos (camino.rpgle)
       largo = caLee(pBuf : tam : pos);
@@ -1991,6 +2250,7 @@ dcl-proc anotaciones;
   dcl-s q     int(20);
   dcl-s sig   int(20);
   dcl-s r     float(8) dim(6);
+  dcl-s inventa ind;
   if not esLista(lista);
     return;
   endif;
@@ -2015,6 +2275,13 @@ dcl-proc anotaciones;
       iter;                      // oculta, o no se ve en pantalla
     endif;
     ap = dato(dato(an : '/AP') : '/N');
+    inventa = ap < 0 or siLeFalta(an : ap);
+    if inventa;
+      if numeros(dato(an : '/Rect') : %addr(rec1) : 4) <> 4;
+        iter;
+      endif;
+      ap = siInventa(an : %addr(rec1));
+    endif;
     if ap >= 0 and dato(ap : '/BBox') < 0 and dato(an : '/AS') >= 0;
       q = dato(an : '/AS');
       pieza(pPdf : nPdf : q);
@@ -2023,7 +2290,7 @@ dcl-proc anotaciones;
       ap = recurso(dato(an : '/AP') : '/N' : pPdf : q : q + k);
     endif;
     if ap < 0 or numeros(dato(ap : '/BBox') : %addr(caja) : 4) <> 4
-       or numeros(dato(an : '/Rect') : %addr(rec1) : 4) <> 4;
+       or (not inventa and numeros(dato(an : '/Rect') : %addr(rec1) : 4) <> 4);
       iter;
     endif;
     m(1) = 1;
@@ -2069,7 +2336,13 @@ dcl-proc anotaciones;
     endif;
     if apila();
       multiplica(%addr(m) : %addr(g) : %addr(g));
-      formulario(ap : -1 : 0);
+      if inventa;
+        x = entre(numero(dato(an : '/CA') : 1) : 0 : 1);
+        g(G_RELL + C_ALFA) = x;
+        g(G_TRAZ + C_ALFA) = x;
+        g(G_FUSION) = %si(esNombre(dato(an : '/Subtype') : '/Highlight') : 1 : 0);
+      endif;
+      formulario(ap : %si(inventa : siRec : -1) : 0);
       desapila();
     endif;
   enddo;
@@ -2259,9 +2532,10 @@ dcl-proc papelMira;
   dcl-s i  int(20);
   dcl-s x  float(8);
   dcl-s y  float(8);
-  dcl-s esq int(10) inz(0);  // las esquinas de la pagina por las que pasa, un bit cada una
-  dcl-s va int(10) inz(0);
-  dcl-s n  int(10);
+  dcl-s px float(8) dim(4);
+  dcl-s py float(8) dim(4);
+  dcl-s n  int(10) inz(0);
+  dcl-s vuelto ind inz(*off);
   if oculto > 0 or apuntando;
     return;
   endif;
@@ -2278,29 +2552,103 @@ dcl-proc papelMira;
      or g(G_REC + 1) > 0 or g(G_REC + 2) > 0 or g(G_REC + 3) < ancho or g(G_REC + 4) < alto;
     return;
   endif;
-  // una caja derecha que contiene la pagina: va de esquina en esquina, siempre por fuera
-  if g(2) <> 0 or g(3) <> 0;
-    if g(1) <> 0 or g(4) <> 0;
-      return;
-    endif;
-  endif;
+  // cuatro lados rectos que contienen la pagina
   for i = 1 to nCam;
     if cm(i) = 3;
       iter;
     endif;
+    if cm(i) > 3 or (cm(i) = 1 and i > 1);
+      return;
+    endif;
     x = cx(i) * g(1) + cy(i) * g(3) + g(5);
     y = cx(i) * g(2) + cy(i) * g(4) + g(6);
-    if cm(i) > 3 or (x > 0.001 and x < ancho - 0.001) or (y > 0.001 and y < alto - 0.001);
+    if n > 0;
+      if x = px(n) and y = py(n);
+        iter;
+      elseif x = px(1) and y = py(1);
+        vuelto = *on;                    // de vuelta al principio: ya no puede haber mas
+        iter;
+      endif;
+    endif;
+    if n = 4 or vuelto;
       return;
     endif;
-    n = %si(x > 0.001 : 1 : 0) + %si(y > 0.001 : 2 : 0);
-    if i > 1 and n = 3 - va;             // de una esquina a la de enfrente
-      return;
-    endif;
-    va = n;
-    esq = %bitor(esq : %shl(1 : va));
+    n += 1;
+    px(n) = x;
+    py(n) = y;
   endfor;
-  papelTapa = esq = 15;
+  papelTapa = n = 4 and cuatroTapan(%addr(px) : %addr(py));
+end-proc;
+
+// La pagina entera cae dentro de esos cuatro puntos, seguidos? Si giran todos hacia el mismo lado, es convexo
+dcl-proc cuatroTapan;
+  dcl-pi *n ind;
+    pX pointer value;
+    pY pointer value;
+  end-pi;
+  dcl-s x  float(8) dim(4) based(pX);
+  dcl-s y  float(8) dim(4) based(pY);
+  dcl-s i  int(10);
+  dcl-s j  int(10);
+  dcl-s k  int(10);
+  dcl-s s  float(8);
+  dcl-s dx float(8);
+  dcl-s dy float(8);
+  dcl-s v  float(8);
+  s = (x(2) - x(1)) * (y(3) - y(2)) - (y(2) - y(1)) * (x(3) - x(2));
+  if not (%abs(s) > 0);
+    return *off;
+  endif;
+  s = %si(s > 0 : 1 : -1);
+  for i = 1 to 4;
+    j = %rem(i : 4) + 1;
+    k = %rem(j : 4) + 1;
+    dx = x(j) - x(i);
+    dy = y(j) - y(i);
+    if not (s * (dx * (y(k) - y(j)) - dy * (x(k) - x(j))) > 0);
+      return *off;
+    endif;
+    v = %min(0 : s * dx * alto) + %min(0 : -s * dy * ancho) + s * (dy * x(i) - dx * y(i));      // la esquina peor
+    if not (v >= -0.001 * (%abs(dx) + %abs(dy)));
+      return *off;
+    endif;
+  endfor;
+  return *on;
+end-proc;
+
+// Una imagen en la pagina, antes de pintarla: tapara la pagina, y el papel no se vera? Si no, y es enorme y luego puede
+// fundirse algo, mejor empezar ya en una capa aparte que descomprimirla dos veces.
+dcl-proc papelImagen;
+  dcl-pi *n ind;
+    im int(20) value;
+  end-pi;
+  dcl-s x float(8) dim(4);
+  dcl-s y float(8) dim(4);
+  if pCapa <> liCapa or oculto > 0 or apuntando;
+    return *off;
+  endif;
+  if g(G_RELL + C_ALFA) = 1 and g(G_FUSION) <= 1 and not capaKo and pRecorte(nivel) = *null and pSuave(nivel) = *null
+     and g(G_REC + 1) <= 0 and g(G_REC + 2) <= 0 and g(G_REC + 3) >= ancho and g(G_REC + 4) >= alto;
+    x(1) = g(5);
+    y(1) = g(6);
+    x(2) = g(5) + g(1);
+    y(2) = g(6) + g(2);
+    x(3) = g(5) + g(1) + g(3);
+    y(3) = g(6) + g(2) + g(4);
+    x(4) = g(5) + g(3);
+    y(4) = g(6) + g(4);
+    if cuatroTapan(%addr(x) : %addr(y));
+      if dato(im : '/SMask') < 0 and dato(im : '/Mask') < 0 and not esVerdad(dato(im : '/ImageMask') : *off)
+         and dato(im : '/SMaskInData') < 0;
+        return *on;
+      endif;
+    endif;
+  endif;
+  if numero(dato(im : '/Width') : 0) * numero(dato(im : '/Height') : 0) >= GZMINPIX and usaFusion(pgRecursos : 0);
+    papelPide = *on;
+    falla('hay que poner el papel al final');
+  endif;
+  return *off;
 end-proc;
 
 // Dibuja la pagina en pImagen, que vale hasta la siguiente. *off si hay error.

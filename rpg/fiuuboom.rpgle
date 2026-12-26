@@ -70,6 +70,7 @@ ctl-opt main(main);
 /copy grupos.rpgle
 /copy teselas.rpgle
 /copy menudo.rpgle
+/copy sinap.rpgle
 /copy pagina.rpgle
 
 dcl-s linea char(1) dim(4096);
