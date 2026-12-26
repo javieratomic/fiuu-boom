@@ -1506,7 +1506,9 @@ dcl-proc fondoDeGrupo;
   dcl-s n int(20);
   dcl-s a float(4);
   propio = *off;
-  liCaja();
+  if pCapa = liCapa;                     // en la de otro grupo, lo que no se ha tocado ya vale: es cero
+    liCaja();
+  endif;
   if fondoPara <> pCapa or pFondo = *null;
     return pCapa;
   endif;

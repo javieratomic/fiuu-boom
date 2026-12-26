@@ -145,7 +145,8 @@ end-proc;
 // liPrepara, liCaja y liCubre. Cuando ya no hace falta se queda para la siguiente, que solo limpia lo tocado: devolverla y
 // estrenar otra costaba mas que componerla.
 dcl-c MAXCASUE 2;
-dcl-c CA_TOPE  536870912;    // bytes de las que se guardan
+dcl-c CA_TOPE  536870912;    // bytes de las que se guardan, entre todas
+dcl-c CA_GRANDE 67108864;    // y de una que no se deja para una pagina de otro tamano
 dcl-c MAXVIVA  16;
 dcl-s caSue    pointer dim(MAXCASUE);
 dcl-s nCaSue   int(10);
@@ -163,12 +164,7 @@ dcl-proc capaDeGrupo;
   if nCaViva >= MAXVIVA;
     return nuevaCapa();
   endif;
-  if nCaSue > 0 and (caAncho <> ancho or caAlto <> alto);
-    dow nCaSue > 0;
-      libera(caSue(nCaSue));
-      nCaSue -= 1;
-    enddo;
-  endif;
+  capasFuera(0);
   if nCaSue > 0;
     p = caSue(nCaSue);
     nCaSue -= 1;
@@ -188,6 +184,18 @@ dcl-proc capaDeGrupo;
   nCaViva += 1;
   caViva(nCaViva) = p;
   return p;
+end-proc;
+
+dcl-proc capasFuera;         // las guardadas de otro tamano, si pasan de n bytes
+  dcl-pi *n;
+    n int(20) value;
+  end-pi;
+  if (caAncho <> ancho or caAlto <> alto) and aEnt64(caAncho) * caAlto * 16 > n;
+    dow nCaSue > 0;
+      libera(caSue(nCaSue));
+      nCaSue -= 1;
+    enddo;
+  endif;
 end-proc;
 
 dcl-proc capaTocado;         // pixeles tocados
@@ -230,7 +238,7 @@ dcl-proc capaSuelta;         // la que salio de capaDeGrupo ya no hace falta
     if caViva(i) = p;
       nCaViva -= 1;
       caViva(i) = caViva(nCaViva + 1);
-      if nCaSue < MAXCASUE and aEnt64(ancho) * alto * 16 <= CA_TOPE and (nCaSue = 0 or (caAncho = ancho and caAlto = alto));
+      if nCaSue < MAXCASUE and aEnt64(nCaSue + 1) * ancho * alto * 16 <= CA_TOPE and (nCaSue = 0 or (caAncho = ancho and caAlto = alto));
         nCaSue += 1;
         caSue(nCaSue) = p;
         caAncho = ancho;
