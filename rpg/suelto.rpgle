@@ -416,6 +416,8 @@ end-proc;
 // Los pasos desde ini hasta el final, para los puntos vivos de pMal: nIn entradas del tipo que se dice, en los sitios de pIn
 // que dice pIdx, y los nSal valores de arriba en pSal, que es otro sitio, por bloques de TANDA. Al volver, en pMal hay un 0
 // donde hay color y un 1 donde no. Devuelve lo que ha costado, en tandas.
+// sigue: quien llama ya la ha hecho una vez y psEjecuta se ha rendido con puntos vivos; pMal, como lo haya dejado. Repetir la
+// tanda acabaria igual, y puede costar tanto como lo demas: se va derecho punto a punto.
 dcl-c SU_VUELTAS 6;                     // y si quedan, punto a punto
 dcl-c SU_PUNTOS  10;                    // lo que cuesta eso
 
@@ -430,6 +432,7 @@ dcl-proc psTodos;
     pSal pointer value;
     pMal pointer value;
     plan ind value;                     // ir por los bucles reconocidos (ver soEjecuta)
+    sigue ind value;
   end-pi;
   dcl-s mal uns(3) dim(TANDA) based(pMal);
   dcl-s mio uns(3) dim(TANDA);
@@ -444,15 +447,19 @@ dcl-proc psTodos;
   dcl-s k   int(10);
   dcl-s n   int(10);
   dcl-s vueltas int(10) inz(0);
-  dcl-s sueltos ind inz(*off);
+  dcl-s sueltos ind;
   dcl-s bien ind;
-  pW = tomaBloque();
-  if pW = *null;
+  sueltos = sigue;
+  pW = *null;
+  if not sigue;
+    pW = tomaBloque();
+  endif;
+  if pW = *null and not sigue;
     falla('no hay memoria para una funcion');
     return 0;
   endif;
   for i = 1 to psN;
-    mio(i) = mal(i);
+    mio(i) = %si(mal(i) = 2 and sigue : 0 : mal(i));
     mal(i) = 1;
   endfor;
   dow vueltas < SU_VUELTAS and not sueltos and psVivos(%addr(mio)) > 0;

@@ -3017,6 +3017,29 @@ def casos_fichero():
         i = z.rindex(b"startxref")
         return z[:i] + b"7 0 obj\n" + forma(b"1 0 0") + b"\nendobj\n" + z[i:]
 
+    def perdida(q):                                    # en el arbol hay algo que la tabla no nombra, pero que esta en el fichero
+        o = pagina(b"/XObject<</F 7 0 R>>")
+        falta = {30: o[3]}
+        kids = b"/Kids[30 0 R]/Count 1"
+        if q == "un nodo":
+            falta = {30: b"<</Type/Pages/Kids[3 0 R]/Count 1>>"}
+        elif q == "un nodo vacio delante":
+            falta, kids = {30: b"<</Type/Pages/Kids[]/Count 0>>"}, b"/Kids[30 0 R 3 0 R]/Count 1"
+        elif q == "la pagina, sin /Count":
+            kids = b"/Kids[30 0 R]"
+        else:
+            o[3] = o[3].replace(b"/F 7 0 R", b"/F 6 0 R")
+        o[2] = b"<</Type/Pages" + kids + b">>"
+        z, x = con_tabla(o)
+        if q == "la pagina, tabla en stream grande":
+            x = len(z)
+            z += xstm(9, {**{k: (1, z.index(b"\n%d 0 obj" % k) + 1, 0) for k in o}, 9: (1, x, 0)}, 25000)
+            falta = {30000: falta[30]}
+            z = z.replace(b"/Kids[30 0 R]/Count 1", b"/Kids[30000 0 R]/Count 1")
+            x = z.rindex(b"9 0 obj")
+        i = len(z) if z.rfind(b"startxref") < x else z.rindex(b"startxref")
+        return z[:i] + b"".join(b"%d 0 obj\n" % k + v + b"\nendobj\n" for k, v in falta.items()) + b"startxref\n%d\n%%%%EOF\n" % x
+
     def cadena(vueltas, xs=b"", mas=b"", cola=b">>"):      # tablas enlazadas por /Prev; si es una, consigo misma
         z, x = con_tabla(pagina(b"/XObject<</F 7 0 R>>"))
         tabla, y = z[x:z.index(b"trailer", x)], len(z)
@@ -3069,6 +3092,9 @@ def casos_fichero():
         *((f"anotacion borrada, {q}", borrada(q)) for q in ("tabla clasica", "tabla en stream", "tabla en stream grande")),
         *((f"tabla mixta, {q}", mixta(q)) for q in ("chica", "grande")),
         ("se pide un objeto que no existe", no_existe()),
+        # pero si lo que falta es la pagina, o algo por el camino, se busca una vez
+        *((f"no esta en la tabla {q}", perdida(q)) for q in (
+            "la pagina", "la pagina, sin /Count", "la pagina, tabla en stream grande", "un nodo", "un nodo vacio delante")),
     ]
 
     def pone(z, limite):
@@ -3178,6 +3204,26 @@ def tras_otra(nom, pags, veces):
     if sola is None:
         return veces
     return sum(a is None or bool((a != sola).any()) for a in (la2("1", "2") for _ in range(veces)))
+
+
+def rendida():
+    """Una funcion con tantos ifelse, uno dentro de otro, que no cabe en una tanda y va punto a punto: cuantas veces lo que tarda otra
+    igual de honda que si cabe. Intentar la tanda dos veces era pagarlo casi todo doble."""
+    def hace(k):
+        f = "{ " + "dup " * 90 + "".join(f"91 index 7919 mul cvi 151 mod {i + 1} lt {{ pop .{i:03d} }} {{ " for i in range(k))
+        f += "pop 1 " + "} ifelse " * k + "0 0 3 1 roll }"
+        return graba({1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+                      3: b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents 4 0 R/Resources<</Shading<</S 5 0 R>>>>>>",
+                      4: b"<</Length 5>>stream\n/S sh\nendstream",
+                      5: b"<</ShadingType 1/ColorSpace/DeviceRGB/Matrix[200 0 0 200 0 0]/Function 6 0 R>>",
+                      6: b"<</FunctionType 4/Domain[0 1 0 1]/Range[0 1 0 1 0 1]/Length %d>>stream\n%s\nendstream" % (len(f), f.encode())}, f"rendida{k}")
+    casos, t = [hace(150), hace(30)], [[], []]
+    for _ in range(5):
+        for k, (f, pre) in enumerate(casos):
+            x = subprocess.run([os.environ.get("EXE", p.EXE), f, "300", pre, "1"], capture_output=True, timeout=60).stdout.decode("latin1")
+            m = re.search(r'"n":1,"s":([\d.]+)', x)
+            t[k].append(float(m[1]) if m else 60)
+    return min(t[0]) / min(t[1])
 
 
 def seguidas():
@@ -3704,7 +3750,11 @@ def propios():
     if k > 6:
         print(f"MAL un /W con tramos de punta a punta: {k:.1f} veces lo que con tramos cortos")
         mal += 1
-    print(f"propios: {len(casos) + 33} pruebas, {mal} mal")
+    k = rendida()
+    if k > 1.35:
+        print(f"MAL una funcion que no cabe en una tanda: {k:.2f} veces lo que otra que si")
+        mal += 1
+    print(f"propios: {len(casos) + 34} pruebas, {mal} mal")
     return mal
 
 

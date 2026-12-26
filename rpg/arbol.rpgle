@@ -1482,7 +1482,32 @@ dcl-proc hereda;
 end-proc;
 
 // ------------------------------------------------------------------ busqueda
+// Si no se encuentra, o por el camino falta un objeto, puede que la tabla no lo nombre y este en el fichero: se rehace, una sola
+// vez, y se vuelve a bajar desde la raiz. Lo que falte fuera del arbol vale null, y no hace buscar nada (ver objeto)
 dcl-proc buscaPagina;
+  dcl-pi *n ind;
+    cual int(20) value;
+  end-pi;
+  dcl-s antes ind;
+  dcl-s sano ind;
+  antes = rehecho;
+  sano = pError = *null;
+  if bajaPagina(cual);
+    return *on;
+  endif;
+  if antes;
+    return *off;
+  endif;
+  if sano;
+    perdona();
+  endif;
+  if not rehecho;                       // si no, se ha rehecho a mitad de camino
+    rehace();
+  endif;
+  return bajaPagina(cual);
+end-proc;
+
+dcl-proc bajaPagina;
   dcl-pi *n ind;
     cual int(20) value;
   end-pi;
@@ -1571,7 +1596,7 @@ dcl-proc buscaPagina;
             return *off;
           endif;
         endif;
-        if v < 0 and cual = 1;
+        if v < 0 and (cual = 1 or not rehecho);
           return *off;                 // la que se pide no esta en el fichero; las que van detras, si
         endif;
         c = 1;
