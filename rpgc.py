@@ -53,6 +53,7 @@ class Compilador:
         self.funcs = {}
         self.protos, self.globs, self.cuerpos = [], [], []
         self.neon = False
+        self.llamadas = 0
         self.firmas_previas()
 
     def lee(self, ruta, cambios=()):
@@ -444,6 +445,7 @@ class Compilador:
         if self.es_func(v):
             self.sig()
             nom, ps = self.funcs[v]
+            self.llamadas += 1
             a = self.args()
             fijos = next((i for i, p in enumerate(ps) if p[4]), None)
             if fijos is not None and len(a) >= fijos:
@@ -467,6 +469,7 @@ class Compilador:
                 if d.get("based") and d["dim"]:      # la dirección de un array basado es su puntero
                     self.p += 3
                     return f"((void *){d['based']})"
+        antes = self.llamadas
         a = self.args()
         dos = {"%div": "/", "%rem": "%", "%bitand": "&", "%bitor": "|", "%bitxor": "^", "%shl": "<<", "%shr": ">>"}
         if f in dos:
@@ -484,6 +487,8 @@ class Compilador:
         if f == "%si":                       # extensión: condición ? a : b
             return f"({a[0]} ? {a[1]} : {a[2]})"
         if f in ("%min", "%max"):
+            if self.llamadas > antes:        # la macro repite el argumento que gana, y una rutina se llama una sola vez
+                return f"({{ __auto_type izq = {a[0]}; __auto_type der = {a[1]}; {f[1:].upper()}(izq, der); }})"
             return f"{f[1:].upper()}({a[0]}, {a[1]})"
         self.error(f"función interna {f} no soportada")
 

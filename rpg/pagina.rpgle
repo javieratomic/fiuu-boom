@@ -443,6 +443,7 @@ dcl-proc mascaraSuave;
   dcl-s vis   int(10) dim(4);    // parte que se ve
   dcl-s den   int(10) dim(4);    // y dentro de ella, la de la /BBox
   dcl-s era   int(10) dim(4);    // la que hay que limpiar, de la mascara anterior
+  dcl-s motivo pointer;
   dcl-s pT    pointer;
   dcl-s t     float(8) dim(1) based(pT);
   perdona();                     // lo que deje la /Font del mismo gs no es cosa de la mascara
@@ -535,7 +536,7 @@ dcl-proc mascaraSuave;
   if not hecha and apila();
     encogeForm(form);
     for k = 1 to 4;
-      den(k) = %int(g(G_REC + k));
+      den(k) = %min(%int(g(G_REC + k)) : vis(%rem(k - 1 : 2) + 3));      // encoge() deja la caja vacia fuera del recorte
     endfor;
     desapila();
   endif;
@@ -560,8 +561,12 @@ dcl-proc mascaraSuave;
     perdona();                   // mal escrita: la mascara vale tal cual
   endif;
   copia(%addr(suAntes) : %addr(era) : 16);
-  if hecha and pError = *null;     // esa ya lo ha limpiado
+  if hecha;                        // esa ya lo ha limpiado; y si ha fallado, no se sabe hasta donde
     llena(%addr(suAntes) : 0 : 16);
+    if pError <> *null;
+      suAntes(3) = ancho;
+      suAntes(4) = alto;
+    endif;
   endif;
   if suAntes(4) > 0 or (pError = *null and (capa <> *null or pSuTab <> *null or lf <> 0));
     suLf = lf;
@@ -579,10 +584,15 @@ dcl-proc mascaraSuave;
     cpLuz = luzM;
     libre = coLibre;
     coLibre = *on;                 // no toca la pagina
+    motivo = pError;
+    pError = *null;                // con un error los hilos no harian nada, y hay que limpiar
     if suAntes(4) > 0;             // y las filas que haya que limpiar
-      obra(OB_SUAVE : %min(vis(2) : suAntes(2)) : %max(vis(4) : suAntes(4)) : %max(den(3) - den(1) : suAntes(3) - suAntes(1)) : 16);
+      obra(OB_SUAVE : %min(vis(2) : suAntes(2)) : %max(vis(4) : suAntes(4)) : %max(vis(3) - vis(1) : suAntes(3) - suAntes(1)) : 16);
     else;
       obra(OB_SUAVE : vis(2) : vis(4) : vis(3) - vis(1) : 16);
+    endif;
+    if motivo <> *null;
+      pError = motivo;
     endif;
     coLibre = libre;
   endif;
@@ -2918,6 +2928,7 @@ dcl-proc dibujaUna;
   pImagen = *null;
   fGasto = 0;
   tiGasto = 0;
+  ufEmpieza();
   contornosDePagina();
   liberaPendiente();
   if not fpVivo;
