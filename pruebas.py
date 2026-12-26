@@ -1164,6 +1164,21 @@ def prueba_lectura(sem):
     if time.time() - t0 > 20:
         mal += 1
         print("MAL, se eterniza", time.time() - t0)
+    # una pagina detras de otra un poco mas ancha: cada hilo tiene que encontrar limpio su sitio de trabajo
+    cosas = b"".join(b"%.2f g %.1f %.1f m %.1f %.1f l %.1f %.1f l %.1f %.1f l %.1f %.1f l %.1f %.1f l f " % (
+        r.random(), x, y, x + 9, y + 2, x + 8, y + 5, x + 6, y + 9, x + 3, y + 8, x + 1, y + 6)
+                     for x, y in ((r.uniform(0, 580), r.uniform(0, 780)) for _ in range(3000)))
+    hoja = b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 %d 842]/Contents 5 0 R>>"
+    open(ruta, "wb").write(pdf_objetos(cat[0], b"<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2>>", hoja % 650, hoja % 595, (b"", cosas)))
+    ims = []
+    for paginas in (("2",), *[("1", "2")] * 6):
+        pre = os.path.join(TMP, "anchos")
+        subprocess.run([EXE, ruta, "400", pre, *paginas], capture_output=True, timeout=60)
+        ims.append(ppm(pre + "_p2.ppm"))
+    n += 1
+    if any((i != ims[0]).any() for i in ims):
+        mal += 1
+        print("MAL, la segunda pagina cambia segun la primera", [int((i != ims[0]).sum()) for i in ims])
     # Brotli, y estropeado contra el binario con comprobaciones
     b = base64.b64decode(BROTLI)
     lado = 40
