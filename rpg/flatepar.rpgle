@@ -814,6 +814,41 @@ dcl-proc fpInfla;
   return v;
 end-proc;
 
+// ¿Son casi iguales los bytes de Flate en todo el stream? Lo que se repite sin parar da siempre los mismos codigos. Se miran
+// 16 sitios de 64 bytes, que en unos datos corrientes tienen unos 50 distintos.
+dcl-proc fpMonotono;
+  dcl-pi *n ind;
+    entrada pointer value;
+    n       int(20) value;             // al menos FP_MIN
+  end-pi;
+  dcl-s b    uns(3) dim(1) based(entrada);
+  dcl-s hay  uns(3) dim(256);
+  dcl-s i    int(10);
+  dcl-s j    int(10);
+  dcl-s c    int(10);
+  dcl-s dis  int(10);
+  dcl-s igu  int(10) inz(0);
+  dcl-s o    int(20);
+  for i = 1 to 16;
+    for j = 1 to 256;
+      hay(j) = 0;
+    endfor;
+    dis = 0;
+    o = %div(n : 17) * i;
+    for j = 1 to 64;
+      c = b(o + j);
+      if hay(c + 1) = 0;
+        hay(c + 1) = 1;
+        dis += 1;
+      endif;
+    endfor;
+    if dis <= 16;
+      igu += 1;
+    endif;
+  endfor;
+  return igu >= 14;
+end-proc;
+
 // Empieza a descomprimir todo el stream (con su cabecera zlib, ya comprobada), dejando hueco1 bytes libres delante.
 // *off si no compensa. Solo puede haber uno a la vez, y hay que terminarlo con fpTermina.
 dcl-proc fpEmpieza;
@@ -834,8 +869,11 @@ dcl-proc fpEmpieza;
     return *off;
   endif;
   infla = fpInfla(entrada : n);
-  if infla > 200;                            // casi todo es lo mismo repetido: copiarlo de corrido es lo mas rapido
-    return *off;
+  if infla > 200;
+    if fpMonotono(entrada : n);              // casi todo es lo mismo repetido: copiarlo de corrido es lo mas rapido
+      return *off;
+    endif;
+    infla = 0;                               // solo lo es el principio: el margen de una pagina escaneada, por ejemplo
   endif;
   fpEnt = entrada;
   fpN = n;

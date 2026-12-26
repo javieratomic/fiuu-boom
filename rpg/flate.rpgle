@@ -605,7 +605,7 @@ dcl-s inEspera int(20);       // bytes que se esperan del siguiente descomprime(
 
 // En un contenido, millones de blancos seguidos valen lo que uno, y no hace falta guardarlos. *on: lo que da el siguiente
 // descomprime(), y solo ese, es un contenido, y se quitan. Solo de los que no tienen delante un ID, que serian los datos de una imagen
-// en linea.
+// en linea, ni un parentesis sin cerrar, que serian letras.
 dcl-s inBlancos ind;
 dcl-c FZ_RACHA  1048576;     // los blancos seguidos que ya no se guardan
 dcl-c FZ_APRIETA 2097152;    // con cuanta salida se mira
@@ -625,6 +625,7 @@ dcl-proc fzAprieta;
   dcl-s k    int(20);
   dcl-s i    int(20);
   dcl-s c    uns(3);
+  dcl-s par  int(20) inz(0);   // parentesis abiertos
   fin = n - FZ_VENTANA;
   k = %div(FZ_RACHA : 2);
   dow k < fin;                 // en una racha de esas cae siempre uno de estos sitios
@@ -639,12 +640,15 @@ dcl-proc fzAprieta;
         dow a > de and b(a) = c;
           a -= 1;
         enddo;
-        for i = de + 2 to a;
-          if b(i) = 68 and b(i - 1) = 73;         // un ID: de aqui en adelante no se toca nada
+        for i = de + 1 to a;
+          if b(i) = 68 and b(%max(i - 1 : 1)) = 73;         // un ID: de aqui en adelante no se toca nada
             leave;
           endif;
+          if (b(i) = 40 or b(i) = 41) and b(%max(i - 1 : 1)) <> 92;
+            par += %si(b(i) = 40 : 1 : -1);
+          endif;
         endfor;
-        if i <= a;
+        if i <= a or par > 0;
           leave;
         endif;
         a += 16;                                    // de cada racha se dejan unos pocos
