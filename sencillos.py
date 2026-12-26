@@ -1920,7 +1920,7 @@ T2 = {
 
 
 @functools.lru_cache(None)
-def cff_a_mano():
+def cff_a_mano(mas=()):
     """Una CFF con los operadores de Type 2 que no saca fontTools de una letra: flex, hintmask, subrutinas, curvas cortas."""
     from fontTools.fontBuilder import FontBuilder
     from fontTools.misc.psCharStrings import T2CharString
@@ -1940,11 +1940,12 @@ def cff_a_mano():
         if o[-1] != "return":
             o.append("endchar")
         return o
+    T2 = {**globals()["T2"], **dict(mas)}
     nombres = [".notdef"] + list(T2)
     cs = {k: T2CharString(program=prog(T2.get(k, "600 50 0 rmoveto 400 hlineto 600 vlineto -400 hlineto"))) for k in nombres}
     fb = FontBuilder(1000, isTTF=False)
     fb.setupGlyphOrder(nombres)
-    fb.setupCharacterMap({ord(k): k for k in T2})
+    fb.setupCharacterMap({ord(k): k for k in T2 if len(k) == 1})
     fb.setupCFF("Mano", {"FullName": "Mano"}, cs, {})
     t = fb.font["CFF "].cff
     top = t.topDictIndex[0]
@@ -2659,10 +2660,23 @@ def casos_letras():
                 f["cmap"].tables.append(v)
         return retoca(c)
 
+    ancho_seac = {"Type 1": 500, "CFF": 570}
+
+    def seac(d, clase, texto):     # la e con acento mide lo que dice ella, y no lo que su acento
+        if clase == "CFF":
+            fd = descriptor(d, 32, "FontFile3", cff_a_mano((("e", "500 50 0 rmoveto 350 hlineto 400 vlineto -350 hlineto"), ("acute", "300 100 500 rmoveto 100 hlineto 60 150 rlineto -100 hlineto"),
+                                                            ("eacute", "570 130 0 101 194"))), "/Subtype/Type1C")
+        else:
+            t = tipo1_a_mano()
+            fd = descriptor(d, 32, "FontFile", t[0], f"/Length1 {t[1]}/Length2 {t[2]}/Length3 {t[3]}")
+        q = d.obj(f"<</Type/Font/Subtype/Type1/BaseFont/Mano/Encoding/WinAnsiEncoding/FontDescriptor {fd}>>")
+        return f"BT /{d.res('Font', q)} 40 Tf 10 30 Td {texto} ET"
+
     return [
         *((f"compuesto por puntos{', girado' * q}", lambda d, q=q: tt(d, acento(True, q), "H"), lambda d, q=q: tt(d, acento(False, q), "H")) for q in (False, True)),
         ("compuesto por puntos que no existen: sin letra", lambda d: tt(d, acento(True, fuera=True), "HL"), lambda d: tt(d, margen(0), "L", 38)),
         ("cmap de Unicode con la tabla de variantes detras", lambda d: tt(d, unicode0(True), "LA"), lambda d: tt(d, unicode0(False), "LA")),
+        *((f"acento con seac y sin /Widths, {q}", lambda d, q=q: seac(d, q, "(\\351D) Tj"), lambda d, q=q: seac(d, q, f"(\\351) Tj {n(ancho_seac[q] * .04)} 0 Td (D) Tj")) for q in ancho_seac),
         ("margen de hmtx que no es el de la letra", lambda d: tt(d, margen(300), "LA"), lambda d: tt(d, margen(0), "LA", 22)),
         ("margen de hmtx en un compuesto", lambda d: tt(d, compuesto(200, 90), "H"), lambda d: tt(d, compuesto(110, 0), "H")),
         ("compuesto con las medidas de una pieza", lambda d: tt(d, compuesto(200, 90, True), "H"), lambda d: tt(d, compuesto(200, 0), "H")),
