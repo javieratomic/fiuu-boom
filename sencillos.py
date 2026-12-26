@@ -2729,12 +2729,9 @@ def casos_letras():
         t = margen(0)
         fd = descriptor(d, 4, "FontFile2", t, f"/Length1 {len(t)}")
         v = d.obj("[" + "0 65535 300 " * veces + f"0 65535 500 {g[0]} 700 650 {g[1]}[720] {g[2]} {g[2]} 760]")
-        s = ""
-        for i in range(12 if veces > 1 else 1):      # la ultima es la que se ve
-            h = d.obj(f"<</Type/Font/Subtype/CIDFontType2/BaseFont/X/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>/FontDescriptor {fd}/DW 600/W {v}/CIDToGIDMap/Identity>>")
-            q = d.obj(f"<</Type/Font/Subtype/Type0/BaseFont/X/Encoding/Identity-H/DescendantFonts[{h}]>>")
-            s += f"/{d.res('Font', q)} 40 Tf <> Tj "
-        return f"BT {s}10 30 Td <{''.join(f'{k:04x}' for k in g[:2])}> Tj ET"
+        h = d.obj(f"<</Type/Font/Subtype/CIDFontType2/BaseFont/X/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>/FontDescriptor {fd}/DW 600/W {v}/CIDToGIDMap/Identity>>")
+        q = d.obj(f"<</Type/Font/Subtype/Type0/BaseFont/X/Encoding/Identity-H/DescendantFonts[{h}]>>")
+        return f"BT /{d.res('Font', q)} 40 Tf 10 30 Td <{''.join(f'{k:04x}' for k in g[:2])}> Tj ET"
 
     def verticales(d, veces):      # de punta a punta, por trozos, otra vez de punta a punta, y encima las letras
         o, w, nom = datos()
@@ -2755,7 +2752,7 @@ def casos_letras():
         ("Type 3 con una letra que no se lee: las demas, en su sitio", lambda d: tipo3(d, "(abc) Tj [(ab) 0 (c)] TJ"), lambda d: tipo3(d, "[(a) -1000 (c) 0 (a) -1000 (c)] TJ")),
         ("CFF con muchos glifos y suplementos que no estan", lambda d: suplementos(d, 65535, 255), lambda d: suplementos(d, 40, 1)),
         ("CFF con el charset Expert: por nombre y por codigo", lambda d: experta(d, "/Encoding<</Differences[65/zerooldstyle]>>", "(A)"), lambda d: experta(d, "", "(0)")),
-        ("un /W con el mismo tramo entero muchas veces", lambda d: anchuras(d, 700000), lambda d: anchuras(d, 1)),
+        ("un /W con el mismo tramo entero muchas veces", lambda d: anchuras(d, 3000), lambda d: anchuras(d, 1)),
         ("un /W2 con el mismo tramo entero muchas veces, y trozos encima", lambda d: verticales(d, 20000), lambda d: verticales(d, 0)),
         ("margen de hmtx que no es el de la letra", lambda d: tt(d, margen(300), "LA"), lambda d: tt(d, margen(0), "LA", 22)),
         ("margen de hmtx en un compuesto", lambda d: tt(d, compuesto(200, 90), "H"), lambda d: tt(d, compuesto(110, 0), "H")),
@@ -2811,6 +2808,29 @@ def gasta():
         return p.ppm(pre + "_p2.ppm")
     sola = la2("2")
     return int(sola.min() == 255 or (la2("1", "2") != sola).any())
+
+
+def tramos_w():
+    """Un /W con muchisimos tramos cuesta lo que ocupa, y no lo que abarcan. Devuelve cuantas veces mas tardan los que van de punta
+    a punta que los cortos; con hasta 3 intentos, que el PC puede estar a otra cosa."""
+    g = io.BytesIO()
+    abre().save(g)
+    t = g.getvalue()
+    flujo = lambda z: b"<</Length %d>>stream\n%s\nendstream" % (len(z), z)
+
+    def tarda(q):
+        objs = {1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R]/Count 1>>", 4: flujo(b"BT /F 40 Tf 9 9 Td <0005> Tj ET"),
+                3: b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Resources<</Font<</F 5 0 R>>>>/Contents 4 0 R>>",
+                5: b"<</Type/Font/Subtype/Type0/BaseFont/X/Encoding/Identity-H/DescendantFonts[6 0 R]>>",
+                6: b"<</Type/Font/Subtype/CIDFontType2/BaseFont/X/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>/FontDescriptor 7 0 R"
+                   b"/W 9 0 R/CIDToGIDMap/Identity>>",
+                7: b"<</Type/FontDescriptor/FontName/X/Flags 4/FontBBox[0 0 999 999]/ItalicAngle 0/Ascent 999/Descent 0/CapHeight 700/StemV 80/FontFile2 8 0 R>>",
+                8: flujo(t), 9: b"[" + q * 200000 + b"]"}
+        f, pre = sueltos(objs, "tramos_w")
+        x = subprocess.run([os.environ.get("EXE", p.EXE), f, "200", pre, "1"], capture_output=True, timeout=60).stdout.decode("latin1")
+        m = re.search(r'"n":1,"s":([\d.]+)', x)
+        return float(m[1]) if m else 60
+    return min(tarda(b"0 65535 300 ") / tarda(b"0 00015 300 ") for _ in range(3))
 
 
 def seguidas():
@@ -3131,7 +3151,11 @@ def propios():
     if gasta():
         print("MAL una letra montada por sus instrucciones, tras una pagina que gasta muchas")
         mal += 1
-    print(f"propios: {len(casos) + 2} pruebas, {mal} mal")
+    k = tramos_w()
+    if k > 6:
+        print(f"MAL un /W con tramos de punta a punta: {k:.1f} veces lo que con tramos cortos")
+        mal += 1
+    print(f"propios: {len(casos) + 3} pruebas, {mal} mal")
     return mal
 
 

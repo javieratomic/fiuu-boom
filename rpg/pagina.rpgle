@@ -2785,6 +2785,7 @@ dcl-proc dibujaUna;
   dcl-s uu    float(8);
   pImagen = *null;
   fGasto = 0;
+  tiGasto = 0;
   liberaPendiente();
   if not fpVivo;
     fpSuelta(0);

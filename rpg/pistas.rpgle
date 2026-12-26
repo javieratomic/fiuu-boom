@@ -13,8 +13,7 @@ dcl-c TI_TODOS   100000000;             // y entre todos los glifos de una pagin
 dcl-c TI_LLAMADAS 64;
 dcl-c TI_UNO     16384;                 // 1 en los vectores (2.14)
 
-dcl-s tiGasto int(20);                  // instrucciones que lleva esta pagina, y cual es (cuando empezo)
-dcl-s tiPag   float(8);
+dcl-s tiGasto int(20);                  // instrucciones que lleva esta pagina: a cero en cada una, que no salga distinta por lo leido antes
 dcl-s tiAgota ind;                      // la ultima letra se ha quedado sin colocar por eso: no se guarda para las que vengan
 dcl-s tiFu    int(10);                  // fuente preparada; negativo: no se pudo
 dcl-s tiMem   pointer;                  // un solo bloque
@@ -1705,10 +1704,7 @@ dcl-proc tiGlifo;
   dcl-s y   float(8) dim(1) based(pY);
   dcl-s f   float(8);
   dcl-s bien ind;
-  if tiPag <> vgDesde;                  // cada pagina empieza de cero: no sale distinta por lo que se haya leido antes
-    tiPag = vgDesde;
-    tiGasto = 0;
-  elseif tiGasto > TI_TODOS;
+  if tiGasto > TI_TODOS;
     tiAgota = *on;
     return *off;
   endif;
