@@ -607,6 +607,9 @@ dcl-proc jpBarrido;
   if cada > 0;
     k = %div(jpTot + cada - 1 : cada);
   endif;
+  if k > jN - o;                        // ni una marca cabe por intervalo
+    return *off;
+  endif;
   if jN - o + 64 > jpCap;
     libera(jpD);
     jpCap = jN - o + 64;
