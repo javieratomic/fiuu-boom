@@ -219,7 +219,6 @@ dcl-s fpHay   int(20);       // y bytes de salida que hay hasta el
 dcl-s fpCambio int(20);      // cuenta lo que pasa, para no dormirse con algo que hacer
 dcl-s fpMasa  ind;           // hay pinturas en masa sobre esta salida, y cuantas veces ha habido
 dcl-s fpMasas int(20);
-dcl-s fpMasas0 int(20);     // y las que iban al empezar con ella
 dcl-s fpTodo  pointer;       // la salida, con su hueco delante
 dcl-s fpHueco int(20);
 dcl-s fpIds   int(20) dim(FP_HILOS);
@@ -595,8 +594,6 @@ dcl-proc fpTrabaja;
   dcl-s r    int(10);
   dcl-s bien ind;
   dcl-s adivina ind;
-  dcl-s luego ind;
-  dcl-s harto ind inz(*off);      // no hay nada mejor que hacer
   dcl-s pL   pointer inz(*null);  // para msTanda
   dcl-s capL int(20) inz(0);
   dcl-s pM   pointer inz(*null);  // entrada traida del fichero
@@ -691,11 +688,7 @@ dcl-proc fpTrabaja;
     if not fpMasa;
       fpPend = k;
     endif;
-    // entre dos pinturas en masa, lo que no corre prisa se deja sin pasar mientras haya otra cosa: la siguiente lo leera
-    // desde aqui, y la salida ni se estrena
-    luego = k < fpFrente and k > fpSeguido + 1 and hasta = 0 and fpMasas > fpMasas0 and not fpMasa and not harto;
-    if k < fpFrente and not luego;
-      harto = *off;
+    if k < fpFrente;
       t(1) = FP_PASANDO;
       cierreQuita(%addr(fpCierre));
       fpPasa(k : pTab : fpSal + t(7) : t(5) + t(6) - FZ_VENTANA);
@@ -740,9 +733,7 @@ dcl-proc fpTrabaja;
       fpAvisa();
       iter;
     endif;
-    if luego;
-      harto = *on;
-    elseif antes = fpCambio;
+    if antes = fpCambio;
       hiloEspera(%addr(fpAviso) : %addr(fpCierre));
     endif;
   enddo;
@@ -835,7 +826,6 @@ dcl-proc fpEmpieza;
   fpFin = *off;
   fpMal = *off;
   fpMasa = *off;
-  fpMasas0 = fpMasas;
   fpBit = 16;
   fpSuma = 0;
   fpSitios = %min(4 * nh : 128);             // mientras un nucleo lento tiene el del frente, los demas siguen
