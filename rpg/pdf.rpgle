@@ -739,11 +739,13 @@ dcl-proc rehace;
   dcl-s stm  int(20) dim(20000) static;
   dcl-s stmEn int(20) dim(20000) static;
   dcl-s nRaiz int(20) inz(-1);        // el objeto de pRaiz
+  dcl-s sano ind;
   dcl-s guarda int(20) dim(MAXABRE);
   dcl-s raiz int(20) inz(-1);
   dcl-s tipo int(20);
   dcl-s gasto int(20) inz(0);         // bytes de diccionario leidos
   rehecho = *on;
+  sano = pError = *null;
   if not vaciaTablas();
     falla('no hay memoria');
     return;
@@ -804,6 +806,9 @@ dcl-proc rehace;
   for i = nStm downto 1;                // manda lo ultimo que se escribio
     if offs(stm(i) + 1) = stmEn(i) + 1;  // si no, ese numero se uso luego para otra cosa
       apuntaStm(stm(i) : stmEn(i));
+      if sano;
+        perdona();                      // uno que no se lee no estropea lo demas
+      endif;
     endif;
   endfor;
   if nRaiz >= 0;
@@ -1113,13 +1118,16 @@ dcl-proc abrePdf;
     endif;
   endif;
   n = cuantasHojas();
+  perdona();                     // algo que no se lee, y que quiza no haga falta
   if n < 1 and pError = *null and not esLista(dato(dato(pRaiz : '/Pages') : '/Kids'));
     rehace();                    // la tabla lleva a otra cosa: se busca el catalogo
     n = cuantasHojas();
+    perdona();
     if n < 1 and pError = *null;
       paginasSueltas();
       n = cuantasHojas();
-      endif;
+      perdona();
+    endif;
   endif;
   if n < 1;
     falla('no encuentro las paginas');

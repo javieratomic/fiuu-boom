@@ -2639,6 +2639,12 @@ def casos_fichero():
         ("sin tabla, catalogo nuevo en un object stream", junta(
             (1, b"<</Type/Catalog/Pages 20 0 R>>"), *list(pagina().items())[1:], (5, verde), (20, b"<</Type/Pages/Kids[21 0 R]/Count 1>>"),
             (21, pagina(b"/XObject" + rojo)[3]), (11, ostm({1: pagina()[1]})))),
+        # un object stream que no se lee no estropea lo demas
+        ("sin tabla, object stream ilegible", junta(*pagina().items(), (5, verde), (12, st(b"/Type/ObjStm/N 1/First 4/Filter/FlateDecode", b"esto no es zlib")))),
+        ("sin tabla ni catalogo, object stream ilegible", junta(
+            *list(pagina().items())[1:], (5, verde), (12, st(b"/Type/ObjStm/N 1/First 4/Filter/FlateDecode", b"esto no es zlib")))),
+        ("sin tabla, numero de object stream usado luego para otra cosa", junta(*pagina().items(), (12, ostm({30: rojo})), (5, verde), (12, b"<</Nada 1>>"))),
+        ("cortado en un object stream", junta(*pagina().items(), (5, verde)) + b"12 0 obj\n<</Type/ObjStm/N 1/First 4/Length 900>>"),
     ]
 
     def pone(z):
