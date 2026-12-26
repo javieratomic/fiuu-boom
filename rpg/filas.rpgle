@@ -12,6 +12,7 @@ dcl-c FI_PRED   7;           // quitar el predictor PNG (filtros.rpgle)
 dcl-c FI_INDICE 8;           // imagen de un componente por su tabla de colores (imagenes.rpgle)
 dcl-c FI_LINEAL 9;           // y de tres, cada uno por la suya
 dcl-c FI_MATRIZ 10;          // imagen de 8 bits con un perfil de matriz y curvas (icc.rpgle)
+dcl-c FI_MATTE  11;          // quitar /Matte de una imagen (imagenes.rpgle)
 dcl-c FI_HILOS  8;
 
 dcl-s fiCual   int(10);
@@ -89,6 +90,8 @@ dcl-proc fiObrero;
       for y = y0 to y1 - 1;
         icFilaMat(fiDatos + y * fiFila : fiB + y * fiAncho * 3 : fiAncho);
       endfor;
+    elseif fiCual = FI_MATTE;
+      imMatteFilas(y0 : y1);
     elseif fiCual = FI_JPX;
       jxTrabaja(y0 : y1);
     elseif fiCual = FI_ICC;
