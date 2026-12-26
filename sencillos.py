@@ -49,6 +49,7 @@ SABIDO = [                       # (tema, etiqueta, por que se aparta PDFium)
     ("espacios_imagen", r"^lab ", "los colores Lab que no caben en sRGB, recortados de otra manera"),
     ("opcional", r"solo", "no mira /P si /OCGs no es una lista"),
     ("jpx", r"SMaskInData", "mezcla con blanco lo que se transparenta"),
+    ("estructura_rara", r"^borrado$", "lo que borra una tabla clasica sigue estando, si lo trae una anterior; con las de stream, no"),
 ]
 
 
