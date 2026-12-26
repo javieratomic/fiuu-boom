@@ -3441,7 +3441,7 @@ dcl-proc meTramo;
           bien = bien and meRellena(pC : cl = c_fast or cl = c_Bmayast or cl = c_bast);
         endif;
         if cl <> c_f and cl <> c_Fmay and cl <> c_fast;
-          if cl <> c_Smay and cl <> c_s and e(G_TRAZ + C_ALFA) < 1;
+          if cl <> c_Smay and cl <> c_s and (e(G_TRAZ + C_ALFA) < 1 or meModo <> 0 or meSua <> *null);
             bien = *off;                 // relleno y trazo son un solo objeto (pintaJuntos)
           endif;
           bien = bien and meTraza(pC);
@@ -4213,6 +4213,8 @@ dcl-proc mePinta;
   dcl-s bien ind inz(*on);
   dcl-s ord  float(8) dim(16);
   dcl-s adel ind;
+  dcl-s mab int(10) inz(0);
+  dcl-s man int(10) inz(0);
   dcl-s corta int(20) inz(-1);
   adel = meHay > 0;
   meEspera();
@@ -4397,6 +4399,10 @@ dcl-proc mePinta;
     endfor;
   endif;
   if bien;
+    for k = 1 to meN;                    // las marcas, antes de que se junten los trozos
+      mab = %min(mab : man + meMarB(k));
+      man += meMarN(k);
+    endfor;
     meFunde();
   endif;
   if bien;                               // los cachos de un mismo camino no se pueden pisar
@@ -4422,12 +4428,8 @@ dcl-proc mePinta;
   endif;
   if bien;
     pos = meFin(meN);
-    meMaB = 0;
-    meMaN = 0;
-    for k = 1 to meN;
-      meMaB = %min(meMaB : meMaN + meMarB(k));
-      meMaN += meMarN(k);
-    endfor;
+    meMaB = mab;
+    meMaN = man;
   elseif guarda1 <> *null;               // como si no hubiera pasado nada
     nivel = nivA;
     copia(%addr(estados) : guarda1 : nivel * 512);

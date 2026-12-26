@@ -2411,6 +2411,24 @@ def menudencias(x):
     return "".join(c[:9000]) + x + "".join(c[9000:])
 
 
+def bordes(d, que, largo):
+    """Cuadros con «B» bajo Multiply o una mascara suave, solos o en medio de mas de 1 MB: relleno y borde son un solo objeto."""
+    fuera = "1 0 0 rg 300 300 1 1 re f 0 0 1 rg 300 300 1 1 re f\n" * (20000 if largo else 0)
+    m = "<</BM/Multiply>>"
+    if que != "fusion":
+        m = "<</SMask<</S/Luminosity/G " + d.form(".5 g -200 -200 600 600 re f", "-200 -200 600 600", "/Group<</S/Transparency/CS/DeviceGray>>") + ">>>>"
+    return d.do(d.form("/M gs .6 .8 1 RG 8 w\n" + fuera + "1 1 0 rg\n" + "".join(f"{x} {y} 24 24 re {o}\n" for x in (10, 55) for y, o in ((10, "B"), (55, "b"))) + fuera,
+                       rec={"ExtGState": {"M": m}}))
+
+
+def marcas(d, largo):
+    """1500 marcas abiertas al principio de mucho dibujo menudo y cerradas al final; detras, una capa apagada."""
+    si, no = (d.obj("<</Type/OCG/Name(x)>>") for _ in range(2))
+    d.cat = f"/OCProperties<</OCGs[{si} {no}]/D<</OFF[{no}]>>>>"
+    return d.do(d.form("0 1 0 rg 0 0 90 90 re f\n" + "/P <</MCID 1>> BDC\n" * 1500 + "0 1 0 rg 9 9 1 1 re f 0 .99 0 rg 9 9 1 1 re f\n" * (400000 if largo else 9)
+                       + "EMC\n" * 1500 + "/OC /C BDC 1 0 0 rg 0 0 90 90 re f EMC", rec={"Properties": {"C": no}}, comprime=True))
+
+
 def bloque_dc(dif):
     """Un bloque liso que se aparta dif niveles del anterior de su componente."""
     v = 8 * dif
@@ -2897,6 +2915,8 @@ def propios():
         ("mucho dibujo menudo y dos fuentes que se turnan", lambda d: turnos(d, 1), lambda d: turnos(d, 0)),
         ("mucho dibujo menudo y una fuente que no se lee", lambda d: d.do(d.form(menudencias(f"BT /{d.res('Font', mala(d))} 9 Tf 9 9 Td <0001> Tj ET\n"), rec={"Font": d.rec["Font"]})),
          lambda d: d.do(d.form(menudencias("")))),
+        *((f"cuadros con borde y {q} entre mucho dibujo", lambda d, q=q: bordes(d, q, True), lambda d, q=q: bordes(d, q, False)) for q in ("fusion", "mascara suave")),
+        ("mas de mil marcas entre mucho dibujo menudo", lambda d: marcas(d, True), (0, 255, 0)),
     ] + casos_web()
     os.makedirs(SAL, exist_ok=True)
     mal = 0
