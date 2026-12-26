@@ -46,6 +46,7 @@ dcl-proc apEstrena;          // empieza una pagina
   apVivo = 0;
   apGasto = 0;
   reFracaso = 0;
+  reNoVer = *off;
   rePasa = 0;
 end-proc;
 

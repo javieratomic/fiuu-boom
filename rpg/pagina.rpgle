@@ -1346,7 +1346,7 @@ dcl-proc tuboEmpieza;
   dcl-s tam int(20);
   dcl-s d   int(20);
   ini = sitioStream(dic : tam);
-  if ini < 0 or not mapeado or n > tam;
+  if ini < 0 or not mapeado or n > tam * 3;      // copiar lo de delante cuesta menos que copiar luego lo que salga
     return *off;
   endif;
   if not soloFlate(dic : tam : d);
@@ -1683,6 +1683,9 @@ dcl-proc contenido;
         corte = 0;
       elseif corte > 0;
         aristasRelleno();
+        reBuf = pBuf;
+        rePos = pos;
+        reTam = tam;
         if apuntando or not reRecorta(corte = 2);
           recorta(corte = 2);
         endif;
@@ -1692,6 +1695,9 @@ dcl-proc contenido;
         if seguidas = 16;            // quiza vengan millones
           seguidas = 0;
           masa(pBuf : tam : pos : cl = c_Smay);
+          if pos - antes > 65536;    // vinieron: igual detras hay mas, y menudo() querria antes todo el contenido
+            vez = %max(vez : pos + 65536);
+          endif;
         endif;
       endif;
       nCam = 0;

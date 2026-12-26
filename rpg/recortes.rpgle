@@ -8,6 +8,7 @@
 // deja la capa y la mascara como si se hubiera hecho paso a paso, y se sigue por el camino general.
 
 dcl-c RE_MIN   8;                // a partir de cuantos recortes seguidos se guardan
+dcl-c RE_VER   16384;            // letras que se miran por delante, como mucho
 dcl-c RE_LOTE  4096;             // recortes por tanda
 dcl-c RE_ARI   400000;           // y aristas
 dcl-c RE_MAX   20000;            // aristas de un recorte: con mas, por el camino general
@@ -20,6 +21,11 @@ dcl-s reEstado int(10);          // 0 nada; 1 contando (se recorta como siempre)
 dcl-s reNivel  int(10);
 dcl-s reVirgen ind;              // antes del primero no se habia pintado nada en la pagina
 dcl-s reTotal  int(20);
+dcl-s reBuf    pointer;          // por donde va el contenido, y hasta donde se puede leer
+dcl-s rePos    int(20);
+dcl-s reTam    int(20);
+dcl-s reAntes  ind;              // se guardan sin haber llegado a RE_MIN (reVienen)
+dcl-s reNoVer  ind;              // en esta pagina ya no ha servido: no se mira mas
 dcl-s reCaja   float(8) dim(4);  // el recorte rectangular antes del primero
 dcl-s reHay    ind;              // hay color pendiente
 dcl-s reR      float(8);
@@ -158,6 +164,130 @@ dcl-proc reRepasa;
   reHay = *off;
 end-proc;
 
+// Extremos de un camino: ninguno aun, y con un punto mas
+dcl-proc reExtremos;
+  dcl-pi *n;
+    pC pointer value;
+  end-pi;
+  dcl-s c float(8) dim(4) based(pC);
+  c(1) = 1e300;
+  c(2) = 1e300;
+  c(3) = -1e300;
+  c(4) = -1e300;
+end-proc;
+
+dcl-proc reEstira;
+  dcl-pi *n;
+    pC pointer value;
+    pM pointer value;
+    x  float(8) value;
+    y  float(8) value;
+  end-pi;
+  dcl-s c float(8) dim(4) based(pC);
+  dcl-s m float(8) dim(6) based(pM);
+  dcl-s u float(8);
+  dcl-s v float(8);
+  u = m(1) * x + m(3) * y + m(5);
+  v = m(2) * x + m(4) * y + m(6);
+  c(1) = %min(c(1) : u);
+  c(2) = %min(c(2) : v);
+  c(3) = %max(c(3) : u);
+  c(4) = %max(c(4) : v);
+end-proc;
+
+// Vienen detras de este, en el mismo nivel, bastantes recortes como para guardarlos desde el primero? Si no, se pintaria
+// media docena de veces la pagina para nada. Solo se mira por encima, y poco. Los rellenos de en medio han de poder cubrir
+// lo que deja ver el primero (los extremos de su camino, en pixeles): con otro habria que dejarlo ya.
+dcl-proc reVienen;
+  dcl-pi *n ind;
+  end-pi;
+  dcl-s b    uns(3) dim(1) based(reBuf);
+  dcl-s i    int(20);
+  dcl-s tope int(20);
+  dcl-s t    int(10);
+  dcl-s cl   int(20);
+  dcl-s j    int(20);
+  dcl-s n    int(10) inz(1);
+  dcl-s niv  int(10) inz(0);
+  dcl-s num  float(8) dim(6);      // los ultimos seis numeros
+  dcl-s nNum int(10) inz(0);
+  dcl-s m    float(8) dim(6);
+  dcl-s c    float(8) dim(4);      // de donde a donde va el camino, y lo que hay que cubrir
+  dcl-s v    float(8) dim(4);
+  dcl-s w    ind inz(*off);        // hay un recorte pendiente
+  dcl-s otra ind inz(*off);        // en un nivel de mas arriba, con otra matriz
+  if reBuf = *null;
+    return *off;
+  endif;
+  copia(%addr(m) : %addr(g) : 48);
+  v(1) = %max(g(G_REC + 1) : ariX0);
+  v(2) = %max(g(G_REC + 2) : ariY0);
+  v(3) = %min(g(G_REC + 3) : ariX1);
+  v(4) = %min(g(G_REC + 4) : ariY1);
+  reExtremos(%addr(c));
+  i = rePos;
+  tope = %min(reTam : rePos + RE_VER);
+  dow i < tope and n < RE_MIN;
+    t = pieza(reBuf : tope : i);
+    if t = T_FIN or t = T_NOMBRE and tkFin >= tope;
+      leave;
+    elseif t = T_NUMERO;
+      for j = 1 to 5;
+        num(j) = num(j + 1);
+      endfor;
+      num(6) = tkNum;
+      nNum += 1;
+    elseif t = T_PALABRA;
+      if tkFin >= tope or tkFin - tkIni > 7;
+        leave;
+      endif;
+      cl = 0;
+      for j = 1 to tkFin - tkIni;
+        cl = cl * 256 + b(tkIni + j);
+      endfor;
+      if cl = c_q;
+        niv += 1;
+      elseif cl = c_Qmay;
+        niv -= 1;
+        if niv < 0;
+          leave;
+        endif;
+        otra = otra and niv > 0;
+      elseif not reNeutro(cl);
+        leave;
+      elseif cl = c_f or cl = c_Fmay or cl = c_fast;
+        if w or otra or c(1) > v(1) + 0.0001 or c(2) > v(2) + 0.0001 or c(3) < v(3) - 0.0001 or c(4) < v(4) - 0.0001;
+          leave;
+        endif;
+        reExtremos(%addr(c));
+      elseif cl = c_n;
+        reExtremos(%addr(c));
+        w = *off;
+      elseif cl = c_Wmay or cl = c_Wmayast;
+        w = *on;
+        n += %si(niv = 0 : 1 : 0);
+      elseif cl = c_cm and nNum >= 6;
+        if niv = 0;
+          multiplica(%addr(num) : %addr(m) : %addr(m));
+        endif;
+        otra = niv > 0;
+      elseif cl = c_re and nNum >= 4;
+        reEstira(%addr(c) : %addr(m) : num(3) : num(4));
+        reEstira(%addr(c) : %addr(m) : num(3) + num(5) : num(4));
+        reEstira(%addr(c) : %addr(m) : num(3) : num(4) + num(6));
+        reEstira(%addr(c) : %addr(m) : num(3) + num(5) : num(4) + num(6));
+      elseif cl = c_m or cl = c_l or cl = c_c or cl = c_v or cl = c_y;
+        j = %si(cl = c_c : 1 : %si(cl = c_v or cl = c_y : 3 : 5));
+        for j = %max(j : 7 - nNum) to 5 by 2;
+          reEstira(%addr(c) : %addr(m) : num(j) : num(j + 1));
+        endfor;
+      endif;
+      nNum = 0;
+    endif;
+  enddo;
+  return n >= RE_MIN;
+end-proc;
+
 // Un recorte con las aristas que hay. *on si queda guardado; si no, hay que hacerlo como siempre.
 dcl-proc reRecorta;
   dcl-pi *n ind;
@@ -198,13 +328,24 @@ dcl-proc reRecorta;
     if nReA > RE_ARI;
       reEstado = 0;
     endif;
-    if reTotal < RE_MIN or reEstado = 0;
+    if reEstado = 0;
       return *off;
+    elseif reTotal < RE_MIN;
+      reAntes = reTotal = 1 and not reNoVer and reVienen();
+      if not reAntes;
+        return *off;
+      endif;
     endif;
     if not reEmpieza();
       reEstado = 0;
       return *off;
     endif;
+    if not recorteSuyo();        // reAcaba la llenara
+      reSuelta();
+      reEstado = 0;
+      return *off;
+    endif;
+    czApunta(*off);
     reRepasa();
     reEstado = 2;
   endif;
@@ -338,7 +479,8 @@ dcl-proc reTapa;
   return *on;
 end-proc;
 
-// La mascara del recorte aplazado k, si es de esta capa: lo que alguna no deja ver da igual. O *null
+// La mascara del recorte aplazado k, si es de esta capa: lo que alguna no deja ver da igual. O *null. Solo esta escrita
+// en su rectangulo (apX0, apY0, apX1 y apY1): fuera no deja ver nada
 dcl-proc reVelo;
   dcl-pi *n pointer;
     k int(10) value;
@@ -369,6 +511,8 @@ dcl-proc reVivo;
   dcl-s mk uns(3) dim(1) based(pM);
   dcl-s m0 int(10) inz(0);       // de donde a donde deja ver la fila del todo; el borde, lo mezcla
   dcl-s m1 int(10);
+  dcl-s hay   ind inz(*off);     // queda algo vivo, y se ha podido mirar algo
+  dcl-s visto ind inz(*off);
   m1 = ancho;
   if not reConvexo(pAri : nAri : %addr(h));
     reFalla();
@@ -389,7 +533,10 @@ dcl-proc reVivo;
         for i = 1 to apN;
           pM = reVelo(%int(i));
           if pM <> *null;
-            pM += aEnt64(%int(reCaja(2)) + b * RE_FILAS + %div(k : SUB)) * ancho;
+            m0 = %max(m0 : apX0(i));
+            z = aEnt64(%int(reCaja(2))) + b * RE_FILAS + %div(k : SUB);
+            m1 = %si(z >= apY0(i) and z < apY1(i) : %min(m1 : apX1(i)) : 0);
+            pM += z * ancho;
             dow m0 < m1 and mk(%min(m0 : ancho - 1) + 1) < 255;
               m0 += 1;
             enddo;
@@ -399,7 +546,9 @@ dcl-proc reVivo;
           endif;
         endfor;
       endif;
+      hay = hay or n(k + 1) > 0;
       if n(k + 1) > 0 and m0 < m1;
+        visto = *on;
         y = reCaja(2) + (b * RE_LIN + k + 0.5) * INVSUB;
         x0 = 1e30;
         x1 = -1e30;
@@ -419,6 +568,10 @@ dcl-proc reVivo;
       endif;
     endfor;
   endfor;
+  if hay and not visto;          // todo lo que se ve es borde de alguna: no se sabe
+    reFalla();
+    return *off;
+  endif;
   reTaN = %int(nAri);
   copia(%addr(reTaA) : pAri : nAri * 40);
   reTaY0 = ariY0;
@@ -439,6 +592,7 @@ dcl-proc reFilaViva;
   dcl-s f   int(10);
   dcl-s b   int(10);
   dcl-s x   int(10);
+  dcl-s dentro ind;
   if y < reCaja(2) or y >= reCaja(4);
     for x = 1 to ancho;
       cob(x) = 0;
@@ -452,8 +606,9 @@ dcl-proc reFilaViva;
     pM = reVelo(f);
     if pM <> *null;
       pM += y * ancho;
+      dentro = y >= apY0(f) and y < apY1(f);
       for x = 1 to ancho;
-        cob(x) = %si(mk(x) = 255 : cob(x) : 0);
+        cob(x) = %si(dentro and x > apX0(f) and x <= apX1(f) and mk(x) = 255 : cob(x) : 0);
       endfor;
     endif;
   endfor;
@@ -1997,6 +2152,7 @@ end-proc;
 // Deja la capa y la mascara al dia. Hay que llamarlo antes de cualquier cosa que las use.
 dcl-proc reCierra;
   if reEstado = 2;
+    reNoVer = reNoVer or (reAntes and reTotal < RE_MIN);
     if pError = *null;
       reAplica();
     endif;

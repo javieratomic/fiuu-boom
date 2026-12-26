@@ -2542,6 +2542,8 @@ def propios():
                   "/Encoding<</Differences[97/a]>>/FirstChar 97/LastChar 97/Widths[1]>>")
         return f"BT /{d.res('Font', q)} 60 Tf 7 3 Td (a) Tj ET"
     derecho = lambda d: elige(d) + "7 3 60 60 re f"
+    recortes12 = lambda q: "0 0 1 rg 0 0 90 90 re f " + "".join(
+        f"45.3 5.2 m 84.9 44.1 l 46.2 84.7 l 5.7 45.8 l h W n {k % 2} {1 - k % 3 / 2} {k / 20} rg -9 -9 120 120 re f " for k in q)
     casos += [
         ("patron heredado por un formulario", lambda d: elige(d) + d.do(d.form("0 0 60 60 re f", mas=hereda)), derecho),
         ("patron heredado por un grupo", lambda d: elige(d) + d.do(d.form("0 0 60 60 re f", mas=hereda + "/Group<</S/Transparency/I true>>")), derecho),
@@ -2564,6 +2566,8 @@ def propios():
         *((f"mosaico con huecos en una celda, sobre {q}", lambda d, q=q: huecos(d, q, True), lambda d, q=q: huecos(d, q, False))
           for q in ("un color", "otro mosaico", "un color de mas afuera", "nada")),
         # dentro de otro con cuerpo no hacen un hueco, y una letra no las lleva
+        # el mismo recorte una docena de veces, cada una con la pagina de otro color encima: por el borde solo asoma el ultimo
+        ("recortes seguidos sobre un fondo", lambda d: recortes12(range(12)), lambda d: recortes12([11])),
         ("raya dentro de una caja", lambda d: "0 .5 0 rg 5 5 80 80 re 10 45.1 70 0 re f", lambda d: "0 .5 0 rg 5 5 80 80 re f"),
         ("nombre que no esta en la fuente", lambda d: notdef(d, "noesta"), lambda d: "0 g 7 8 24 36 re f"),      # la caja de su .notdef
         ("espacio que no esta en la fuente", lambda d: notdef(d, "space") + " 0 g 60 60 9 9 re f", lambda d: "0 g 60 60 9 9 re f"),
