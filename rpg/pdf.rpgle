@@ -20,6 +20,7 @@ dcl-s nPdf    int(20);
 dcl-s mapeado ind;              // el fichero esta mapeado: pPdf no cambia de sitio
 dcl-s pOffs   pointer;          // posicion de cada objeto + 1 (0 = no hay)
 dcl-s rehecho ind;
+dcl-s tbLista ind;              // la tabla del fichero se leyo bien
 dcl-s pRaiz   int(20) inz(-1);  // valor de /Root
 dcl-s reCola  int(20) inz(-1);  // al rehacer la tabla: el ultimo diccionario con /Encrypt
 
@@ -439,8 +440,8 @@ dcl-proc objeto;
           endif;
         endif;
       endif;
-    elseif q < 0 and rehecho;
-      return -1;
+    elseif q < 0 and (rehecho or tbLista and num > topeObj);
+      return -1;                             // no existe, y eso no es un error: vale null
     endif;
     // la tabla miente: se rehace una vez, recorriendo el fichero
     if vez = 1;
@@ -904,6 +905,10 @@ dcl-proc leeTabla;
   dcl-s k      int(20);
   dcl-s vuelta int(10);
   dcl-s t      int(10);
+  dcl-s libre  int(20);
+  dcl-s lo     int(20);                  // entre que objetos hay libres en esta tabla
+  dcl-s hi     int(20);
+  dcl-s cree   ind;
   i = nPdf - 9;
   dow i > 0 and i > nPdf - 2048 and not aqui(i : 'startxref' : 9);
     i -= 1;
@@ -936,6 +941,9 @@ dcl-proc leeTabla;
       endif;
       iter;
     endif;
+    libre = OB_LIBRE - vuelta;
+    lo = MAXOBJ;
+    hi = 0;
     dow *on;
       t = pieza(pPdf : nPdf : q);
       if t <> T_NUMERO;
@@ -951,10 +959,19 @@ dcl-proc leeTabla;
       endif;
       topeObj = %max(topeObj : num + cuantos - 1);
       tbClasica = *on;
+      cree = *on;
       for k = num + 1 to num + cuantos;
         i = lineaXref(q);
         if i >= 0;                       // la linea esta como manda la norma
-          if i > 0 and offs(k) = 0;
+          if k = 2 and num = 1 and i = 0;
+            cree = *off;                 // la primera es la del 0: van todas corridas una
+          endif;
+          if i = 0 and cree;
+            i = libre;
+            lo = %min(lo : k);
+            hi = %max(hi : k);
+          endif;
+          if i <> 0 and offs(k) = 0;
             if nTab = 0;
               offs(k) = i;
             elseif entradaTabla(k - 1) = 0;
@@ -984,8 +1001,15 @@ dcl-proc leeTabla;
     endif;
     k = numero(dato(q : '/XRefStm') : -1);
     if k >= 0;
+      xrLibre = libre;                   // lo que esta en object streams, la tabla lo da por libre
       leeXrefStream(k);
+      xrLibre = 0;
       pError = *null;
+      for i = lo to hi;
+        if offs(i) = libre and entradaTabla(i - 1) > 0;
+          offs(i) = 0;                   // lo dice una tabla de las que no se vuelcan
+        endif;
+      endfor;
     endif;
     donde = numero(dato(q : '/Prev') : -1);
     if donde < 0;
@@ -1117,6 +1141,7 @@ dcl-proc abrePdf;
       rehace();
     endif;
   endif;
+  tbLista = not rehecho;
   n = cuantasHojas();
   perdona();                     // algo que no se lee, y que quiza no haga falta
   if n < 1 and pError = *null and not esLista(dato(dato(pRaiz : '/Pages') : '/Kids'));

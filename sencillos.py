@@ -2624,6 +2624,42 @@ def casos_fichero():
     def junta(*o):                                     # sin tabla
         return b"%PDF-1.5\n" + b"".join(b"%d 0 obj\n" % k + x + b"\nendobj\n" for k, x in o)
 
+    def con_tabla(o, xstm=b""):                        # el fichero y donde empieza su tabla
+        z, en = b"%PDF-1.5\n", {}
+        for k, x in o.items():
+            en[k] = len(z)
+            z += b"%d 0 obj\n" % k + x + b"\nendobj\n"
+        w, x, n = len(z), len(z + xstm), max(o) + 1
+        z += xstm + b"xref\n0 %d\n" % n + b"".join(b"%010d 00000 n \n" % en[k] if k in en else b"0000000000 65535 f \n" for k in range(n))
+        return z + b"trailer\n<</Size %d/Root 1 0 R%s>>\nstartxref\n%d\n%%%%EOF\n" % (n, b"/XRefStm %d" % w if xstm else b"", x), x
+
+    def xstm(num, o, n, mas=b""):                      # tabla en un stream, con todo lo que no diga o por libre
+        fil = b"".join(struct.pack(">BIB", *o.get(k, (0, 0, 0))) for k in range(n))
+        return b"%d 0 obj\n" % num + st(b"/Type/XRef/Size %d/W[1 4 1]/Root 1 0 R" % n + mas, fil) + b"\nendobj\n"
+
+    def borrada(q):
+        o = pagina(b"/XObject<</F 7 0 R>>", mas=b"/Annots[8 0 R]")
+        o[8] = b"<</Type/Annot/Subtype/Square/Rect[0 0 200 200]/F 4/AP<</N 6 0 R>>>>"
+        z, x = con_tabla(o)
+        y = len(z)
+        if q == "tabla clasica":
+            z += b"xref\n8 1\n0000000000 00001 f \ntrailer\n<</Size 9/Root 1 0 R/Prev %d>>\n" % x
+        elif q == "tabla en stream":
+            z += b"9 0 obj\n" + st(b"/Type/XRef/Size 10/W[1 4 1]/Index[8 2]/Root 1 0 R/Prev %d" % x, struct.pack(">BIBBIB", 0, 0, 1, 1, y, 0)) + b"\nendobj\n"
+        else:                                          # de las que no se vuelcan
+            z += xstm(9, {**{k: (1, z.index(b"\n%d 0 obj" % k) + 1, 0) for k in o if k != 8}, 9: (1, y, 0)}, 25000, b"/Prev %d" % x)
+        return z + b"startxref\n%d\n%%%%EOF\n" % y
+
+    def mixta(q):                                      # el 5 esta en un object stream: lo sabe /XRefStm, y la clasica lo da por libre
+        o = pagina()
+        o[8] = ostm({5: verde})
+        return con_tabla(o, xstm(9, {5: (2, 8, 0)}, 25000 if q == "grande" else 6))[0]
+
+    def no_existe():                                   # detras hay otro 7, que ninguna tabla nombra
+        z, x = con_tabla(pagina(b"/ExtGState<</G 900 0 R>>/XObject<</F 7 0 R>>", b"/G gs /F Do"))
+        i = z.rindex(b"startxref")
+        return z[:i] + b"7 0 obj\n" + forma(b"1 0 0") + b"\nendobj\n" + z[i:]
+
     rojo, verde = b"<</F 6 0 R>>", b"<</F 7 0 R>>"
     basta = junta(*pagina(b"/XObject<</F 7 0 R>>").items())
     casos = [
@@ -2645,6 +2681,10 @@ def casos_fichero():
             *list(pagina().items())[1:], (5, verde), (12, st(b"/Type/ObjStm/N 1/First 4/Filter/FlateDecode", b"esto no es zlib")))),
         ("sin tabla, numero de object stream usado luego para otra cosa", junta(*pagina().items(), (12, ostm({30: rojo})), (5, verde), (12, b"<</Nada 1>>"))),
         ("cortado en un object stream", junta(*pagina().items(), (5, verde)) + b"12 0 obj\n<</Type/ObjStm/N 1/First 4/Length 900>>"),
+        # lo que la ultima tabla da por borrado no vuelve, y pedir lo que no existe no hace buscar los objetos otra vez
+        *((f"anotacion borrada, {q}", borrada(q)) for q in ("tabla clasica", "tabla en stream", "tabla en stream grande")),
+        *((f"tabla mixta, {q}", mixta(q)) for q in ("chica", "grande")),
+        ("se pide un objeto que no existe", no_existe()),
     ]
 
     def pone(z):
