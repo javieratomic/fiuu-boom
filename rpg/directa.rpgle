@@ -1,5 +1,6 @@
 **FREE
-// Fiuu-Boom: imagenes derechas (o giradas 90 grados) que ocupan un buen trozo de pagina, con fusion normal.
+// Fiuu-Boom: imagenes que ocupan un buen trozo de pagina, con fusion normal. Casi todo es para las derechas o giradas 90
+// grados; de las inclinadas solo se reparten las filas.
 // El rectangulo se rasteriza apuntando la cobertura de cada fila (capas.rpgle) y las filas se reparten entre
 // hilos. Lo que se repite de una fila a la siguiente se calcula una vez: al ampliar, casi todas.
 //   - Las imagenes de un bit no se convierten: se quedan en bits, y lo que suma cada columna se cuenta de 8 en 8.
@@ -17,6 +18,7 @@ dcl-s diGris   ind;                    // los tres iguales
 dcl-s diNx     int(10);                // muestras por pixel
 dcl-s diNy     int(10);
 dcl-s diGirada ind;
+dcl-s diSuelta ind;                    // ni derecha ni girada 90 grados: de una en una (imagenSuelta)
 dcl-s diAbre   uns(20) dim(256);       // los 8 bits de un byte, uno en cada byte de la palabra
 
 // Antes de leer la imagen: sirve este camino?
@@ -33,9 +35,7 @@ dcl-proc diVale;
     return *off;
   endif;
   diGirada = imInv(1) = 0 and imInv(4) = 0;
-  if not diGirada and (imInv(2) <> 0 or imInv(3) <> 0);
-    return *off;
-  endif;
+  diSuelta = not diGirada and (imInv(2) <> 0 or imInv(3) <> 0);
   x0 = g(5) + %min(0 : g(1)) + %min(0 : g(3));
   x1 = g(5) + %max(0 : g(1)) + %max(0 : g(3));
   y0 = g(6) + %min(0 : g(2)) + %min(0 : g(4));
@@ -121,6 +121,14 @@ dcl-proc diEmpieza;
   // las de imagenFila
   diNx = %int(entre(cTecho(%max(%abs(imInv(1)) * w : %abs(imInv(2)) * h)) : 1 : 16));
   diNy = %int(entre(cTecho(%max(%abs(imInv(3)) * w : %abs(imInv(4)) * h)) : 1 : 16));
+  if diSuelta;
+    diVa = *on;
+    empiezaFilas();
+    if pFaCob = *null;
+      falla('no hay memoria para una imagen');
+    endif;
+    return;
+  endif;
   if diBits;
     imPaso = 1;
   endif;
@@ -163,6 +171,9 @@ dcl-proc diPeso;                       // lo que cuesta una fila, en pixeles de 
     w int(10) value;
   end-pi;
   dcl-s n int(20);
+  if diSuelta;
+    return %min(w * (1 + %div(diNx * diNy + 1 : 2)) : 1000000);
+  endif;
   n = %div(w : 16);                    // ampliar: casi todo es copiar la fila de antes
   if diNx * diNy > 1;
     n = %div(w * diNy : %si(diBits : 8 : 4));
@@ -653,6 +664,11 @@ dcl-proc diFila;
   pP = pB + an * 3;
   pFil = pP + an * 4;
   pC = pFil + an * 16;
+  if diSuelta;
+    imagenSuelta(y : a : z : diNx : diNy : pFil);
+    diMezcla(y : a : z : pCo : pFil : pP);
+    return;
+  endif;
   // que filas de la imagen: lo de filaRecta
   igual = h(DI_HAY) = 1 and h(DI_A) = a and h(DI_Z) = z;
   for j = 1 to diNy;

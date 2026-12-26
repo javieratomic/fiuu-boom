@@ -21,6 +21,7 @@ ctl-opt main(main);
 /copy jbig2.rpgle
 /copy filas.rpgle
 /copy jpeg.rpgle
+/copy jpegpar.rpgle
 /copy jpx.rpgle
 /copy ps.rpgle
 /copy suelto.rpgle

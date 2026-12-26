@@ -7,6 +7,11 @@ dcl-c FI_COLOR  2;           // juntar los componentes de un JPEG
 dcl-c FI_CMYK   3;           // imagen CMYK de 8 bits a RGB
 dcl-c FI_JPX    4;           // trozos de una tesela de JPEG 2000 (jpx.rpgle)
 dcl-c FI_ICC    5;           // imagen de 8 bits con su perfil (icc.rpgle)
+dcl-c FI_JPG    6;           // trozos del barrido de un JPEG (jpegpar.rpgle)
+dcl-c FI_PRED   7;           // quitar el predictor PNG (filtros.rpgle)
+dcl-c FI_INDICE 8;           // imagen de un componente por su tabla de colores (imagenes.rpgle)
+dcl-c FI_LINEAL 9;           // y de tres, cada uno por la suya
+dcl-c FI_MATRIZ 10;          // imagen de 8 bits con un perfil de matriz y curvas (icc.rpgle)
 dcl-c FI_HILOS  8;
 
 dcl-s fiCual   int(10);
@@ -20,6 +25,8 @@ dcl-s fiA      pointer;
 dcl-s fiB      pointer;
 dcl-s fiFila   int(20);
 dcl-s fiComp   int(10);
+dcl-s fiAncho  int(20);
+dcl-s fiPaso   int(10);
 dcl-s fiCambia ind;
 
 // Hace las filas [0, n); pesa: cuentas que cuesta todo, para no crear hilos por poca cosa
@@ -36,10 +43,10 @@ dcl-proc fiReparte;
   fiGrano = grano;
   fiMal = *off;
   cierreInicia(%addr(fiCierre) : *null);
-  if pesa < 250000;
+  if pesa < 150000;
     fiObrero(*null);
   else;                      // los hilos que ya hay: crear otros cuesta mas que muchas imagenes
-    enHilos(%paddr(fiObrero) : %int(%min(%min(numHilos : FI_HILOS) : %div(pesa : 250000) + 1)) : *null);
+    enHilos(%paddr(fiObrero) : %int(%min(%min(numHilos : MAXREPARTO) : %div(pesa : 150000) + 1)) : *null);
   endif;
   return not fiMal;
 end-proc;
@@ -66,6 +73,22 @@ dcl-proc fiObrero;
       if not jFilasColor(y0 : y1 : fiCambia);
         fiMal = *on;
       endif;
+    elseif fiCual = FI_JPG;
+      jpTrabaja(y0 : y1);
+    elseif fiCual = FI_PRED;
+      fpFilas(y0 * FI_GRUPO : y1 * FI_GRUPO);
+    elseif fiCual = FI_INDICE;
+      for y = y0 to y1 - 1;
+        imIndices(fiDatos + y * fiFila : fiComp : fiA : fiB + y * fiAncho * fiPaso : fiAncho : fiPaso);
+      endfor;
+    elseif fiCual = FI_LINEAL;
+      for y = y0 to y1 - 1;
+        imLineal(fiDatos + y * fiFila : fiA : fiB + y * fiAncho * 3 : fiAncho);
+      endfor;
+    elseif fiCual = FI_MATRIZ;
+      for y = y0 to y1 - 1;
+        icFilaMat(fiDatos + y * fiFila : fiB + y * fiAncho * 3 : fiAncho);
+      endfor;
     elseif fiCual = FI_JPX;
       jxTrabaja(y0 : y1);
     elseif fiCual = FI_ICC;

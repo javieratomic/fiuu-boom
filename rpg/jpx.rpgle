@@ -76,7 +76,8 @@ dcl-s jxCH     int(20) dim(JX_COMPS);
 dcl-s jxMal    ind;
 
 // Trabajo repartido (filas.rpgle)
-dcl-s jxTComp  int(10);
+dcl-s jxTComp  int(10);                    // el primer componente de los que se reparten, y cuantas tareas tiene cada uno
+dcl-s jxPor    int(20);
 dcl-s jxTRes   int(10);
 
 // Tablas del decodificador MQ y de los contextos
@@ -1602,9 +1603,10 @@ dcl-c JX_GAMMA 0.882911075530934;
 dcl-c JX_DELTA 0.443506852043971;
 dcl-c JX_K     1.230174104914001;
 
-// Filas [y0, y1) de la resolucion jxTRes del componente jxTComp: junta bajas y altas a lo ancho
+// Filas [y0, y1) de la resolucion jxTRes del componente comp: junta bajas y altas a lo ancho
 dcl-proc jxAncho;
   dcl-pi *n;
+    comp int(10) value;
     y0 int(20) value;
     y1 int(20) value;
   end-pi;
@@ -1625,8 +1627,8 @@ dcl-proc jxAncho;
   dcl-s cas int(20);                       // empieza en impar: la primera es alta
   dcl-s y   int(20);
   dcl-s i   int(20);
-  pA = jxPar + jxTComp * JX_PAR * 4;
-  pR = jxRe + (jxTComp * 33 + jxTRes) * JX_RE * 4;
+  pA = jxPar + comp * JX_PAR * 4;
+  pR = jxRe + (comp * 33 + jxTRes) * JX_RE * 4;
   w = re(3) - re(1);
   cas = %bitand(re(1) : 1);
   pR -= JX_RE * 4;
@@ -1638,7 +1640,7 @@ dcl-proc jxAncho;
     return;
   endif;
   for y = y0 to y1 - 1;
-    pB = jxCoef(jxTComp + 1) + y * jxCW(jxTComp + 1) * 4;
+    pB = jxCoef(comp + 1) + y * jxCW(comp + 1) * 4;
     pH = pB + nb * 4;
     if w = 1;
       if cas = 1;
@@ -1716,6 +1718,7 @@ dcl-c JX_TIRA 128;                         // columnas por tira
 
 dcl-proc jxAlto;                           // tiras [t0, t1)
   dcl-pi *n;
+    comp int(10) value;
     t0 int(20) value;
     t1 int(20) value;
   end-pi;
@@ -1737,22 +1740,22 @@ dcl-proc jxAlto;                           // tiras [t0, t1)
   dcl-s i   int(20);
   dcl-s n   int(20);
   dcl-s t   int(20);
-  pA = jxPar + jxTComp * JX_PAR * 4;
-  pR = jxRe + (jxTComp * 33 + jxTRes) * JX_RE * 4;
+  pA = jxPar + comp * JX_PAR * 4;
+  pR = jxRe + (comp * 33 + jxTRes) * JX_RE * 4;
   w = re(3) - re(1);
   h = re(4) - re(2);
   cas = %bitand(re(2) : 1);
   pR -= JX_RE * 4;
   nb = re(4) - re(2);
   nh = h - nb;
-  fila = jxCW(jxTComp + 1) * 4;
+  fila = jxCW(comp + 1) * 4;
   pT = reserva(h * JX_TIRA * 4 + 4);
   if pT = *null;
     jxMal = *on;
     return;
   endif;
   for t = t0 to t1 - 1;
-    pB = jxCoef(jxTComp + 1) + t * JX_TIRA * 4;
+    pB = jxCoef(comp + 1) + t * JX_TIRA * 4;
     pH = pB + nb * fila;
     n = %min(JX_TIRA : w - t * JX_TIRA);
     if h = 1;
@@ -1795,6 +1798,7 @@ dcl-c JX_ANCHO   2;
 dcl-c JX_ALTO    3;
 dcl-c JX_COLOR   4;
 dcl-c JX_MUESTRA 5;
+dcl-c JX_JUNTA   6;
 dcl-s jxQue     int(10);
 
 dcl-proc jxTrabaja;                        // lo llama cada hilo de fiReparte
@@ -1804,6 +1808,7 @@ dcl-proc jxTrabaja;                        // lo llama cada hilo de fiReparte
   end-pi;
   dcl-s p pointer;
   dcl-s i int(20);
+  dcl-s c int(10);
   if jxQue = JX_BLOQUES;
     p = reserva(JX_ZONA * 6 + 64);
     if p = *null;
@@ -1814,14 +1819,23 @@ dcl-proc jxTrabaja;                        // lo llama cada hilo de fiReparte
       jxBloque(jxUtil(i) : p);
     endfor;
     libera(p);
-  elseif jxQue = JX_ANCHO;
-    jxAncho(a : b);
-  elseif jxQue = JX_ALTO;
-    jxAlto(a : b);
   elseif jxQue = JX_COLOR;
     jxColorFilas(a : b);
+  elseif jxQue = JX_JUNTA;
+    jxJunta(a : b);
   else;
-    jxMuestras(a : b);
+    dow a < b;                             // las tareas de un componente detras de las del anterior
+      c = %int(%div(a : jxPor));
+      i = aEnt64(c) * jxPor;
+      if jxQue = JX_ANCHO;
+        jxAncho(jxTComp + c : a - i : %min(b - i : jxPor));
+      elseif jxQue = JX_ALTO;
+        jxAlto(jxTComp + c : a - i : %min(b - i : jxPor));
+      else;
+        jxMuestras(jxTComp + c : a - i : %min(b - i : jxPor));
+      endif;
+      a = i + jxPor;
+    enddo;
   endif;
 end-proc;
 
@@ -1903,11 +1917,12 @@ dcl-proc jxColorFilas;                     // deshace la mezcla de los tres prim
   endfor;
 end-proc;
 
-dcl-s jxMX int(20);                        // esquina de la tesela en el plano del componente
-dcl-s jxMY int(20);
+dcl-s jxMX int(20) dim(JX_COMPS);                        // esquina de la tesela en el plano del componente
+dcl-s jxMY int(20) dim(JX_COMPS);
 
 dcl-proc jxMuestras;                       // filas de la tesela al plano de 8 bits de su componente
   dcl-pi *n;
+    comp int(10) value;
     y0 int(20) value;
     y1 int(20) value;
   end-pi;
@@ -1929,9 +1944,9 @@ dcl-proc jxMuestras;                       // filas de la tesela al plano de 8 b
   dcl-s v  int(10);
   dcl-s q  float(4);
   dcl-s n  int(20);
-  c = jxTComp + 1;
+  c = comp + 1;
   n = jxCW(c);
-  pA = jxPar + jxTComp * JX_PAR * 4;
+  pA = jxPar + comp * JX_PAR * 4;
   // las que tienen signo, igual: se suben a [0, 2^bits)
   mas = %shl(1 : jxPre(c) - 1);
   top = %shl(2 : jxPre(c) - 1) - 1;
@@ -1940,7 +1955,7 @@ dcl-proc jxMuestras;                       // filas de la tesela al plano de 8 b
   masF = mas;
   for y = y0 to y1 - 1;
     p = jxCoef(c) + y * jxCW(c) * 4;
-    pO = jxPlano(c) + (jxMY + y) * jxPW(c) + jxMX;
+    pO = jxPlano(c) + (jxMY(c) + y) * jxPW(c) + jxMX(c);
     if a(5) = 1 and jxPre(c) >= 8;
       for x = 1 to n;
         v = %max(0 : %min(top : en(x) + mas));
@@ -1981,6 +1996,8 @@ dcl-proc jxTesela;
   dcl-s n    int(20) inz(0);
   dcl-s pesa int(20) inz(0);
   dcl-s niv  int(10);
+  dcl-s juntos ind;
+  dcl-s k    int(10);
   jxNCb = 0;
   jxNPb = 0;
   jxNNod = 0;
@@ -2037,7 +2054,23 @@ dcl-proc jxTesela;
     endif;
   endfor;
   jxHaz(JX_BLOQUES : n : %max(1 : %min(8 : %div(n : 64))) : pesa * 30);
-  for c = 0 to jxNC - 1;
+  // si todos los componentes miden lo mismo, a la vez: son muchos repartos pequenos, y cada uno tiene su espera
+  pA = jxPar;
+  niv = a(1);
+  juntos = jxNC > 1;
+  for c = 1 to jxNC - 1;
+    pA = jxPar + c * JX_PAR * 4;
+    juntos = juntos and a(1) = niv;
+    for r = 0 to %min(niv : a(1));
+      pR = jxRe + r * JX_RE * 4;
+      i = re(3) - re(1);
+      n = re(4) - re(2);
+      pR = jxRe + (c * 33 + r) * JX_RE * 4;
+      juntos = juntos and re(3) - re(1) = i and re(4) - re(2) = n;
+    endfor;
+  endfor;
+  k = %si(juntos : jxNC : 1);
+  for c = 0 to jxNC - 1 by k;
     pA = jxPar + c * JX_PAR * 4;
     jxTComp = c;
     for r = 1 to a(1) - jxQuita;
@@ -2046,26 +2079,31 @@ dcl-proc jxTesela;
       i = re(3) - re(1);
       n = re(4) - re(2);
       if i > 0 and n > 0;
-        jxHaz(JX_ANCHO : n : 16 : i * n);
-        jxHaz(JX_ALTO : jxSube(i : JX_TIRA) : 1 : i * n);
+        jxPor = n;
+        jxHaz(JX_ANCHO : n * k : 16 : i * n * k * 3);
+        jxPor = jxSube(i : JX_TIRA);
+        jxHaz(JX_ALTO : jxPor * k : 1 : i * n * k * 3);
       endif;
     endfor;
   endfor;
   if jxOrden(4) = 1 and jxNC >= 3;
     if jxCW(1) = jxCW(2) and jxCW(1) = jxCW(3) and jxCH(1) = jxCH(2) and jxCH(1) = jxCH(3);
-      jxHaz(JX_COLOR : jxCH(1) : 16 : jxCW(1) * jxCH(1));
+      jxHaz(JX_COLOR : jxCH(1) : 16 : jxCW(1) * jxCH(1) * 3);
     endif;
   endif;
   for c = 0 to jxNC - 1;
-    jxTComp = c;
     pA = jxPar + c * JX_PAR * 4;
     pR = jxRe + (c * 33 + a(1) - jxQuita) * JX_RE * 4;
-    jxMX = re(1) - jxPX(c + 1);
-    jxMY = re(2) - jxPY(c + 1);
-    if jxMX < 0 or jxMY < 0 or jxMX + jxCW(c + 1) > jxPW(c + 1) or jxMY + jxCH(c + 1) > jxPH(c + 1);
+    jxMX(c + 1) = re(1) - jxPX(c + 1);
+    jxMY(c + 1) = re(2) - jxPY(c + 1);
+    if jxMX(c + 1) < 0 or jxMY(c + 1) < 0 or jxMX(c + 1) + jxCW(c + 1) > jxPW(c + 1) or jxMY(c + 1) + jxCH(c + 1) > jxPH(c + 1);
       return *off;
     endif;
-    jxHaz(JX_MUESTRA : jxCH(c + 1) : 16 : jxCW(c + 1) * jxCH(c + 1));
+  endfor;
+  for c = 0 to jxNC - 1 by k;
+    jxTComp = c;
+    jxPor = jxCH(c + 1);
+    jxHaz(JX_MUESTRA : jxPor * k : 16 : jxCW(c + 1) * jxPor * k * 2);
   endfor;
   return *on;
 end-proc;
@@ -2311,6 +2349,49 @@ dcl-proc jxLimpia;
 end-proc;
 
 // Filtro JPXDecode: deja en fSal los componentes de color, de 8 bits y seguidos, y sus medidas en jW, jH y jNc
+dcl-s jxSale int(10) dim(JX_COMPS);        // el componente de cada canal, y cuantos son
+dcl-s jxNSal int(10);
+
+dcl-proc jxJunta;                          // filas [y0, y1) de los planos a fSal
+  dcl-pi *n;
+    y0 int(20) value;
+    y1 int(20) value;
+  end-pi;
+  dcl-s pO pointer;
+  dcl-s o  uns(3) dim(1) based(pO);
+  dcl-s p1 pointer;
+  dcl-s p2 pointer;
+  dcl-s p3 pointer;
+  dcl-s s1 uns(3) dim(1) based(p1);
+  dcl-s s2 uns(3) dim(1) based(p2);
+  dcl-s s3 uns(3) dim(1) based(p3);
+  dcl-s w  int(20);
+  dcl-s y  int(20);
+  dcl-s x  int(20);
+  dcl-s i  int(10);
+  w = jxPW(jxSale(1));
+  for y = y0 to y1 - 1;
+    pO = fSal + y * w * jxNSal;
+    if jxNSal = 3;
+      p1 = jxPlano(jxSale(1)) + y * w;
+      p2 = jxPlano(jxSale(2)) + y * w;
+      p3 = jxPlano(jxSale(3)) + y * w;
+      for x = 0 to w - 1;
+        o(3 * x + 1) = s1(x + 1);
+        o(3 * x + 2) = s2(x + 1);
+        o(3 * x + 3) = s3(x + 1);
+      endfor;
+      iter;
+    endif;
+    for i = 1 to jxNSal;
+      p1 = jxPlano(jxSale(i)) + y * w;
+      for x = 0 to w - 1;
+        o(x * jxNSal + i) = s1(x + 1);
+      endfor;
+    endfor;
+  endfor;
+end-proc;
+
 dcl-proc fJpx;
   dcl-pi *n;
     e pointer value;
@@ -2346,6 +2427,7 @@ dcl-proc fJpx;
   dcl-s pI    pointer;
   dcl-s s     uns(3) dim(1) based(pI);
   dcl-s paso  int(10);
+  dcl-s igual ind;
   dcl-s k     int(20);
   dcl-s v1    float(8);
   dcl-s v2    float(8);
@@ -2472,7 +2554,22 @@ dcl-proc fJpx;
           jxAlfa = reserva(w * h + 1);
         endif;
       endif;
+      igual = fSal <> *null and alf < 1;   // lo corriente: cada canal, un componente entero, tal cual
+      for i = 1 to nSal;
+        if sale(i) < 1 or col(%max(sale(i) : 1)) >= 0 or jxPW(can(%max(sale(i) : 1))) <> w or jxPH(can(%max(sale(i) : 1))) <> h;
+          igual = *off;
+        else;
+          jxSale(i) = can(sale(i));
+        endif;
+      endfor;
+      if igual;
+        jxNSal = nSal;
+        jxHaz(JX_JUNTA : h : 16 : w * h * nSal);
+      endif;
       for i = 1 to nSal + 1;
+        if igual;
+          leave;
+        endif;
         pO = fSal + i - 1;
         paso = nSal;
         c = 0;

@@ -291,6 +291,44 @@ end-proc;
 
 // ------------------------------------------------------------------ ponerlas
 
+dcl-s plP     pointer;           // la fila 0 de la capa en la tesela, y lo que mide de ancho
+dcl-s plW     int(20);
+dcl-s plTinte pointer;
+
+dcl-proc losaFila;               // una fila de ponLosa
+  dcl-pi *n;
+    y int(10) value;
+  end-pi;
+  dcl-s t  float(4) dim(4) based(plTinte);
+  dcl-s pO pointer;
+  dcl-s pD pointer;
+  dcl-s o  float(4) dim(4) based(pO);
+  dcl-s d  float(4) dim(4) based(pD);
+  dcl-s s  float(4) dim(4);
+  dcl-s q  float(4);
+  dcl-s k  int(10);
+  dcl-s c  int(10);
+  liVale(pCapa : y : cpX0 : cpX1);
+  pO = plP + aEnt64(y) * plW * 16;
+  pD = pCapa + (aEnt64(y) * ancho + cpX0) * 16;
+  for k = cpX0 to cpX1 - 1;
+    q = 1 - o(4);
+    for c = 1 to 4;
+      s(c) = o(c);
+    endfor;
+    if plTinte <> *null;
+      for c = 1 to 4;
+        s(c) = s(c) * t(c);
+      endfor;
+    endif;
+    for c = 1 to 4;
+      d(c) = d(c) * q + s(c);
+    endfor;
+    pO = pO + 16;
+    pD = pD + 16;
+  endfor;
+end-proc;
+
 dcl-proc ponLosa;                // en la capa, con su esquina en (x, y) y dentro del recorte
   dcl-pi *n;
     p      pointer value;
@@ -314,9 +352,21 @@ dcl-proc ponLosa;                // en la capa, con su esquina en (x, y) y dentr
   dcl-s i  int(10);
   dcl-s k  int(10);
   dcl-s c  int(10);
+  dcl-s fin int(10);
   a = %max(x : r(1));
   z = %min(x + w : r(3));
-  for i = %max(y : r(2)) to %min(y + h : r(4)) - 1;
+  i = %max(y : r(2));
+  fin = %min(y + h : r(4));
+  if a < z and aEnt64(z - a) * (fin - i) > 60000;          // grande: entre varios hilos
+    plP = p + (a - x - aEnt64(y) * w) * 16;
+    plW = w;
+    plTinte = pTinte;
+    cpX0 = a;
+    cpX1 = z;
+    obra(OB_LOSA : i : fin : z - a : 16);
+    return;
+  endif;
+  for i = i to fin - 1;
     liVale(pCapa : i : a : z);
     pO = p + (aEnt64(i - y) * w + a - x) * 16;
     pD = pCapa + (aEnt64(i) * ancho + a) * 16;

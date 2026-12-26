@@ -470,6 +470,13 @@ end-proc;
 
 // ------------------------------------------------------------------ fuentes del sistema
 
+// Los ficheros de fuente del sistema ya leidos: dos fuentes del PDF que acaban en la misma no lo leen dos veces
+dcl-c MAXFUFICH 16;
+dcl-s ffRuta int(20) dim(MAXFUFICH);  // resumen de la ruta
+dcl-s ffDat  pointer dim(MAXFUFICH);
+dcl-s ffTam  int(20) dim(MAXFUFICH);
+dcl-s nFf    int(10);
+
 dcl-proc fuSistema;                   // carga ese fichero en la fuente activa
   dcl-pi *n ind;
     ruta pointer value;
@@ -481,12 +488,27 @@ dcl-proc fuSistema;                   // carga ese fichero en la fuente activa
   if ruta = *null;
     return *off;
   endif;
-  p = mapaAbre(ruta : tam : cap);
+  p = *null;
+  for i = 1 to nFf;
+    if ffRuta(i) = resumenC(ruta);
+      p = ffDat(i);
+      tam = ffTam(i);
+    endif;
+  endfor;
   if p = *null;
-    p = leeFichero(ruta : tam);
-  endif;
-  if p = *null;
-    return *off;
+    p = mapaAbre(ruta : tam : cap);
+    if p = *null;
+      p = leeFichero(ruta : tam);
+    endif;
+    if p = *null;
+      return *off;
+    endif;
+    if nFf < MAXFUFICH;
+      nFf += 1;
+      ffRuta(nFf) = resumenC(ruta);
+      ffDat(nFf) = p;
+      ffTam(nFf) = tam;
+    endif;
   endif;
   for i = 1 to 16;                    // nada de la incrustada, si la habia y no valia
     ponFt(i : 0);

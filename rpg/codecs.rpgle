@@ -353,7 +353,7 @@ dcl-s jPred   int(10) dim(4);
 dcl-s jTd     int(10) dim(4);
 dcl-s jTa     int(10) dim(4);
 dcl-s jQ      int(10) dim(256);         // 4 tablas de 64
-dcl-s jTab    pointer dim(8);           // Huffman: uns(5) dim(65536), largo * 256 + simbolo
+dcl-s jTab    pointer dim(8);           // tablas de Huffman (ver jCodigo)
 dcl-s jTabG   pointer dim(8);           // las ultimas que se montaron: muchos JPEG llevan las mismas
 dcl-s jTabR   int(20) dim(8);           // y el resumen de los datos de los que salieron
 dcl-s jZig    int(10) dim(64);
@@ -443,12 +443,46 @@ dcl-proc jSigno;                        // numero de n bits con el signo de JPEG
   return v;
 end-proc;
 
+// Una tabla de Huffman: por los 9 primeros bits, largo * 256 + simbolo de los codigos que caben en ellos; y para los demas,
+// por largo, hasta donde llegan los suyos (de 16 bits, puestos a la izquierda) y donde esta el simbolo del primero, menos el.
+// Es pequena: hacerla no cuesta nada, y hay paginas con docenas de JPEG.
+dcl-c JT_LIM  1024;
+dcl-c JT_OFF  1088;
+dcl-c JT_SIM  1152;
+dcl-c JT_CABE 5248;
+
+dcl-proc jCodigo inline;                // el que empieza en los 16 bits de v: largo * 256 + simbolo, o 0
+  dcl-pi *n int(10);
+    pT pointer value;
+    v  int(10) value;
+  end-pi;
+  dcl-s h   uns(5) dim(512) based(pT);
+  dcl-s pL  pointer;
+  dcl-s lim int(10) dim(16) based(pL);
+  dcl-s pO  pointer;
+  dcl-s off int(10) dim(16) based(pO);
+  dcl-s pS  pointer;
+  dcl-s sim uns(3) dim(4096) based(pS);
+  dcl-s l   int(10);
+  if h(%shr(v : 7) + 1) <> 0;
+    return h(%shr(v : 7) + 1);
+  endif;
+  pL = pT + JT_LIM;
+  pO = pT + JT_OFF;
+  pS = pT + JT_SIM;
+  for l = 10 to 16;
+    if v < lim(l);
+      return l * 256 + sim(off(l) + %shr(v : 16 - l) + 1);
+    endif;
+  endfor;
+  return 0;
+end-proc;
+
 dcl-proc jSimbolo;
   dcl-pi *n int(10);
     t int(10) value;                    // tabla, desde 1
   end-pi;
   dcl-s pT pointer;
-  dcl-s h  uns(5) dim(65536) based(pT);
   dcl-s v  int(10);
   pT = jTab(t);
   if pT = *null;
@@ -458,7 +492,7 @@ dcl-proc jSimbolo;
   if jNb < 16;
     jLlena();
   endif;
-  v = h(%int(%bitand(%shr(jDep : jNb - 16) : 65535)) + 1);
+  v = jCodigo(pT : %int(%bitand(%shr(jDep : jNb - 16) : 65535)));
   if v = 0;                             // no existe: se gasta, y vale por un 0
     jMal = *on;
     if jNb < 17;
@@ -477,7 +511,14 @@ dcl-proc jHuffman;                      // segmento DHT en [o, fin)
     fin int(20) value;
   end-pi;
   dcl-s pT  pointer;
-  dcl-s h   uns(5) dim(65536) based(pT);
+  dcl-s h   uns(5) dim(512) based(pT);
+  dcl-s pL  pointer;
+  dcl-s lim int(10) dim(16) based(pL);
+  dcl-s pO  pointer;
+  dcl-s off int(10) dim(16) based(pO);
+  dcl-s pS  pointer;
+  dcl-s sim uns(3) dim(4096) based(pS);
+  dcl-s n   int(10);
   dcl-s t   int(10);
   dcl-s l   int(10);
   dcl-s i   int(10);
@@ -491,7 +532,7 @@ dcl-proc jHuffman;                      // segmento DHT en [o, fin)
     t = jByte(o);
     t = %bitand(%shr(t : 4) : 1) * 4 + %bitand(t : 3) + 1;
     if jTabG(t) = *null;
-      jTabG(t) = reserva(131072);
+      jTabG(t) = reserva(JT_CABE);
       if jTabG(t) = *null;
         jMal = *on;
         return;
@@ -514,40 +555,42 @@ dcl-proc jHuffman;                      // segmento DHT en [o, fin)
     q = o + 17;
     cod = 0;
     ult = 0;
+    n = 0;
+    pL = pT + JT_LIM;
+    pO = pT + JT_OFF;
+    pS = pT + JT_SIM;
+    for k = 1 to 512;
+      h(k) = 0;
+    endfor;
     for l = 1 to 16;
+      off(l) = n - cod;
       for i = 1 to jByte(o + l);
-        if (cod + 1) * %shl(1 : 16 - l) > 65536;
-          jBorra(pT : ult);
+        if (cod + 1) * %shl(1 : 16 - l) > 65536;       // no caben: valen los que hay
+          for k = l to 16;
+            lim(k) = ult;
+          endfor;
           return;
         endif;
-        v = l * 256 + jByte(q);
+        v = jByte(q);
         ult = (cod + 1) * %shl(1 : 16 - l);
-        for k = cod * %shl(1 : 16 - l) + 1 to ult;
-          h(k) = v;
-        endfor;
+        n += 1;
+        sim(n) = v;
+        if l <= 9;
+          for k = cod * %shl(1 : 9 - l) + 1 to (cod + 1) * %shl(1 : 9 - l);
+            h(k) = l * 256 + v;
+          endfor;
+        endif;
         q += 1;
         cod += 1;
       endfor;
+      lim(l) = ult;
       cod *= 2;
     endfor;
-    jBorra(pT : ult);
     if q <= jN;
       jTabR(t) = r;
     endif;
     o = q;
   enddo;
-end-proc;
-
-dcl-proc jBorra;                        // los codigos que no existen, desde ult
-  dcl-pi *n;
-    pT  pointer value;
-    ult int(10) value;
-  end-pi;
-  dcl-s h uns(5) dim(65536) based(pT);
-  dcl-s i int(10);
-  for i = ult + 1 to 65536;
-    h(i) = 0;
-  endfor;
 end-proc;
 
 dcl-c MAXJPG 1200000000;                // muestras: se guardan todos los coeficientes, a dos bytes
@@ -583,10 +626,6 @@ dcl-proc jMarco;                        // SOF
   for c = 1 to jNc;
     jBw(c) = mx * jMh(c);
     jBh(c) = my * jMv(c);
-    jCoef(c) = reservaCeros(jBw(c) * jBh(c) : 128);
-    if jCoef(c) = *null;
-      return *off;
-    endif;
   endfor;
   return *on;
 end-proc;
@@ -716,7 +755,6 @@ dcl-proc jRapida;
     t int(10) value;                    // tabla AC, desde 1
   end-pi;
   dcl-s pT pointer;
-  dcl-s h  uns(5) dim(65536) based(pT);
   dcl-s i  int(10);
   dcl-s e  int(10);
   dcl-s l  int(10);
@@ -727,7 +765,7 @@ dcl-proc jRapida;
   for i = 0 to 1023;
     e = 0;
     if pT <> *null;
-      v = h(i * 64 + 1);
+      v = jCodigo(pT : i * 64);
       l = %shr(v : 8);
       r = %bitand(%shr(v : 4) : 15);
       s = %bitand(v : 15);
@@ -888,7 +926,22 @@ dcl-proc jBarrido;                      // SOS en o; deja jPos detras de sus dat
     for i = 1 to nc;
       jRapida(jTa(cs(i)));
     endfor;
+    if not jSerie;
+      if jpBarrido(o + largo : nc : %addr(cs) : cada);
+        return;
+      endif;
+    endif;
   endif;
+  for c = 1 to jNc;
+    if jCoef(c) = *null;
+      jCoef(c) = reservaCeros(jBw(c) * jBh(c) : 128);
+      if jCoef(c) = *null;
+        jMal = *on;
+        jPos = o + largo;
+        return;
+      endif;
+    endif;
+  endfor;
   jPos = o + largo;
   jDep = 0;
   jNb = 0;
@@ -1012,6 +1065,8 @@ dcl-proc fJpg;
     jQ(i) = 1;
   endfor;
   jPrepara();
+  jHecho = *off;
+  jSerie = *off;
   dow o < jN - 1;
     if jByte(o) <> 255 or jByte(o + 1) = 0 or jByte(o + 1) = 255;
       o += 1;
@@ -1022,6 +1077,22 @@ dcl-proc fJpg;
     if m = 217;                         // EOI
       leave;
     elseif m = 216 or (m >= 208 and m <= 215) or m = 1;
+      iter;
+    endif;
+    if jHecho and (m = 218 or m = 219);  // otro barrido, u otras tablas para los de antes: con coeficientes
+      jHecho = *off;
+      jSerie = *on;
+      hay = *off;
+      jNc = 0;
+      jAdobe = -1;
+      cada = 0;
+      for i = 1 to 256;
+        jQ(i) = 1;
+      endfor;
+      for i = 1 to 8;
+        jTab(i) = *null;
+      endfor;
+      o = 0;
       iter;
     endif;
     l = jByte(o) * 256 + jByte(o + 1);
@@ -1075,7 +1146,9 @@ dcl-proc fJpg;
   enddo;
   if hay;
     for c = 1 to jNc;
-      jTransforma(c);
+      if not jHecho;
+        jTransforma(c);
+      endif;
     endfor;
     if not jMal;
       fEmpieza(jW * jH * jNc);
@@ -1103,10 +1176,9 @@ dcl-proc fJpg;
   endif;
   for c = 1 to 4;
     libera(jCoef(c));
-    libera(jPlano(c));
     jCoef(c) = *null;
-    jPlano(c) = *null;
   endfor;
+  jpAcaba();
   for c = 1 to 8;
     jTab(c) = *null;
   endfor;

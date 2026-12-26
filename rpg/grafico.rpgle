@@ -1301,9 +1301,17 @@ dcl-proc recorta;
   dcl-s x1  float(8);
   dcl-s y1  float(8);
   dcl-s caja ind;
+  dcl-s a    float(8) dim(10) based(pAri);
   if apuntando;
     noApto = *on;
     return;
+  endif;
+  // en un camino con mas cosas que no encierran nada (un punto suelto, una raya), lo que cuenta es la caja
+  if esCaja();
+    ariX0 = %min(a(1) : a(6));
+    ariX1 = %max(a(1) : a(6));
+    ariY0 = a(2);
+    ariY1 = a(4);
   endif;
   // un rectangulo que cae justo en pixeles solo cambia el recorte rectangular
   x0 = alPixel(entre(ariX0 : 0 : ancho));
@@ -1716,7 +1724,7 @@ dcl-proc pintaFila;
     filaDeCapa(y : a : z);         // blanquea quien pinta la fila
     return;
   endif;
-  if diVa;
+  if diVa or faSuelta;
     apuntaFila(y : a : z);
     return;
   endif;
@@ -1883,7 +1891,7 @@ dcl-proc colorFila;
   elseif fuente = F_SOMBRA;
     x = a;
     dow x < z;
-      sombraLote(x : y : %min(TANDA : z - x));
+      sombraLote(x : y : %min(TANDA : z - x) : pFila);
       x += TANDA;
     enddo;
   elseif fuente = F_ESTAMPA;
