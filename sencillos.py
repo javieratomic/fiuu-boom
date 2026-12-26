@@ -2401,6 +2401,83 @@ def turnos(d, largo):
     return d.do(d.form(c, rec={"Font": fu, "XObject": {"N": nada}}))
 
 
+def jpx_indices(d, dentro, jpx):
+    """Rayas de cuatro colores, de 800 x 800, en JPEG 2000 o tal cual: entre dos numeros de color no hay medias."""
+    from PIL import Image
+    y, x = np.mgrid[:800, :800]
+    a = np.where((x // 40 + y // 56) % 2, np.where(y % 80 < 40, 200, 60), np.where(x % 90 < 45, 0, 130)).astype(np.uint8)
+    pal = np.zeros((256, 3), np.uint8)
+    pal[:, 1] = 255                      # verde, el que no tiene que salir
+    pal[[0, 60, 130, 200]] = [[255, 0, 0], [0, 0, 255], [0, 0, 0], [255, 0, 255]]
+    cs = "/ColorSpace[/Indexed/DeviceRGB 255<" + pal.tobytes().hex() + ">]"
+    z, k = zlib.compress(a.tobytes()), "/Filter/FlateDecode"
+    if jpx:
+        g = io.BytesIO()
+        Image.fromarray(a).save(g, "JPEG2000", no_jp2=True)
+        z, k = g.getvalue(), "/Filter/JPXDecode"
+        if dentro:
+            caja = lambda t, x: struct.pack(">I", len(x) + 8) + t + x
+            z = (caja(b"jP  ", b"\r\n\x87\n") + caja(b"ftyp", b"jp2 \0\0\0\0jp2 ")
+                 + caja(b"jp2h", caja(b"ihdr", struct.pack(">IIHBBBB", 800, 800, 1, 7, 7, 0, 0)) + caja(b"colr", b"\1\0\0" + struct.pack(">I", 16))
+                        + caja(b"pclr", struct.pack(">HB", 256, 3) + b"\7\7\7" + pal.tobytes()) + caja(b"cmap", b"\0\0\1\0\0\0\1\1\0\0\1\2"))
+                 + caja(b"jp2c", z))
+            cs = ""
+    return "q 81.337 0 0 83.119 3.1717 4.2323 cm %s Q" % d.do(d.flujo(f"/Subtype/Image/Width 800/Height 800/BitsPerComponent 8{cs}{k}", z, False))
+
+
+def jpx_cinco(d, n, jpx):
+    """Cinco componentes en un JPEG 2000 que trae una paleta sin cmap (no se usa), o los que pide el espacio, tal cual. Se monta con
+    cinco de uno: con los paquetes por componentes (CPRL), sus datos van uno detras de otro."""
+    from PIL import Image
+    y, x = np.mgrid[:64, :64]
+    a = [np.where(k, 210, 40).astype(np.uint8) for k in (x // 16 % 2, y // 16 % 2, (x + y) // 32 % 2, x // 32 % 2, y // 32 % 2)]
+    f = "" if n == 3 else d.flujo("/FunctionType 4/Domain[0 1 0 1 0 1 0 1 0 1]/Range[0 1 0 1 0 1]", "{3 1 roll pop pop}")
+    cs = "/DeviceRGB" if n == 3 else f"[/DeviceN[/A/B/C/D/E]/DeviceRGB {f}]"
+    mas = f"/Subtype/Image/Width 64/Height 64/BitsPerComponent 8/ColorSpace{cs}"
+    if not jpx:
+        return "q 88 0 0 88 1 1 cm %s Q" % d.do(d.flujo(mas, np.dstack(a[:n]).tobytes(), False))
+    datos = b""
+    for c in a:
+        g = io.BytesIO()
+        Image.fromarray(c).save(g, "JPEG2000", no_jp2=True, irreversible=False)
+        z = g.getvalue()
+        t = z.index(b"\xff\x90")
+        datos += z[t + 14:-2]
+    siz, cod = z.index(b"\xff\x51"), z.index(b"\xff\x52")
+    assert z[siz + 38:siz + 40] == b"\0\1" and z[t + 12:t + 14] == b"\xff\x93" and z[cod + 6:cod + 8] == b"\0\1"
+    cab = bytearray(z[:t])
+    cab[cod + 5] = 4
+    cab[siz + 38:siz + 43] = b"\0\5" + z[siz + 40:siz + 43] * 5
+    cab[siz + 2:siz + 4] = struct.pack(">H", 38 + 15)
+    z = bytes(cab) + z[t:t + 6] + struct.pack(">I", len(datos) + 14) + z[t + 10:t + 14] + datos + b"\xff\xd9"
+    caja = lambda t, x: struct.pack(">I", len(x) + 8) + t + x
+    z = (caja(b"jP  ", b"\r\n\x87\n") + caja(b"ftyp", b"jp2 \0\0\0\0jp2 ")
+         + caja(b"jp2h", caja(b"ihdr", struct.pack(">IIHBBBB", 64, 64, 5, 7, 7, 0, 0)) + caja(b"colr", b"\1\0\0" + struct.pack(">I", 16))
+                + caja(b"pclr", struct.pack(">HB", 2, 3) + b"\7\7\7" + b"\0\0\0\xff\xff\xff")) + caja(b"jp2c", z))
+    return "q 88 0 0 88 1 1 cm %s Q" % d.do(d.flujo(mas + "/Filter/JPXDecode", z, False))
+
+
+def tras_jpx(d, mas):
+    """Un JPEG 2000 con opacidad que el PDF no pide, y detras una imagen que ocupa mas de 1 MB."""
+    from PIL import Image
+    g = io.BytesIO()
+    Image.fromarray(np.dstack([np.full((64, 64, 3), 90, np.uint8), np.tile(np.arange(64, dtype=np.uint8) * 4, (64, 1))])).save(g, "JPEG2000")
+    q = d.do(d.flujo("/Subtype/Image/Width 64/Height 64/BitsPerComponent 8/ColorSpace/DeviceRGB/Filter/JPXDecode", g.getvalue(), False))
+    a = np.random.default_rng(5).integers(0, 190, (900, 900, 3), np.uint8)
+    a[:450, :, 0] = 255
+    x = d.do(d.flujo("/Subtype/Image/Width 900/Height 900/BitsPerComponent 8/ColorSpace/DeviceRGB/Filter/FlateDecode" + mas, zlib.compress(a.tobytes()), False))
+    return f"q 88 0 0 88 1 1 cm {q} {x} Q"
+
+
+def imagen_fuera(d, forma):
+    x = d.do(d.flujo("/Subtype/Image/Width 2/Height 2/BitsPerComponent 8/ColorSpace/DeviceRGB", bytes(range(20, 212, 16)), False))
+    c = f"0 .5 0 rg 5 5 60 60 re f q 40 0 0 40 20 20 cm {x} Q"
+    if not forma:
+        return f"q 1 0 0 1 10 10 cm {c} Q"
+    f = d.do(d.form(c, caja="-9999 -9999 9999 9999", rec={"XObject": d.rec["XObject"]}))
+    return f"q 1 0 0 1 3000 0 cm {f} Q q 1 0 0 1 0 3000 cm {f} Q q 1 0 0 1 10 10 cm {f} Q"
+
+
 def mala(d):
     return d.obj("<</Type/Font/Subtype/Type0/BaseFont/X/Encoding/Nada-H/DescendantFonts[<</Subtype/CIDFontType2/BaseFont/X>>]>>")
 
@@ -2771,6 +2848,59 @@ def sueltos():
     return v[-1] - v[4] if len(v) > 4 else 0    # en las primeras se crean los hilos que se quedan
 
 
+def reservadas():
+    """Una imagen en dos paginas, en un proceso: lo guardado de la primera no puede cambiar la segunda. Devuelve las que fallan."""
+    from PIL import Image
+    y, x = np.mgrid[:1600, :1600]
+    def jp2(a, **k):
+        g = io.BytesIO()
+        Image.fromarray(a.astype(np.uint8)).save(g, "JPEG2000", **k)
+        return g.getvalue()
+    grande = np.zeros((5000, 5000, 3), np.uint8)
+    grande[:, ::16] = grande[::16] = 255
+    for k in range(1, 8):
+        grande[:, k::16] = grande[:, ::16]
+        grande[k::16] = grande[::16]
+    raya = np.where((x // 8 + y // 8) % 2, 255, 0)[:, :, None].repeat(3, 2)
+    im = lambda w, z, mas: b"<</Subtype/Image/Width %d/Height %d/BitsPerComponent 8%s/Length %d>>stream\n%s\nendstream" % (w, w, mas, len(z), z)
+    gris, rgb, zl = b"/ColorSpace/DeviceGray", b"/ColorSpace/DeviceRGB", b"/Filter/FlateDecode"
+    casos = [
+        ("enorme y girada", [im(5000, zlib.compress(grande.tobytes(), 1), rgb + zl)], b"", b"", (120, 860)),
+        ("/SMask JPEG 2000 en color", [im(8, zlib.compress(bytes(192)), rgb + zl + b"/SMask 9 0 R"), im(1600, jp2(raya), rgb + b"/Filter/JPXDecode")], b"", b"", (60, 500)),
+        # la mascara, pintada suelta antes, sale entera de lo guardado; y la imagen se lee reducida
+        *((f"/SMask en color ya guardada, {q}", [im(1600, jp2(raya), cs + b"/Filter/JPXDecode/SMask 9 0 R"), im(64, b"\xff" * 12288, rgb + mas)], b"", b"", (60, 500), b"/M Do") for q, cs, mas in (
+            ("con la imagen reducida", rgb, b""), ("con /Matte", b"/ColorSpace[/Lab<</WhitePoint[.95 1 1.09]>>]", b"/Matte[0 0 0]"))),
+        ("cada pagina con su espacio de color", [im(16, bytes(range(0, 256)), b"/ColorSpace/C")], b"/C/DeviceGray", b"/C[/Indexed/DeviceRGB 255<%s>]" % (b"FF0000" * 128 + b"0000FF" * 128), (300, 300)),
+        ("un espacio de color que solo entiende la segunda", [im(16, bytes(range(0, 256)), b"/ColorSpace[/C]")], b"/C/DeviceGray", b"/C[/Separation/X/DeviceRGB<</FunctionType 2/Domain[0 1]/C0[1 1 1]/C1[0 1 0]/N 1>>]", (300, 300)),
+    ]
+    rec = b"<</XObject<</X 8 0 R/M 9 0 R>>/ColorSpace<<%s>>>>"
+    mal = []
+    for nom, objs, c1, c2, lados, *antes in casos:
+        o = {1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R 5 0 R]/Count 2>>"}
+        for k, lado, cs in ((3, lados[0], c1), (5, lados[1], c2)):
+            c = b"q .8 .6 -.6 .8 350 80 cm %d 0 0 %d 0 0 cm %s /X Do Q" % (lado, lado, antes[0] if antes and k == 3 else b"")
+            o[k] = b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 800 800]/Resources %s/Contents %d 0 R>>" % (rec % cs if cs else b"7 0 R", k + 1)
+            o[k + 1] = b"<</Length %d>>stream\n%s\nendstream" % (len(c), c)
+        o[7] = rec % b""                 # las dos con los mismos
+        o.update(enumerate(objs, 8))
+        z, off = b"%PDF-1.7\n", {}
+        for k in sorted(o):
+            off[k] = len(z)
+            z += b"%d 0 obj\n%s\nendobj\n" % (k, o[k])
+        q = len(z)
+        z += b"xref\n0 1\n0000000000 65535 f \n" + b"".join(b"%d 1\n%010d 00000 n \n" % (k, off[k]) for k in off) + b"trailer<</Size 10/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % q
+        f, pre = os.path.join(SAL, "reservada.pdf"), os.path.join(SAL, "reservada")
+        with open(f, "wb") as g:
+            g.write(z)
+        r = []
+        for ks in (("1", "2"), ("2",)):
+            subprocess.run([os.environ.get("EXE", p.EXE), f, "800", pre, *ks], capture_output=True, timeout=120)
+            r.append(p.ppm(pre + "_p2.ppm").astype(int))
+        if np.abs(r[0] - r[1]).max() > 6 or r[1].min() == 255:
+            mal.append(f"{nom} ({np.abs(r[0] - r[1]).max()})")
+    return mal
+
+
 def propios():
     """Un caso por cada fallo corregido: (nombre, celda, celda que tiene que salir igual o color del centro de la celda)."""
     r = random.Random(7)
@@ -3036,6 +3166,11 @@ def propios():
         ("millones de ceros en una imagen en linea", lambda d: d.do(d.form(b"90 0 0 90 0 0 cm BI /W 1500 /H 1500 /BPC 8 /CS /RGB ID " + ceros + b" EI", comprime=True)), (0, 255, 0)),
         ("millones de blancos en una cadena", lambda d: d.do(d.form(letra(d, "1 0 0 0 1 1 d1 0 0 .5 1 re f", "").replace("(a)", f".000005 Tw ({blancos}) Tj 0 Tw (a)"), rec={"Font": d.rec["Font"]}, comprime=True)),
          lambda d: "37 3 30 60 re f"),
+        ("JPEG 2000 muy reducido, con la paleta en el PDF", lambda d: jpx_indices(d, False, True), lambda d: jpx_indices(d, False, False)),
+        ("JPEG 2000 muy reducido, con su paleta", lambda d: jpx_indices(d, True, True), lambda d: jpx_indices(d, True, False)),
+        *((f"JPEG 2000 de cinco componentes y una paleta que no se usa, en un espacio de {k}", lambda d, k=k: jpx_cinco(d, k, True), lambda d, k=k: jpx_cinco(d, k, False)) for k in (3, 5)),
+        ("la opacidad de un JPEG 2000 no pasa a la imagen que sigue", lambda d: tras_jpx(d, "/SMaskInData 1"), lambda d: tras_jpx(d, "")),
+        ("formulario repetido con la imagen fuera la primera vez", lambda d: imagen_fuera(d, True), lambda d: imagen_fuera(d, False)),
         ("una caja grande repetida entre cosas menudas", lambda d: d.do(d.form("1.25 w\n" * 200000 + rects, rec=alfas)), lambda d: d.do(d.form(rects, rec=alfas))),
         ("mucho dibujo menudo y dos fuentes que se turnan", lambda d: turnos(d, 1), lambda d: turnos(d, 0)),
         ("mucho dibujo menudo y una fuente que no se lee", lambda d: d.do(d.form(menudencias(f"BT /{d.res('Font', mala(d))} 9 Tf 9 9 Td <0001> Tj ET\n"), rec={"Font": d.rec["Font"]})),
@@ -3084,7 +3219,10 @@ def propios():
     if k > 20:
         print("MAL hilos sin soltar: quedan", k, "handles")
         mal += 1
-    print(f"propios: {len(casos) + 4} pruebas, {mal} mal")
+    for k in reservadas():
+        print("MAL una imagen en dos paginas:", k)
+        mal += 1
+    print(f"propios: {len(casos) + 10} pruebas, {mal} mal")
     return mal
 
 
