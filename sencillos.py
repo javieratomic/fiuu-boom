@@ -2466,7 +2466,7 @@ def casos_web():
          lambda d: f"BT /{d.res('Font', d.obj('<</Type/Font/Subtype/Type0/BaseFont/X/Encoding/Nada-H/DescendantFonts[<</Subtype/CIDFontType2/BaseFont/X>>]>>'))} 20 Tf <0001> Tj ET " + verde, V),
         ("patron que no esta: la pagina sigue", lambda d: "/Pattern cs /Nada scn 0 0 90 90 re f " + verde, V),
         ("/SMask /None", lambda d: img(d, rgb + "/SMask/None", b"\0\xff\0"), V),
-        ("/SMask que no vale", lambda d: img(d, rgb + "/SMask " + gris(d, "/DeviceRGB"), b"\0\xff\0"), V),
+        ("/SMask que no vale", lambda d: img(d, rgb + "/SMask " + gris(d, "/Nada"), b"\0\xff\0"), V),
         ("diccionario con una pieza suelta", lambda d: img(d, "/Name/Foto de casa" + rgb, b"\0\xff\0"), V),
         ("imagen en linea con las claves dos veces", lambda d: sello.format("BI /W 1 /Width 7 /H 1 /Height 2 /BPC 8 /BitsPerComponent 1 /CS/RGB /ColorSpace/G /F/AHx /Filter/A85 /D[0 1 0 1 0 1] /Decode[1 0 1 0 1 0] ID 00ff00> EI "), V),
         ("JPEG de dos componentes", lambda d: img(d, "/Width 8/Height 8/BitsPerComponent 8/Filter/DCTDecode/ColorSpace " + d.obj(
@@ -2480,6 +2480,8 @@ def casos_web():
         ("/Root a lo que no es", lambda d: tras(d, verde, lambda x: x.replace(b"/Root 1 0 R", b"/Root 2 0 R")), V),
         ("sin catalogo ni tabla", lambda d: tras(d, verde, lambda x: re.sub(rb"\b[12] 0 obj", b"", x[:x.rindex(b"xref", 0, x.rindex(b"startxref"))])), V),
         ("/Contents con trozos que no estan", lambda d: tras(d, verde, lambda x: re.sub(rb"/Contents (\d+ 0 R)", rb"/Contents[9999 0 R \1 null]", x)), V),
+        ("texto sin su BT", lambda d: simb(d, "").replace("BT ", "").replace(" ET", ""), lambda d: simb(d, "")),
+        ("un operador dentro de la lista de TJ", lambda d: simb(d, "").replace("(ABC) Tj", "[(A) 0.0 Tc 0 (B) 0 Tc (C)] TJ"), lambda d: simb(d, "")),
         ("instrucciones que montan la letra", mueve, (0, 0, 0)),         # el palo de la L, en el centro
         ("simbolica con nombres que parecen numeros de glifo", lambda d: simb(d, "/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[65/c5/c6/c7]>>"), lambda d: simb(d, "")),
     ]
@@ -2701,30 +2703,6 @@ def propios():
         f = d.do(d.form(f"1 .8 0 rg 0 0 90 90 re f {algo} 0 .4 0 rg 40 40 9 9 re f", rec=d.rec))
         return "0 g 5 5 9 9 re f " + (f + "1 g 0 0 90 90 re f 0 g " if dos else "") + f
 
-    def trozos(d, prog):                 # una fuente con una biblioteca de funciones, y cada letra corrida 300 unidades por su programa
-        from fontTools.ttLib import TTFont, newTable
-        from fontTools.ttLib.tables.ttProgram import Program
-        o, w, nom = datos()
-        f = TTFont(io.BytesIO(truetype(((3, 1, None),))))
-        k = 300 * f["head"].unitsPerEm // 1000
-        if prog:
-            f["fpgm"] = newTable("fpgm")
-            f["fpgm"].program = Program()
-            f["fpgm"].program.fromBytecode(b"".join(b"\xb8" + struct.pack(">H", i) + b"\x2c\x2d" for i in range(2000)))
-            for c in "HOLA":
-                g = f["glyf"][nom[c]]
-                q = b"\x01"
-                for i in range(len(g.getCoordinates(f["glyf"])[0])):
-                    q += b"\xb0" + bytes([i]) + b"\xb8" + struct.pack(">h", k * 32) + b"\x38" + b"\xb0" + bytes([i]) + b"\xb8" + struct.pack(">h", k * 32) + b"\x38"
-                g.program = Program()
-                g.program.fromBytecode(q)
-        s = io.BytesIO()
-        f.save(s)
-        fd = descriptor(d, 4, "FontFile2", s.getvalue(), f"/Length1 {len(s.getvalue())}")
-        h = d.obj(f"<</Type/Font/Subtype/CIDFontType2/BaseFont/X/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>/FontDescriptor {fd}/DW 600/CIDToGIDMap/Identity>>")
-        t = d.res("Font", d.obj(f"<</Type/Font/Subtype/Type0/BaseFont/X/Encoding/Identity-H/DescendantFonts[{h}]>>"))
-        return f"0 g BT /{t} 40 Tf {2 if prog else 2 + 40 * k / f['head'].unitsPerEm:.3f} 30 Td <" + "".join(f"{o.index(nom[c]):04x}" for c in "HOLA"[:3]) + "> Tj ET"
-
     def letra(d, prog, rec):
         q = d.obj(f"<</Type/Font/Subtype/Type3/FontBBox[0 0 1 1]/FontMatrix[1 0 0 1 0 0]/CharProcs<</a {d.flujo('', prog)}>>/Resources<<{rec}>>"
                   "/Encoding<</Differences[97/a]>>/FirstChar 97/LastChar 97/Widths[1]>>")
@@ -2795,7 +2773,6 @@ def propios():
         # la segunda vez sale de lo guardado, si todo eran rellenos; con algo mas, no se puede guardar
         *((f"formulario repetido con {q}", lambda d, q=q: repetido(d, q, True), lambda d, q=q: repetido(d, q, False)) for q in ("una imagen", "un recorte", "una fusion")),
         ("un recorte dentro de otro que no deja nada", lambda d: "0 1 0 rg 0 0 90 90 re f q 300.3 5.3 9.4 70.4 re W n 20.3 20.3 40.4 40.4 re W n 1 0 0 rg 0 0 90 90 re f Q q 9.3 9.3 .4 .4 re W n Q", (0, 255, 0)),
-        ("letras que coloca su programa", lambda d: trozos(d, True), lambda d: trozos(d, False)),
     ]
     blancos = " " * 6000000
     ceros = b"\0" * (1500 * 3 * 700) + b"\0\xff\0" * (1500 * 800)

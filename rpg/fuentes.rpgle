@@ -1087,6 +1087,47 @@ dcl-proc cffAbre;
   return foNG(fA) > 0;
 end-proc;
 
+// Los Expert (Adobe Technical Note 5176, apendices B y C): versalitas, cifras antiguas, fracciones... cual: 0, de codigo a SID;
+// 1 y 2, de glifo a SID con el charset Expert o el ExpertSubset. 0 si no hay
+dcl-proc exTramo inline;
+  dcl-pi *n int(20);
+    x int(20) value;
+    a int(20) value;
+    n int(20) value;
+    s int(20) value;
+  end-pi;
+  return %si(x >= a and x < a + n : s + x - a : 0);
+end-proc;
+
+dcl-proc cffExpert;
+  dcl-pi *n int(20);
+    cual int(20) value;
+    x    int(20) value;
+  end-pi;
+  if cual = 0;
+    return exTramo(x : 32 : 1 : 1) + exTramo(x : 33 : 2 : 229) + exTramo(x : 36 : 8 : 231) + exTramo(x : 44 : 3 : 13)
+         + exTramo(x : 47 : 1 : 99) + exTramo(x : 48 : 10 : 239) + exTramo(x : 58 : 2 : 27) + exTramo(x : 60 : 4 : 249)
+         + exTramo(x : 65 : 5 : 253) + exTramo(x : 73 : 1 : 258) + exTramo(x : 76 : 4 : 259) + exTramo(x : 82 : 3 : 263)
+         + exTramo(x : 86 : 1 : 266) + exTramo(x : 87 : 2 : 109) + exTramo(x : 89 : 3 : 267) + exTramo(x : 93 : 34 : 270)
+         + exTramo(x : 161 : 3 : 304) + exTramo(x : 166 : 5 : 307) + exTramo(x : 172 : 1 : 312) + exTramo(x : 175 : 1 : 313)
+         + exTramo(x : 178 : 2 : 314) + exTramo(x : 182 : 3 : 316) + exTramo(x : 188 : 1 : 158) + exTramo(x : 189 : 1 : 155)
+         + exTramo(x : 190 : 1 : 163) + exTramo(x : 191 : 7 : 319) + exTramo(x : 200 : 1 : 326) + exTramo(x : 201 : 1 : 150)
+         + exTramo(x : 202 : 1 : 164) + exTramo(x : 203 : 1 : 169) + exTramo(x : 204 : 52 : 327);
+  elseif cual = 1;
+    return exTramo(x : 0 : 2 : 0) + exTramo(x : 2 : 10 : 229) + exTramo(x : 12 : 3 : 13) + exTramo(x : 15 : 1 : 99)
+         + exTramo(x : 16 : 10 : 239) + exTramo(x : 26 : 2 : 27) + exTramo(x : 28 : 18 : 249) + exTramo(x : 46 : 2 : 109)
+         + exTramo(x : 48 : 52 : 267) + exTramo(x : 100 : 1 : 158) + exTramo(x : 101 : 1 : 155) + exTramo(x : 102 : 1 : 163)
+         + exTramo(x : 103 : 8 : 319) + exTramo(x : 111 : 1 : 150) + exTramo(x : 112 : 1 : 164) + exTramo(x : 113 : 1 : 169)
+         + exTramo(x : 114 : 52 : 327);
+  endif;
+  return exTramo(x : 0 : 2 : 0) + exTramo(x : 2 : 2 : 231) + exTramo(x : 4 : 4 : 235) + exTramo(x : 8 : 3 : 13)
+       + exTramo(x : 11 : 1 : 99) + exTramo(x : 12 : 10 : 239) + exTramo(x : 22 : 2 : 27) + exTramo(x : 24 : 3 : 249)
+       + exTramo(x : 27 : 14 : 253) + exTramo(x : 41 : 2 : 109) + exTramo(x : 43 : 4 : 267) + exTramo(x : 47 : 1 : 272)
+       + exTramo(x : 48 : 3 : 300) + exTramo(x : 51 : 1 : 305) + exTramo(x : 52 : 2 : 314) + exTramo(x : 54 : 1 : 158)
+       + exTramo(x : 55 : 1 : 155) + exTramo(x : 56 : 1 : 163) + exTramo(x : 57 : 7 : 320) + exTramo(x : 64 : 1 : 150)
+       + exTramo(x : 65 : 1 : 164) + exTramo(x : 66 : 1 : 169) + exTramo(x : 67 : 20 : 327);
+end-proc;
+
 dcl-proc cffSid;                        // SID (o CID) de un glifo segun el charset
   dcl-pi *n int(20);
     gid int(20) value;
@@ -1099,8 +1140,10 @@ dcl-proc cffSid;                        // SID (o CID) de un glifo segun el char
   if gid = 0;
     return 0;
   endif;
-  if o <= 2;
-    return gid;                         // ISOAdobe (y los Expert, sin sus excepciones)
+  if o = 1 or o = 2;
+    return cffExpert(o : gid);
+  elseif o <= 0;
+    return gid;                         // ISOAdobe
   endif;
   f = fb(o);
   o += 1;
@@ -1171,7 +1214,15 @@ dcl-proc cffCodigo;                     // glifo de un codigo por la codificacio
   dcl-s i int(20);
   dcl-s g1 int(20) inz(1);
   o = ft(X_ENC);
-  if o <= 1;
+  if o = 1;                              // la Expert
+    n = cffExpert(0 : c);
+    for g1 = 1 to %si(n > 0 : foNG(fA) - 1 : 0);
+      if cffSid(g1) = n;
+        return %int(g1);
+      endif;
+    endfor;
+    return -1;
+  elseif o <= 0;
     return cffPorNombre(nombreEn(2 : c));
   endif;
   f = %bitand(fb(o) : 127);

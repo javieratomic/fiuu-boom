@@ -1083,6 +1083,7 @@ dcl-proc soFuncion;
     tam int(20);
   end-pi;
   dcl-s dom   float(8) dim(4);
+  dcl-s ran   float(8) dim(8);
   dcl-s pJ    pointer inz(*null);
   dcl-s datos pointer;
   dcl-s p     pointer;
@@ -1106,11 +1107,12 @@ dcl-proc soFuncion;
       fn = elemento(shFn : i);
     endif;
     if fn < 0 or numero(dato(fn : '/FunctionType') : -1) <> 4
-       or numeros(dato(fn : '/Range') : %addr(shRango) + (i - 1) * 16 : 8) <> %div(2 * shComp : n)
+       or numeros(dato(fn : '/Range') : %addr(ran) : 8) <> %div(2 * shComp : n)
        or numeros(dato(fn : '/Domain') : %addr(dom) : 4) <> 4;
       libera(pJ);
       return *null;
     endif;
+    copia(%addr(shRango) + (i - 1) * 16 : %addr(ran) : %div(2 * shComp : n) * 8);
     datos = *null;
     if dom(1) <= shDom(1) and dom(2) >= shDom(2) and dom(3) <= shDom(3) and dom(4) >= shDom(4);
       datos = leeStream(fn : t);

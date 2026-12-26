@@ -1747,6 +1747,39 @@ dcl-proc marcasMas;
   meMaN = 0;
 end-proc;
 
+// Donde se cierra la lista que hay abierta en pos, o -1 si antes viene otra lista o un operador que las usa
+dcl-proc listaAcaba;
+  dcl-pi *n int(20);
+    pBuf pointer value;
+    tam  int(20) value;
+    pos  int(20) value;
+  end-pi;
+  dcl-s b uns(3) dim(1) based(pBuf);
+  dcl-s t int(10);
+  dcl-s fin int(20) inz(-1);
+  dcl-s a int(20);                 // la palabra que se estaba mirando
+  dcl-s z int(20);
+  a = tkIni;
+  z = tkFin;
+  tam = %min(tam : pos + 65536);
+  dow *on;
+    t = pieza(pBuf : tam : pos);
+    if t = T_CIERRAL;
+      fin = pos;
+      leave;
+    elseif t = T_FIN or t = T_ABREL or pos >= tam;
+      leave;
+    elseif t = T_PALABRA;
+      if tkFin - tkIni = 1 and b(tkIni + 1) = 100 or tkFin - tkIni = 2 and (b(tkIni + 1) = 84 and b(tkIni + 2) = 74 or b(tkIni + 1) = 69 and b(tkIni + 2) = 84);
+        leave;                     // d, TJ, ET
+      endif;
+    endif;
+  enddo;
+  tkIni = a;
+  tkFin = z;
+  return fin;
+end-proc;
+
 dcl-c MAXNUM 40;
 
 dcl-proc contenido;
@@ -1778,6 +1811,7 @@ dcl-proc contenido;
   dcl-s caIni  int(20) inz(0);     // ultima cadena
   dcl-s caFin  int(20) inz(0);
   dcl-s lista  int(20) inz(-1);    // detras del ultimo [
+  dcl-s liFin  int(20) inz(0);     // donde se cierra: 0 no se ha mirado; -1 no se sabe, o ya esta cerrada
   dcl-s seguidas int(10) inz(0);   // trazos y rellenos sencillos
   dcl-s vez    int(20) inz(65536); // desde donde probar con menudo()
   dcl-s enTex  ind inz(*off);
@@ -1796,6 +1830,7 @@ dcl-proc contenido;
   // lo de dentro (la celda de un patron, una mascara suave puesta entre BT y ET) lleva su propio texto
   copia(%addr(teAnt) : %addr(mTm) : 48);
   copia(%addr(teAnt) + 48 : %addr(mTlm) : 48);
+  textoEmpieza();                // hay quien escribe texto sin su BT
   foAnt = fA;
   coAnt(1) = rCx;
   coAnt(2) = rCy;
@@ -1870,6 +1905,10 @@ dcl-proc contenido;
       iter;
     elseif t = T_ABREL;
       lista = pos;
+      liFin = 0;
+      iter;
+    elseif t = T_CIERRAL;
+      liFin = -1;
       iter;
     elseif t <> T_PALABRA;
       iter;
@@ -1879,6 +1918,15 @@ dcl-proc contenido;
       for i = 1 to tkFin - tkIni;
         cl = cl * 256 + b(tkIni + i);
       endfor;
+    endif;
+
+    if lista >= 0 and liFin >= 0;    // una palabra dentro de una lista: si luego se cierra, no es un operador
+      if liFin = 0;
+        liFin = listaAcaba(pBuf : tam : pos);
+      endif;
+      if pos <= liFin;
+        iter;
+      endif;
     endif;
 
     if reEstado > 0;               // recortes seguidos sin aplicar todavia (recortes.rpgle)

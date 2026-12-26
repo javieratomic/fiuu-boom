@@ -177,7 +177,7 @@ dcl-proc cargaMascara;
     if x <> E_NADA and (espComp(x) <> 1 or esIndexado(x));
       return imMascaraLuz(im);
     endif;
-    if (bits <> 1 and bits <> 2 and bits <> 4 and bits <> 8 and bits <> 16);
+    if (x = E_NADA and clave2(im : '/ColorSpace' : '/CS') >= 0) or (bits <> 1 and bits <> 2 and bits <> 4 and bits <> 8 and bits <> 16);
       falla('~/SMask no soportada');
       return *off;
     endif;
