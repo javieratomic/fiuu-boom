@@ -1425,6 +1425,7 @@ dcl-proc muestra2;
       multiplica(%addr(esc) : %addr(m) : %addr(m));
       if modo <> 3 and oculto = 0;
         glifoTipo3(%int(c) : %addr(m) : recursos : prof);
+        perdona();                 // una letra que no se lee no se lleva por delante las demas
       endif;
     elseif gid >= 0 and (modo <> 3);
       if foCid(f) and %abs(estira - 1) > 0.02;
