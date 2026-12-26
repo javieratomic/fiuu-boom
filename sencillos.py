@@ -2811,6 +2811,37 @@ def propios():
         f = d.do(d.form(f"1 .8 0 rg 0 0 90 90 re f {algo} 0 .4 0 rg 40 40 9 9 re f", rec=d.rec))
         return "0 g 5 5 9 9 re f " + (f + "1 g 0 0 90 90 re f 0 g " if dos else "") + f
 
+    def comparten(d, dos):
+        """Dos mosaicos que se llenan con el mismo de dentro, o el segundo con una copia."""
+        k = lambda paso, s, rec="": d.flujo(f"/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 {paso} {paso}]/XStep {paso}/YStep {paso}/Resources<<{rec}>>", s)
+        dentro = [k(12.5, "1 0 0 rg 0 0 12.5 12.5 re f 0 0 1 rg 0 0 6.25 6.25 re f 0 1 0 rg 6.25 6.25 6.25 6.25 re f") for _ in range(2)]
+        medio = [k(paso, f"1 g 0 0 {paso} {paso} re f /Pattern cs /C scn 1.3 2.6 {paso - 4} {paso - 5} re f", f"/Pattern<</C {c}>>") for paso, c in ((20, dentro[0]), (25, dentro[dos]))]
+        q = k(100, "/Pattern cs /A scn 0 0 100 45 re f /B scn 0 45 100 55 re f", f"/Pattern<</A {medio[0]}/B {medio[1]}>>")
+        return f"/Pattern cs /{d.res('Pattern', q)} scn 0 0 90 90 re f"
+
+    def malla(d, dec):
+        k = "/ShadingType 4/ColorSpace/DeviceRGB/BitsPerCoordinate 8/BitsPerComponent 8/BitsPerFlag 8/Decode[0 90 0 90 " + dec + "]"
+        return "/" + d.res("Shading", d.flujo(k, bytes(v for x, y in ((0, 0), (255, 0), (0, 255), (255, 0), (0, 255), (255, 255)) for v in (0, x, y, 255, 0, 255)), False)) + " sh "
+
+    def falla_arriba(d, grupo):        # la funcion se queda sin pila en lo alto del dominio
+        fn = d.flujo("/FunctionType 4/Domain[0 1 0 1]/Range[0 1 0 1 0 1]", "{ dup .8 gt { pop pop pop pop } if pop pop 0 1 0 }")
+        x = f"<</ShadingType 1/ColorSpace/DeviceRGB/Matrix[86 0 0 86 2 2]/Function {fn}>>"
+        if grupo:
+            return "/" + d.res("ExtGState", "<</ca .999>>") + " gs " + d.do(d.form("/S sh", mas="/Group<</S/Transparency/I true>>", rec={"Shading": {"S": x}}))
+        return f"/{d.res('Shading', x)} sh"
+
+    def velo(d, lleno, celda=False):   # la opacidad es un degradado: con un rectangulo lleno de el, o con sh; y en una celda justa, o suelto
+        f = "<</FunctionType 2/Domain[0 1]/C0[.1]/C1[.9]/N 1>>"
+        s = f"<</ShadingType 3/ColorSpace/DeviceGray/Coords[30 40 5 45 45 60]/Extend[true true]/Function {f}>>"
+        caja = "2 2 80 82 re"
+        m = (d.form(f"/Pattern CS /Pattern cs /P SCN /P scn {caja} f*", mas="/Group<</S/Transparency/CS/DeviceGray>>", rec={"Pattern": {"P": f"<</PatternType 2/Shading {s}>>"}}) if lleno else
+             d.form(f"{caja} W n /P sh", mas="/Group<</S/Transparency/CS/DeviceGray>>", rec={"Shading": {"P": s}}))
+        g = f"<</SMask<</S/Luminosity/G {m}>>>>"
+        if not celda:
+            return f"/{d.res('ExtGState', g)} gs 0 .2 .6 rg 2 2 80 82 re f"
+        q = d.flujo(f"/PatternType 1/PaintType 1/TilingType 1/BBox[2 2 82 84]/XStep 80/YStep 82/Matrix[1 0 0 1 {5 + 100 * d.celda} 105]/Resources<</ExtGState<</G {g}>>>>", "/G gs 0 .2 .6 rg 2 2 80 82 re f")
+        return f"/Pattern cs /{d.res('Pattern', q)} scn 2 2 80 82 re f"
+
     def letra(d, prog, rec):
         q = d.obj(f"<</Type/Font/Subtype/Type3/FontBBox[0 0 1 1]/FontMatrix[1 0 0 1 0 0]/CharProcs<</a {d.flujo('', prog)}>>/Resources<<{rec}>>"
                   "/Encoding<</Differences[97/a]>>/FirstChar 97/LastChar 97/Widths[1]>>")
@@ -2880,6 +2911,11 @@ def propios():
          lambda d: d.do(d.form("/Pattern cs /Q scn 0 0 1 1 re f", "0 0 1 1", "/Matrix[60 0 0 60 7 3]", {"Pattern": {"Q": franjas_p(d, .5)}}))),
         # la segunda vez sale de lo guardado, si todo eran rellenos; con algo mas, no se puede guardar
         *((f"formulario repetido con {q}", lambda d, q=q: repetido(d, q, True), lambda d, q=q: repetido(d, q, False)) for q in ("una imagen", "un recorte", "una fusion")),
+        ("dos mosaicos que comparten el de dentro", lambda d: comparten(d, 0), lambda d: comparten(d, 1)),
+        ("malla con /Decode corto, detras de otra", lambda d: "q .01 0 0 .01 0 0 cm " + malla(d, "0 1 0 1 0 1") + "Q 0 1 0 rg 0 0 90 90 re f " + malla(d, "0 1"), (0, 255, 0)),
+        *((f"sombreado cuya funcion falla en una parte{', en un grupo' * q}", lambda d, q=q: falla_arriba(d, q), (0, 255, 0)) for q in (0, 1)),
+        ("mascara suave que es un rectangulo lleno de un degradado", lambda d: velo(d, True), lambda d: velo(d, False)),
+        ("y esa mascara en la celda de un mosaico", lambda d: velo(d, True, True), lambda d: velo(d, False)),
         ("un recorte dentro de otro que no deja nada", lambda d: "0 1 0 rg 0 0 90 90 re f q 300.3 5.3 9.4 70.4 re W n 20.3 20.3 40.4 40.4 re W n 1 0 0 rg 0 0 90 90 re f Q q 9.3 9.3 .4 .4 re W n Q", (0, 255, 0)),
     ]
     blancos = " " * 6000000

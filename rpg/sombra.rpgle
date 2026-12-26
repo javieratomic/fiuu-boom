@@ -801,6 +801,7 @@ dcl-proc pintor;
   dcl-s nPila int(10) dim(SO_LOTE);
   dcl-s nT    int(10);
   dcl-s pV    pointer;
+  dcl-s pU    pointer;
   dcl-s base  int(20);
   dcl-s fin   int(20);
   dcl-s cuantos int(10);
@@ -823,7 +824,7 @@ dcl-proc pintor;
   if pV = *null;
     return *null;                       // que lo hagan los demas; sombraHilos mira si queda algo
   endif;
-  dow pError = *null;
+  dow not grave();                      // donde la funcion falle no se pinta, y en lo demas si: parar seria segun fueran los hilos
     cierreEcha(%addr(cierre));
     if plaza > 0;
       grFalta(plaza) -= robados;        // hecho lo que tenia a medias la grafica
@@ -922,7 +923,7 @@ dcl-proc pintor;
     else;
       bien = psEjecuta(pV : %addr(idx) : %addr(tip) : nPila(1) : 1 : nOps + 1);
     endif;
-    if pError <> *null;
+    if grave();
       leave;
     endif;
     for t = 0 to nT - 1;
@@ -935,9 +936,13 @@ dcl-proc pintor;
         cierreQuita(%addr(cierre));
         puntosTanda(bases(t + 1) : cuan(t + 1) : hueco(pV : %addr(idx) + t * 512 : 1) : hueco(pV : %addr(idx) + t * 512 : 2)
                     : %addr(dentro) + t * TANDA);
-        if not psSueltos(2 : hueco(pV : %addr(idx) + t * 512 : 1) : shComp : hueco(pV : %addr(idx) + t * 512 : 1) : cuan(t + 1));
-          leave;
-        endif;
+        for i = 1 to cuan(t + 1);
+          pU = hueco(pV : %addr(idx) + t * 512 : 1) + (i - 1) * 8;
+          if not psSueltos(2 : pU : shComp : pU : 1);
+            dentro(t * TANDA + i) = 0;
+            hay(t + 1) = 0;             // no estan todos
+          endif;
+        endfor;
         nPila(t + 1) = shComp;
       endif;
       if nPila(t + 1) = 0 and taHueco > 0;
