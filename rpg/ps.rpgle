@@ -1168,6 +1168,25 @@ end-proc;
 // y sin nadie mas trabajando.
 dcl-s psN int(10) inz(TANDA);
 
+// El numero que hay cual pasos antes del i, si esta escrito en el programa: ese es igual en todos los puntos, y no hay que
+// mirarlos. Si no, NO_ESCRITO
+dcl-c NO_ESCRITO -2000000;
+dcl-proc escrito;
+  dcl-pi *n int(10);
+    i    int(10) value;
+    ini  int(10) value;
+    cual int(10) value;
+  end-pi;
+  dcl-s op  int(10) dim(1) based(pOp);
+  dcl-s val float(8) dim(1) based(pVal);
+  if i - cual < ini;
+    return NO_ESCRITO;
+  elseif op(i - 1) > O_BOOL or op(i - cual) > O_BOOL;
+    return NO_ESCRITO;
+  endif;
+  return %si(%abs(val(i - cual)) < 1000000 : %int(val(i - cual)) : -1000000);
+end-proc;
+
 // Entero que vale lo mismo en todos los puntos vivos (copy, index, roll); si no, *on en vario
 dcl-proc comun;
   dcl-pi *n int(10);
@@ -1456,7 +1475,8 @@ end-proc;
 
 // Donde la funcion falla no hay color, pero en los demas puntos si, y que se pinten no puede depender de con cuales hayan
 // ido en la tanda. pMal: un octeto por punto; 0, vivo; 1, que no importa: ha fallado, no se ve o va por la otra rama; y 2,
-// que su pila ya no tiene la altura de las de los demas, y se queda para otra vuelta (psTodos).
+// que su pila ya no tiene la altura de las de los demas, y se queda para otra vuelta (psTodos). Si la funcion no puede fallar
+// (psSegura), pMal es *null y no se lleva esa cuenta.
 dcl-proc psVivos;
   dcl-pi *n int(10);
     pMal pointer value;
@@ -1489,6 +1509,9 @@ dcl-proc psMueren;                      // fallan todos los que quedaban
   end-pi;
   dcl-s mal uns(3) dim(TANDA) based(pMal);
   dcl-s i   int(10);
+  if pMal = *null;                      // con psSegura no se llega aqui
+    return *off;
+  endif;
   for i = 1 to psN;
     mal(i) = %si(mal(i) = 0 : 1 : mal(i));
   endfor;
@@ -1646,7 +1669,10 @@ dcl-proc psEjecuta;
       tip(n + 1) = tip(n);
       n += 1;
     elseif o = O_INDEX or o = O_COPY;
-      m = comun(hueco(pV : pIdx : n) : vario : pMal);
+      m = escrito(i : ini : 1);
+      if m = NO_ESCRITO;
+        m = comun(hueco(pV : pIdx : n) : vario : pMal);
+      endif;
       n -= 1;
       if vario;
         if o = O_COPY;                  // valen los que copian tantos como el primero
@@ -1691,8 +1717,14 @@ dcl-proc psEjecuta;
       m = 2;
       j = 1;
       if o = O_ROLL;
-        j = comun(hueco(pV : pIdx : n) : vario : pMal);
-        m = comun(hueco(pV : pIdx : n - 1) : vario : pMal);
+        j = escrito(i : ini : 1);
+        if j = NO_ESCRITO;
+          j = comun(hueco(pV : pIdx : n) : vario : pMal);
+        endif;
+        m = escrito(i : ini : 2);
+        if m = NO_ESCRITO;
+          m = comun(hueco(pV : pIdx : n - 1) : vario : pMal);
+        endif;
         n -= 2;
         if vario or j = -1000000;       // un giro enorme
           if not rollVario(pV : pIdx : pTip : n : hueco(pV : pIdx : n + 1) : hueco(pV : pIdx : n + 2) : pMal);
@@ -1773,14 +1805,23 @@ dcl-proc psCondicion;
   dcl-s sies  int(10) inz(0);
   dcl-s noes  int(10) inz(0);
   dcl-s bien  ind;
+  dcl-s cuenta ind;                     // se lleva la cuenta de los vivos?
+  cuenta = pMal <> *null;
   pCo = hueco(pV : pIdx : n);
   n -= 1;
-  for i = 1 to psN;
-    if mal(i) = 0;
+  if cuenta;
+    for i = 1 to psN;
+      if mal(i) = 0;
+        sies += %si(cond(i) <> 0 : 1 : 0);
+        noes += %si(cond(i) <> 0 : 0 : 1);
+      endif;
+    endfor;
+  else;
+    for i = 1 to psN;
       sies += %si(cond(i) <> 0 : 1 : 0);
-      noes += %si(cond(i) <> 0 : 0 : 1);
-    endif;
-  endfor;
+    endfor;
+    noes = psN - sies;
+  endif;
   if noes = 0;
     return psEjecuta(pV : pIdx : pTip : n : b1 : c1 : pMal);
   endif;
@@ -1801,13 +1842,17 @@ dcl-proc psCondicion;
   // dentro de otro
   copia(pAnt + MAXPILA * BYTESV : pCo : psN * 8);
   pCo = pAnt + MAXPILA * BYTESV;
-  pMsi = pCo + 2 * BYTESV;
-  for i = 1 to psN;
+  pMsi = %si(cuenta : pCo + 2 * BYTESV : *null);
+  for i = 1 to %si(cuenta : psN : 0);
     mSi(i) = %si(cond(i) <> 0 : mal(i) : 1);
   endfor;
   guarda(pV : pIdx : pTip : n : pAnt : pCo + BYTESV : *off);
   bien = psEjecuta(pV : pIdx : pTip : n : b1 : c1 : pMsi);
-  if psVivos(pMsi) = 0;                 // falla en todos los del si: quedan los del no
+  k = 1;
+  if cuenta;
+    k = psVivos(pMsi);
+  endif;
+  if k = 0;                             // falla en todos los del si: quedan los del no
     for i = 1 to psN;
       mal(i) = %si(cond(i) <> 0 : mSi(i) : mal(i));
     endfor;
@@ -1832,21 +1877,27 @@ dcl-proc psCondicion;
     guarda(pV : pIdx : pTip : n : pAnt : pCo + BYTESV : *on);
     // la pila de antes ya no hace falta: que la rama del no tenga guardada una sola, y no dos
     copia(pTsi + BYTESV : pCo : psN * 8);
-    copia(pTsi + 2 * BYTESV : pMsi : psN);
     pCo = pTsi + BYTESV;
-    pMsi = pTsi + 2 * BYTESV;
-    pMno = pMsi + TANDA;
+    pMno = *null;
+    if cuenta;
+      copia(pTsi + 2 * BYTESV : pMsi : psN);
+      pMsi = pTsi + 2 * BYTESV;
+      pMno = pMsi + TANDA;
+    endif;
     dejaBloque(pAnt);
     pAnt = *null;
-    for i = 1 to psN;
+    for i = 1 to %si(cuenta : psN : 0);
       mNo(i) = %si(cond(i) <> 0 : 1 : mal(i));
     endfor;
     bien = psEjecuta(pV : pIdx : pTip : n : b2 : c2 : pMno);
-    if psVivos(pMno) = 0;               // o al reves: vale la pila del si
+    if cuenta;
+      k = psVivos(pMno);
+    endif;
+    if k = 0;                           // o al reves: vale la pila del si
       n = nSi;
       guarda(pV : pIdx : pTip : n : pSi : pTsi : *on);
       bien = *on;
-    elseif bien and n <> nSi;
+    elseif bien and n <> nSi and cuenta;
       for i = 1 to psN;                 // pilas distintas: se sigue con los del no, y los del si, en otra vuelta
         mSi(i) = %si(mSi(i) = 0 : 2 : mSi(i));
       endfor;
@@ -1864,7 +1915,7 @@ dcl-proc psCondicion;
         endif;
       endfor;
     endif;
-    for i = 1 to psN;
+    for i = 1 to %si(cuenta : psN : 0);
       mal(i) = %si(cond(i) <> 0 : mSi(i) : mNo(i));
     endfor;
   endif;

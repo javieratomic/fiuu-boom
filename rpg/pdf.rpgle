@@ -1241,6 +1241,10 @@ dcl-proc cuantasHojas;
   if not esLista(q) or not buscaPagina(1);
     return 0;
   endif;
+  q = dato(dato(pRaiz : '/Pages') : '/Kids');  // al buscarla se puede haber rehecho la tabla
+  if not esLista(q);
+    return 1;
+  endif;
   pieza(pPdf : nPdf : q);              // /Count no dice nada que valga: se suman sus hijos, como los contara buscaPagina
   dow n < 2000000000;
     v = q;
@@ -1248,6 +1252,10 @@ dcl-proc cuantasHojas;
       leave;
     endif;
     v = valor(q);
+    if v < 0 and not rehecho;          // puede ser un nodo con muchas
+      rehace();
+      return cuantasHojas();
+    endif;
     if not saltaValor(q);
       leave;
     endif;

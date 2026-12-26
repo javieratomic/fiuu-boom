@@ -837,7 +837,7 @@ end-proc;
 
 // Una tanda en que no todos los puntos hacen lo mismo, desde el principio (ver psTodos). Deja los colores en los shComp
 // primeros sitios de su pila, que empieza en el hueco sitio + 1, y en pMal, donde no los hay. Con rondas, que pueden ser
-// miles, solo se repite por vueltas lo de detras de ellas. Devuelve lo que ha costado, en tandas
+// miles, solo se repite por vueltas lo de detras de ellas. sigue: como en psTodos. Devuelve lo que ha costado, en tandas
 dcl-proc sueltaTanda;
   dcl-pi *n int(10);
     base    int(20) value;
@@ -846,6 +846,7 @@ dcl-proc sueltaTanda;
     pIdx    pointer value;
     sitio   int(10) value;
     pMal    pointer value;
+    sigue   ind value;
   end-pi;
   dcl-s idx int(10) dim(1) based(pIdx);
   dcl-s mal uns(3) dim(TANDA) based(pMal);
@@ -865,7 +866,7 @@ dcl-proc sueltaTanda;
     ent(i) = i;
   endfor;
   puntosTanda(base : cuantos : pE : pE + BYTESV : %addr(dentro));
-  for i = 1 to TANDA;
+  for i = 1 to %si(sigue : 0 : TANDA);
     mal(i) = 1 - dentro(i);
   endfor;
   if nRondas >= 8;
@@ -873,9 +874,9 @@ dcl-proc sueltaTanda;
     tip(2) = TV_REAL;
     psEjecuta(pE : %addr(ent) : %addr(tip) : n : 1 : psIni : pMal);
     psHazRondas(pE : %addr(ent) : %addr(tip) : %addr(n) : 1 : cuantos);
-    n = psTodos(psFin : n : TV_INT : pE : %addr(ent) : shComp : pV + sitio * BYTESV : pMal : *off);
+    n = psTodos(psFin : n : TV_INT : pE : %addr(ent) : shComp : pV + sitio * BYTESV : pMal : *off : sigue);
   else;
-    n = psTodos(1 : 2 : TV_REAL : pE : %addr(ent) : shComp : pV + sitio * BYTESV : pMal : nPlan > 0);
+    n = psTodos(1 : 2 : TV_REAL : pE : %addr(ent) : shComp : pV + sitio * BYTESV : pMal : nPlan > 0 : sigue);
   endif;
   dejaBloque(pE);
   return n;
@@ -912,6 +913,7 @@ end-proc;
 dcl-c SO_PRUEBA 200000000;              // pasos por pixeles; con menos, da lo mismo
 dcl-c SO_TOPE   48000000000;            // unos segundos
 dcl-c SO_MUESTRA 16;                    // tandas que se prueban
+dcl-s soSana  ind;                      // lo que ha dicho soSegura del que se pinta
 dcl-s soGasto float(8);                 // lo que llevan en la pagina los que fallan
 
 dcl-proc soCabe;
@@ -967,8 +969,9 @@ dcl-proc soCabe;
       bien = psMueren(%addr(mal));
     endif;
     coste += ligero;
-    if psQuedan(%addr(mal)) or (not bien and psVivos(%addr(mal)) > 0);
-      n = sueltaTanda(base : TANDA : pV : %addr(idx) : 0 : %addr(mal));
+    bien = bien or psVivos(%addr(mal)) = 0;
+    if psQuedan(%addr(mal)) or not bien;
+      n = sueltaTanda(base : TANDA : pV : %addr(idx) : 0 : %addr(mal) : not bien);
       coste += %si(n > SU_VUELTAS : n : n * ligero);           // punto a punto, los bucles no se notan
     endif;
     falla1 = falla1 or psVivos(%addr(mal)) < vivos;
@@ -1115,7 +1118,7 @@ dcl-proc pintor;
               iter;
             endif;
             sana(t + 1) = psEjecuta(pV : %addr(idx) + t * 512 : %addr(tip) + t * 512 : nPila(t + 1) : plIni(c) : plFin(c)
-                                    : %addr(mal) + t * TANDA);
+                                    : %si(soSana : *null : %addr(mal) + t * TANDA));
           endfor;
         endif;
       endfor;
@@ -1126,10 +1129,10 @@ dcl-proc pintor;
       psHazRondas(pV : %addr(idx) : %addr(tip) : %addr(nPila) : nT : %si(nT = 1 : cuan(1) : nT * TANDA));
       for t = 0 to nT - 1;
         sana(t + 1) = psEjecuta(pV : %addr(idx) + t * 512 : %addr(tip) + t * 512 : nPila(t + 1) : psFin : nOps + 1
-                                : %addr(mal) + t * TANDA);
+                                : %si(soSana : *null : %addr(mal) + t * TANDA));
       endfor;
     else;
-      sana(1) = psEjecuta(pV : %addr(idx) : %addr(tip) : nPila(1) : 1 : nOps + 1 : %addr(mal));
+      sana(1) = psEjecuta(pV : %addr(idx) : %addr(tip) : nPila(1) : 1 : nOps + 1 : %si(soSana : *null : %addr(mal)));
     endif;
     if grave();
       leave;
@@ -1141,8 +1144,10 @@ dcl-proc pintor;
       if sana(t + 1) and nPila(t + 1) < shComp;
         sana(t + 1) = psMueren(%addr(mal) + t * TANDA);        // devuelve menos de lo que dice /Range
       endif;
-      if psQuedan(%addr(mal) + t * TANDA) or (not sana(t + 1) and psVivos(%addr(mal) + t * TANDA) > 0);
-        sueltaTanda(bases(t + 1) : cuan(t + 1) : pV : %addr(idx) + t * 512 : t * MAXPILA : %addr(mal) + t * TANDA);
+      sana(t + 1) = sana(t + 1) or psVivos(%addr(mal) + t * TANDA) = 0;
+      if psQuedan(%addr(mal) + t * TANDA) or not sana(t + 1);
+        sueltaTanda(bases(t + 1) : cuan(t + 1) : pV : %addr(idx) + t * 512 : t * MAXPILA : %addr(mal) + t * TANDA
+                    : not sana(t + 1));
         nPila(t + 1) = shComp;
       endif;
       c = psVivos(%addr(mal) + t * TANDA);
@@ -1271,6 +1276,7 @@ dcl-proc sombraHilos;
   soBytes = *off;
   soNada = *off;
   segura = soSegura();
+  soSana = segura;
   if not segura and nRondas < 8;
     if not soCabe();
       sigTanda = numPix;                // como si ya estuviera
