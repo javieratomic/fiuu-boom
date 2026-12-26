@@ -101,7 +101,9 @@ def main():
         for k in it.SUBPRUEBAS:
             v = [x[k + "_ms"] for x in rs]
             r[k + "_ms"] = None if None in v else st.median(v)
-        notas, media = it.puntuar(r)
+        # solo lo nuestro: los PDF de internet, que en la arena pesan tres cuartos, aqui no se miden
+        notas = {k: 0.0 if k in r["dibujo"] else it.nota(r[k + "_ms"], it.SUBPRUEBAS[k][1], it.SUBPRUEBAS[k][2]) for k in it.SUBPRUEBAS}
+        media = sum(notas.values()) / len(notas)
         dif = max([d for x in rs for d in x["dif_paginas"].values() if d is not None] + [rs[0]["dif_zoom"] or 0], default=None)
         filas.append((-media, n, r, notas, dif))
     print(f"\n### Interactividad: {lado} px, semilla {semilla}, {os.cpu_count()} núcleos, {vueltas} vueltas (ms y nota)\n")
