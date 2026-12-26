@@ -198,8 +198,9 @@ dcl-proc capasFuera;         // las guardadas de otro tamano, si pasan de n byte
   endif;
 end-proc;
 
-// Las mascaras suaves que se sueltan, igual: valen para otra del mismo tamano. Delante de sus numeros llevan sus bytes y la caja
-// fuera de la cual todo es cero, que es lo que hay que limpiar la vez siguiente (suaveFila).
+// Las mascaras suaves que se sueltan, igual: valen para otra de las mismas medidas. Delante de sus numeros llevan sus bytes, la caja
+// fuera de la cual todo es cero, que es lo que hay que limpiar la vez siguiente (suaveFila), y el ancho y el alto: con los mismos
+// bytes, una pagina de pie y otra apaisada no tienen las filas en el mismo sitio.
 dcl-c SU_CABE 64;
 dcl-c SU_TOPE 134217728;     // bytes de las guardadas
 dcl-s suLibre pointer dim(2);
@@ -212,10 +213,11 @@ dcl-proc suavePide;
   end-pi;
   dcl-s p pointer;
   dcl-s t int(20) dim(1) based(p);
+  dcl-s c int(10) dim(8) based(p);
   dow suN > 0;
     p = suLibre(suN);
     suN -= 1;
-    if t(1) = n;
+    if t(1) = n and c(7) = ancho and c(8) = alto;
       copia(%addr(suAntes) : p + 8 : 16);
       return p + SU_CABE;
     endif;
@@ -227,6 +229,8 @@ dcl-proc suavePide;
     return p;
   endif;
   t(1) = n;
+  c(7) = ancho;
+  c(8) = alto;
   return p + SU_CABE;
 end-proc;
 

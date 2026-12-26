@@ -563,6 +563,7 @@ dcl-proc diConBordes;
   dcl-s k   int(10);
   dcl-s c   int(10);
   dcl-s o   int(20);
+  dcl-s medio ind inz(*off);           // alguno deja ver lo de debajo
   if i0 - a > 4 or z - i1 > 4 or liVacio = 0;
     return *off;
   endif;
@@ -587,6 +588,7 @@ dcl-proc diConBordes;
       f = f * (rec(x + 1) * ENTRE255);
     endif;
     f = f * fil(4 * x + 4);
+    medio = medio or f < UNO;
     for c = 1 to 4;
       d(4 * k + c) = d(4 * k + c) * (UNO - f) + %si(c = 4 : UNO : fil(4 * x + c)) * f;
     endfor;
@@ -595,6 +597,9 @@ dcl-proc diConBordes;
     if not liGris(%addr(d) : i0 - a) or not liGris(%addr(d) + 64 : z - i1);
       return *off;
     endif;
+  endif;
+  if medio;
+    liCallado = *on;                   // y debajo puede estar el blanco
   endif;
   liEnBytes(y : a : z : t : inv);
   o = aEnt64(y) * ancho;

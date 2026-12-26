@@ -31,7 +31,8 @@ dcl-s liSumas pointer;       // 3 uns(5) por pixel de la pagina
 // Si algo se funde con el papel (papelMira, en pagina.rpgle), lo que no se ha pintado no es blanco, sino transparente, y el papel
 // se pone al acabar el contenido (liPapel). Todo lo demas va igual.
 dcl-s liVacio  float(4) inz(1);    // los cuatro numeros de un pixel sin pintar: 1 o 0
-dcl-s liCallado ind;         // no se ha pintado un blanco, por caer sobre blanco
+dcl-s liCallado ind;         // el papel ya no se puede quitar aunque no se vea en las filas: no se ha pintado un blanco, por caer sobre
+                             // blanco, o se ha dejado en bytes algo mezclado con el
 
 // Pasa a la capa transparente sin volver a empezar. *off si ya hay algo mezclado con el blanco
 dcl-proc liQuitaPapel;
@@ -42,7 +43,7 @@ dcl-proc liQuitaPapel;
     return *off;
   endif;
   for y = 1 to alto;
-    if liB(y) > liA(y) and (liC(y) > liA(y) or liD(y) < liB(y));     // lo que esta en bytes es opaco
+    if liB(y) > liA(y) and (liC(y) > liA(y) or liD(y) < liB(y));     // en bytes es opaco, o lo dice liCallado
       return *off;
     endif;
   endfor;
@@ -354,6 +355,9 @@ dcl-proc liTapaHueco;
       endif;
     endfor;
   endif;
+  if liVacio = 1;
+    liCallado = *on;                   // el hueco es blanco, o lleva blanco
+  endif;
   liEscribe(y : a : z - a : %addr(f) : t : inv);
   return *on;
 end-proc;
@@ -400,7 +404,8 @@ dcl-proc liEscribe;          // n pixeles, en bytes y en sumas, desde el a de la
   endif;
 end-proc;
 
-// Apunta que [a, z) de la fila y pasa a estar en bytes, y lo tapa todo: quien llama los escribe despues en pImagen
+// Apunta que [a, z) de la fila y pasa a estar en bytes, y lo tapa todo: quien llama los escribe despues en pImagen. Si algun pixel
+// no es opaco de por si, sino por el blanco que tiene debajo, tiene que poner liCallado
 dcl-proc liEnBytes;
   dcl-pi *n;
     y   int(10) value;
