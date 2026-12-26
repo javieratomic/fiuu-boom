@@ -234,7 +234,38 @@ dcl-proc jVarios;
   dcl-s r  float(4);
   dcl-s g1 float(4);
   dcl-s b  float(4);
+  dcl-s i  int(10);
+  dcl-s y1 int(10);
+  dcl-s u  int(10);
+  dcl-s v  int(10);
+  dcl-s a  uns(3) dim(1024);         // 256 pixeles: y, cb, cr y k, y luego c, m, y, k
   n = jNc;
+  if transf and n = 4;               // de 256 en 256, y las cuentas con cada color por su lado
+    x = 0;
+    dow x < jW;
+      c = %min(256 : jW - x);
+      for i = 1 to 4;
+        copia(%addr(a) + (i - 1) * 256 : p(i) + x : c);
+      endfor;
+      for i = 1 to 256;              // en coma fija, como jColor
+        y1 = a(i) * 65536 + 32768;
+        u = a(i + 256) - 128;
+        v = a(i + 512) - 128;
+        a(i) = 255 - %min(%max(%shr(y1 + 91881 * v : 16) : 0) : 255);
+        a(i + 256) = 255 - %min(%max(%shr(y1 - 22554 * u - 46802 * v : 16) : 0) : 255);
+        a(i + 512) = 255 - %min(%max(%shr(y1 + 116130 * u : 16) : 0) : 255);
+      endfor;
+      pL = pS + x * 4;
+      for i = 0 to %int(c) - 1;
+        l(4 * i + 1) = a(i + 1);
+        l(4 * i + 2) = a(i + 257);
+        l(4 * i + 3) = a(i + 513);
+        l(4 * i + 4) = a(i + 769);
+      endfor;
+      x += 256;
+    enddo;
+    return;
+  endif;
   for c = 1 to n;
     pL = p(c);
     for x = 0 to jW - 1;
