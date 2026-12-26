@@ -42,6 +42,33 @@ dcl-proc imOcupa;
   return n;
 end-proc;
 
+// Los recursos con los que se guarda una imagen. Si no los mira (su color no es un nombre que haya que buscar), los mismos para
+// todas las paginas: un membrete no se lee en cada una
+dcl-proc imRecursos;
+  dcl-pi *n int(20);
+    im       int(20) value;
+    recursos int(20) value;
+  end-pi;
+  dcl-s e int(20);
+  dcl-s q int(20);
+  if im >= nFich;                      // en linea
+    return recursos;
+  endif;
+  e = clave2(im : '/ColorSpace' : '/CS');
+  if e < 0;
+    return -2;
+  elseif esLista(e);
+    return %si(elemento(e : 2) >= 0 : -2 : recursos);
+  endif;
+  q = e;
+  if pieza(pPdf : nPdf : q) = T_NOMBRE;
+    if espacioNombre(pPdf : tkIni : tkFin) <> E_NADA;
+      return -2;
+    endif;
+  endif;
+  return recursos;
+end-proc;
+
 // Saca de la reserva una imagen ya convertida. Pasa a ser de quien la pide.
 dcl-proc imGuardada;
   dcl-pi *n ind;
@@ -49,6 +76,7 @@ dcl-proc imGuardada;
     recursos int(20) value;
   end-pi;
   dcl-s i int(10);
+  recursos = imRecursos(im : recursos);
   for i = 1 to MAXIM;
     if giIm(i) = im + 1 and giRec(i) = recursos and (giPxW(i) = 0 or (giPxW(i) >= imPxW and giPxH(i) >= imPxH));
       imPart = giPxW(i) > 0;
@@ -81,6 +109,7 @@ dcl-proc imEspera;
   if imInv(2) = 0 and imInv(3) = 0;
     return *off;
   endif;
+  recursos = imRecursos(im : recursos);
   for i = 1 to MAXIM;
     if giIm(i) = im + 1 and giRec(i) = recursos and (giPxW(i) = 0 or (giPxW(i) = imPxW and giPxH(i) = imPxH));
       return *on;
@@ -113,7 +142,7 @@ dcl-proc imGuarda;
   endfor;
   imTira(s);
   giIm(s) = im + 1;
-  giRec(s) = recursos;
+  giRec(s) = imRecursos(im : recursos);
   giRgb(s) = pImRgb;
   giA(s) = pImA;
   giMed(s * 5 - 4) = imW;
