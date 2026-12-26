@@ -21,7 +21,7 @@ permissions:
   actions: read
 env:
   ARENA: ${{ github.workspace }}/pdf-arena
-  ARENA_COMMIT: 00e3e169be8a93e7720b60486180d5800cb0a4bb
+  ARENA_COMMIT: 144ff9271360c80a01212ed57055670a018f2534
 jobs:
   rivales:
     runs-on: ubuntu-24.04-arm
