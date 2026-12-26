@@ -147,6 +147,7 @@ dcl-s txPartes int(10) dim(TOPETEX);         // texturas de este dibujo, contand
 dcl-s txTrazo  ind dim(TOPETEX);             // la pieza es un trazo: su opacidad es /CA
 
 dcl-c MAXPARTES 4;                           // piezas de una hoja
+dcl-s hoDentro ind;                          // se esta dibujando una hoja: lo que lleven sus patrones no se guarda
 dcl-s hoToca   ind;                          // el contenido que se va a interpretar es el de una hoja
 dcl-s hoMal    ind;                          // no vale: hay que dibujarla cada vez
 dcl-s hoPrim   int(10);                      // sus texturas: primera y cuantas
@@ -174,6 +175,7 @@ dcl-proc vaciaTexturas;      // entre paginas
   hayPesos = 0;
   nHoNo = 0;
   hoToca = *off;
+  hoDentro = *off;
   guardando = *off;
   enTextura = *off;
   gcN = 0;
@@ -354,6 +356,7 @@ dcl-proc texturaDe;
   capa = nuevaCapa();            // si solo hay colocaciones no se llega a estrenar
   if hoja;
     tex = capa;                  // las suyas las hace hoGuarda
+    hoDentro = *on;
     hoToca = *on;
     hoMal = *off;
     hoPrim = nTex + 1;
@@ -408,6 +411,7 @@ dcl-proc texturaDe;
   gcVirgen = viAn;
   copia(%addr(matBase) : %addr(bAn) : 48);
   if hoja;
+    hoDentro = *off;
     if hoMal or pError <> *null;
       dow nTex >= hoPrim;                    // lo que se llego a hacer no sirve
         libera(txMip((nTex - 1) * NMIP + 1));
@@ -1274,7 +1278,7 @@ dcl-proc grupoRepetido;
   dcl-s h    float(8);
   dcl-s i    int(10);
   dcl-s k    int(10);
-  if not guardando or capaKo or (enTipo3 > 0 and sinColor) or (fondoPara = pCapa and pFondo <> *null)
+  if not guardando or capaKo or hoDentro or apuntando or (enTipo3 > 0 and sinColor) or (fondoPara = pCapa and pFondo <> *null)
      or numeros(dato(xo : '/BBox') : %addr(caja) : 4) <> 4;
     return *off;
   endif;

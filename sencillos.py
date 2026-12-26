@@ -2631,6 +2631,7 @@ def casos_grupos():
     return [
         ("lo que un recorte no deja ver no tapa el papel", recorte_y_papel, (128, 51, 26)),
         ("un grupo con un formulario sin datos dentro", sin_datos, (255, 0, 0)),
+        *((f"un patron con {q} dentro de una hoja", lambda d, q=q: repetidos(d, q, False), lambda d, q=q: repetidos(d, q, True)) for q in ("un formulario", "un grupo", "miles de formularios")),
         ("un grupo aislado con un recorte", lambda d: fondo(d, True), lambda d: fondo(d, False)),
     ]
 
