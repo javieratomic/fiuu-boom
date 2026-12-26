@@ -839,6 +839,7 @@ dcl-proc tiCorre;
         tiIn(2 * k + 2) = fin;
       endif;
       dow o < fin and fb(o) <> 45;
+        tiPasos += 1;
         o += tiLargo(o);
       enddo;
       o += 1;

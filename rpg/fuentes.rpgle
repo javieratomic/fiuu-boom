@@ -1263,6 +1263,60 @@ dcl-s cLsu  int(20);                    // subrutinas locales de este glifo
 dcl-s cAnch ind;                        // ya paso la anchura
 dcl-s cAncho float(8);                  // la que dice el programa del ultimo glifo, en sus unidades
 
+// Las cuentas de un glifo de tipo 2: 12 y el codigo. *off si no es ninguna, o si le faltan numeros. Lo que sale no pasa de lo que
+// cabe en un numero de los suyos
+dcl-proc cCuenta;
+  dcl-pi *n ind;
+    b int(10) value;
+  end-pi;
+  dcl-s v float(8);
+  dcl-s w float(8);
+  dcl-s k int(10);
+  if cN < 1;
+    return *off;
+  endif;
+  v = cPila(cN);
+  if b = 18;                             // drop
+    cN -= 1;
+    return *on;
+  elseif b = 27;                         // dup
+    if cN >= 60;
+      return *off;
+    endif;
+    cN += 1;
+  elseif b = 9;                          // abs
+    v = %abs(v);
+  elseif b = 14;                         // neg
+    v = -v;
+  elseif b = 26;                         // sqrt
+    v = %sqrt(%max(0.0 : v));
+  elseif b = 29 and cN >= 2;             // index
+    k = cN - 1 - %int(entre(v : 0 : cN - 2));
+    v = cPila(k);
+  elseif cN >= 2 and (b = 10 or b = 11 or b = 12 or b = 24 or b = 28);
+    w = cPila(cN - 1);
+    if b = 28;                           // exch
+      cPila(cN - 1) = v;
+      v = w;
+    else;
+      cN -= 1;
+      if b = 10;                         // add
+        v = w + v;
+      elseif b = 11;                     // sub
+        v = w - v;
+      elseif b = 24;                     // mul
+        v = w * v;
+      elseif v <> 0;                     // div
+        v = w / v;
+      endif;
+    endif;
+  else;
+    return *off;
+  endif;
+  cPila(cN) = entre(v : -32768 : 32767);
+  return *on;
+end-proc;
+
 dcl-proc cLimpia;                       // quita la anchura, si va delante de los n que tocan
   dcl-pi *n;
     n int(10) value;
@@ -1501,6 +1555,9 @@ dcl-proc cffPrograma;
     elseif b = 12;
       b = fb(q);
       q += 1;
+      if cCuenta(%int(b));               // lo que sale se queda en la pila
+        iter;
+      endif;
       if b = 35 and cN >= 13;           // flex
         cRel(cPila(1) : cPila(2) : cPila(3) : cPila(4) : cPila(5) : cPila(6));
         cRel(cPila(7) : cPila(8) : cPila(9) : cPila(10) : cPila(11) : cPila(12));

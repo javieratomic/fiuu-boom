@@ -4302,9 +4302,13 @@ dcl-proc mePinta;
   for k = 1 to meNFu;
     if meFuIni(k) < meFin(meN);
       meFuIdx(k) = fuenteDe(recurso(recursos : '/Font' : pBuf : meFuIni(k) : meFuFin(k)));
-      if pError <> *null;
+      if grave();
         meLibera();
         return *on;                      // la pagina ya no tiene arreglo
+      endif;
+      if pError <> *null;                // no se sabe leer: su texto, por el camino general, que lo salta
+        perdona();
+        meFuIdx(k) = 0;
       endif;
     endif;
   endfor;

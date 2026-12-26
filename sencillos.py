@@ -422,7 +422,7 @@ def truetype(tablas, nombres=True):
 
 
 @functools.lru_cache(None)
-def cff(cid=False, propia=False):
+def cff(cid=False, propia=False, cuentas=False):
     """CFF suelta; propia: con codificacion propia (la letra k de LETRAS, en el codigo 33 + k)."""
     from fontTools.fontBuilder import FontBuilder
     from fontTools.pens.t2CharStringPen import T2CharStringPen
@@ -436,8 +436,19 @@ def cff(cid=False, propia=False):
         pen = T2CharStringPen(round(gs[g].width * 1000 / em), gs)
         gs[g].draw(TransformPen(Qu2CuPen(pen, 0.5, all_cubic=False), (1000 / em, 0, 0, 1000 / em, 0, 0)))
         cs[g] = pen.getCharString()
+        if cuentas:                    # cada numero, de otra manera: da lo mismo
+            p_, k = [], 0
+            for x in cs[g].program:
+                if isinstance(x, (int, float)):
+                    p_ += [[2 * x, 2, "div"], [x + 7, 7, "sub"], [-x, "neg"], [x - 9, 9, "add"], [x, 5, "exch", "drop", x, "exch", "drop"], [x, "dup", "drop"],
+                           [x, 1, "mul"], [x, 3, 1, "index", "drop", "drop"]][k % 8]
+                    k += 1
+                else:
+                    p_.append(x)
+            cs[g].program = p_
     fb = FontBuilder(1000, isTTF=False)
     fb.setupGlyphOrder(orden)
+    fb.font.recalcBBoxes = not cuentas      # fontTools no sabe hacerlas
     fb.setupCharacterMap(f.getBestCmap())
     fb.setupCFF("NotoPrueba", {"FullName": "NotoPrueba"}, cs, {})
     t = fb.font["CFF "].cff
@@ -2375,6 +2386,16 @@ def jpeg_a_mano(alto, comps, *bits):
             + seg(0xDA, bytes([comps]) + b"".join(bytes([i, 0]) for i in c) + b"\0\x3f\0") + z + b"\xff\xd9")
 
 
+def mala(d):
+    return d.obj("<</Type/Font/Subtype/Type0/BaseFont/X/Encoding/Nada-H/DescendantFonts[<</Subtype/CIDFontType2/BaseFont/X>>]>>")
+
+
+def menudencias(x):
+    """Mas de 2 MB de cuadritos, con x cerca del principio."""
+    c = [f"{k % 7 / 7:.2f} {k % 11 / 11:.2f} .5 rg {k % 89} {k // 89 % 89} .8 .8 re f\n" for k in range(80000)]
+    return "".join(c[:9000]) + x + "".join(c[9000:])
+
+
 def bloque_dc(dif):
     """Un bloque liso que se aparta dif niveles del anterior de su componente."""
     v = 8 * dif
@@ -2445,13 +2466,50 @@ def casos_web():
             return verde + img(d, "/Width 8/Height 1/BitsPerComponent 1/ImageMask true" + x, g.getvalue())
         return verde + img(d, rgb + "/SMask " + d.flujo("/Subtype/Image/Width 8/Height 1/BitsPerComponent 1/ColorSpace/DeviceGray/Decode[1 0]" + x, g.getvalue(), False), b"\xff\0\0")
 
+    def cuentas(d, si):
+        fd = descriptor(d, 32, "FontFile3", cff(cuentas=si), "/Subtype/Type1C")
+        q = d.obj(f"<</Type/Font/Subtype/Type1/BaseFont/X/FirstChar 65/LastChar 90/Widths[{'700 ' * 26}]/Encoding/WinAnsiEncoding/FontDescriptor {fd}>>")
+        return f"BT /{d.res('Font', q)} 40 Tf 2 30 Td (ABC) Tj ET"
+
+    def jpx4(d):                    # uno de 8 bits hecho pasar por uno de 4: lo que se guarda es la distancia al gris medio
+        from PIL import Image
+        g = io.BytesIO()
+        Image.new("L", (32, 32), 120 + 5).save(g, "JPEG2000", irreversible=False)
+        z = bytearray(g.getvalue())
+        k = z.index(b"ihdr") + 14
+        assert z[k] == 7
+        z[k] = 3
+        k = z.index(b"\xff\x51") + 40
+        assert z[k] == 7
+        z[k] = 3
+        return img(d, "/Width 32/Height 32/BitsPerComponent 4/Filter/JPXDecode/Decode[0 15]/ColorSpace[/Indexed/DeviceRGB 15<" + "ff0000" * 5 + "00ff00" + "0000ff" * 10 + ">]", bytes(z))
+
+    def suave(d, mas):
+        m = d.form("1 g 0 0 90 90 re f", mas="/Group<</S/Transparency/CS/DeviceGray>>")
+        e = d.res("ExtGState", "<<" + mas.replace("@", f"/SMask<</S/Luminosity/G {m}").replace("#", mala(d)) + ">>")
+        return f"q /{e} gs {verde}Q "
+
+    def gira_fdef(d, n):            # fpgm: define lo mismo una y otra vez, con n instrucciones dentro, y salta al principio
+        from fontTools.ttLib import TTFont, newTable
+        from fontTools.ttLib.tables.ttProgram import Program
+        f = TTFont(io.BytesIO(truetype(((3, 0, 0),), False)))
+        z = b"\xb0\0\x2c" + b"\x18" * n + b"\x2d"
+        z += b"\xb8" + struct.pack(">h", -len(z) - 3) + b"\x1c"
+        f["fpgm"] = newTable("fpgm")
+        f["fpgm"].program = Program()
+        f["fpgm"].program.fromBytecode(z)
+        f["maxp"].maxFunctionDefs, f["maxp"].maxStackElements = 1, 400
+        g = io.BytesIO()
+        f.save(g)
+        return simb(d, "", g.getvalue())
+
     def enorme_girada(d):           # mas de 16 millones de pixeles, de lado, detras de una en grises
         z = zlib.compress(bytes((200, 40, 10)) * 4200 * 4200, 9)
         x = d.do(d.flujo("/Subtype/Image/Width 4200/Height 4200/BitsPerComponent 8/ColorSpace/DeviceRGB/Filter/FlateDecode", z, False))
         return img(d, "/Width 1/Height 1/BitsPerComponent 8/ColorSpace/DeviceGray", b"\x80") + f"q 0 88 -88 0 89 1 cm {x}Q "
 
-    def simb(d, enc):
-        t = truetype(((3, 0, 0),), False)
+    def simb(d, enc, t=None):
+        t = t or truetype(((3, 0, 0),), False)
         fd = descriptor(d, 4, "FontFile2", t, f"/Length1 {len(t)}")
         q = d.obj(f"<</Type/Font/Subtype/TrueType/BaseFont/X/FirstChar 65/LastChar 90/Widths[{'700 ' * 26}]{enc}/FontDescriptor {fd}>>")
         return f"BT /{d.res('Font', q)} 40 Tf 2 30 Td (ABC) Tj ET"
@@ -2506,6 +2564,14 @@ def casos_web():
         ("mascara de estampar en un JPEG sin medidas", lambda d: verde + img(d, "/Width 10/Height 10/BitsPerComponent 1/ImageMask true/Filter/DCTDecode", b"x"), V),
         ("/SMask en un JPEG sin medidas", lambda d: img(d, rgb + "/SMask " + d.flujo("/Subtype/Image/Width 10/Height 10/BitsPerComponent 8/ColorSpace/DeviceGray/Filter/DCTDecode", b"x", False), b"\0\xff\0"), V),
         ("imagen enorme girada, detras de una en grises", enorme_girada, (200, 40, 10)),
+        ("JPEG 2000 de 4 bits con paleta y /Decode", jpx4, V),
+        ("una letra CFF con cuentas", lambda d: cuentas(d, True), lambda d: cuentas(d, False)),
+        ("mascara suave con una /TR mal escrita", lambda d: suave(d, "@/TR<</FunctionType 4/Domain[0 1]>>>>"), V),
+        ("mascara suave con /BC vacio", lambda d: suave(d, "@/BC[]>>"), V),
+        ("mascara suave con una /Font que no se lee", lambda d: suave(d, "/Font[# 12]@>>"), V),
+        ("JBIG2 con los globales mal escritos: la pagina sigue", lambda d: img(d, "/Width 8/Height 8/BitsPerComponent 1/ColorSpace/DeviceGray/Filter/JBIG2Decode/DecodeParms<</JBIG2Globals "
+                                                                               + d.flujo("/Filter/FlateDecode/DecodeParms<</Predictor 2/Columns 0>>", zlib.compress(bytes(300)), False) + ">>", bytes(40)) + verde, V),
+        ("fuente cuyas instrucciones no acaban nunca", lambda d: gira_fdef(d, 32000), lambda d: simb(d, "")),
         ("simbolica con nombres que parecen numeros de glifo", lambda d: simb(d, "/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[65/c5/c6/c7]>>"), lambda d: simb(d, "")),
     ]
     if os.name == "nt" or sys.platform == "darwin":        # con las del sistema
@@ -2809,6 +2875,8 @@ def propios():
         ("millones de blancos en una cadena", lambda d: d.do(d.form(letra(d, "1 0 0 0 1 1 d1 0 0 .5 1 re f", "").replace("(a)", f".000005 Tw ({blancos}) Tj 0 Tw (a)"), rec={"Font": d.rec["Font"]}, comprime=True)),
          lambda d: "37 3 30 60 re f"),
         ("una caja grande repetida entre cosas menudas", lambda d: d.do(d.form("1.25 w\n" * 200000 + rects, rec=alfas)), lambda d: d.do(d.form(rects, rec=alfas))),
+        ("mucho dibujo menudo y una fuente que no se lee", lambda d: d.do(d.form(menudencias(f"BT /{d.res('Font', mala(d))} 9 Tf 9 9 Td <0001> Tj ET\n"), rec={"Font": d.rec["Font"]})),
+         lambda d: d.do(d.form(menudencias("")))),
     ] + casos_web()
     os.makedirs(SAL, exist_ok=True)
     mal = 0

@@ -444,6 +444,7 @@ dcl-proc mascaraSuave;
   dcl-s den   int(10) dim(4);    // y dentro de ella, la de la /BBox
   dcl-s pT    pointer;
   dcl-s t     float(8) dim(1) based(pT);
+  perdona();                     // lo que deje la /Font del mismo gs no es cosa de la mascara
   capa = *null;
   form = dato(sm : '/G');
   luzM = esNombre(dato(sm : '/S') : '/Luminosity');
@@ -486,9 +487,12 @@ dcl-proc mascaraSuave;
       endif;
       g(G_RELL + C_ESP) = esp;
       ponColor(G_RELL : %addr(comp) : k);
-      for k = 1 to 3;
-        fondo(k) = g(G_RELL + k);
-      endfor;
+      if pError = *null;
+        for k = 1 to 3;
+          fondo(k) = g(G_RELL + k);
+        endfor;
+      endif;
+      perdona();                 // mal escrito: el negro de fabrica
       g(G_RELL + C_ESP) = E_GRIS;
       ponEspacio(G_RELL : E_GRIS);
     endif;
@@ -544,6 +548,7 @@ dcl-proc mascaraSuave;
       pSuTab = pT;
       lf = entre(t(TANDA + %int(entre(lf : 0 : 1) * 1023 + 0.5) + 1) : 0 : 1);
     endif;
+    perdona();                   // mal escrita: la mascara vale tal cual
   endif;
   if pError = *null and (capa <> *null or pSuTab <> *null or lf <> 0);
     suLf = lf;
@@ -2941,6 +2946,7 @@ dcl-proc dibujaUna;
     tubDic = %si(fpVivo : tubDic : -1);
     if apila();                  // lo que deje cambiado el contenido no va con las anotaciones
       contenido(datos : x : pgRecursos : 0);
+      perdona();
       desapila();
     endif;
     if tubDic < 0;

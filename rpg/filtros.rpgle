@@ -726,6 +726,7 @@ dcl-proc aplica;
   fTam = fPredice(fSal : fTam : parms);
   if fTam < 0;
     libera(fSal);
+    fSal = *null;
     falla('~predictor no soportado');
     return *null;
   endif;

@@ -2948,6 +2948,7 @@ dcl-proc fJbig2;
     pGl = leeStream(glob : nGl);
     jbDentro = *off;
     if pGl = *null;
+      fSal = *null;                     // lo que dejen los globales no es la imagen
       return;
     endif;
   endif;

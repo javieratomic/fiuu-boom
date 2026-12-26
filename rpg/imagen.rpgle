@@ -554,8 +554,8 @@ dcl-proc cargaImagen;
     numeros(dato(elemento(esp : 2) : '/Range') : %addr(dec) + 16 : 4);
   endif;
   // En un JPEG 2000, la norma no quiere que se mire /Decode; pero Acrobat los escribe, y los demas les hacen caso si el PDF
-  // trae tambien su espacio de color
-  if not (fJpeg and jxHay) or (esp <> E_RGB and dato(im : '/ColorSpace') >= 0);
+  // trae tambien su espacio de color. Con indices que no son de 8 bits no vale: ya no estan en la escala de sus muestras
+  if not (fJpeg and jxHay) or (esp <> E_RGB and dato(im : '/ColorSpace') >= 0 and (jxBits = 8 or not esIndexado(esp)));
     numeros(clave2(im : '/Decode' : '/D') : %addr(dec) : 2 * n);
   endif;
   if imMascaraDe(im : '/SMask') >= 0 and esp <> E_RGB and esp <> E_GRIS and not esIndexado(esp);
