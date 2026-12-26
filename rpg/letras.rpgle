@@ -331,7 +331,7 @@ end-proc;
 // El contorno de un glifo con su matriz y la de la pagina, en unidades de usuario y sin la posicion:
 // la misma letra en otro sitio es el mismo camino, movido.
 dcl-c MAXCON   4096;         // potencia de dos
-dcl-c MAXCONP  60000;        // puntos guardados; al pasarse se empieza de cero
+dcl-c MAXCONP  600000;       // puntos guardados; al pasarse se empieza de cero
 
 dcl-s coClave float(8) dim(40960);      // 10 por contorno: fuente, glifo + 1, matG 1-4 y g 1-4
 dcl-s coIni   int(10) dim(MAXCON);      // primer punto y cuantos
@@ -340,6 +340,41 @@ dcl-s pCoX    pointer;                  // float(8)
 dcl-s pCoY    pointer;
 dcl-s pCoM    pointer;                  // uns(3)
 dcl-s nCo     int(10);
+dcl-s coVez   int(20);                  // las veces que se ha empezado de cero
+dcl-s coCaja  float(8) dim(16384);      // de cada uno, x0 y0 x1 y1
+
+// El sitio que le toca a un glifo, su clave y si es el que esta guardado ahi
+dcl-proc contornoSitio;
+  dcl-pi *n int(10);
+    gid   int(10) value;
+    pCla  pointer value;
+    igual ind;
+  end-pi;
+  dcl-s cla  float(8) dim(10) based(pCla);
+  dcl-s bits uns(20) dim(10) based(pCla);
+  dcl-s h    uns(20) inz(0);
+  dcl-s pV   pointer;
+  dcl-s v    float(8) dim(10) based(pV);
+  dcl-s s    int(10);
+  dcl-s i    int(10);
+  cla(1) = fA;
+  cla(2) = gid + 1;
+  for i = 1 to 4;
+    cla(i + 2) = matG(i);
+    cla(i + 6) = g(i);
+  endfor;
+  for i = 1 to 10;
+    h = %bitxor(h : bits(i)) * 5871781006564002453;
+    h = %bitxor(h : %shr(h : 32));
+  endfor;
+  s = %int(%bitand(h : MAXCON - 1));
+  pV = %addr(coClave) + s * 80;
+  igual = *on;
+  for i = 1 to 10;
+    igual = igual and v(i) = cla(i);
+  endfor;
+  return s;
+end-proc;
 
 // Anade al camino el contorno de un glifo de la fuente activa
 dcl-proc contornoDe;
@@ -351,17 +386,13 @@ dcl-proc contornoDe;
   dcl-s ox  float(8) dim(1) based(pCoX);
   dcl-s oy  float(8) dim(1) based(pCoY);
   dcl-s cla float(8) dim(10);
-  dcl-s pBi pointer;
-  dcl-s bits uns(20) dim(10) based(pBi);
-  dcl-s h   uns(20) inz(0);
   dcl-s pV  pointer;
-  dcl-s v   float(8) dim(10) based(pV);
   dcl-s s   int(10);
   dcl-s i   int(10);
   dcl-s n   int(20);
   dcl-s tx  float(8);
   dcl-s ty  float(8);
-  dcl-s igual ind inz(*on);
+  dcl-s igual ind;
   if nCam <> 0 or foTipo(fA) = FU_T3;   // varias letras en un camino: sin guardar
     contorno(gid);
     return;
@@ -376,22 +407,8 @@ dcl-proc contornoDe;
       return;
     endif;
   endif;
-  pBi = %addr(cla);
-  cla(1) = fA;
-  cla(2) = gid + 1;
-  for i = 1 to 4;
-    cla(i + 2) = matG(i);
-    cla(i + 6) = g(i);
-  endfor;
-  for i = 1 to 10;
-    h = %bitxor(h : bits(i)) * 5871781006564002453;
-    h = %bitxor(h : %shr(h : 32));
-  endfor;
-  s = %int(%bitand(h : MAXCON - 1));
+  s = contornoSitio(gid : %addr(cla) : igual);
   pV = %addr(coClave) + s * 80;
-  for i = 1 to 10;
-    igual = igual and v(i) = cla(i);
-  endfor;
   tx = matG(5);
   ty = matG(6);
   if igual;
@@ -412,7 +429,9 @@ dcl-proc contornoDe;
     n = nCam;
     if n < MAXCONP / 4 and pError = *null;
       if nCo + n > MAXCONP;
+        colaSinLetras();
         nCo = 0;
+        coVez += 1;
         for i = 1 to MAXCON * 10;
           coClave(i) = 0;
         endfor;
@@ -425,6 +444,16 @@ dcl-proc contornoDe;
         copia(pCoY + nCo * 8 : pCy : n * 8);
         copia(pCoM + nCo : pCm : n);
       endif;
+      coCaja(4 * s + 1) = 1e30;
+      coCaja(4 * s + 2) = 1e30;
+      coCaja(4 * s + 3) = -1e30;
+      coCaja(4 * s + 4) = -1e30;
+      for i = 1 to %int(n);
+        coCaja(4 * s + 1) = %min(coCaja(4 * s + 1) : cx(i));
+        coCaja(4 * s + 2) = %min(coCaja(4 * s + 2) : cy(i));
+        coCaja(4 * s + 3) = %max(coCaja(4 * s + 3) : cx(i));
+        coCaja(4 * s + 4) = %max(coCaja(4 * s + 4) : cy(i));
+      endfor;
       nCo += %int(n);
     endif;
     for i = 1 to %int(n);

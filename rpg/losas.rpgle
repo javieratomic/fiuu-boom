@@ -11,6 +11,7 @@ dcl-c LS_PATRONES 64;
 dcl-c LS_HUECOS   65536;         // potencia de 2
 dcl-c LS_LLENO    49152;
 dcl-c LS_BYTES    134217728;     // lo que se guarda, como mucho
+dcl-c LS_GRANDE   100000;        // pixeles de una tesela que se dibuja ya en su sitio
 dcl-c LS_PARTES   1048576;       // partes de pixel que se distinguen
 
 dcl-s lsN      int(10);                      // patrones vistos
@@ -149,6 +150,7 @@ end-proc;
 
 // ------------------------------------------------------------------ dibujar una
 
+dcl-s lsDirecto ind;              // sin lienzo propio: hay un recorte puesto, con las medidas de la pagina
 dcl-s ldDatos  pointer;          // contenido y lo demas, igual para todas las de un relleno
 dcl-s ldTam    int(20);
 dcl-s ldRec    int(20);
@@ -164,7 +166,10 @@ dcl-proc dibujaLosa;
     h       int(10) value;
     x       float(8) value;
     y       float(8) value;
+    pRe     pointer value;       // lo que se puede tocar, en int(10), o *null si es todo
   end-pi;
+  dcl-s re    int(10) dim(4) based(pRe);
+  dcl-s i     int(10);
   dcl-s wAn   int(10);
   dcl-s hAn   int(10);
   dcl-s antes pointer;
@@ -174,6 +179,7 @@ dcl-proc dibujaLosa;
   dcl-s prof  int(10);
   dcl-s caja  float(8) dim(4);
   dcl-s m     float(8) dim(6);
+  dcl-s direc ind;
   if not apila();
     return;
   endif;
@@ -197,9 +203,17 @@ dcl-proc dibujaLosa;
   g(G_REC + 2) = 0;
   g(G_REC + 3) = w;
   g(G_REC + 4) = h;
+  if pRe <> *null;
+    for i = 1 to 4;
+      g(G_REC + i) = re(i);
+    endfor;
+  endif;
   copia(%addr(matBase) : %addr(g) : 48);
   recortaCaja(%addr(caja));
+  direc = lsDirecto;
+  lsDirecto = *off;
   contenido(datos : tam : rec1 : prof);
+  lsDirecto = direc;
   desapila();
   ancho = wAn;
   alto = hAn;
@@ -228,9 +242,17 @@ dcl-proc losaEncima;
   dcl-s fonP pointer;
   dcl-s fon  pointer;
   dcl-s f    pointer inz(*null);
+  dcl-s re   int(10) dim(4);
   w = x1 - x0;
-  if w * (y1 - y0) * 8 >= aEnt64(ancho) * alto;      // copiar el trozo y devolverlo cuesta mas
-    dibujaLosa(pCapa : ancho : alto : tx : ty);
+  if w <= 0 or y1 <= y0;
+    return;
+  endif;
+  if lsDirecto or w * (y1 - y0) * 8 >= aEnt64(ancho) * alto or w * (y1 - y0) >= LS_GRANDE;      // copiar el trozo y devolverlo cuesta mas
+    re(1) = x0;
+    re(2) = y0;
+    re(3) = x1;
+    re(4) = y1;
+    dibujaLosa(pCapa : ancho : alto : tx : ty : %addr(re));
     return;
   endif;
   p = reserva(w * (y1 - y0) * 16);
@@ -257,7 +279,7 @@ dcl-proc losaEncima;
     pFondo = f;
     fondoPara = p;
   endif;
-  dibujaLosa(p : %int(w) : y1 - y0 : tx - x0 : ty - y0);
+  dibujaLosa(p : %int(w) : y1 - y0 : tx - x0 : ty - y0 : *null);
   fondoPara = fonP;
   pFondo = fon;
   libera(f);
@@ -388,7 +410,7 @@ dcl-proc losas;
     y1 = %max(y1 : y);
   endfor;
   // las grandes, y las que son una sola, sin guardar nada
-  guarda = (i0 < i1 or j0 < j1) and x1 - x0 + 3 < ancho and y1 - y0 + 3 < alto and (x1 - x0) * (y1 - y0) < 300000;
+  guarda = not lsDirecto and (i0 < i1 or j0 < j1) and x1 - x0 + 3 < ancho and y1 - y0 + 3 < alto and (x1 - x0) * (y1 - y0) < 300000;
   if guarda;
     guarda = sinFundir(recursos : 0);
   endif;
@@ -451,7 +473,7 @@ dcl-proc losas;
         falla('no hay memoria para un patron');
         return;
       endif;
-      dibujaLosa(p : w : h : x - bx : y - by1);
+      dibujaLosa(p : w : h : x - bx : y - by1 : *null);
       if pError <> *null;
         libera(p);
         return;

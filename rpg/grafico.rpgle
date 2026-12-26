@@ -38,6 +38,10 @@ dcl-s suaveMio ind dim(MAXESTADO);
 // dejan pasar (de 0 a 255) la columna de la izquierda, las de dentro y la de la derecha, de ocho en ocho bits, en la fila de
 // arriba, en las de dentro y en la de abajo.
 dcl-s czCaja   int(10) dim(524288);    // MAXESTADO * 8
+// Y como todas las filas de dentro son iguales, de esas mascaras solo se escriben tres filas: la de arriba, la siguiente y la de
+// abajo. Quien las lea pide la fila con czFila(), o llama antes a czEntera() si la quiere entera.
+dcl-s czDueno  int(10) dim(MAXESTADO);      // el nivel que puso la mascara
+dcl-s czFalta  ind dim(MAXESTADO);          // y si esta sin las filas de dentro (en el del dueno)
 
 dcl-s ancho    int(10);
 dcl-s alto     int(10);
@@ -59,6 +63,7 @@ dcl-proc apila;
   pSuave(nivel) = pSuave(nivel - 1);
   if pRecorte(nivel) <> *null;
     copia(%addr(czCaja) + (nivel - 1) * 32 : %addr(czCaja) + (nivel - 2) * 32 : 32);
+    czDueno(nivel) = czDueno(nivel - 1);
   endif;
   esMio(nivel) = *off;
   suaveMio(nivel) = *off;
@@ -89,6 +94,39 @@ dcl-proc desapila;
   pG = %addr(estados) + (nivel - 1) * 512;
 end-proc;
 
+// La fila de la mascara del nivel k donde esta lo que deja pasar la fila y
+dcl-proc czFila;
+  dcl-pi *n int(20);
+    k int(10) value;
+    y int(10) value;
+  end-pi;
+  if czFalta(czDueno(k)) and y > czCaja(k * 8 - 5) and y < czCaja(k * 8 - 3) - 1;
+    return czCaja(k * 8 - 5) + 1;
+  endif;
+  return y;
+end-proc;
+
+// Que la mascara de ahora tenga todas sus filas
+dcl-proc czEntera;
+  dcl-s y int(20);
+  dcl-s a int(10);
+  dcl-s n int(20);
+  dcl-s p pointer;
+  if pRecorte(nivel) = *null;
+    return;
+  endif;
+  if not czFalta(czDueno(nivel));
+    return;
+  endif;
+  a = czCaja(nivel * 8 - 6);
+  n = czCaja(nivel * 8 - 4) - a;
+  p = pRecorte(nivel) + (aEnt64(czCaja(nivel * 8 - 5)) + 1) * ancho + a;
+  for y = 1 to czCaja(nivel * 8 - 3) - czCaja(nivel * 8 - 5) - 3;
+    copia(p + y * ancho : p : n);
+  endfor;
+  czFalta(czDueno(nivel)) = *off;
+end-proc;
+
 dcl-proc nuevaCapa;
   dcl-pi *n pointer;
   end-pi;
@@ -100,6 +138,157 @@ dcl-proc nuevaCapa;
     falla('no hay memoria para una capa');
   endif;
   return p;
+end-proc;
+
+// La de un grupo suele quedarse casi entera sin tocar. Detras de sus pixeles lleva, por fila, de que columna a que columna se ha
+// pintado (dos int(10)): fuera de ahi es transparente, y no hace falta ni leerla. Lo apunta capaMarca(), que llaman liVale,
+// liPrepara, liCaja y liCubre. Cuando ya no hace falta se queda para la siguiente, que solo limpia lo tocado: devolverla y
+// estrenar otra costaba mas que componerla.
+dcl-c MAXCASUE 2;
+dcl-c CA_TOPE  536870912;    // bytes de las que se guardan
+dcl-c MAXVIVA  16;
+dcl-s caSue    pointer dim(MAXCASUE);
+dcl-s nCaSue   int(10);
+dcl-s caAncho  int(10);      // todas miden esto
+dcl-s caAlto   int(10);
+dcl-s caViva   pointer dim(MAXVIVA);   // las que se estan usando
+dcl-s nCaViva  int(10);
+
+dcl-proc capaDeGrupo;
+  dcl-pi *n pointer;
+  end-pi;
+  dcl-s n int(20);
+  dcl-s p pointer;
+  dcl-s libre ind;
+  if nCaViva >= MAXVIVA;
+    return nuevaCapa();
+  endif;
+  if nCaSue > 0 and (caAncho <> ancho or caAlto <> alto);
+    dow nCaSue > 0;
+      libera(caSue(nCaSue));
+      nCaSue -= 1;
+    enddo;
+  endif;
+  if nCaSue > 0;
+    p = caSue(nCaSue);
+    nCaSue -= 1;
+    cpDe = p;
+    libre = coLibre;
+    coLibre = *on;                       // no toca la pagina
+    obra(OB_CERO : 0 : alto : %int(%div(capaTocado(p) : %max(1 : alto))) + 1 : 16);
+    coLibre = libre;
+  else;
+    n = ancho;
+    p = reservaCeros((n * 16 + 8) * alto : 1);
+    if p = *null;
+      falla('no hay memoria para una capa');
+      return p;
+    endif;
+  endif;
+  nCaViva += 1;
+  caViva(nCaViva) = p;
+  return p;
+end-proc;
+
+dcl-proc capaTocado;         // pixeles tocados
+  dcl-pi *n int(20);
+    p pointer value;
+  end-pi;
+  dcl-s pV pointer;
+  dcl-s v  int(10) dim(1) based(pV);
+  dcl-s y  int(10);
+  dcl-s n  int(20) inz(0);
+  pV = p + aEnt64(ancho) * alto * 16;
+  for y = 0 to alto - 1;
+    n += v(2 * y + 2) - v(2 * y + 1);
+  endfor;
+  return n;
+end-proc;
+
+dcl-proc capaCero;           // limpia lo tocado de la fila y
+  dcl-pi *n;
+    p pointer value;
+    y int(10) value;
+  end-pi;
+  dcl-s pV pointer;
+  dcl-s v  int(10) dim(2) based(pV);
+  pV = p + aEnt64(ancho) * alto * 16 + aEnt64(y) * 8;
+  llena(p + (aEnt64(y) * ancho + v(1)) * 16 : 0 : aEnt64(v(2) - v(1)) * 16);
+  v(1) = 0;
+  v(2) = 0;
+end-proc;
+
+dcl-proc capaSuelta;         // la que salio de capaDeGrupo ya no hace falta
+  dcl-pi *n;
+    p  pointer value;
+  end-pi;
+  dcl-s i int(10);
+  if p = *null;
+    return;
+  endif;
+  for i = nCaViva downto 1;
+    if caViva(i) = p;
+      nCaViva -= 1;
+      caViva(i) = caViva(nCaViva + 1);
+      if nCaSue < MAXCASUE and aEnt64(ancho) * alto * 16 <= CA_TOPE and (nCaSue = 0 or (caAncho = ancho and caAlto = alto));
+        nCaSue += 1;
+        caSue(nCaSue) = p;
+        caAncho = ancho;
+        caAlto = alto;
+        return;
+      endif;
+      leave;
+    endif;
+  endfor;
+  libera(p);
+end-proc;
+
+dcl-proc capaMarca;          // se van a pintar los pixeles [a, z) de la fila y. Vale entre hilos si cada fila es de uno
+  dcl-pi *n;
+    p pointer value;
+    y int(10) value;
+    a int(10) value;
+    z int(10) value;
+  end-pi;
+  dcl-s i  int(10);
+  dcl-s pV pointer;
+  dcl-s v  int(10) dim(2) based(pV);
+  for i = nCaViva downto 1;
+    if caViva(i) = p;
+      if z <= a;
+        return;
+      endif;
+      pV = p + aEnt64(ancho) * alto * 16 + aEnt64(y) * 8;
+      if v(2) <= v(1);
+        v(1) = a;
+        v(2) = z;
+      else;
+        v(1) = %min(v(1) : a);
+        v(2) = %max(v(2) : z);
+      endif;
+      return;
+    endif;
+  endfor;
+end-proc;
+
+dcl-proc capaAcota;          // deja [a, z) en lo tocado de esa fila, si se sabe
+  dcl-pi *n;
+    p pointer value;
+    y int(10) value;
+    a int(10);
+    z int(10);
+  end-pi;
+  dcl-s i  int(10);
+  dcl-s pV pointer;
+  dcl-s v  int(10) dim(2) based(pV);
+  for i = nCaViva downto 1;
+    if caViva(i) = p;
+      pV = p + aEnt64(ancho) * alto * 16 + aEnt64(y) * 8;
+      a = %max(a : v(1));
+      z = %max(a : %min(z : v(2)));
+      return;
+    endif;
+  endfor;
 end-proc;
 
 // r = a x b (primero a, luego b), los tres en formato PDF
@@ -1002,18 +1191,24 @@ dcl-s pCob    pointer;       // cobertura de la fila, float(4) por pixel
 dcl-s cobA    int(10);       // tramo [cobA, cobB) que no es cero
 dcl-s cobB    int(10);
 dcl-s pReDe   pointer;       // mascara que habia antes de recortar, o *null si era toda 255
+dcl-s reDeTres ind;          // solo tenia tres filas, que estan en pTres: es una caja de las de czCaja,
+dcl-s reDeY0  int(10);       // que va de esta fila
+dcl-s reDeY1  int(10);       // a antes de esta
+dcl-s pTres   pointer;
+dcl-s capTres int(10);
 
 // Una fila de la mascara nueva, entre los lados del recorte rectangular (fuera no se mira nunca)
 dcl-proc recortaFila;
   dcl-pi *n;
     y int(10) value;
     repite ind value;            // la cobertura es la de la fila de encima, que se acaba de hacer
+    pC pointer value;            // la cobertura
   end-pi;
   dcl-s pR  pointer;
   dcl-s r   uns(3) dim(1) based(pR);
   dcl-s pO  pointer;
   dcl-s o   uns(3) dim(1) based(pO);
-  dcl-s cob float(4) dim(1) based(pCob);
+  dcl-s cob float(4) dim(1) based(pC);
   dcl-s i   int(10);
   dcl-s a   int(10);
   dcl-s z   int(10);
@@ -1033,6 +1228,9 @@ dcl-proc recortaFila;
     return;
   endif;
   pO = pReDe + t;
+  if reDeTres;
+    pO = pTres + aEnt64(%si(y <= reDeY0 : 0 : %si(y < reDeY1 - 1 : 1 : 2))) * ancho;
+  endif;
   for i = a + 1 to z;
     r(i) = %int(o(i) * %min(cob(i) : 1) + 0.5);
   endfor;
@@ -1121,18 +1319,53 @@ dcl-proc recorta;
     return;
   endif;
   if pRecorte(nivel) <> *null and not esMio(nivel);
-    apPide(AP_VECES);            // muchos recortes dentro de otro
+    if czCaja(nivel * 8 - 7) = 0;
+      apPide(AP_VECES);          // muchos recortes dentro de otro
+    endif;
   endif;
   pReDe = pRecorte(nivel);
   caja = esCaja();
   if caja and pReDe <> *null;
     caja = czCaja(nivel * 8 - 7) = 1;
   endif;
+  reDeTres = *off;
+  if pReDe <> *null;
+    reDeTres = czFalta(czDueno(nivel));
+  endif;
+  if reDeTres;                    // la mascara nueva puede ir en el mismo sitio
+    if capTres < ancho;
+      libera(pTres);
+      capTres = ancho;
+      pTres = reserva(aEnt64(ancho) * 3);
+      if pTres = *null;
+        capTres = 0;
+        falla('no hay memoria para un recorte');
+        return;
+      endif;
+    endif;
+    reDeY0 = czCaja(nivel * 8 - 5);
+    reDeY1 = czCaja(nivel * 8 - 3);
+    copia(pTres : pReDe + aEnt64(reDeY0) * ancho : ancho * 2);
+    copia(pTres + ancho * 2 : pReDe + aEnt64(reDeY1 - 1) * ancho : ancho);
+  endif;
   if not recorteSuyo();
     return;
   endif;
+  czFalta(nivel) = *off;
   encoge(cSuelo(x0) : cSuelo(y0) : cTecho(x1) : cTecho(y1));
-  rasteriza(parImpar : 2);
+  y0 = g(G_REC + 2);
+  y1 = g(G_REC + 4);
+  if caja and y1 - y0 > 3 and g(G_REC + 3) > g(G_REC + 1);       // las tres filas distintas; si no deja nada, czApunta no la apunta
+    g(G_REC + 4) = y0 + 2;
+    rasteriza(parImpar : 2);
+    g(G_REC + 2) = y1 - 1;
+    g(G_REC + 4) = y1;
+    rasteriza(parImpar : 2);
+    g(G_REC + 2) = y0;
+    czFalta(nivel) = *on;
+  else;
+    rasteriza(parImpar : 2);
+  endif;
   czApunta(caja);
 end-proc;
 
@@ -1160,6 +1393,8 @@ dcl-proc recorteSuyo;        // que el nivel tenga una mascara suya, sin nada au
   tamMio(nivel) = n;
   nMias += 1;
   apCuenta(nivel) = 0;
+  czDueno(nivel) = nivel;
+  czFalta(nivel) = *off;
   return *on;
 end-proc;
 
@@ -1493,7 +1728,7 @@ dcl-proc pintaFila;
   pD = pCapa + t * 16;
   pR = *null;
   if pRecorte(nivel) <> *null;
-    pR = pRecorte(nivel) + t;
+    pR = pRecorte(nivel) + czFila(nivel : y) * ancho;
   endif;
   pM = *null;
   if pSuave(nivel) <> *null;

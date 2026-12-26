@@ -51,7 +51,7 @@ el RPG de IBM i:
 | `rpg/capas.rpgle`, `rpg/reparto.rpgle` | Capas, sombreados y máscaras enteros, por filas entre hilos |
 | `rpg/grafico.rpgle` | Estado gráfico, caminos, trazos, rasterizador, recortes y modos de fusión |
 | `rpg/lienzo.rpgle` | La capa de la página, que se blanquea según se pinta, y su paso a bytes |
-| `rpg/cola.rpgle` | Rellenos lisos en espera, que se pintan juntos por bandas, y los de los formularios que se repiten en cada página |
+| `rpg/cola.rpgle` | Rellenos lisos, letras y trazos rectos en espera, que se pintan juntos por bandas y pasan a bytes sin usar la capa de la página; los rellenos y recortes grandes que no esperan, entre todos los hilos; y los formularios que se repiten en cada página |
 | `rpg/pinta.rpgle` | Composición rápida de una fila en los casos corrientes |
 | `rpg/raster.rpgle`, `rpg/finas.rpgle` | Rasterizador por líneas de muestreo y por bandas entre hilos; las agujas más finas que un píxel, por parejas de lados y en bits |
 | `rpg/recortes.rpgle`, `rpg/tandas.rpgle` | Recortes encadenados, sin repintar, y su lectura entre todos los hilos |
@@ -67,6 +67,7 @@ el RPG de IBM i:
 | `rpg/directa.rpgle` | Imágenes derechas que ocupan un buen trozo de página: las de un bit sin convertir, las filas repetidas una vez, y directas a los bytes |
 | `rpg/gigante.rpgle` | Imágenes enormes: se reducen promediando por área mientras se descomprimen, sin guardarlas |
 | `rpg/fuentes.rpgle` | Programas de fuente: TrueType, CFF y Type 1 |
+| `rpg/arma.rpgle` | Intérprete de los programas de los glifos TrueType, solo para las fuentes hechas de trozos que ellos colocan (DFKai y otras, con más de 8 KB de funciones); en las demás no se ejecutan |
 | `rpg/texto.rpgle` | Codificaciones, CMaps, Type0, Type3 y operadores de texto |
 | `rpg/letras.rpgle` | Lo que se guarda de las fuentes: glifos por nombre, programas de Type3 y contornos |
 | `rpg/sinincrustar.rpgle`, `rpg/cmaps.rpgle` | CMaps predefinidos y fuentes que no vienen en el PDF: chinas, japonesas, coreanas, de símbolos y otras del sistema (los datos, generados) |

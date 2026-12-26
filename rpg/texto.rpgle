@@ -1280,7 +1280,14 @@ dcl-proc muestra2;
       if not junto;
         nCam = 0;
       endif;
-      contornoDe(gid);
+      if modo = 0 and not junto;
+        if colaLetra(gid);
+          gid = -2;                // ya esta apuntada
+        endif;
+      endif;
+      if gid >= 0;
+        contornoDe(gid);
+      endif;
       if nCam > 0 and not junto;
         if modo >= 4;
           guardaRecorte();

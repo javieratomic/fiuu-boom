@@ -625,6 +625,6 @@ dcl-proc sueltaCapa;         // la que esta guardada no se libera
     capa pointer value;
   end-pi;
   if capa <> maCapa;
-    libera(capa);
+    capaSuelta(capa);
   endif;
 end-proc;

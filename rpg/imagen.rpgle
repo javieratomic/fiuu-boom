@@ -711,7 +711,7 @@ dcl-proc imagenFila;
     return;
   endif;
   if imSuave;
-    suaveFila(y : a : z);
+    imSuaveFila(y : a : z);
     return;
   endif;
   w = imW;
@@ -825,7 +825,7 @@ end-proc;
 
 // Una fila de una imagen que se amplia poco: cada pixel, la media de las cuatro muestras que rodean su centro, segun lo
 // cerca que esten. Aqui, con una opacidad de otras medidas, que va aparte
-dcl-proc suaveFila;
+dcl-proc imSuaveFila;
   dcl-pi *n;
     y int(10) value;
     a int(10) value;
@@ -1034,9 +1034,12 @@ dcl-proc pintaImagen;
   imTopeH = imPxH;
   diBits = *off;
   diQuiere = diVale();
+  colaAparta(g(5) + %min(0 : g(1)) + %min(0 : g(3)) : g(6) + %min(0 : g(2)) + %min(0 : g(4))
+             : g(5) + %max(0 : g(1)) + %max(0 : g(3)) : g(6) + %max(0 : g(2)) + %max(0 : g(4)));
   if gzCarga(im : recursos) or (pError = *null and cargaImagen(im : recursos));
     if pGz = *null and pImRgb = *null and (g(G_RELL + C_PAT) >= 0 or g(G_RELL + C_ESP) = E_PATRON);
       diQuiere = *off;
+      colaJunta();
       estampaPatron(im : recursos);
     else;
       fuente = F_IMAGEN;
@@ -1061,6 +1064,7 @@ dcl-proc pintaImagen;
       imPuesta = pError = *null and pImA = *null;
     endif;
   endif;
+  colaJunta();
   if pGz = *null;
     imGuarda(im : recursos);
   endif;
