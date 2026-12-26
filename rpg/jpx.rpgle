@@ -19,6 +19,7 @@ dcl-c JX_CABE  8000000;      // y todas las de un lote
 dcl-s jxHay    ind;          // la ultima imagen era JPEG 2000
 dcl-s jxBits   int(10);      // y los bits de su primer componente
 dcl-s jxIndice ind;          // el PDF ya le pone paleta: no se usa la de dentro
+dcl-s jxPaleta ind;          // sus muestras son numeros de color, y entre dos no hay medias: se abre entera
 dcl-s jxAlfa   pointer;      // canal de opacidad, si lo tiene (hay que liberarlo)
 dcl-s imPxW    float(8);     // pixeles de la pagina que ocupa la imagen que se esta cargando; 0 = no se sabe
 dcl-s imPxH    float(8);
@@ -2460,7 +2461,7 @@ dcl-proc jxCorriente;
   endfor;
   jxSobra = 0;                             // dos muestras por pixel, como poco, a lo ancho y a lo alto
   dow imPxW > 0 and imPxH > 0 and jxSobra < 16
-      and (jxX1 - jxX0) / (%shl(4 : jxSobra) * 1.0) >= imPxW and (jxY1 - jxY0) / (%shl(4 : jxSobra) * 1.0) >= imPxH;
+      and not jxPaleta and (jxX1 - jxX0) / (%shl(4 : jxSobra) * 1.0) >= imPxW and (jxY1 - jxY0) / (%shl(4 : jxSobra) * 1.0) >= imPxH;
     jxSobra += 1;
   enddo;
   nx = jxSube(jxX1 - jxTX0 : jxTW);
@@ -2825,6 +2826,7 @@ dcl-proc fJpx;
       endfor;
     endif;
   endif;
+  jxPaleta = jxIndice or (pal >= 0 and cma >= 0);
   jxSimple = cde < 0 and (pal < 0 or cma < 0 or jxIndice);
   if cor >= 0;
     if not jxCorriente(cor);

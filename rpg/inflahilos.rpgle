@@ -77,5 +77,6 @@ dcl-proc streamHilos;
   endif;
   tam = n;
   fJpeg = *off;
+  jxHay = *off;
   return p;
 end-proc;

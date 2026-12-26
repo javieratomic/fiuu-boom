@@ -71,6 +71,24 @@ dcl-proc imGuardada;
   return *off;
 end-proc;
 
+// Una que no va derecha y ya esta guardada para este mismo tamano: no hay que volver a descomprimirla (gzCarga)
+dcl-proc imEspera;
+  dcl-pi *n ind;
+    im       int(20) value;
+    recursos int(20) value;
+  end-pi;
+  dcl-s i int(10);
+  if imInv(2) = 0 and imInv(3) = 0;
+    return *off;
+  endif;
+  for i = 1 to MAXIM;
+    if giIm(i) = im + 1 and giRec(i) = recursos and (giPxW(i) = 0 or (giPxW(i) = imPxW and giPxH(i) = imPxH));
+      return *on;
+    endif;
+  endfor;
+  return *off;
+end-proc;
+
 // Guarda la imagen recien pintada, si cabe, y deja pImRgb y pImA vacios
 dcl-proc imGuarda;
   dcl-pi *n;

@@ -97,6 +97,7 @@ dcl-proc imMascaraLuz;
   dcl-s bitsA ind;
   dcl-s quiA  ind;
   dcl-s partA ind;
+  dcl-s topA  float(8) dim(2);
   dcl-s p     pointer;
   dcl-s a     uns(3) dim(1) based(p);
   dcl-s c     uns(3) dim(1) based(pImRgb);
@@ -115,6 +116,9 @@ dcl-proc imMascaraLuz;
   bitsA = diBits;
   quiA = diQuiere;
   partA = imPart;
+  topA(1) = imTopeW;
+  topA(2) = imTopeH;
+  imPart = *off;
   diQuiere = *off;
   honda = *on;
   bien = cargaImagen(im : -1);
@@ -144,7 +148,9 @@ dcl-proc imMascaraLuz;
   diBits = bitsA;
   diQuiere = quiA;
   diBitsSi = *off;
-  imPart = partA;
+  imPart = partA or imPart;            // si la mascara se ha leido reducida, el conjunto tampoco vale a mayor tamano
+  imTopeW = %min(topA(1) : imTopeW);
+  imTopeH = %min(topA(2) : imTopeH);
   return p <> *null;
 end-proc;
 
@@ -439,6 +445,19 @@ dcl-proc cargaImagen;
     im       int(20) value;
     recursos int(20) value;
   end-pi;
+  dcl-s pAlf pointer;
+  dcl-s bien ind;
+  bien = imLee(im : recursos : pAlf);
+  libera(pAlf);              // si no ha hecho falta, o se ha quedado a medias
+  return bien;
+end-proc;
+
+dcl-proc imLee;
+  dcl-pi *n ind;
+    im       int(20) value;
+    recursos int(20) value;
+    pAlf     pointer;        // la opacidad de un JPEG 2000, mientras no sea pImA
+  end-pi;
   dcl-s datos pointer;
   dcl-s tam   int(20);
   dcl-s pF    pointer;
@@ -465,7 +484,6 @@ dcl-proc cargaImagen;
   dcl-s dentro ind;
   dcl-s bien  ind inz(*on);
   dcl-s dd    uns(3) dim(1) based(datos);
-  dcl-s pAlf  pointer;
   dcl-s alf   uns(3) dim(1) based(pAlf);
   dcl-s wAlf  int(20);
   dcl-s hAlf  int(20);
@@ -521,7 +539,6 @@ dcl-proc cargaImagen;
   n = espComp(esp);
   if fJpeg and jW * jH * jNc > tam;
     falla('~imagen con menos datos de los que dice');
-    libera(pAlf);
     libera(datos);
     return *off;
   endif;
@@ -698,8 +715,8 @@ dcl-proc cargaImagen;
   if hecha < 2;
     libera(datos);
   endif;
-  if bien and conMatte;
-    libera(pAlf);              // ya esta todo
+  if conMatte;                 // ya esta todo
+    return bien;
   elseif bien and imMascaraDe(im : '/SMask') >= 0;
     libera(pImA);
     pImA = *null;
@@ -1163,7 +1180,7 @@ dcl-proc pintaImagen;
   diQuiere = diVale();
   colaAparta(g(5) + %min(0 : g(1)) + %min(0 : g(3)) : g(6) + %min(0 : g(2)) + %min(0 : g(4))
              : g(5) + %max(0 : g(1)) + %max(0 : g(3)) : g(6) + %max(0 : g(2)) + %max(0 : g(4)));
-  if gzCarga(im : recursos) or (pError = *null and cargaImagen(im : recursos));
+  if (not imEspera(im : recursos) and gzCarga(im : recursos)) or (pError = *null and cargaImagen(im : recursos));
     if pGz = *null and pImRgb = *null and (g(G_RELL + C_PAT) >= 0 or g(G_RELL + C_ESP) = E_PATRON);
       diQuiere = *off;
       colaJunta();

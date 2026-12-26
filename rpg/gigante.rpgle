@@ -1186,6 +1186,7 @@ dcl-proc gzCarga;
     imW = gzNc;
     imH = gzNr;
     imPaso = 3;
+    imPart = *on;            // a mayor tamano no vale
     pImRgb = reserva(imW * imH * 3);
     bien = pImRgb <> *null;
   endif;
