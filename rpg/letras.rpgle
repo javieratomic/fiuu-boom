@@ -460,7 +460,7 @@ dcl-proc contornoDe;
     matG(5) = tx;
     matG(6) = ty;
     n = nCam;
-    if n < MAXCONP / 4 and pError = *null;
+    if n < MAXCONP / 4 and pError = *null and not tiAgota;
       if nCo + n > MAXCONP;
         colaSinLetras();
         nCo = 0;

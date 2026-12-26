@@ -9,10 +9,13 @@ dcl-c TI_MINPROG 8192;                  // /fpgm desde el que se prueba
 dcl-c TI_PPEM    64;
 dcl-c TI_MUEVE   128;                   // desplazamiento, en 1/64 de pixel, que ya no es afinar
 dcl-c TI_MAXPASOS 1000000;              // instrucciones por glifo
-dcl-c TI_TODOS   100000000;             // y entre todos los glifos de una fuente
+dcl-c TI_TODOS   100000000;             // y entre todos los glifos de una pagina
 dcl-c TI_LLAMADAS 64;
 dcl-c TI_UNO     16384;                 // 1 en los vectores (2.14)
 
+dcl-s tiGasto int(20);                  // instrucciones que lleva esta pagina, y cual es (cuando empezo)
+dcl-s tiPag   float(8);
+dcl-s tiAgota ind;                      // la ultima letra se ha quedado sin colocar por eso: no se guarda para las que vengan
 dcl-s tiFu    int(10);                  // fuente preparada; negativo: no se pudo
 dcl-s tiMem   pointer;                  // un solo bloque
 dcl-s pTiCop  pointer;                  // memoria, CVT y zona 0, como los deja el /prep: cada glifo parte de ahi
@@ -1699,22 +1702,27 @@ dcl-proc tiGlifo;
   dcl-s pY  pointer;
   dcl-s y   float(8) dim(1) based(pY);
   dcl-s f   float(8);
-  dcl-s gasto int(20);
   dcl-s bien ind;
+  if tiPag <> vgDesde;                  // cada pagina empieza de cero: no sale distinta por lo que se haya leido antes
+    tiPag = vgDesde;
+    tiGasto = 0;
+  elseif tiGasto > TI_TODOS;
+    tiAgota = *on;
+    return *off;
+  endif;
   tiPasos = 0;
   if not tiPrepara();
     ponFt(X_PIS : 0);                   // no se vuelve a probar
     return *off;
   endif;
-  gasto = tiPasos;
+  tiGasto += tiPasos;
   tiVuelca(*off);
   tiN = 0;
   tiNC = 0;
   tiMal = *off;
   tiPasos = 0;
   bien = tiCarga(gid : 0);
-  gasto += tiPasos + 100 + ft(X_PIS);
-  ponFt(X_PIS : %si(gasto > TI_TODOS : 0 : gasto));
+  tiGasto += tiPasos + 100;
   if not bien or tiN = 0;
     return *off;
   endif;

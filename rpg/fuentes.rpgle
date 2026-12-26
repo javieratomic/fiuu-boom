@@ -2318,6 +2318,7 @@ dcl-proc contorno;
   dcl-s m float(8) dim(6);
   dcl-s n int(20);
   gAbierto = *off;
+  tiAgota = *off;
   gPasos = 0;
   gX = 0;
   gY = 0;

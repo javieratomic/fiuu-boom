@@ -2752,6 +2752,55 @@ def casos_letras():
 
 
 # ------------------------------------------------------------------ casos propios, sin PDFium
+def sueltos(objs, nombre):
+    """Un PDF con esos objetos, del 1 en adelante: (fichero, prefijo de los dibujos)."""
+    o, off = b"%PDF-1.7\n", []
+    for k in range(1, len(objs) + 1):
+        off.append(len(o))
+        o += b"%d 0 obj\n%s\nendobj\n" % (k, objs[k])
+    x = len(o)
+    o += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1) + b"".join(b"%010d 00000 n \n" % k for k in off)
+    o += b"trailer<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % (len(objs) + 1, x)
+    f = os.path.join(SAL, nombre + ".pdf")
+    with open(f, "wb") as g:
+        g.write(o)
+    return f, os.path.join(SAL, nombre)
+
+
+def gasta():
+    """Una letra que montan sus instrucciones, tras una pagina que ha gastado muchisimas: sale como si esa no estuviera. 0 si es asi."""
+    from fontTools.ttLib import newTable
+    from fontTools.ttLib.tables.ttProgram import Program
+    f = abre()
+    gs = f["glyf"]
+    x = gs[f.getBestCmap()[76]]
+    x.expand(gs)
+    k = len(x.coordinates)
+    f["fpgm"] = newTable("fpgm")
+    f["fpgm"].program, x.program = Program(), Program()
+    f["fpgm"].program.fromBytecode(b"\xb0\0\x2c" + b"\x18" * 12500 + b"\x2d")
+    m = f["maxp"]
+    m.maxFunctionDefs, m.maxStackElements, m.maxZones, m.maxSizeOfInstructions = 1, 400, 2, 600
+    vueltas = b"\xb8\x7f\xff" + b"\xb0\1\x61\x20\xb8\xff\xf8\x23\x78" + b"\x21"          # de 32767 a 0, restando
+    x.program.fromBytecode(vueltas * 4 + b"\1\x40" + bytes([k, *range(k)]) + bytes([0xB0, k, 0x17, 0xB8, 4, 0, 0x38]))
+    g = io.BytesIO()
+    f.save(g)
+    t = g.getvalue()
+    flujo = lambda z: b"<</Length %d>>stream\n%s\nendstream" % (len(z), z)
+    pag = b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Resources<</Font<</F 7 0 R>>>>/Contents %d 0 R>>"
+    objs = {1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R 5 0 R]/Count 2>>", 3: pag % 4, 5: pag % 6,
+            4: flujo(b"BT 5 5 Td " + b"".join(b"/F %.2f Tf (L) Tj " % (5 + i / 20) for i in range(150)) + b"ET"), 6: flujo(b"BT /F 80 Tf 60 50 Td (L) Tj ET"),
+            7: b"<</Type/Font/Subtype/TrueType/BaseFont/X/FirstChar 76/LastChar 76/Widths[0]/Encoding/WinAnsiEncoding/FontDescriptor 8 0 R>>",
+            8: b"<</Type/FontDescriptor/FontName/X/Flags 32/FontBBox[0 0 999 999]/ItalicAngle 0/Ascent 999/Descent 0/CapHeight 700/StemV 80/FontFile2 9 0 R>>", 9: flujo(t)}
+    f, pre = sueltos(objs, "gasta")
+
+    def la2(*ks):
+        subprocess.run([os.environ.get("EXE", p.EXE), f, "400", pre, *ks], capture_output=True, timeout=60)
+        return p.ppm(pre + "_p2.ppm")
+    sola = la2("2")
+    return int(sola.min() == 255 or (la2("1", "2") != sola).any())
+
+
 def seguidas():
     """Paginas casi del mismo ancho, en un proceso: la ultima sale como si fuera sola. Devuelve cuantas veces no."""
     r = random.Random(3)
@@ -2762,16 +2811,7 @@ def seguidas():
         c = cont(3000)
         objs[k] = f"<</Type/Page/Parent 2 0 R/MediaBox[0 0 {w} {h}]/Resources<<>>/Contents {k + 1} 0 R>>".encode()
         objs[k + 1] = b"<</Length %d>>stream\n%s\nendstream" % (len(c), c)
-    o, off = b"%PDF-1.7\n", {}
-    for k in sorted(objs):
-        off[k] = len(o)
-        o += b"%d 0 obj\n%s\nendobj\n" % (k, objs[k])
-    x = len(o)
-    o += b"xref\n0 7\n0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % off[k] for k in range(1, 7)) + b"trailer<</Size 7/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % x
-    f = os.path.join(SAL, "seguidas.pdf")
-    with open(f, "wb") as g:
-        g.write(o)
-    pre = os.path.join(SAL, "seguidas")
+    f, pre = sueltos(objs, "seguidas")
 
     def la2(*ks):
         subprocess.run([os.environ.get("EXE", p.EXE), f, "500", pre, *ks], capture_output=True, timeout=60)
@@ -3076,7 +3116,10 @@ def propios():
     if k:
         print("MAL paginas seguidas de ancho parecido:", k, "de 6 veces")
         mal += 1
-    print(f"propios: {len(casos) + 1} pruebas, {mal} mal")
+    if gasta():
+        print("MAL una letra montada por sus instrucciones, tras una pagina que gasta muchas")
+        mal += 1
+    print(f"propios: {len(casos) + 2} pruebas, {mal} mal")
     return mal
 
 
