@@ -2206,7 +2206,7 @@ def prueba_envueltos(sem):
         pre = "0.1 0 0 0.1 0 0 cm 1 J 6 w 0.8 0.2 0.1 RG\n" if puntos else ""
         capas = "/Properties << /Ve 22 0 R /NoVe 23 0 R >>"
         objs = {1: "<</Type/Catalog/Pages 2 0 R/OCProperties<</OCGs[22 0 R 23 0 R]/D<</OFF[23 0 R]>>>>>>", 22: "<</Type/OCG/Name(a)>>", 23: "<</Type/OCG/Name(b)>>"}
-        mira(f"marcas {i}", objs, capas, pre + "".join(con), pre + "".join(sin), 1, 0.3)     # el redondeo, según cómo se repartan
+        mira(f"marcas {i}", objs, capas, pre + "".join(con), pre + "".join(sin), *((1, 0.3) if puntos else (8, 0.8)))    # el redondeo, según cómo se repartan
 
     for i in range(18):                                 # recortes seguidos, con la página girada o sin girar
         r = random.Random(f"envueltos:recortes:{sem}:{i}")

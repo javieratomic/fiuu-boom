@@ -408,6 +408,7 @@ def anota(sub, rect, mas, objs=None, cat="", cont=RENGLON):
 caso("Highlight sin AP", anota("Highlight", "20 95 140 120", CUATRO + "/C[1 1 0]"), pdf(RENGLON + "/M gs 1 1 0 rg 20 95 120 25 re f", "/ExtGState<</M<</BM/Multiply>>>>"))
 caso("Highlight sin AP, puntos en redondo y CA", anota("Highlight", "20 95 140 120", "/QuadPoints[20 95 140 95 140 120 20 120]/C[1 .5 0]/CA .5"),
      pdf(RENGLON + "/M gs 1 .5 0 rg 20 95 120 25 re f", "/ExtGState<</M<</BM/Multiply/ca .5>>>>"))
+caso("Highlight sin AP ni QuadPoints: nada", anota("Highlight", "20 95 140 120", "/C[1 1 0]"), pdf(RENGLON))
 caso("Underline sin AP", anota("Underline", "20 95 140 120", CUATRO + "/C[1 0 0]"), pdf(RENGLON + "1 0 0 RG 20 96 m 140 96 l S"))
 caso("StrikeOut sin AP", anota("StrikeOut", "20 95 140 120", CUATRO + "/C[1 0 0]"), pdf(RENGLON + "1 0 0 RG 20 107.5 m 140 107.5 l S"))
 caso("Squiggly sin AP", anota("Squiggly", "20 95 140 120", CUATRO + "/C[1 0 0]"), tope=0.02)
@@ -424,6 +425,7 @@ caso("campo heredado, en UTF-16 y centrado", anota("Widget", "20 40 140 80", "/P
      pdf(MARCO + "BT /F 12 Tf 0 g 67.34 55.8 Td (Hola) Tj ET"), tope=0.02)
 caso("campo con una apariencia vacia y NeedAppearances", anota("Widget", "20 40 140 80", "/FT/Tx/T(a)/V(Hola)/AP<</N 82 0 R>>", {82: (forma("0 0 120 40"), "/Tx BMC EMC")}, cat=CAMPOS % "/NeedAppearances true"),
      pdf(RENGLON + "BT /F 12 Tf 0 g 22 55.8 Td (Hola) Tj ET"), tope=0.02)
+caso("Widget sin clase de campo: nada", anota("Widget", "20 40 140 80", "/T(a)/MK<</BG[1 1 0]>>", cat=CAMPOS % ""), pdf(RENGLON))
 caso("casilla sin AP", anota("Widget", "20 40 60 80", "/FT/Btn/T(a)/V/Yes/AS/Yes/DA(/ZaDb 0 Tf 0 g)/MK<</CA(4)/BC[0 0 0]>>", cat=CAMPOS % ""), tope=0.02)
 caso("pulsador sin AP", anota("Widget", "20 40 140 80", "/FT/Btn/Ff 65536/T(a)/MK<</CA(Pulsa)/BC[0 0 0]/BG[.8 .8 .8]>>", cat=CAMPOS % ""),
      pdf(RENGLON + ".8 g 20 40 120 40 re f 0 G 20.5 40.5 119 39 re S BT /F 12 Tf 0 g 64.65 55.8 Td (Pulsa) Tj ET"), tope=0.02)
