@@ -3219,19 +3219,55 @@ def repetidas():
     return min(t(100000) / t(1) for _ in range(3))
 
 
-def teselas_jpx():
-    """JPEG 2000 de 64 componentes con teselas de un pixel: seis veces mas teselas de una resolucion tardan menos que las de 33."""
+def jpx_vacio(w, h, tw, th, n, niv, nombre):
+    """Lo que tarda un JPEG 2000 de w x h en teselas de tw x th, con n componentes y todos los paquetes vacios: cuentan las tablas y las
+    muestras, no lo que haya que decodificar."""
     n2, n4 = (lambda n: n.to_bytes(2, "big")), (lambda n: n.to_bytes(4, "big"))
     flujo = lambda z, d=b"": b"<<%s/Length %d>>stream\n%s\nendstream" % (d, len(z), z)
+    paq = b"\0" * (n * (niv + 1) if tw > 1 else 1)
+    z = b"\xff\x4f\xff\x51" + n2(38 + 3 * n) + n2(0) + n4(w) + n4(h) + n4(0) * 2 + n4(tw) + n4(th) + n4(0) * 2 + n2(n) + b"\7\1\1" * n
+    z += b"\xff\x52" + n2(12) + bytes([0, 0, 0, 1, 0, niv, 4, 4, 0, 1]) + b"\xff\x5c" + n2(4 + 3 * niv) + b"\x40" + b"\x40" * (3 * niv + 1)
+    z += b"".join(b"\xff\x90" + n2(10) + n2(k) + n4(14 + len(paq)) + b"\0\1\xff\x93" + paq for k in range(-(-w // tw) * -(-h // th))) + b"\xff\xd9"
+    return tarda({1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R]/Count 1>>", 4: flujo(b"300 0 0 300 0 0 cm /I Do"),
+                  3: b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 300]/Resources<</XObject<</I 5 0 R>>>>/Contents 4 0 R>>",
+                  5: flujo(z, b"/Type/XObject/Subtype/Image/Width %d/Height %d/BitsPerComponent 8/ColorSpace/DeviceRGB/Filter/JPXDecode" % (w, h))}, nombre)
 
-    def t(w, h, niv):
-        z = b"\xff\x4f\xff\x51" + n2(230) + n2(0) + n4(w) + n4(h) + n4(0) * 2 + n4(1) * 2 + n4(0) * 2 + n2(64) + b"\7\1\1" * 64
-        z += b"\xff\x52" + n2(12) + bytes([0, 0, 0, 1, 0, niv, 4, 4, 0, 1]) + b"\xff\x5c" + n2(4 + 3 * niv) + b"\x40" + b"\x40" * (3 * niv + 1)
-        z += b"".join(b"\xff\x90" + n2(10) + n2(k) + n4(15) + b"\0\1\xff\x93\0" for k in range(w * h)) + b"\xff\xd9"
-        return tarda({1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R]/Count 1>>", 4: flujo(b"300 0 0 300 0 0 cm /I Do"),
-                      3: b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 300]/Resources<</XObject<</I 5 0 R>>>>/Contents 4 0 R>>",
-                      5: flujo(z, b"/Type/XObject/Subtype/Image/Width %d/Height %d/BitsPerComponent 8/Filter/JPXDecode" % (w, h))}, "teselas_jpx")
-    return min(t(300, 200, 0) / t(100, 100, 32) for _ in range(3))
+
+def teselas_jpx():
+    """JPEG 2000 de 64 componentes con teselas de un pixel: seis veces mas teselas de una resolucion tardan menos que las de 33."""
+    return min(jpx_vacio(300, 200, 1, 1, 64, 0, "teselas_jpx") / jpx_vacio(100, 100, 1, 1, 64, 32, "teselas_jpx") for _ in range(3))
+
+
+def canales_jpx(lado, n):
+    """JPEG 2000 de n componentes en una sola tesela: cuantas veces lo que las mismas muestras en teselas de 250. Los hilos que sacan las
+    muestras no se tienen que pisar, ni lo que viene a cero ponerse a cero otra vez."""
+    t = [[jpx_vacio(lado, lado, k, k, n, 1, "canales_jpx") for k in (lado, 250)] for _ in range(4)]
+    return min(a for a, _ in t) / min(b for _, b in t)
+
+
+def huecos_jpx():
+    """Dos JPEG 2000 sin perdida, grandes y casi vacios, uno detras de otro: salen como tal cual, tambien donde no traen nada."""
+    from PIL import Image
+    flujo = lambda z, d=b"": b"<<%s/Length %d>>stream\n%s\nendstream" % (d, len(z), z)
+    y, x = np.mgrid[:1700, :1700]
+    a = [np.where(((x + 300 * k) // 150 % 5 + y // 170 % 4 == 3)[..., None], np.dstack([x * 7 + y, x ^ y, x + y * 3]) & 255, 128 + 60 * k).astype(np.uint8) for k in (0, 1)]
+    v = []
+    for jpx in (True, False):
+        z = []
+        for b in a:
+            g = io.BytesIO()
+            Image.fromarray(b).save(g, "JPEG2000", no_jp2=True, irreversible=False)
+            z.append(flujo(g.getvalue() if jpx else zlib.compress(b.tobytes(), 1), b"/Type/XObject/Subtype/Image/Width 1700/Height 1700/BitsPerComponent 8"
+                           b"/ColorSpace/DeviceRGB/Filter/" + (b"JPXDecode" if jpx else b"FlateDecode")))
+        f, pre = graba({1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+                        3: b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 340 170]/Resources<</XObject<</I 5 0 R/J 6 0 R>>>>/Contents 4 0 R>>",
+                        4: flujo(b"q 170 0 0 170 0 0 cm /I Do Q q 170 0 0 170 170 0 cm /J Do Q"), 5: z[0], 6: z[1]}, "huecos_jpx")
+        sale = pre + "_p1.ppm"
+        if os.path.exists(sale):
+            os.remove(sale)
+        subprocess.run([os.environ.get("EXE", p.EXE), f, "3400", pre, "1"], capture_output=True, timeout=60)
+        v.append(p.ppm(sale) if os.path.exists(sale) else None)
+    return v[0] is None or v[1] is None or v[1].min() == v[1].max() or bool((v[0] != v[1]).any())
 
 
 def tramos_w():
@@ -3943,6 +3979,14 @@ def propios():
     k = teselas_jpx()
     if k > 1.5:
         print(f"MAL muchas teselas de una resolucion y 64 componentes: {k:.1f} veces lo que menos teselas de 33")
+        mal += 1
+    for lado, cuantos in ((3000, 64), (5000, 3)):
+        k = canales_jpx(lado, cuantos)
+        if k > 1.35:
+            print(f"MAL un JPEG 2000 de {cuantos} componentes y una tesela: {k:.1f} veces lo que en teselas de 250")
+            mal += 1
+    if huecos_jpx():
+        print("MAL dos JPEG 2000 grandes y casi vacios")
         mal += 1
     k = tramos_w()
     if k > 6:

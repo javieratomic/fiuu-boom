@@ -14,6 +14,7 @@ dcl-c JX_COMPS 64;
 dcl-c JX_LOTE  64;           // teselas por lote, como mucho
 dcl-c JX_CHICA 600000;       // muestras por componente de una tesela que va en lote
 dcl-c JX_CABE  8000000;      // y todas las de un lote
+dcl-c JX_SEGUIDOS 4;         // componentes que se escriben ya seguidos: con mas, dar esos saltos cuesta mas que juntarlos luego
 dcl-c JX_TABLAS 1000000;     // y lo que ocupan sus tablas: si no caben en la cache, cada tesela las trae de la memoria
 dcl-c JX_GUARDA 262144;      // bytes: el bloque de una tesela que pase de aqui no se guarda para otra
 
@@ -106,6 +107,7 @@ dcl-s jzCoef   pointer dim(4096);          // coeficientes: int(10) o float(4), 
 dcl-s jxMont   pointer;                    // los de todo el lote. Se queda de una imagen a otra: estrenarlo cuesta mas que leer
 dcl-s jxCapMo  int(20);                    // muchas de ellas. Sitio que tiene, y lo que lleva puesto, en muestras
 dcl-s jxNMo    int(20);
+dcl-s jxCeros  ind;                        // es de los que no se guardan: viene del sistema ya a cero
 dcl-s jzCW     int(20) dim(4096);
 dcl-s jzCH     int(20) dim(4096);
 dcl-s jzFaltan int(10) dim(JX_LOTE);       // componentes por acabar, con su cierre
@@ -116,6 +118,7 @@ dcl-s jzMY     int(20) dim(4096);
 // Trabajo repartido (filas.rpgle)
 dcl-s jxTComp  int(10);                    // el primer componente de los que se reparten, y cuantas tareas tiene cada uno
 dcl-s jxPor    int(20);
+dcl-s jxTVan   int(10);                    // y cuantos componentes van juntos al sacar las muestras
 dcl-s jxTRes   int(10);
 
 // Tablas del decodificador MQ y de los contextos
@@ -1403,6 +1406,9 @@ dcl-proc jxVacio;                          // un bloque sin datos: sus coeficien
   dcl-s ba int(10) dim(1) based(jzBa(t1));
   dcl-s y  int(20);
   dcl-s m  int(10);
+  if jxCeros;
+    return;
+  endif;
   i *= JX_CB;
   m = (t1 - 1) * JX_COMPS + ba(cb(i + 10) * JX_BA + 9) + 1;
   for y = 0 to cb(i + 4) - 1;
@@ -1929,16 +1935,18 @@ dcl-proc jxTrabaja;                        // lo llama cada hilo de fiReparte
     jxLasTres(1 : a : b);
   elseif jxQue = JX_JUNTA;
     jxJunta(a : b);
+  elseif jxQue = JX_MUESTRA;               // por filas, con todos los componentes: si van seguidos, los hilos no se pisan
+    for c = jxTComp to jxTComp + jxTVan - 1;
+      jxMuestras(1 : c : a : b);
+    endfor;
   else;
     dow a < b;                             // las tareas de un componente detras de las del anterior
       c = %int(%div(a : jxPor));
       i = aEnt64(c) * jxPor;
       if jxQue = JX_ANCHO;
         jxAncho(1 : jxTComp + c : jxTRes : a - i : %min(b - i : jxPor));
-      elseif jxQue = JX_ALTO;
-        jxAlto(1 : jxTComp + c : jxTRes : a - i : %min(b - i : jxPor));
       else;
-        jxMuestras(1 : jxTComp + c : a - i : %min(b - i : jxPor));
+        jxAlto(1 : jxTComp + c : jxTRes : a - i : %min(b - i : jxPor));
       endif;
       a = i + jxPor;
     enddo;
@@ -2345,7 +2353,7 @@ dcl-proc jzSuelta;                         // vacia el lote
   jxNLis = 0;
   jxPesan = 0;
   jxNMo = 0;
-  if jxCapMo > JX_CABE + 100000;           // las muy grandes no se guardan
+  if jxCeros;                              // las muy grandes no se guardan
     libera(jxMont);
     jxMont = *null;
     jxCapMo = 0;
@@ -2365,10 +2373,15 @@ dcl-proc jxLoteHaz;
   dcl-s niv  int(10);
   dcl-s juntos ind;
   dcl-s k    int(10);
+  jxCeros = jxNMo > JX_CABE + 100000;      // nunca cabe en lo que hay: se estrena
   if jxNMo > jxCapMo;
     libera(jxMont);
     jxCapMo = jxNMo;
-    jxMont = reserva(jxCapMo * 4);
+    if jxCeros;
+      jxMont = reservaCeros(jxCapMo : 4);
+    else;
+      jxMont = reserva(jxCapMo * 4);
+    endif;
     if jxMont = *null;
       jxCapMo = 0;
       jxMal = *on;
@@ -2434,8 +2447,9 @@ dcl-proc jxLoteHaz;
   endif;
   for c = 0 to jxNC - 1 by k;
     jxTComp = c;
-    jxPor = jzCH(c + 1);
-    jxHaz(JX_MUESTRA : jxPor * k : 16 : jzCW(c + 1) * jxPor * k * 2);
+    jxTVan = k;
+    n = jzCH(c + 1);
+    jxHaz(JX_MUESTRA : n : 16 : jzCW(c + 1) * n * k * 2);
   endfor;
   jzSuelta();
 end-proc;
@@ -2592,7 +2606,7 @@ dcl-proc jxCorriente;
     jxPH(c) = jxSube2(jxSube(jxY1 : jxDY(c)) : jxQuita) - jxPY(c);
     igual = igual and jxPW(c) = jxPW(1) and jxPH(c) = jxPH(1);
   endfor;
-  jxDirecto = bien and igual and jxPW(1) * jxPH(1) > 0 and jxPW(1) * jxPH(1) <= MAXPIX;
+  jxDirecto = bien and igual and jxNC <= JX_SEGUIDOS and jxPW(1) * jxPH(1) > 0 and jxPW(1) * jxPH(1) <= MAXPIX;
   if jxDirecto;
     jxPaso = jxNC;
     fSal = reservaCeros(jxPW(1) * jxPH(1) * jxNC + 1 : 1);
