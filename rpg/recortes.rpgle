@@ -164,8 +164,40 @@ dcl-proc reRepasa;
   reHay = *off;
 end-proc;
 
+// Extremos de un camino: ninguno aun, y con un punto mas
+dcl-proc reExtremos;
+  dcl-pi *n;
+    pC pointer value;
+  end-pi;
+  dcl-s c float(8) dim(4) based(pC);
+  c(1) = 1e300;
+  c(2) = 1e300;
+  c(3) = -1e300;
+  c(4) = -1e300;
+end-proc;
+
+dcl-proc reEstira;
+  dcl-pi *n;
+    pC pointer value;
+    pM pointer value;
+    x  float(8) value;
+    y  float(8) value;
+  end-pi;
+  dcl-s c float(8) dim(4) based(pC);
+  dcl-s m float(8) dim(6) based(pM);
+  dcl-s u float(8);
+  dcl-s v float(8);
+  u = m(1) * x + m(3) * y + m(5);
+  v = m(2) * x + m(4) * y + m(6);
+  c(1) = %min(c(1) : u);
+  c(2) = %min(c(2) : v);
+  c(3) = %max(c(3) : u);
+  c(4) = %max(c(4) : v);
+end-proc;
+
 // Vienen detras de este, en el mismo nivel, bastantes recortes como para guardarlos desde el primero? Si no, se pintaria
-// media docena de veces la pagina para nada. Solo se mira por encima, y poco.
+// media docena de veces la pagina para nada. Solo se mira por encima, y poco. Los rellenos de en medio han de poder cubrir
+// lo que deja ver el primero (los extremos de su camino, en pixeles): con otro habria que dejarlo ya.
 dcl-proc reVienen;
   dcl-pi *n ind;
   end-pi;
@@ -177,15 +209,33 @@ dcl-proc reVienen;
   dcl-s j    int(20);
   dcl-s n    int(10) inz(1);
   dcl-s niv  int(10) inz(0);
+  dcl-s num  float(8) dim(6);      // los ultimos seis numeros
+  dcl-s nNum int(10) inz(0);
+  dcl-s m    float(8) dim(6);
+  dcl-s c    float(8) dim(4);      // de donde a donde va el camino, y lo que hay que cubrir
+  dcl-s v    float(8) dim(4);
+  dcl-s w    ind inz(*off);        // hay un recorte pendiente
   if reBuf = *null;
     return *off;
   endif;
+  copia(%addr(m) : %addr(g) : 48);
+  v(1) = %max(g(G_REC + 1) : ariX0);
+  v(2) = %max(g(G_REC + 2) : ariY0);
+  v(3) = %min(g(G_REC + 3) : ariX1);
+  v(4) = %min(g(G_REC + 4) : ariY1);
+  reExtremos(%addr(c));
   i = rePos;
   tope = %min(reTam : rePos + RE_VER);
   dow i < tope and n < RE_MIN;
     t = pieza(reBuf : tope : i);
     if t = T_FIN or t = T_NOMBRE and tkFin >= tope;
       leave;
+    elseif t = T_NUMERO;
+      for j = 1 to 5;
+        num(j) = num(j + 1);
+      endfor;
+      num(6) = tkNum;
+      nNum += 1;
     elseif t = T_PALABRA;
       if tkFin >= tope or tkFin - tkIni > 7;
         leave;
@@ -203,9 +253,30 @@ dcl-proc reVienen;
         endif;
       elseif not reNeutro(cl);
         leave;
-      elseif niv = 0 and (cl = c_Wmay or cl = c_Wmayast);
-        n += 1;
+      elseif cl = c_f or cl = c_Fmay or cl = c_fast;
+        if niv > 0 or w or c(1) > v(1) + 0.0001 or c(2) > v(2) + 0.0001 or c(3) < v(3) - 0.0001 or c(4) < v(4) - 0.0001;
+          leave;
+        endif;
+        reExtremos(%addr(c));
+      elseif cl = c_n;
+        reExtremos(%addr(c));
+        w = *off;
+      elseif cl = c_Wmay or cl = c_Wmayast;
+        w = *on;
+        n += %si(niv = 0 : 1 : 0);
+      elseif cl = c_cm and niv = 0 and nNum >= 6;
+        multiplica(%addr(num) : %addr(m) : %addr(m));
+      elseif cl = c_re and nNum >= 4;
+        reEstira(%addr(c) : %addr(m) : num(3) : num(4));
+        reEstira(%addr(c) : %addr(m) : num(3) + num(5) : num(4));
+        reEstira(%addr(c) : %addr(m) : num(3) : num(4) + num(6));
+        reEstira(%addr(c) : %addr(m) : num(3) + num(5) : num(4) + num(6));
+      elseif cl = c_m or cl = c_l or cl = c_c or cl = c_v or cl = c_y;
+        for j = %max(1 : %si(cl = c_c : 1 : %si(cl = c_v or cl = c_y : 3 : 5)) : 7 - nNum) to 5 by 2;
+          reEstira(%addr(c) : %addr(m) : num(j) : num(j + 1));
+        endfor;
       endif;
+      nNum = 0;
     endif;
   enddo;
   return n >= RE_MIN;
