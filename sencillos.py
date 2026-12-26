@@ -2537,6 +2537,38 @@ def propios():
             rec = f"/Pattern<</Q {medio}>>"
         return "/Pattern cs /" + d.res("Pattern", d.flujo(celda.format(200, 200, rec), (fondo + encima).format(200))) + " scn 0 0 90 90 re f"
 
+
+    def repetido(d, que, dos):
+        algo = {"una imagen": "q 48 0 0 48 20 20 cm " + d.do(d.flujo("/Subtype/Image/Width 16/Height 16/BitsPerComponent 8/ColorSpace/DeviceRGB", empaca(cuantiza(A, 8), 8), False)) + "Q",
+                "un recorte": "q 45 5 m 85 45 l 45 85 l 5 45 l h W n 0 0 1 rg 0 0 90 90 re f Q",
+                "una fusion": "q /" + d.res("ExtGState", d.obj("<</BM/Multiply>>")) + " gs 0 1 1 rg 10 10 70 70 re f Q"}[que]
+        f = d.do(d.form(f"1 .8 0 rg 0 0 90 90 re f {algo} 0 .4 0 rg 40 40 9 9 re f", rec=d.rec))
+        return "0 g 5 5 9 9 re f " + (f + "1 g 0 0 90 90 re f 0 g " if dos else "") + f
+
+    def trozos(d, prog):                 # una fuente con una biblioteca de funciones, y cada letra corrida 300 unidades por su programa
+        from fontTools.ttLib import TTFont, newTable
+        from fontTools.ttLib.tables.ttProgram import Program
+        o, w, nom = datos()
+        f = TTFont(io.BytesIO(truetype(((3, 1, None),))))
+        k = 300 * f["head"].unitsPerEm // 1000
+        if prog:
+            f["fpgm"] = newTable("fpgm")
+            f["fpgm"].program = Program()
+            f["fpgm"].program.fromBytecode(b"".join(b"\xb8" + struct.pack(">H", i) + b"\x2c\x2d" for i in range(2000)))
+            for c in "HOLA":
+                g = f["glyf"][nom[c]]
+                q = b"\x01"
+                for i in range(len(g.getCoordinates(f["glyf"])[0])):
+                    q += b"\xb0" + bytes([i]) + b"\xb8" + struct.pack(">h", k * 32) + b"\x38" + b"\xb0" + bytes([i]) + b"\xb8" + struct.pack(">h", k * 32) + b"\x38"
+                g.program = Program()
+                g.program.fromBytecode(q)
+        s = io.BytesIO()
+        f.save(s)
+        fd = descriptor(d, 4, "FontFile2", s.getvalue(), f"/Length1 {len(s.getvalue())}")
+        h = d.obj(f"<</Type/Font/Subtype/CIDFontType2/BaseFont/X/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>/FontDescriptor {fd}/DW 600/CIDToGIDMap/Identity>>")
+        t = d.res("Font", d.obj(f"<</Type/Font/Subtype/Type0/BaseFont/X/Encoding/Identity-H/DescendantFonts[{h}]>>"))
+        return f"0 g BT /{t} 40 Tf {2 if prog else 2 + 40 * k / f['head'].unitsPerEm:.3f} 30 Td <" + "".join(f"{o.index(nom[c]):04x}" for c in "HOLA"[:3]) + "> Tj ET"
+
     def letra(d, prog, rec):
         q = d.obj(f"<</Type/Font/Subtype/Type3/FontBBox[0 0 1 1]/FontMatrix[1 0 0 1 0 0]/CharProcs<</a {d.flujo('', prog)}>>/Resources<<{rec}>>"
                   "/Encoding<</Differences[97/a]>>/FirstChar 97/LastChar 97/Widths[1]>>")
@@ -2570,6 +2602,10 @@ def propios():
         ("codigo de control en MacRoman", control, lambda d: "0 g 60 60 9 9 re f"),
         ("patron de un glifo d0", lambda d: letra(d, "1 0 d0 /Pattern cs /Q scn 0 0 1 1 re f", f"/Pattern<</Q {franjas_p(d, .5)}>>"),
          lambda d: d.do(d.form("/Pattern cs /Q scn 0 0 1 1 re f", "0 0 1 1", "/Matrix[60 0 0 60 7 3]", {"Pattern": {"Q": franjas_p(d, .5)}}))),
+        # la segunda vez sale de lo guardado, si todo eran rellenos; con algo mas, no se puede guardar
+        *((f"formulario repetido con {q}", lambda d, q=q: repetido(d, q, True), lambda d, q=q: repetido(d, q, False)) for q in ("una imagen", "un recorte", "una fusion")),
+        ("un recorte dentro de otro que no deja nada", lambda d: "0 1 0 rg 0 0 90 90 re f q 300.3 5.3 9.4 70.4 re W n 20.3 20.3 40.4 40.4 re W n 1 0 0 rg 0 0 90 90 re f Q q 9.3 9.3 .4 .4 re W n Q", (0, 255, 0)),
+        ("letras que coloca su programa", lambda d: trozos(d, True), lambda d: trozos(d, False)),
     ]
     os.makedirs(SAL, exist_ok=True)
     mal = 0
