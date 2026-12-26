@@ -15,6 +15,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 
@@ -1132,6 +1133,37 @@ def prueba_lectura(sem):
     raya = np.full((40, 40, 3), 255.)
     raya[4:] = 0
     mira("rellenos sin área, muchos", pagina(b"\n".join(b"%d %d 0 30 re" % (i % 40, i % 7) for i in range(60000)) + b" f"), raya)
+    # lo que no se sabe dibujar no deja rastro, ni en lo de debajo, ni en lo que viene detras, ni en la memoria
+    def fn(prog, nin=2):
+        return b"/FunctionType 4/Domain[%s]/Range[0 1 0 1 0 1]" % b" ".join([b"0 1"] * nin), prog
+    sh = b"<</ShadingType 1/ColorSpace/DeviceRGB/Matrix[40 0 0 40 0 0]/Function 5 0 R>>"
+    for corta in (b"", b"5 5 20 20 re W n ", b"5 5 m 35 9 l 20 38 l h W n "):
+        mira("sombreado que falla, sobre un fondo", pagina(b"1 0 0 rg 0 0 40 40 re f q " + corta + b"/S sh Q", fn(b"{pop pop pop}"), sh,
+                                                           rec=b"/Shading<</S 6 0 R>>"), rojo, aviso=True)
+    open(ruta, "wb").write(pagina(b"1 0 0 rg 0 0 40 40 re f q 5 5 m 35 9 l 20 38 l h W n /S sh Q", fn(b"{pop dup 0.5 gt {pop pop pop} if dup dup}"),
+                                  sh, rec=b"/Shading<</S 6 0 R>>"))
+    ims = [dibuja(ruta, 1000, EXE, "lectura")[2] for _ in range(8)]
+    n += 1
+    if any(i is None or (i != ims[0]).any() for i in ims):
+        mal += 1
+        print("MAL, un sombreado que falla en unos puntos sale distinto cada vez")
+    mos = (b"/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 9 9]/XStep 9/YStep 9/Resources<<>>/Filter/NoHay", b"0 0 9 9 re f")
+    grande = b"1 0 0 rg 0 0 40 40 re f /Pattern cs " + b"/P scn 0 0 40 40 re f " * 30000
+    mira("30000 mosaicos que no se leen", pagina(grande, mos, rec=b"/Pattern<</P 5 0 R>>"),
+         rojo, aviso=True)
+    f0 = b"<</Type/Font/Subtype/Type0/BaseFont/X/Encoding/No-Hay-H/DescendantFonts[<</Subtype/CIDFontType2/BaseFont/X>>]>>"
+    mira("9000 veces una fuente que no se lee", pagina(b"1 0 0 rg 0 0 40 40 re f BT " + b"/F 9 Tf /G 9 Tf (A) Tj " * 9000 + b"ET", f0, f0,
+                                                      rec=b"/Font<</F 5 0 R/G 6 0 R>>"), rojo, aviso=True)
+    hojas = [b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 40 40]/Contents 3 0 R>>"] * 9000
+    t0 = time.time()
+    mira("9000 paginas sin /Count", pdf_objetos(cat[0], b"<</Type/Pages/Kids[%s]>>" % b" ".join(b"%d 0 R" % (i + 4) for i in range(9000)),
+                                                (b"", b"1 0 0 rg 0 0 40 40 re f"), *hojas), rojo)
+    d = pagina(b"1 0 0 rg 0 0 40 40 re f " + b"/E gs " * 9000, rec=b"/ExtGState 5 0 R") + b"\n5 0 obj\n<<" + b" 1 2 (x) z" * 100000
+    mira("diccionario que no se cierra", d, rojo)
+    n += 1
+    if time.time() - t0 > 20:
+        mal += 1
+        print("MAL, se eterniza", time.time() - t0)
     # Brotli, y estropeado contra el binario con comprobaciones
     b = base64.b64decode(BROTLI)
     lado = 40

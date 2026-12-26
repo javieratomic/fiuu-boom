@@ -460,6 +460,13 @@ dcl-proc psCorre;
   pPos = pos;
 end-proc;
 
+dcl-proc psTira;                        // un programa a medio compilar
+  libera(pOp);
+  libera(pVal);
+  pOp = *null;
+  pVal = *null;
+end-proc;
+
 // Pasa el texto a pasos. El programa util queda entre 1 y nOps, sin las llaves de fuera.
 dcl-proc psCompila;
   dcl-pi *n ind;
@@ -492,6 +499,7 @@ dcl-proc psCompila;
   nOps = 0;
   if pieza(pBuf : n : pos) <> T_ABREP;
     falla('~la funcion no empieza por {');
+    psTira();
     return *off;
   endif;
   lnHay = 0;
@@ -542,6 +550,7 @@ dcl-proc psCompila;
       k = psBusca(cl);
       if k = 0;
         falla('~operador PostScript desconocido');
+        psTira();
         return *off;
       endif;
       op(nOps) = 10 + k;
@@ -561,6 +570,7 @@ dcl-proc psCompila;
       prof -= 1;
     else;
       falla('~funcion PostScript mal escrita');
+      psTira();
       return *off;
     endif;
   enddo;

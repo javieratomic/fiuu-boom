@@ -163,6 +163,18 @@ dcl-proc falla;
   endif;
 end-proc;
 
+dcl-proc grave;              // un error de los que no se perdonan
+  dcl-pi *n ind;
+  end-pi;
+  dcl-s p pointer;
+  dcl-s e uns(3) dim(1) based(p);
+  p = pError;
+  if p = *null;
+    return *off;
+  endif;
+  return e(1) <> 126;
+end-proc;
+
 // Despues de cada operador. Un error que empieza por ~ es de algo que no se sabe dibujar, o que esta mal escrito: eso se
 // queda sin dibujar y en la salida va un aviso, pero la pagina sigue. Los demas (falta memoria, o el PDF pide demasiado) no
 dcl-proc perdona;

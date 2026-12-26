@@ -126,6 +126,7 @@ dcl-proc cargaMascara;
   if fJpeg;
     if estampa;
       falla('~mascara de estampar en JPEG: no soportada');
+      libera(datos);
       return *off;
     endif;
     if jNc > 1;                // vale el primer canal

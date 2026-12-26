@@ -927,6 +927,8 @@ dcl-proc sombraHilos;
   dcl-s bien  ind;
   dcl-s cubre ind;
   dcl-s mal   pointer;
+  dcl-s pPru  pointer;
+  dcl-s pru   float(8) dim(1) based(pPru);
   soCorto = *off;
   if apuntando or shTipo <> 1 or shHayCaja or shHayFondo or (shEsp <> E_RGB and shEsp <> E_GRIS and not soCrudo) or fuAlfa <> 1
      or g(G_FUSION) <> 0 or capaKo or oculto > 0 or pSuave(nivel) <> *null;
@@ -966,6 +968,23 @@ dcl-proc sombraHilos;
       bien = psCompila(datos : tam : *on);
       if bien;
         psRondas(%addr(shDom));
+      endif;
+    endif;
+  endif;
+  if bien and nOps <= 4096;             // si no vale ni en un punto, no se pinta nada: lo de debajo se queda como esta
+    psPon(1 : nOps + 1);
+    pPru = reservaCeros((MAXCOMP + 2) * BYTESV : 1);
+    if pPru <> *null;
+      pru(1) = shDom(1);
+      pru(TANDA + 1) = shDom(3);
+      bien = psSueltos(2 : pPru : shComp : pPru : 1);
+      libera(pPru);
+      if not bien;
+        libera(datos);
+        grAcaba();
+        psSuelta();
+        nRondas = 0;
+        return *on;
       endif;
     endif;
   endif;
@@ -1041,7 +1060,7 @@ dcl-proc sombraHilos;
   p16Suelta();
   pgSuelta();
   nRondas = 0;
-  if pError <> *null and cubre and pCapa = liCapa;       // la funcion ha fallado, y ahi debajo no hay nada: el papel
+  if pError <> *null and cubre and pCapa = liCapa;       // ha fallado a medias, y lo de debajo ya se ha dado por tapado: el papel
     mal = pError;
     pError = *null;
     fuente = F_LISO;
@@ -1208,6 +1227,10 @@ dcl-proc sombraCapa;
   if not bien;
     libera(capa);
     return *null;
+  endif;
+  if pError <> *null;                  // lo que haya dado tiempo a pintar depende de los hilos: nada
+    libera(capa);
+    capa = nuevaCapa();
   endif;
   return capa;
 end-proc;
