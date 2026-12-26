@@ -153,6 +153,36 @@ dcl-proc sombraPrepara;
   return *on;
 end-proc;
 
+// ¿El sombreado preparado, de tipo 2 o 3, es de un solo color en todas partes? Lo son los de muchos programas que
+// llevan la transparencia de un degradado en una mascara suave
+dcl-proc sombraLisa;
+  dcl-pi *n ind;
+  end-pi;
+  dcl-s tab float(8) dim(3072) based(pTabla);
+  dcl-s dx  float(8);
+  dcl-s dy  float(8);
+  dcl-s dr  float(8);
+  dcl-s i   int(10);
+  dcl-s k   int(10);
+  if shTipo < 2 or shTipo > 3 or shHayCaja or not shAntes or not shDespues;
+    return *off;
+  endif;
+  for k = 0 to 2;
+    for i = 2 to TANDA;
+      if tab(k * TANDA + i) <> tab(k * TANDA + 1);
+        return *off;
+      endif;
+    endfor;
+  endfor;
+  if shTipo = 2;
+    return shPos(3) <> shPos(1) or shPos(4) <> shPos(2);
+  endif;
+  dx = shPos(4) - shPos(1);              // un circulo dentro del otro, o hay sitios sin pintar
+  dy = shPos(5) - shPos(2);
+  dr = shPos(6) - shPos(3);
+  return shPos(3) >= 0 and shPos(6) >= 0 and (dx * dx + dy * dy) * 1.000001 < dr * dr;
+end-proc;
+
 dcl-proc copiaColor;
   dcl-pi *n;
     pT pointer value;
@@ -211,7 +241,30 @@ dcl-proc sombraLote;
   dcl-s vale ind;
   dcl-s vez  int(10);
   dcl-s p    float(8);
+  dcl-s us   float(8) dim(TANDA);
+  dcl-s vs   float(8) dim(TANDA);
+  dcl-s pinta float(4) dim(TANDA);
+  dcl-s q    float(4);
   cy = y + 0.5;
+  if shTipo > 1 and not shHayCaja and not shHayFondo;      // lo corriente, de un tiron
+    for i = 1 to n;
+      cx = x0 + i - 0.5;
+      us(i) = shInv(1) * cx + shInv(3) * cy + shInv(5);
+      vs(i) = shInv(2) * cx + shInv(4) * cy + shInv(6);
+    endfor;
+    sitioEje(%addr(us) : %addr(vs) : %addr(pinta) : n);
+    for i = 1 to n;
+      o = (x0 + i - 1) * 4;
+      vez = %min(%int(us(i)) : 1022);
+      p = us(i) - vez;
+      q = pinta(i);
+      fil(o + 1) = (tab(vez + 1) + (tab(vez + 2) - tab(vez + 1)) * p) * q;
+      fil(o + 2) = (tab(TANDA + vez + 1) + (tab(TANDA + vez + 2) - tab(TANDA + vez + 1)) * p) * q;
+      fil(o + 3) = (tab(2 * TANDA + vez + 1) + (tab(2 * TANDA + vez + 2) - tab(2 * TANDA + vez + 1)) * p) * q;
+      fil(o + 4) = q;
+    endfor;
+    return;
+  endif;
   if shTipo = 1;
     for i = 1 to n;                      // si la funcion falla, no se pinta nada
       fil((x0 + i) * 4) = 0;
