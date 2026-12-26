@@ -737,6 +737,8 @@ dcl-proc rehace;
   dcl-s nStm int(10) inz(0);
   dcl-s nTra int(10) inz(0);
   dcl-s stm  int(20) dim(20000) static;
+  dcl-s stmEn int(20) dim(20000) static;
+  dcl-s nRaiz int(20) inz(-1);        // el objeto de pRaiz
   dcl-s guarda int(20) dim(MAXABRE);
   dcl-s raiz int(20) inz(-1);
   dcl-s tipo int(20);
@@ -761,11 +763,13 @@ dcl-proc rehace;
         endif;
         if esNombre(tipo : '/Catalog');
           pRaiz = j;
+          nRaiz = q;
         elseif esNombre(tipo : '/XRef') and claveDirecta(j : '/Encrypt') >= 0;
           reCola = j;
         elseif esNombre(tipo : '/ObjStm') and nStm < 20000;
           nStm += 1;
           stm(nStm) = q;
+          stmEn(nStm) = i;
         endif;
         i = j;
         iter;
@@ -797,9 +801,16 @@ dcl-proc rehace;
   j = abHay;
   copia(%addr(guarda) : %addr(abStm) : MAXABRE * 8);
   abHay = 0;
-  for i = 1 to nStm;
-    apuntaStm(stm(i));
+  for i = nStm downto 1;                // manda lo ultimo que se escribio
+    if offs(stm(i) + 1) = stmEn(i) + 1;  // si no, ese numero se uso luego para otra cosa
+      apuntaStm(stm(i) : stmEn(i));
+    endif;
   endfor;
+  if nRaiz >= 0;
+    if offs(nRaiz + 1) < 0;             // hay un catalogo mas nuevo, comprimido
+      pRaiz = objeto(nRaiz);
+    endif;
+  endif;
   abHay = %int(j);
   copia(%addr(abStm) : %addr(guarda) : MAXABRE * 8);
   if pRaiz < 0;                     // el catalogo puede estar comprimido
@@ -1108,7 +1119,7 @@ dcl-proc abrePdf;
     if n < 1 and pError = *null;
       paginasSueltas();
       n = cuantasHojas();
-    endif;
+      endif;
   endif;
   if n < 1;
     falla('no encuentro las paginas');

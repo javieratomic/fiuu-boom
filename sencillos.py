@@ -2632,6 +2632,13 @@ def casos_fichero():
             ("parentesis", b"1 (\n", 1 << 18), ("parentesis tras dos numeros", b"1 0 (\n", 1 << 18), ("diccionarios", b"1 0 obj<</A<<\n", 1 << 17),
             ("cadenas sin cerrar", b"1 0 obj<</A(\n", 1 << 17), ("jotas", b"j1", 1 << 21))),
         ("sin tabla y con un objeto pegado al de antes", junta(*pagina().items())[:-1] + b"5 0 obj" + verde + b"endobj"),
+        # sin tabla manda lo ultimo que se escribio, vaya suelto o en un object stream
+        ("sin tabla, cambiado en otro object stream", junta(*pagina().items(), (10, ostm({5: rojo})), (11, ostm({5: verde})))),
+        ("sin tabla, cambiado de suelto a object stream", junta(*pagina().items(), (5, rojo), (11, ostm({5: verde})))),
+        ("sin tabla, cambiado de object stream a suelto", junta(*pagina().items(), (11, ostm({5: rojo})), (5, verde))),
+        ("sin tabla, catalogo nuevo en un object stream", junta(
+            (1, b"<</Type/Catalog/Pages 20 0 R>>"), *list(pagina().items())[1:], (5, verde), (20, b"<</Type/Pages/Kids[21 0 R]/Count 1>>"),
+            (21, pagina(b"/XObject" + rojo)[3]), (11, ostm({1: pagina()[1]})))),
     ]
 
     def pone(z):

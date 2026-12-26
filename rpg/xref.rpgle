@@ -320,10 +320,11 @@ dcl-proc sacaDeStm;
   return -(idx(1) + idx(2 * i + 2) + 1);
 end-proc;
 
-// Apunta en pOffs todo lo que hay en un object stream, sin tabla que lo diga
+// Apunta en pOffs todo lo que hay en un object stream, sin tabla que lo diga, menos lo que se escribio despues que el, que esta en pos
 dcl-proc apuntaStm;
   dcl-pi *n;
     num int(20) value;
+    pos int(20) value;
   end-pi;
   dcl-s offs int(20) dim(MAXOBJ) based(pOffs);
   dcl-s p    pointer;
@@ -337,7 +338,7 @@ dcl-proc apuntaStm;
   for i = 1 to idx(2);
     o = idx(2 * i + 1);
     if o >= 0;
-      if offs(o + 1) = 0;
+      if offs(o + 1) >= 0 and offs(o + 1) <= pos and o <> num;
         offs(o + 1) = -(idx(1) + idx(2 * i + 2) + 1);
         topeObj = %max(topeObj : o);
       endif;
