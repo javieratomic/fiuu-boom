@@ -249,6 +249,7 @@ dcl-c X_T1S  12;
 dcl-c X_DEFW 13;                        // CFF: /defaultWidthX y /nominalWidthX
 dcl-c X_NOMW 14;
 dcl-c X_PIS  15;                        // TrueType: puede que haga falta ejecutar sus instrucciones (pistas.rpgle)
+dcl-c X_DIR  16;                        // y donde esta su directorio: en una coleccion, el de la cara elegida
 
 dcl-s fA      int(10);                  // fuente activa
 dcl-s pFt     pointer;
@@ -442,6 +443,7 @@ dcl-proc ttAbre;
   if fl(0) = clave('ttcf');
     dir = ttCara();
   endif;
+  ponFt(X_DIR : dir);
   t = ttTabla(dir : clave('head') : l);
   upm = 1000;
   if t > 0 and fw(t + 18) > 0;
@@ -461,7 +463,7 @@ dcl-proc ttAbre;
   if t > 0;
     ponFt(X_NHM : fw(t + 34));
   endif;
-  ponFt(X_HMTX : ttTabla(dir : clave('hmtx') : l));
+  ponFt(X_HMTX : %si(t = 0 : 0 : ttTabla(dir : clave('hmtx') : l)));
   ponFt(X_POST : ttTabla(dir : clave('post') : l));
   ttTabla(dir : clave('fpgm') : l);
   ponFt(X_PIS : %si(l >= TI_MINPROG : 1 : 0));
@@ -582,6 +584,63 @@ dcl-proc ttAncho;                       // avance en em
   return fw(ft(X_HMTX) + 4 * i) * foMat((fA - 1) * 6 + 1);
 end-proc;
 
+// Avance y margen izquierdo de un glifo, en sus unidades. Lo que cae fuera de la tabla, como en FreeType: sin margen
+dcl-proc ttHmtx;
+  dcl-pi *n;
+    gid int(20) value;
+    av  int(20);
+    mar int(20);
+  end-pi;
+  dcl-s t int(20);
+  dcl-s l int(20);
+  dcl-s n int(20);
+  dcl-s i int(20);
+  av = 0;
+  mar = 0;
+  t = ttTabla(ft(X_DIR) : clave('hmtx') : l);
+  n = ft(X_NHM);
+  if t = 0 or n = 0;
+    return;
+  endif;
+  if l > nFt - t;                       // cortada
+    l = %bitand(nFt - t : -4);
+  endif;
+  i = %min(gid : n - 1);
+  if 4 * i + %si(gid > i : 2 : 4) > l;
+    return;
+  endif;
+  av = fw(t + 4 * i);
+  if gid > i;
+    i = 2 * (n + gid);                  // tras los pares, solo margenes
+    if i + 2 <= l;
+      mar = fs(t + i);
+    endif;
+  else;
+    mar = fs(t + 4 * i + 2);
+  endif;
+end-proc;
+
+dcl-s ttPp float(8);                    // donde empieza el ultimo glifo leido: su xMin menos su margen
+
+// Corre lo que se ha anadido al camino desde el punto n0: x e y, en unidades del glifo
+dcl-proc ttDesplaza;
+  dcl-pi *n;
+    n0 int(20) value;
+    x  float(8) value;
+    y  float(8) value;
+  end-pi;
+  dcl-s cx float(8) dim(1) based(pCx);
+  dcl-s cy float(8) dim(1) based(pCy);
+  dcl-s i  int(20);
+  if x = 0 and y = 0;
+    return;
+  endif;
+  for i = n0 + 1 to nCam;
+    cx(i) = cx(i) + x * matG(1) + y * matG(3);
+    cy(i) = cy(i) + x * matG(2) + y * matG(4);
+  endfor;
+end-proc;
+
 dcl-c MAXPT 20000;
 
 dcl-proc ttGlifo;
@@ -612,6 +671,7 @@ dcl-proc ttGlifo;
   dcl-s v    float(8);
   dcl-s w    float(8);
   dcl-s lim  int(20);
+  dcl-s pp   float(8);
   gPasos += 1;
   if gid < 0 or gid >= foNG(fA) or prof > 8 or gPasos > 2000;
     return;
@@ -632,6 +692,8 @@ dcl-proc ttGlifo;
   endif;
   o += ft(X_GLYF);
   nc = fs(o);
+  ttHmtx(gid : i : j);
+  ttPp = %si(ft(X_HMTX) = 0 : 0 : fs(o + 2) - j);
   if nc < 0;                            // compuesto
     o += 10;
     dow *on;
@@ -681,7 +743,11 @@ dcl-proc ttGlifo;
       m(5) = v;
       m(6) = w;
       multiplica(%addr(m) : pM : %addr(m));
+      pp = ttPp;
       ttGlifo(g2 : %addr(m) : prof + 1);
+      if %bitand(fla : 512) = 0;        // las medidas son las suyas, no las de la pieza
+        ttPp = pp;
+      endif;
       if %bitand(fla : 32) = 0 or o >= nFt or gPasos > 2000;
         leave;
       endif;
@@ -2142,6 +2208,7 @@ dcl-proc contorno;
     gid int(10) value;
   end-pi;
   dcl-s m float(8) dim(6);
+  dcl-s n int(20);
   gAbierto = *off;
   gPasos = 0;
   gX = 0;
@@ -2155,7 +2222,10 @@ dcl-proc contorno;
       endif;
       gPasos = 0;
     endif;
+    n = nCam;
+    ttPp = 0;
     ttGlifo(gid : %addr(m) : 0);
+    ttDesplaza(n : -ttPp : 0);
   elseif foTipo(fA) = FU_CFF;
     cffGlifo(gid : 0 : 0 : 0);
   elseif foTipo(fA) = FU_T1;

@@ -2599,6 +2599,44 @@ def casos_web():
     return casos
 
 
+def casos_letras():
+    """Fuentes raras o mal hechas."""
+    def tt(d, t, texto, x=10, enc="/Encoding/WinAnsiEncoding"):
+        fd = descriptor(d, 32, "FontFile2", t, f"/Length1 {len(t)}")
+        q = d.obj(f"<</Type/Font/Subtype/TrueType/BaseFont/X/FirstChar 65/LastChar 90/Widths[{'700 ' * 26}]{enc}/FontDescriptor {fd}>>")
+        return f"BT /{d.res('Font', q)} 40 Tf {n(x)} 30 Td ({texto}) Tj ET"
+
+    def retoca(f_):                # la TrueType de siempre, con algo cambiado
+        f = abre()
+        f.recalcBBoxes = False
+        f_(f, f["glyf"], datos()[2])
+        g = io.BytesIO()
+        f.save(g)
+        return g.getvalue()
+
+    def margen(mas):
+        def c(f, gs, nom):
+            for g, (a, m) in f["hmtx"].metrics.items():
+                f["hmtx"].metrics[g] = a, m + mas
+        return retoca(c)
+
+    def compuesto(dx, mal, de_la_l=False):    # la H pasa a ser una L corrida dx, con un margen bueno o malo, o con las medidas de la L
+        def c(f, gs, nom):
+            from fontTools.ttLib.tables._g_l_y_f import Glyph, GlyphComponent
+            x, k = Glyph(), GlyphComponent()
+            k.glyphName, k.x, k.y, k.flags = nom["L"], dx, 0, 4 | 512 * de_la_l
+            x.numberOfContours, x.components = -1, [k]
+            gs[nom["H"]] = x
+            x.recalcBounds(gs)
+            f["hmtx"].metrics[nom["H"]] = 700, x.xMin - mal
+        return retoca(c)
+    return [
+        ("margen de hmtx que no es el de la letra", lambda d: tt(d, margen(300), "LA"), lambda d: tt(d, margen(0), "LA", 22)),
+        ("margen de hmtx en un compuesto", lambda d: tt(d, compuesto(200, 90), "H"), lambda d: tt(d, compuesto(110, 0), "H")),
+        ("compuesto con las medidas de una pieza", lambda d: tt(d, compuesto(200, 90, True), "H"), lambda d: tt(d, compuesto(200, 0), "H")),
+    ]
+
+
 # ------------------------------------------------------------------ casos propios, sin PDFium
 def seguidas():
     """Paginas casi del mismo ancho, en un proceso: la ultima sale como si fuera sola. Devuelve cuantas veces no."""
@@ -2898,6 +2936,7 @@ def propios():
         ("mucho dibujo menudo y una fuente que no se lee", lambda d: d.do(d.form(menudencias(f"BT /{d.res('Font', mala(d))} 9 Tf 9 9 Td <0001> Tj ET\n"), rec={"Font": d.rec["Font"]})),
          lambda d: d.do(d.form(menudencias("")))),
     ] + casos_web()
+    casos += casos_letras()
     os.makedirs(SAL, exist_ok=True)
     mal = 0
     for i, (nom, x, y) in enumerate(casos):
