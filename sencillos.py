@@ -49,6 +49,7 @@ SABIDO = [                       # (tema, etiqueta, por que se aparta PDFium)
     ("espacios_imagen", r"^lab ", "los colores Lab que no caben en sRGB, recortados de otra manera"),
     ("opcional", r"solo", "no mira /P si /OCGs no es una lista"),
     ("jpx", r"SMaskInData", "mezcla con blanco lo que se transparenta"),
+    ("estructura_rara", r"^borrado$", "lo que borra una tabla clasica sigue estando, si lo trae una anterior; con las de stream, no"),
 ]
 
 
@@ -2366,10 +2367,10 @@ def bloques(a):
     return a[:h, :w].reshape(h // 8, 8, w // 8, 8, 3).mean(axis=(1, 3))
 
 
-def nuestro(f):
+def nuestro(f, limite=60):
     exe = os.environ.get("EXE", p.EXE)
     try:
-        rc, sal, a = p.dibuja(f, LADO, exe, os.path.basename(f)[:-4], 60)
+        rc, sal, a = p.dibuja(f, LADO, exe, os.path.basename(f)[:-4], limite)
     except subprocess.TimeoutExpired:
         return None, "cuelgue"
     return a, "" if a is not None else f"rc {rc}: {sal[-110:].strip()}"
@@ -2915,6 +2916,128 @@ def casos_letras():
 
 
 # ------------------------------------------------------------------ casos propios, sin PDFium
+def casos_fichero():
+    """Ficheros mal hechos o guardados por partes, escritos enteros aqui: la pagina tiene que salir verde."""
+    V = (0, 255, 0)
+
+    def st(dic, z):
+        return b"<<%s/Length %d>>stream\n" % (dic, len(z)) + z + b"\nendstream"
+
+    def ostm(o):
+        cab = cue = b""
+        for k, x in o.items():
+            cab += b"%d %d " % (k, len(cue))
+            cue += x + b" "
+        return st(b"/Type/ObjStm/N %d/First %d" % (len(o), len(cab)), cab + cue)
+
+    def forma(c):
+        return st(b"/Type/XObject/Subtype/Form/BBox[0 0 200 200]", c + b" rg 0 0 200 200 re f")
+
+    def pagina(rec=b"", cont=b"/F Do", mas=b""):       # sin /Resources, los del objeto 5; el 6 es rojo y el 7 verde
+        return {1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R]/Count 1>>", 4: st(b"", cont), 6: forma(b"1 0 0"), 7: forma(b"0 1 0"),
+                3: b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents 4 0 R%s/Resources<<%s>>>>" % (mas, rec or b"/XObject 5 0 R")}
+
+    def junta(*o):                                     # sin tabla
+        return b"%PDF-1.5\n" + b"".join(b"%d 0 obj\n" % k + x + b"\nendobj\n" for k, x in o)
+
+    def con_tabla(o, xstm=b""):                        # el fichero y donde empieza su tabla
+        z, en = b"%PDF-1.5\n", {}
+        for k, x in o.items():
+            en[k] = len(z)
+            z += b"%d 0 obj\n" % k + x + b"\nendobj\n"
+        w, x, n = len(z), len(z + xstm), max(o) + 1
+        z += xstm + b"xref\n0 %d\n" % n + b"".join(b"%010d 00000 n \n" % en[k] if k in en else b"0000000000 65535 f \n" for k in range(n))
+        return z + b"trailer\n<</Size %d/Root 1 0 R%s>>\nstartxref\n%d\n%%%%EOF\n" % (n, b"/XRefStm %d" % w if xstm else b"", x), x
+
+    def xstm(num, o, n, mas=b""):                      # tabla en un stream, con todo lo que no diga o por libre
+        fil = b"".join(struct.pack(">BIB", *o.get(k, (0, 0, 0))) for k in range(n))
+        return b"%d 0 obj\n" % num + st(b"/Type/XRef/Size %d/W[1 4 1]/Root 1 0 R" % n + mas, fil) + b"\nendobj\n"
+
+    def borrada(q):
+        o = pagina(b"/XObject<</F 7 0 R>>", mas=b"/Annots[8 0 R]")
+        o[8] = b"<</Type/Annot/Subtype/Square/Rect[0 0 200 200]/F 4/AP<</N 6 0 R>>>>"
+        z, x = con_tabla(o)
+        y = len(z)
+        if q == "tabla clasica":
+            z += b"xref\n8 1\n0000000000 00001 f \ntrailer\n<</Size 9/Root 1 0 R/Prev %d>>\n" % x
+        elif q == "tabla en stream":
+            z += b"9 0 obj\n" + st(b"/Type/XRef/Size 10/W[1 4 1]/Index[8 2]/Root 1 0 R/Prev %d" % x, struct.pack(">BIBBIB", 0, 0, 1, 1, y, 0)) + b"\nendobj\n"
+        else:                                          # de las que no se vuelcan
+            z += xstm(9, {**{k: (1, z.index(b"\n%d 0 obj" % k) + 1, 0) for k in o if k != 8}, 9: (1, y, 0)}, 25000, b"/Prev %d" % x)
+        return z + b"startxref\n%d\n%%%%EOF\n" % y
+
+    def mixta(q):                                      # el 5 esta en un object stream: lo sabe /XRefStm, y la clasica lo da por libre
+        o = pagina()
+        o[8] = ostm({5: verde})
+        return con_tabla(o, xstm(9, {5: (2, 8, 0)}, 25000 if q == "grande" else 6))[0]
+
+    def no_existe():                                   # detras hay otro 7, que ninguna tabla nombra
+        z, x = con_tabla(pagina(b"/ExtGState<</G 900 0 R>>/XObject<</F 7 0 R>>", b"/G gs /F Do"))
+        i = z.rindex(b"startxref")
+        return z[:i] + b"7 0 obj\n" + forma(b"1 0 0") + b"\nendobj\n" + z[i:]
+
+    def cadena(vueltas, xs=b"", mas=b"", cola=b">>"):      # tablas enlazadas por /Prev; si es una, consigo misma
+        z, x = con_tabla(pagina(b"/XObject<</F 7 0 R>>"))
+        tabla, y = z[x:z.index(b"trailer", x)], len(z)
+        z += xs
+        for v in range(vueltas):
+            x, prev = len(z), x
+            z += tabla + mas + b"trailer\n<</Size 9/Root 1 0 R/Prev %d%s\n" % (prev if vueltas > 1 else x, cola.replace(b"AQUI", b"%d" % y))
+        return z + (b" " * 8000000 if b">>" not in cola else b"") + b"startxref\n%d\n%%%%EOF\n" % x
+
+    def abiertos(n):                                   # un object stream con n diccionarios sin cerrar, y ningun catalogo a la vista
+        cab = b"".join(b"%d %d " % (k + 10, 6 * k) for k in range(n))
+        z = zlib.compress(cab + b"<</A( " * n)
+        return sin_raiz + b"9 0 obj\n" + st(b"/Type/ObjStm/N %d/First %d/Filter/FlateDecode" % (n, len(cab)), z) + b"\nendobj\n"
+
+    lejos = 8388600                                    # casi el ultimo objeto que cabe
+    libre = b"%d 1\n0000000000 00001 f \n" % (lejos - 1)
+    enorme = b"9 0 obj\n" + st(b"/Type/XRef/Filter/FlateDecode/W[1 0 0]/Size %d" % lejos, zlib.compress(bytes(lejos))) + b"\nendobj\n"
+    rojo, verde = b"<</F 6 0 R>>", b"<</F 7 0 R>>"
+    basta = junta(*pagina(b"/XObject<</F 7 0 R>>").items())
+    sin_raiz = basta.replace(b"/Type/Catalog", b"/Nada/Catalog")
+    prontos = [                                        # poco fichero y mucho que mirar, si se mira mas de una vez
+        ("una tabla que se sigue a si misma, con el ultimo objeto libre", cadena(1, b"", libre, b"/XRefStm 0>>")),
+        ("una tabla que se sigue a si misma, con otra enorme en un stream", cadena(1, enorme, libre, b"/XRefStm AQUI>>")),
+        ("cientos de tablas con la misma, enorme, en un stream", cadena(900, enorme, libre, b"/XRefStm AQUI>>")),
+        ("cientos de trailers sin cerrar", cadena(900, cola=b"/A(")),
+        ("sin tabla y con miles de /XRef sin cerrar", basta + b"9 0 obj<</Type/XRef/A( " * (4000000 // 23)),
+        ("sin tabla ni catalogo, con miles de objetos sin cerrar", sin_raiz + b"".join(b"%d 0 obj<</A(\n" % k for k in range(10, 300000))),
+        ("sin tabla ni catalogo, con miles de objetos sin cerrar en un object stream", abiertos(300000)),
+    ]
+    casos = [
+        # sin tabla hay que buscar los objetos, y estas tiras se leian enteras una y otra vez
+        *((f"sin tabla y con una tira de {nom}", basta + q * n) for nom, q, n in (
+            ("parentesis", b"1 (\n", 1 << 18), ("parentesis tras dos numeros", b"1 0 (\n", 1 << 18), ("diccionarios", b"1 0 obj<</A<<\n", 1 << 17),
+            ("cadenas sin cerrar", b"1 0 obj<</A(\n", 1 << 17), ("jotas", b"j1", 1 << 21))),
+        ("sin tabla y con un objeto pegado al de antes", junta(*pagina().items())[:-1] + b"5 0 obj" + verde + b"endobj"),
+        # sin tabla manda lo ultimo que se escribio, vaya suelto o en un object stream
+        ("sin tabla, cambiado en otro object stream", junta(*pagina().items(), (10, ostm({5: rojo})), (11, ostm({5: verde})))),
+        ("sin tabla, cambiado de suelto a object stream", junta(*pagina().items(), (5, rojo), (11, ostm({5: verde})))),
+        ("sin tabla, cambiado de object stream a suelto", junta(*pagina().items(), (11, ostm({5: rojo})), (5, verde))),
+        ("sin tabla, catalogo nuevo en un object stream", junta(
+            (1, b"<</Type/Catalog/Pages 20 0 R>>"), *list(pagina().items())[1:], (5, verde), (20, b"<</Type/Pages/Kids[21 0 R]/Count 1>>"),
+            (21, pagina(b"/XObject" + rojo)[3]), (11, ostm({1: pagina()[1]})))),
+        # un object stream que no se lee no estropea lo demas
+        ("sin tabla, object stream ilegible", junta(*pagina().items(), (5, verde), (12, st(b"/Type/ObjStm/N 1/First 4/Filter/FlateDecode", b"esto no es zlib")))),
+        ("sin tabla ni catalogo, object stream ilegible", junta(
+            *list(pagina().items())[1:], (5, verde), (12, st(b"/Type/ObjStm/N 1/First 4/Filter/FlateDecode", b"esto no es zlib")))),
+        ("sin tabla, numero de object stream usado luego para otra cosa", junta(*pagina().items(), (12, ostm({30: rojo})), (5, verde), (12, b"<</Nada 1>>"))),
+        ("cortado en un object stream", junta(*pagina().items(), (5, verde)) + b"12 0 obj\n<</Type/ObjStm/N 1/First 4/Length 900>>"),
+        # lo que la ultima tabla da por borrado no vuelve, y pedir lo que no existe no hace buscar los objetos otra vez
+        *((f"anotacion borrada, {q}", borrada(q)) for q in ("tabla clasica", "tabla en stream", "tabla en stream grande")),
+        *((f"tabla mixta, {q}", mixta(q)) for q in ("chica", "grande")),
+        ("se pide un objeto que no existe", no_existe()),
+    ]
+
+    def pone(z, limite):
+        def x(d):
+            d.hecho, d.limite = z, limite
+            return ""
+        return x
+    return [(f"fichero: {nom}", pone(z, s), V) for g, s in ((casos, 60), (prontos, 10)) for nom, z in g]
+
+
 def graba(objs, nombre):
     """Un PDF con esos objetos, del 1 en adelante: (fichero, prefijo de los dibujos)."""
     o, off = b"%PDF-1.7\n", []
@@ -3491,7 +3614,7 @@ def propios():
             "/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 200 200]/XStep 200/YStep 200/Resources<<>>", "0 g 0 0 200 200 re f 1 g 0 0 200 200 re f"))
          + " scn 45.2 -105 160 200 re f", (255, 255, 255)),
         ("mas de mil marcas entre mucho dibujo menudo", lambda d: marcas(d, True), (0, 255, 0)),
-    ] + casos_web() + casos_grupos() + casos_letras()
+    ] + casos_web() + casos_grupos() + casos_letras() + casos_fichero()
     os.makedirs(SAL, exist_ok=True)
     mal = 0
     for i, (nom, x, y) in enumerate(casos):
@@ -3502,7 +3625,7 @@ def propios():
         f = os.path.join(SAL, f"propio_{i}.pdf")
         with open(f, "wb") as g:
             g.write(d.bytes())
-        a, m = nuestro(f)
+        a, m = nuestro(f, getattr(d, "limite", 60))
         if a is not None:
             u = a[12:188, 12:188]
             if callable(y):

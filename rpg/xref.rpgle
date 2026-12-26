@@ -2,11 +2,12 @@
 // Fiuu-Boom: tablas de referencias comprimidas y object streams.
 //
 // En pOffs, por objeto: 0 = no se sabe; posicion + 1 si es normal; -(posicion + 1) si el valor esta ahi mismo, sin
-// «n g obj»; y EN_STM + sitio * MAXOBJ + numero de object stream si aun no se ha mirado.
+// «n g obj»; EN_STM + sitio * MAXOBJ + numero de object stream si aun no se ha mirado; y OB_LIBRE, o algo menos, si esta borrado.
 //
 // Las tablas grandes no se vuelcan en pOffs: se guardan como vienen y se mira cada objeto cuando hace falta.
 
 dcl-c EN_STM  1000000000000000000;
+dcl-c OB_LIBRE -2000000000000000000;     // cae fuera del fichero: objeto() dice que no esta, y tapa lo de las tablas de antes
 dcl-c MAXTAB  64;             // tablas guardadas
 dcl-c TABGRANDE 20000;        // desde cuantos objetos se guarda en vez de volcarla
 
@@ -17,6 +18,8 @@ dcl-s tbNum   int(20) dim(MAXTAB);
 dcl-s tbW1    int(10) dim(MAXTAB);
 dcl-s tbW2    int(10) dim(MAXTAB);
 dcl-s tbW3    int(10) dim(MAXTAB);
+dcl-s tbTapa  ind dim(MAXTAB);         // sus objetos libres tapan los de las tablas de antes
+dcl-s xrLibre int(20);                 // la tabla que se lee cuelga de /XRefStm: puede escribir encima de los que tengan esto
 dcl-s tbClasica ind;                   // hay tambien tablas clasicas
 dcl-s pVolc   pointer;                 // objetos volcados en pOffs de tablas comprimidas pequenas
 dcl-s nVolc   int(20);
@@ -64,7 +67,9 @@ dcl-proc entradaTabla;
       if w2 > 0;
         x = %shr(grande8(p + w1) : 64 - 8 * w2);
       endif;
-      if tipo = 1;
+      if tipo = 0 and tbTapa(t);
+        return OB_LIBRE;
+      elseif tipo = 1;
         return x + 1;
       elseif tipo = 2 and x < MAXOBJ;
         y = 0;
@@ -320,10 +325,11 @@ dcl-proc sacaDeStm;
   return -(idx(1) + idx(2 * i + 2) + 1);
 end-proc;
 
-// Apunta en pOffs todo lo que hay en un object stream, sin tabla que lo diga
+// Apunta en pOffs todo lo que hay en un object stream, sin tabla que lo diga, menos lo que se escribio despues que el, que esta en pos
 dcl-proc apuntaStm;
   dcl-pi *n;
     num int(20) value;
+    pos int(20) value;
   end-pi;
   dcl-s offs int(20) dim(MAXOBJ) based(pOffs);
   dcl-s p    pointer;
@@ -337,7 +343,7 @@ dcl-proc apuntaStm;
   for i = 1 to idx(2);
     o = idx(2 * i + 1);
     if o >= 0;
-      if offs(o + 1) = 0;
+      if offs(o + 1) >= 0 and offs(o + 1) <= pos and o <> num;
         offs(o + 1) = -(idx(1) + idx(2 * i + 2) + 1);
         topeObj = %max(topeObj : o);
       endif;
@@ -440,6 +446,7 @@ dcl-proc leeXrefStream;
       tbW1(nTab) = wi(1);
       tbW2(nTab) = wi(2);
       tbW3(nTab) = wi(3);
+      tbTapa(nTab) = xrLibre = 0;
       p += (cuantos - 8) * (wi(1) + wi(2) + wi(3));
       guarda = *on;
       num += cuantos - 8;
@@ -465,7 +472,8 @@ dcl-proc leeXrefStream;
       if wi(1) = 0;
         val(1) = 1;
       endif;
-      if offs(k) = 0 and (val(1) = 1 or (val(1) = 2 and val(2) < MAXOBJ and val(3) < MAXOBJ));
+      if (offs(k) = 0 or offs(k) = xrLibre) and (val(1) = 1 or val(1) = 0 and xrLibre = 0
+         or (val(1) = 2 and val(2) < MAXOBJ and val(3) < MAXOBJ));
         if nTab > 0;                       // manda la mas nueva
           if entradaTabla(k - 1) <> 0;
             iter;
@@ -476,6 +484,8 @@ dcl-proc leeXrefStream;
         offs(k) = val(2) + 1;
         if val(1) = 2;
           offs(k) = EN_STM + val(3) * MAXOBJ + val(2);
+        elseif val(1) = 0;
+          offs(k) = OB_LIBRE;
         endif;
       endif;
     endfor;

@@ -20,8 +20,10 @@ dcl-s nPdf    int(20);
 dcl-s mapeado ind;              // el fichero esta mapeado: pPdf no cambia de sitio
 dcl-s pOffs   pointer;          // posicion de cada objeto + 1 (0 = no hay)
 dcl-s rehecho ind;
+dcl-s tbLista ind;              // la tabla del fichero se leyo bien
 dcl-s pRaiz   int(20) inz(-1);  // valor de /Root
 dcl-s reCola  int(20) inz(-1);  // al rehacer la tabla: el ultimo diccionario con /Encrypt
+dcl-s reGasto int(20);          // bytes de diccionario leidos al buscar la tabla o los objetos: lo que no se cierra se lee hasta el final
 
 // Ultima pieza leida
 dcl-s tkIni   int(20);
@@ -439,8 +441,8 @@ dcl-proc objeto;
           endif;
         endif;
       endif;
-    elseif q < 0 and rehecho;
-      return -1;
+    elseif q < 0 and (rehecho or tbLista and num > topeObj);
+      return -1;                             // no existe, y eso no es un error: vale null
     endif;
     // la tabla miente: se rehace una vez, recorriendo el fichero
     if vez = 1;
@@ -682,6 +684,50 @@ dcl-proc aqui;
   return pos >= 0 and pos + largo <= nPdf and esTexto(pPdf : pos : pos + largo : texto);
 end-proc;
 
+// Hay un «n g obj» en i, que es una cifra? Da la posicion de detras, y el numero en num; si no, -1. Solo mira lo justo: con
+// pieza(), un parentesis suelto detras de un numero se leeria entero
+dcl-proc cabezaObj;
+  dcl-pi *n int(20);
+    i   int(20) value;
+    num int(20);
+  end-pi;
+  dcl-s b uns(3) dim(1) based(pPdf);
+  dcl-s j int(20);
+  dcl-s n int(20) inz(0);
+  j = i;
+  dow j < nPdf and b(j + 1) >= 48 and b(j + 1) <= 57 and n < MAXOBJ;
+    n = n * 10 + b(j + 1) - 48;
+    j += 1;
+  enddo;
+  if n >= MAXOBJ or j >= nPdf or not esBlanco(b(j + 1));
+    return -1;
+  endif;
+  dow j < nPdf and j < i + 40 and esBlanco(b(j + 1));
+    j += 1;
+  enddo;
+  if j >= nPdf or b(j + 1) < 48 or b(j + 1) > 57;
+    return -1;
+  endif;
+  dow j < nPdf and j < i + 40 and b(j + 1) >= 48 and b(j + 1) <= 57;
+    j += 1;
+  enddo;
+  if j >= i + 40 or j >= nPdf or not esBlanco(b(j + 1));
+    return -1;
+  endif;
+  dow j < nPdf and esBlanco(b(j + 1));
+    j += 1;
+  enddo;
+  if not aqui(j : 'obj' : 3);
+    return -1;
+  endif;
+  j += 3;
+  if j < nPdf and not esBlanco(b(j + 1)) and not esDelim(b(j + 1));
+    return -1;
+  endif;
+  num = n;
+  return j;
+end-proc;
+
 // Rehace la tabla buscando todos los «n g obj» del fichero
 dcl-proc rehace;
   dcl-s offs int(20) dim(MAXOBJ) based(pOffs);
@@ -693,9 +739,15 @@ dcl-proc rehace;
   dcl-s nStm int(10) inz(0);
   dcl-s nTra int(10) inz(0);
   dcl-s stm  int(20) dim(20000) static;
+  dcl-s stmEn int(20) dim(20000) static;
+  dcl-s nRaiz int(20) inz(-1);        // el objeto de pRaiz
+  dcl-s sano ind;
   dcl-s guarda int(20) dim(MAXABRE);
   dcl-s raiz int(20) inz(-1);
+  dcl-s tipo int(20);
   rehecho = *on;
+  reGasto = 0;
+  sano = pError = *null;
   if not vaciaTablas();
     falla('no hay memoria');
     return;
@@ -703,26 +755,24 @@ dcl-proc rehace;
   i = 0;
   fin = nPdf;
   dow i < fin;
-    if b(i + 1) >= 48 and b(i + 1) <= 57 and (i = 0 or esBlanco(b(%max(i : 1))) or b(%max(i : 1)) = 106);    // endobj5 0 obj
-      j = i;
-      if pieza(pPdf : nPdf : j) = T_NUMERO and tkEnt and tkNum < MAXOBJ;
-        q = tkNum;
-        if j < nPdf and pieza(pPdf : nPdf : j) = T_NUMERO and tkEnt and tkFin - i < 40;
-          if pieza(pPdf : nPdf : j) = T_PALABRA and esTexto(pPdf : tkIni : tkFin : 'obj');
-            offs(q + 1) = i + 1;
-            topeObj = %max(topeObj : q);
-            if esNombre(claveDirecta(j : '/Type') : '/Catalog');
-              pRaiz = j;
-            elseif esNombre(claveDirecta(j : '/Type') : '/XRef') and claveDirecta(j : '/Encrypt') >= 0;
-              reCola = j;
-            elseif esNombre(claveDirecta(j : '/Type') : '/ObjStm') and nStm < 20000;
-              nStm += 1;
-              stm(nStm) = q;
-            endif;
-            i = j;
-            iter;
-          endif;
+    if b(i + 1) >= 48 and b(i + 1) <= 57 and (i = 0 or esBlanco(b(%max(i : 1))) or aqui(i - 6 : 'endobj' : 6));    // endobj5 0 obj
+      j = cabezaObj(i : q);
+      if j >= 0;
+        offs(q + 1) = i + 1;
+        topeObj = %max(topeObj : q);
+        tipo = claveTasada(j : '/Type');
+        if esNombre(tipo : '/Catalog');
+          pRaiz = j;
+          nRaiz = q;
+        elseif esNombre(tipo : '/XRef') and claveTasada(j : '/Encrypt') >= 0;
+          reCola = j;
+        elseif esNombre(tipo : '/ObjStm') and nStm < 20000;
+          nStm += 1;
+          stm(nStm) = q;
+          stmEn(nStm) = i;
         endif;
+        i = j;
+        iter;
       endif;
       dow i < nPdf and b(i + 1) >= 48 and b(i + 1) <= 57;
         i += 1;
@@ -751,15 +801,25 @@ dcl-proc rehace;
   j = abHay;
   copia(%addr(guarda) : %addr(abStm) : MAXABRE * 8);
   abHay = 0;
-  for i = 1 to nStm;
-    apuntaStm(stm(i));
+  for i = nStm downto 1;                // manda lo ultimo que se escribio
+    if offs(stm(i) + 1) = stmEn(i) + 1;  // si no, ese numero se uso luego para otra cosa
+      apuntaStm(stm(i) : stmEn(i));
+      if sano;
+        perdona();                      // uno que no se lee no estropea lo demas
+      endif;
+    endif;
   endfor;
+  if nRaiz >= 0;
+    if offs(nRaiz + 1) < 0;             // hay un catalogo mas nuevo, comprimido
+      pRaiz = objeto(nRaiz);
+    endif;
+  endif;
   abHay = %int(j);
   copia(%addr(abStm) : %addr(guarda) : MAXABRE * 8);
   if pRaiz < 0;                     // el catalogo puede estar comprimido
     for i = 1 to topeObj + 1;
       if offs(i) < 0;
-        if esNombre(claveDirecta(-offs(i) - 1 : '/Type') : '/Catalog');
+        if esNombre(claveTasada(-offs(i) - 1 : '/Type') : '/Catalog');
           pRaiz = -offs(i) - 1;
         endif;
       endif;
@@ -777,6 +837,7 @@ dcl-proc paginasSueltas;
   dcl-s p   pointer;
   dcl-s t   int(20);
   dcl-s cap int(20);
+  reGasto = 0;
   cap = 100;
   p = reserva(cap);
   if p = *null;
@@ -784,7 +845,7 @@ dcl-proc paginasSueltas;
   endif;
   t = compon(p : '<</Pages<</Type/Pages/Kids[');
   for i = 1 to topeObj;
-    if esNombre(claveDirecta(objeto(i) : '/Type') : '/Page');
+    if esNombre(claveTasada(objeto(i) : '/Type') : '/Page');
       if t + 80 > cap;
         cap *= 2;
         p = amplia(p : cap);
@@ -828,6 +889,23 @@ dcl-proc claveDirecta;
   return -1;
 end-proc;
 
+// Como claveDirecta(), para mirar todos los objetos del fichero: pasado un tope ya no se mira ninguno
+dcl-proc claveTasada;
+  dcl-pi *n int(20);
+    dic   int(20) value;
+    clave pointer value options(*string);
+  end-pi;
+  dcl-s q int(20);
+  if dic < 0 or reGasto > 16 * nPdf + 1000000;
+    return -1;
+  endif;
+  q = claveDirecta(dic : clave);
+  reGasto += %max(tkFin - dic : 0);
+  return q;
+end-proc;
+
+dcl-c MAXVUELTA 1000;            // tablas que se siguen, de /Prev en /Prev
+
 // Tabla de referencias clasica, con sus /Prev. *off si no se puede usar.
 dcl-proc leeTabla;
   dcl-pi *n ind;
@@ -842,6 +920,14 @@ dcl-proc leeTabla;
   dcl-s k      int(20);
   dcl-s vuelta int(10);
   dcl-s t      int(10);
+  dcl-s libre  int(20);
+  dcl-s lo     int(20);                  // entre que objetos hay libres en esta tabla
+  dcl-s hi     int(20);
+  dcl-s cree   ind;
+  dcl-s hayTab int(10);
+  dcl-s vista  int(20) dim(MAXVUELTA) static;    // donde estaban las tablas ya leidas
+  dcl-s colga  int(20) dim(MAXVUELTA) static;    // y las que cuelgan de /XRefStm
+  dcl-s nCol   int(10) inz(0);
   i = nPdf - 9;
   dow i > 0 and i > nPdf - 2048 and not aqui(i : 'startxref' : 9);
     i -= 1;
@@ -854,12 +940,17 @@ dcl-proc leeTabla;
     return *off;
   endif;
   donde = tkNum;
-  for vuelta = 1 to 1000;
+  for vuelta = 1 to MAXVUELTA;
     q = donde;
     if q < 0 or q >= nPdf;
       return *off;
     endif;
-    if pieza(pPdf : nPdf : q) <> T_PALABRA or not esTexto(pPdf : tkIni : tkFin : 'xref');
+    t = pieza(pPdf : nPdf : q);
+    if yaVista(%addr(vista) : vuelta - 1 : tkFin);
+      return *off;                       // los /Prev dan vueltas
+    endif;
+    vista(vuelta) = tkFin;
+    if t <> T_PALABRA or not esTexto(pPdf : tkIni : tkFin : 'xref');
       q = leeXrefStream(donde);
       if q < 0;
         pError = *null;
@@ -874,6 +965,9 @@ dcl-proc leeTabla;
       endif;
       iter;
     endif;
+    libre = OB_LIBRE - vuelta;
+    lo = MAXOBJ;
+    hi = 0;
     dow *on;
       t = pieza(pPdf : nPdf : q);
       if t <> T_NUMERO;
@@ -889,10 +983,19 @@ dcl-proc leeTabla;
       endif;
       topeObj = %max(topeObj : num + cuantos - 1);
       tbClasica = *on;
+      cree = *on;
       for k = num + 1 to num + cuantos;
         i = lineaXref(q);
         if i >= 0;                       // la linea esta como manda la norma
-          if i > 0 and offs(k) = 0;
+          if k = 2 and num = 1 and i = 0;
+            cree = *off;                 // la primera es la del 0: van todas corridas una
+          endif;
+          if i = 0 and cree;
+            i = libre;
+            lo = %min(lo : k);
+            hi = %max(hi : k);
+          endif;
+          if i <> 0 and offs(k) = 0;
             if nTab = 0;
               offs(k) = i;
             elseif entradaTabla(k - 1) = 0;
@@ -921,13 +1024,56 @@ dcl-proc leeTabla;
       pRaiz = q;
     endif;
     k = numero(dato(q : '/XRefStm') : -1);
+    reGasto += %max(tkFin - q : 0);
     if k >= 0;
+      i = k;
+      pieza(pPdf : nPdf : i);
+      i = tkFin;
+      if yaVista(%addr(colga) : nCol : i) or yaVista(%addr(vista) : vuelta : i);
+        k = -1;                          // otra vez la misma no dice nada nuevo
+      else;
+        nCol += 1;
+        colga(nCol) = i;
+      endif;
+    endif;
+    if k >= 0;
+      hayTab = nTab;
+      xrLibre = libre;                   // lo que esta en object streams, la tabla lo da por libre
       leeXrefStream(k);
+      xrLibre = 0;
       pError = *null;
+      for t = hayTab + 1 to nTab;        // lo dice una tabla de las que no se vuelcan. Solo donde llega: hay 8 millones de sitios
+        for i = %max(lo : tbIni(t) + 1) to %min(hi : tbIni(t) + tbNum(t));
+          if offs(i) = libre and entradaTabla(i - 1) > 0;
+            offs(i) = 0;
+          endif;
+        endfor;
+      endfor;
     endif;
     donde = numero(dato(q : '/Prev') : -1);
+    reGasto += %max(tkFin - q : 0);
     if donde < 0;
       return raizDe(pRaiz);
+    endif;
+    if reGasto > 16 * nPdf + 1000000;    // cientos de trailers sin cerrar
+      return *off;
+    endif;
+  endfor;
+  return *off;
+end-proc;
+
+// Esta pos entre las n primeras de la lista? Se apunta donde acaba la primera pieza: da igual entrar por los blancos de antes
+dcl-proc yaVista;
+  dcl-pi *n ind;
+    pLis pointer value;
+    n    int(10) value;
+    pos  int(20) value;
+  end-pi;
+  dcl-s lista int(20) dim(1) based(pLis);
+  dcl-s i int(10);
+  for i = 1 to n;
+    if lista(i) = pos;
+      return *on;
     endif;
   endfor;
   return *off;
@@ -1019,7 +1165,7 @@ dcl-proc abrePdf;
       falla('no se puede abrir el fichero');
       return 0;
     endif;
-    cap = 1048576;
+    cap = %max(nPdf : 0) + 1048576;     // mapaAbre deja lo que ocupa: se lee de una vez, y sobra para lo que se anada
     pPdf = reserva(cap);
     nPdf = 0;
   endif;
@@ -1055,13 +1201,17 @@ dcl-proc abrePdf;
       rehace();
     endif;
   endif;
+  tbLista = not rehecho;
   n = cuantasHojas();
+  perdona();                     // algo que no se lee, y que quiza no haga falta
   if n < 1 and pError = *null and not esLista(dato(dato(pRaiz : '/Pages') : '/Kids'));
     rehace();                    // la tabla lleva a otra cosa: se busca el catalogo
     n = cuantasHojas();
+    perdona();
     if n < 1 and pError = *null;
       paginasSueltas();
       n = cuantasHojas();
+      perdona();
     endif;
   endif;
   if n < 1;
