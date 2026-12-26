@@ -821,7 +821,7 @@ dcl-proc franjasHilo;
     ini(frNGru + 1) = n + 1;
     for y = y0 to y1 - 1;
       // en una fila de la pagina que sigue en blanco se compone aparte, y se deja ya en bytes (ver liEnBytes)
-      aqui = frCapa = liCapa and liB(y + 1) <= liA(y + 1);
+      aqui = frCapa = liCapa and liB(y + 1) <= liA(y + 1) and liVacio = 1;
       if aqui;
         liBlanco(pL : 0 : ancho);
       endif;

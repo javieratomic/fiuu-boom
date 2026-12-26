@@ -1399,17 +1399,18 @@ dcl-c MAXUF 4096;                        // potencia de dos
 dcl-c UF_NOMBRES 200000;                 // que se miran para contestar una vez
 dcl-c UF_HONDO   200;
 dcl-c UF_NO      0;
-dcl-c UF_SI      1;
-dcl-c UF_MIRANDO 2;
+dcl-c UF_MULTI   1;           // solo /Multiply
+dcl-c UF_SI      2;
+dcl-c UF_MIRANDO 3;
 dcl-s ufRe int(20) dim(MAXUF);           // diccionario de recursos + 1 y lo que se vio en el
 dcl-s ufQue int(10) dim(MAXUF);
 dcl-s ufN  int(10);
 dcl-s ufCiclo ind;                       // se ha llegado a uno que se esta mirando
 
 // Hay algun /BM que no sea /Normal en estos recursos, o en los de los formularios, mosaicos y letras Type3 que llevan? Si hay
-// tantos que no se pueden mirar todos, se dice que si: solo cuesta tiempo. En hondo, un 0
+// tantos que no se pueden mirar todos, se dice que si: solo cuesta tiempo. Devuelve UF_NO, UF_MULTI o UF_SI. En hondo, un 0
 dcl-proc usaFusion;
-  dcl-pi *n ind;
+  dcl-pi *n int(10);
     re    int(20) value;
     hondo int(10) value;
   end-pi;
@@ -1417,9 +1418,9 @@ dcl-proc usaFusion;
   dcl-s v  int(20);
   dcl-s s  int(10);
   dcl-s cual int(10);
-  dcl-s si ind inz(*off);
+  dcl-s si int(10) inz(UF_NO);
   if re < 0;
-    return *off;
+    return UF_NO;
   endif;
   if hondo = 0;
     ufN = 0;
@@ -1427,11 +1428,14 @@ dcl-proc usaFusion;
   endif;
   s = %int(%bitand(%shr(re * 40503 : 7) : MAXUF - 1)) + 1;
   if ufRe(s) = re + 1;
-    ufCiclo = ufCiclo or ufQue(s) = UF_MIRANDO;
-    return ufQue(s) = UF_SI;
+    if ufQue(s) = UF_MIRANDO;
+      ufCiclo = *on;
+      return UF_NO;
+    endif;
+    return ufQue(s);
   endif;
   if hondo > UF_HONDO;
-    return *on;
+    return UF_SI;
   endif;
   ufRe(s) = re + 1;
   ufQue(s) = UF_MIRANDO;
@@ -1451,29 +1455,33 @@ dcl-proc usaFusion;
     if pieza(pPdf : nPdf : q) <> T_ABRED;
       iter;
     endif;
-    dow not si and pieza(pPdf : nPdf : q) = T_NOMBRE;
+    dow si < UF_SI and pieza(pPdf : nPdf : q) = T_NOMBRE;
       ufN += 1;
       v = valor(q);
       if ufN > UF_NOMBRES;
-        si = *on;
+        si = UF_SI;
       elseif cual = 1;
         v = dato(v : '/BM');
-        si = v >= 0 and not esNombre(v : '/Normal') and not esNombre(v : '/Compatible');
+        if esNombre(v : '/Multiply');
+          si = UF_MULTI;
+        elseif v >= 0 and not esNombre(v : '/Normal') and not esNombre(v : '/Compatible');
+          si = UF_SI;
+        endif;
       elseif (cual = 2 and esNombre(dato(v : '/Subtype') : '/Form')) or cual = 3
              or (cual = 4 and esNombre(dato(v : '/Subtype') : '/Type3'));
-        si = usaFusion(dato(v : '/Resources') : hondo + 1);      // sin ellos valen los de fuera, que son estos
+        si = %max(si : usaFusion(dato(v : '/Resources') : hondo + 1));      // sin ellos valen los de fuera, que son estos
       endif;
       if not saltaValor(q);
         leave;
       endif;
     enddo;
-    if si;
+    if si = UF_SI;
       leave;
     endif;
   endfor;
   ufRe(s) = re + 1;                      // otro ha podido quitarle el sitio
-  ufQue(s) = %si(si : UF_SI : UF_NO);
-  if not si and ufCiclo and hondo > 0;
+  ufQue(s) = si;
+  if si < UF_SI and ufCiclo and hondo > 0;
     ufRe(s) = 0;                         // no se sabe: lo que falta lo mira quien lo ha llamado
   endif;
   return si;

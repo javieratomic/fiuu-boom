@@ -95,7 +95,7 @@ dcl-proc sinFundir;
         endif;
       elseif cual = 3 and esNombre(dato(v : '/Subtype') : '/Type3');
         return *off;
-      elseif cual = 4 and usaFusion(dato(v : '/Resources') : 0);
+      elseif cual = 4 and usaFusion(dato(v : '/Resources') : 0) > UF_NO;
         return *off;
       endif;
     enddo;

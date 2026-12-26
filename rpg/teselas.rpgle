@@ -3118,7 +3118,7 @@ dcl-proc teselasBytes;
   if pCapa <> liCapa or cpModo <> 0 or cpRec <> *null or cpSua <> *null or cpAlfa <> 1;
     return *off;
   endif;
-  if liB(y + 1) > liA(y + 1) and not (teOpaca and pCo = *null);
+  if (liB(y + 1) > liA(y + 1) or liVacio = 0) and not (teOpaca and pCo = *null);
     return *off;
   endif;
   liEnBytes(y : a : z : 0 : 0.00392156862745098);

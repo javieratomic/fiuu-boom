@@ -563,7 +563,7 @@ dcl-proc diConBordes;
   dcl-s k   int(10);
   dcl-s c   int(10);
   dcl-s o   int(20);
-  if i0 - a > 4 or z - i1 > 4;
+  if i0 - a > 4 or z - i1 > 4 or liVacio = 0;
     return *off;
   endif;
   if pS = *null;

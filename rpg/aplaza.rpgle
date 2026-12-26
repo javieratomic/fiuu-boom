@@ -312,7 +312,7 @@ dcl-proc apFilaMezcla;
     for i = f(1) to f(3) - 1;            // solo donde se ha pintado algo
       if t(1) < liB(y + 1) and t(2) > liA(y + 1);
         o = aEnt64(y) * ancho + t(1);
-        quTinta(p : t(2) - t(1) : 1 : 1 : 1);
+        liBlanco(p : 0 : t(2) - t(1));
         liVale(apCapa(apN) : y : t(1) : t(2));
         apMezcla(apCapa(apN) + o * 16 : p : apMasc(apN) + o : t(2) - t(1));
       endif;
