@@ -44,6 +44,7 @@ dcl-s quBa    float(4) dim(65552);     // CO_ARI / CO_BLO: lo mas alto y lo mas 
 dcl-s quBz    float(4) dim(65552);
 dcl-s coLibre ind;                     // lo que se esta pintando no toca nada de lo apuntado
 dcl-s quHecho int(10) dim(1280);       // en cada banda de FILASB filas, cuantos de los primeros estan ya pintados en la capa
+dcl-s quTrozos int(10);                // veces que colaAparta ha pintado bastante desde que se vacio
 dcl-s quPri   int(10);                 // el primero que se mira, y la capa en la que van
 dcl-s quLienzo  pointer;
 dcl-s quSolo  ind;                     // se esta pintando uno que no espera
@@ -496,6 +497,7 @@ dcl-proc colaVuelca;
   colaReparte(0 : alto);
   quN = 0;
   quNAri = 0;
+  quTrozos = 0;
   for i = 1 to %div(alto - 1 : FILASB) + 1;
     quHecho(i) = 0;
   endfor;
@@ -519,10 +521,17 @@ dcl-proc colaAparta;
   dcl-s z  int(10);
   dcl-s f0 int(10);
   dcl-s f1 int(10);
+  dcl-s b0 int(10);
+  dcl-s b1 int(10);
+  dcl-s p  int(10);
   dcl-s i  int(10);
   dcl-s n  int(10) inz(0);
+  dcl-s pesa float(8) inz(0);
   quVeces += 1;                        // lo que se va a pintar no queda apuntado: un formulario con esto no se puede repetir (rfGuarda)
   coLibre = *off;
+  if quN = 0;
+    quTrozos = 0;
+  endif;
   if quN = 0 or pCapa <> liCapa;
     return;
   endif;
@@ -530,26 +539,39 @@ dcl-proc colaAparta;
   z = %int(entre(cTecho(x1) + 1 : g(G_REC + 1) : g(G_REC + 3)));
   f0 = %int(entre(cSuelo(y0) - 1 : g(G_REC + 2) : g(G_REC + 4)));
   f1 = %int(entre(cTecho(y1) + 1 : g(G_REC + 2) : g(G_REC + 4)));
-  for i = 1 to quN;
+  coLibre = *on;
+  if f1 <= f0;
+    return;
+  endif;
+  b0 = %div(f0 : FILASB) + 1;
+  b1 = %div(f1 - 1 : FILASB) + 1;
+  p = quN;
+  for i = b0 to b1;
+    p = %min(p : quHecho(i));          // de estos no queda nada por pintar en esas bandas
+  endfor;
+  for i = p + 1 to quN;
     n += %si(quXa(i) < z : 1 : 0) * %si(quXz(i) > a : 1 : 0) * %si(quY0(i) < f1 : 1 : 0) * %si(quY1(i) > f0 : 1 : 0);
   endfor;
-  coLibre = *on;
   if n = 0;
     return;
   endif;
-  a = %div(f0 : FILASB) + 1;
-  z = %div(f1 - 1 : FILASB) + 1;
-  n = 0;
-  for i = a to z;
-    n += %si(quHecho(i) < quN : 1 : 0);
+  for i = p + 1 to quN;
+    pesa += %max(0 : %min(b1 * FILASB : quY1(i)) - %max((b0 - 1) * FILASB : quY0(i))) * (200.0 + quCua(i));
   endfor;
-  if n = 0;
-    return;
+  if pesa > 40000;                     // hay para varios hilos: bandas para todos, y mas cada vez, que si no se iria en vaciarla a trozos
+    quTrozos += 1;
+    n = %max(0 : %min(MAXREPARTO : numHilos) * quTrozos - (b1 - b0 + 1));
+    b0 = %max(1 : b0 - %div(n : 2));
+    b1 = %min(%div(alto - 1 : FILASB) + 1 : b1 + n - %div(n : 2));
+    for i = b0 to b1;
+      p = %min(p : quHecho(i));
+    endfor;
   endif;
   quDirecto = *off;
   colaTodos();
-  colaReparte((a - 1) * FILASB : %min(z * FILASB : alto));
-  for i = a to z;
+  quPri = p + 1;
+  colaReparte((b0 - 1) * FILASB : %min(b1 * FILASB : alto));
+  for i = b0 to b1;
     quHecho(i) = quN;
   endfor;
 end-proc;
