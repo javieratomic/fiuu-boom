@@ -2580,6 +2580,8 @@ def propios():
         ("miles de veces la misma linea, a guiones", lambda d: d.do(d.form("0 0 1 RG 400 w [.016 .016] 0 d " + "0 45 m 90 45 l\n" * 12000 + "S")), (127, 127, 255)),
         ("millones de blancos", lambda d: d.do(d.form("0 1 0 rg" + blancos + "0 0 90 90" + blancos + "re f", comprime=True)), (0, 255, 0)),
         ("millones de ceros en una imagen en linea", lambda d: d.do(d.form(b"90 0 0 90 0 0 cm BI /W 1500 /H 1500 /BPC 8 /CS /RGB ID " + ceros + b" EI", comprime=True)), (0, 255, 0)),
+        ("millones de blancos en una cadena", lambda d: d.do(d.form(letra(d, "1 0 0 0 1 1 d1 0 0 .5 1 re f", "").replace("(a)", f".000005 Tw ({blancos}) Tj 0 Tw (a)"), rec={"Font": d.rec["Font"]}, comprime=True)),
+         lambda d: "37 3 30 60 re f"),
         ("una caja grande repetida entre cosas menudas", lambda d: d.do(d.form("1.25 w\n" * 200000 + rects, rec=alfas)), lambda d: d.do(d.form(rects, rec=alfas))),
     ]
     os.makedirs(SAL, exist_ok=True)
