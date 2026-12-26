@@ -2916,6 +2916,10 @@ def propios():
         ("mucho dibujo menudo y una fuente que no se lee", lambda d: d.do(d.form(menudencias(f"BT /{d.res('Font', mala(d))} 9 Tf 9 9 Td <0001> Tj ET\n"), rec={"Font": d.rec["Font"]})),
          lambda d: d.do(d.form(menudencias("")))),
         *((f"cuadros con borde y {q} entre mucho dibujo", lambda d, q=q: bordes(d, q, True), lambda d, q=q: bordes(d, q, False)) for q in ("fusion", "mascara suave")),
+        # la caja empieza a medias de un pixel: por ahi no se ve el negro que tapa el blanco del propio patron
+        ("borde de una caja con un patron de tesela grande", lambda d: "/Pattern cs /" + d.res("Pattern", d.flujo(
+            "/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 200 200]/XStep 200/YStep 200/Resources<<>>", "0 g 0 0 200 200 re f 1 g 0 0 200 200 re f"))
+         + " scn 45.2 -105 160 200 re f", (255, 255, 255)),
         ("mas de mil marcas entre mucho dibujo menudo", lambda d: marcas(d, True), (0, 255, 0)),
     ] + casos_web()
     os.makedirs(SAL, exist_ok=True)

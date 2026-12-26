@@ -11,6 +11,7 @@ dcl-c LS_PATRONES 64;
 dcl-c LS_HUECOS   65536;         // potencia de 2
 dcl-c LS_LLENO    49152;
 dcl-c LS_BYTES    134217728;     // lo que se guarda, como mucho
+dcl-c LS_COPIA    300000;        // desde estos ya no se guarda
 dcl-c LS_GRANDE   100000;        // pixeles de una tesela que se dibuja ya en su sitio
 dcl-c LS_PARTES   1048576;       // partes de pixel que se distinguen
 
@@ -460,7 +461,7 @@ dcl-proc losas;
     y1 = %max(y1 : y);
   endfor;
   // las grandes, y las que son una sola, sin guardar nada
-  guarda = not lsDirecto and (i0 < i1 or j0 < j1) and x1 - x0 + 3 < ancho and y1 - y0 + 3 < alto and (x1 - x0) * (y1 - y0) < 300000;
+  guarda = not lsDirecto and (i0 < i1 or j0 < j1) and x1 - x0 + 3 < ancho and y1 - y0 + 3 < alto and (x1 - x0) * (y1 - y0) < LS_COPIA;
   if guarda;
     guarda = sinFundir(recursos : 0);
   endif;

@@ -594,6 +594,7 @@ dcl-proc mosaico;
   dcl-s antes pointer;
   dcl-s koAnt ind;
   dcl-s scAnt ind;
+  dcl-s ari   float(8) dim(10) based(pAri);
   dcl-s m     float(8) dim(6);
   dcl-s inv   float(8) dim(6);
   dcl-s bAnt  float(8) dim(6);
@@ -696,9 +697,10 @@ dcl-proc mosaico;
   i1 = %int(u1);
   j0 = %int(v0);
   j1 = %int(v1);
-  // Las teselas grandes, dentro de una caja que se rellena sin mas, van directas a la capa de ahora con esa caja de recorte
+  // Las teselas grandes, dentro de una caja que se rellena sin mas, van directas a la capa de ahora con esa caja de recorte. Si hay varias
+  // tienen que ser de las que losas() no guarda: las otras se dibujan una vez y se copian
   directo = moCaja and not chica and pCapa <> *null
-            and %abs(m(1) * m(4) - m(2) * m(3)) * %abs((caja(3) - caja(1)) * (caja(4) - caja(2))) >= LS_GRANDE;
+            and %abs(m(1) * m(4) - m(2) * m(3)) * %abs((caja(3) - caja(1)) * (caja(4) - caja(2))) >= %si(i0 = i1 and j0 = j1 : LS_GRANDE : LS_COPIA);
   if directo;
     aristasRelleno();
     directo = esCaja() and (ariX1 - ariX0) * (ariY1 - ariY0) >= LS_GRANDE;
@@ -708,7 +710,9 @@ dcl-proc mosaico;
     if not apila();
       return *null;
     endif;
-    recorta(*off);
+    // a pixeles enteros, como PDFium: con los bordes a medias, cada cosa del patron dejaria ver por ellos lo que tapa
+    encoge(cSuelo(alPixel(entre(%min(ari(1) : ari(6)) : 0 : ancho))) : cSuelo(alPixel(entre(ari(2) : 0 : alto)))
+           : cTecho(alPixel(entre(%max(ari(1) : ari(6)) : 0 : ancho))) : cTecho(alPixel(entre(ari(4) : 0 : alto))));
     for i = 1 to 4;
       visto(i) = %int(g(G_REC + i));
     endfor;
