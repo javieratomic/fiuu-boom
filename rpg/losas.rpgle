@@ -244,6 +244,9 @@ dcl-proc losaEncima;
   dcl-s f    pointer inz(*null);
   dcl-s re   int(10) dim(4);
   w = x1 - x0;
+  if w <= 0 or y1 <= y0;
+    return;
+  endif;
   if lsDirecto or w * (y1 - y0) * 8 >= aEnt64(ancho) * alto or w * (y1 - y0) >= LS_GRANDE;      // copiar el trozo y devolverlo cuesta mas
     re(1) = x0;
     re(2) = y0;

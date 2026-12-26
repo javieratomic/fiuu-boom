@@ -175,7 +175,7 @@ dcl-proc capaDeGrupo;
     cpDe = p;
     libre = coLibre;
     coLibre = *on;                       // no toca la pagina
-    obra(OB_CERO : 0 : alto : %int(%div(capaTocado(p) : alto)) + 1 : 16);
+    obra(OB_CERO : 0 : alto : %int(%div(capaTocado(p) : %max(1 : alto))) + 1 : 16);
     coLibre = libre;
   else;
     n = ancho;
@@ -1349,7 +1349,7 @@ dcl-proc recorta;
   encoge(cSuelo(x0) : cSuelo(y0) : cTecho(x1) : cTecho(y1));
   y0 = g(G_REC + 2);
   y1 = g(G_REC + 4);
-  if caja and y1 - y0 > 3;       // las tres filas distintas
+  if caja and y1 - y0 > 3 and g(G_REC + 3) > g(G_REC + 1);       // las tres filas distintas; si no deja nada, czApunta no la apunta
     g(G_REC + 4) = y0 + 2;
     rasteriza(parImpar : 2);
     g(G_REC + 2) = y1 - 1;
