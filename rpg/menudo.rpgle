@@ -471,6 +471,10 @@ dcl-proc meFuente;           // apunta el nombre de una fuente. *off si hay dema
   for i = 1 to meNFu;
     if meIgual(ini : fin : meFuIni(i) : meFuFin(i));
       bien = *on;
+      if ini < meFuIni(i);               // los trozos se miran a la vez: vale el sitio mas bajo
+        meFuIni(i) = ini;
+        meFuFin(i) = fin;
+      endif;
       leave;
     endif;
   endfor;
@@ -4300,6 +4304,7 @@ dcl-proc mePinta;
 
   // --- estado con el que empieza cada trozo
   for k = 1 to meNFu;
+    meFuIdx(k) = 0;                      // no la de otra vez
     if meFuIni(k) < meFin(meN);
       meFuIdx(k) = fuenteDe(recurso(recursos : '/Font' : pBuf : meFuIni(k) : meFuFin(k)));
       if grave();

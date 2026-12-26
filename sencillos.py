@@ -2386,6 +2386,21 @@ def jpeg_a_mano(alto, comps, *bits):
             + seg(0xDA, bytes([comps]) + b"".join(bytes([i, 0]) for i in c) + b"\0\x3f\0") + z + b"\xff\xd9")
 
 
+def turnos(d, largo):
+    """Primero, un tramo de mas de 1 MB con las fuentes 1 y 2; luego un Do, y otro de varios MB en el que la 3 sale al principio y
+    detras de otro Do. Los trozos se miran a la vez: la 3 no puede salir con la 2. Sin largo, lo mismo sin nada entre medias."""
+    t = truetype(((3, 1, 4),))
+    fd = descriptor(d, 32, "FontFile2", t, f"/Length1 {len(t)}")
+    fu = {f"F{k}": d.obj(f"<</Type/Font/Subtype/TrueType/BaseFont/X{k}/FirstChar 65/LastChar 90/Widths[{'700 ' * 26}]"
+                         f"/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[65/{x}]>>/FontDescriptor {fd}>>") for k, x in ((1, "A"), (2, "B"), (3, "L"))}
+    nada = d.form("")
+    x = lambda n: "0 0 1 rg 95 95 .5 .5 re f\n" * (n * largo)
+    letra = lambda k, y: f"0 g BT /F{k} 20 Tf {5 + 25 * k} {y} Td (A) Tj ET\n"
+    c = (letra(1, 5) + letra(2, 5) + x(60000) + "/N Do\n" + letra(3, 30) + x(11000) + letra(1, 30) + x(25000) + "/N Do\n" + x(3000) + letra(3, 60)
+         + x(200000))
+    return d.do(d.form(c, rec={"Font": fu, "XObject": {"N": nada}}))
+
+
 def mala(d):
     return d.obj("<</Type/Font/Subtype/Type0/BaseFont/X/Encoding/Nada-H/DescendantFonts[<</Subtype/CIDFontType2/BaseFont/X>>]>>")
 
@@ -2571,6 +2586,10 @@ def casos_web():
         ("mascara suave con una /Font que no se lee", lambda d: suave(d, "/Font[# 12]@>>"), V),
         ("JBIG2 con los globales mal escritos: la pagina sigue", lambda d: img(d, "/Width 8/Height 8/BitsPerComponent 1/ColorSpace/DeviceGray/Filter/JBIG2Decode/DecodeParms<</JBIG2Globals "
                                                                                + d.flujo("/Filter/FlateDecode/DecodeParms<</Predictor 2/Columns 0>>", zlib.compress(bytes(300)), False) + ">>", bytes(40)) + verde, V),
+        ("/SMask JBIG2 con un JPEG de globales", lambda d: img(d, rgb + "/SMask " + d.flujo("/Subtype/Image/Width 8/Height 8/BitsPerComponent 1/ColorSpace/DeviceGray/Filter/JBIG2Decode/DecodeParms<</JBIG2Globals "
+                                                               + d.flujo("/Filter/DCTDecode/DecodeParms<</ColorTransform 0>>", jpeg_a_mano(800, 3, *map(bloque_dc, [-128, -76, -128] + [0] * 297)), False) + ">>", struct.pack(">IBBBIIIIIBH", 0, 48, 0, 1, 19, 8, 8, 0, 0, 0, 0), False), b"\0\xff\0"), V),
+        ("JPEG con otro JPEG de perfil", lambda d: img(d, "/Width 8/Height 8/BitsPerComponent 8/Filter/DCTDecode/ColorSpace[/ICCBased " + d.flujo(
+            "/N 3/Filter/DCTDecode", jpeg_a_mano(1600, 2, *[bloque_dc(0)] * 400), False) + "]", jpeg_a_mano(8, 1, bloque_dc(-100))), (28, 28, 28)),
         ("fuente cuyas instrucciones no acaban nunca", lambda d: gira_fdef(d, 32000), lambda d: simb(d, "")),
         ("simbolica con nombres que parecen numeros de glifo", lambda d: simb(d, "/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[65/c5/c6/c7]>>"), lambda d: simb(d, "")),
     ]
@@ -2875,6 +2894,7 @@ def propios():
         ("millones de blancos en una cadena", lambda d: d.do(d.form(letra(d, "1 0 0 0 1 1 d1 0 0 .5 1 re f", "").replace("(a)", f".000005 Tw ({blancos}) Tj 0 Tw (a)"), rec={"Font": d.rec["Font"]}, comprime=True)),
          lambda d: "37 3 30 60 re f"),
         ("una caja grande repetida entre cosas menudas", lambda d: d.do(d.form("1.25 w\n" * 200000 + rects, rec=alfas)), lambda d: d.do(d.form(rects, rec=alfas))),
+        ("mucho dibujo menudo y dos fuentes que se turnan", lambda d: turnos(d, 1), lambda d: turnos(d, 0)),
         ("mucho dibujo menudo y una fuente que no se lee", lambda d: d.do(d.form(menudencias(f"BT /{d.res('Font', mala(d))} 9 Tf 9 9 Td <0001> Tj ET\n"), rec={"Font": d.rec["Font"]})),
          lambda d: d.do(d.form(menudencias("")))),
     ] + casos_web()

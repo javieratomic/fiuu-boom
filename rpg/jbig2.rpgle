@@ -2947,6 +2947,8 @@ dcl-proc fJbig2;
     jbDentro = *on;
     pGl = leeStream(glob : nGl);
     jbDentro = *off;
+    fJpeg = *off;                       // aunque los globales sean un JPEG, la imagen no lo es
+    jxHay = *off;
     if pGl = *null;
       fSal = *null;                     // lo que dejen los globales no es la imagen
       return;
