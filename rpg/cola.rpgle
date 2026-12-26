@@ -44,6 +44,7 @@ dcl-s quBa    float(4) dim(65552);     // CO_ARI / CO_BLO: lo mas alto y lo mas 
 dcl-s quBz    float(4) dim(65552);
 dcl-s coLibre ind;                     // lo que se esta pintando no toca nada de lo apuntado
 dcl-s quHecho int(10) dim(1280);       // en cada banda de FILASB filas, cuantos de los primeros estan ya pintados en la capa
+dcl-s quTrozos int(10);                // veces que colaAparta ha pintado bastante desde que se vacio
 dcl-s quPri   int(10);                 // el primero que se mira, y la capa en la que van
 dcl-s quLienzo  pointer;
 dcl-s quSolo  ind;                     // se esta pintando uno que no espera
@@ -443,6 +444,7 @@ dcl-proc quFranjas;
     pC pointer value;
     pB pointer value;
     f  int(10) value;
+    pV pointer value;                  // como en quAbre, desde la fila f
   end-pi;
   dcl-s act int(10) dim(FR_MAX);
   dcl-s n   int(10) inz(0);
@@ -479,6 +481,7 @@ dcl-proc quFranjas;
       pO = liCapa + aEnt64(y) * ancho * 16;
     else;
       pO = pB + aEnt64(y - f) * ancho * 16;
+      quAbre(y : cA : cB : pO : pV + (y - f) * 8);
     endif;
     franjaCompon(%int(quIni(i)) + 1 : pO : pC : cA : cB : y : 0 : *null);
   endfor;
@@ -496,6 +499,7 @@ dcl-proc colaVuelca;
   colaReparte(0 : alto);
   quN = 0;
   quNAri = 0;
+  quTrozos = 0;
   for i = 1 to %div(alto - 1 : FILASB) + 1;
     quHecho(i) = 0;
   endfor;
@@ -519,10 +523,17 @@ dcl-proc colaAparta;
   dcl-s z  int(10);
   dcl-s f0 int(10);
   dcl-s f1 int(10);
+  dcl-s b0 int(10);
+  dcl-s b1 int(10);
+  dcl-s p  int(10);
   dcl-s i  int(10);
   dcl-s n  int(10) inz(0);
+  dcl-s pesa float(8) inz(0);
   quVeces += 1;                        // lo que se va a pintar no queda apuntado: un formulario con esto no se puede repetir (rfGuarda)
   coLibre = *off;
+  if quN = 0;
+    quTrozos = 0;
+  endif;
   if quN = 0 or pCapa <> liCapa;
     return;
   endif;
@@ -530,26 +541,39 @@ dcl-proc colaAparta;
   z = %int(entre(cTecho(x1) + 1 : g(G_REC + 1) : g(G_REC + 3)));
   f0 = %int(entre(cSuelo(y0) - 1 : g(G_REC + 2) : g(G_REC + 4)));
   f1 = %int(entre(cTecho(y1) + 1 : g(G_REC + 2) : g(G_REC + 4)));
-  for i = 1 to quN;
+  coLibre = *on;
+  if f1 <= f0;
+    return;
+  endif;
+  b0 = %div(f0 : FILASB) + 1;
+  b1 = %div(f1 - 1 : FILASB) + 1;
+  p = quN;
+  for i = b0 to b1;
+    p = %min(p : quHecho(i));          // de estos no queda nada por pintar en esas bandas
+  endfor;
+  for i = p + 1 to quN;
     n += %si(quXa(i) < z : 1 : 0) * %si(quXz(i) > a : 1 : 0) * %si(quY0(i) < f1 : 1 : 0) * %si(quY1(i) > f0 : 1 : 0);
   endfor;
-  coLibre = *on;
   if n = 0;
     return;
   endif;
-  a = %div(f0 : FILASB) + 1;
-  z = %div(f1 - 1 : FILASB) + 1;
-  n = 0;
-  for i = a to z;
-    n += %si(quHecho(i) < quN : 1 : 0);
+  for i = p + 1 to quN;
+    pesa += %max(0 : %min(b1 * FILASB : quY1(i)) - %max((b0 - 1) * FILASB : quY0(i))) * (200.0 + quCua(i));
   endfor;
-  if n = 0;
-    return;
+  if pesa > 40000;                     // hay para varios hilos: bandas para todos, y mas cada vez, que si no se iria en vaciarla a trozos
+    quTrozos += 1;
+    n = %max(0 : %min(MAXREPARTO : numHilos) * quTrozos - (b1 - b0 + 1));
+    b0 = %max(1 : b0 - %div(n : 2));
+    b1 = %min(%div(alto - 1 : FILASB) + 1 : b1 + n - %div(n : 2));
+    for i = b0 to b1;
+      p = %min(p : quHecho(i));
+    endfor;
   endif;
   quDirecto = *off;
   colaTodos();
-  colaReparte((a - 1) * FILASB : %min(z * FILASB : alto));
-  for i = a to z;
+  quPri = p + 1;
+  colaReparte((b0 - 1) * FILASB : %min(b1 * FILASB : alto));
+  for i = b0 to b1;
     quHecho(i) = quN;
   endfor;
 end-proc;
@@ -688,8 +712,7 @@ dcl-proc quObrero;
   dcl-s n   int(20);
   dcl-s pri int(10);
   dcl-s pF  pointer;
-  dcl-s c0  int(10);                   // columnas de la banda que tocan los rellenos
-  dcl-s c1  int(10);
+  dcl-s val int(10) dim(32);           // de cada fila de la banda, las columnas [a, z) de pB que valen
   dcl-s des int(10);                   // desde cual hay que pintar en la banda
   cierreEcha(%addr(rpCierre));
   quTurno += 1;
@@ -712,27 +735,16 @@ dcl-proc quObrero;
     if quDirecto;
       pri = %max(pri : quFondo(f : z) + 1);
       if pri > des;                      // lo de debajo no se ve, ni el blanco
-        c0 = 0;
-        c1 = ancho;
+        for y = 1 to z - f;
+          val(2 * y - 1) = 0;
+          val(2 * y) = ancho;
+        endfor;
         quTinta(pB : (z - f) * ancho : quR(pri - 1) : quG(pri - 1) : quB(pri - 1));
       else;
-        c0 = ancho;
-        c1 = 0;
-        for i = des to quHay;
-          if quY0(i) < z and quY1(i) > f;
-            c0 = %min(c0 : quXa(i));
-            c1 = %max(c1 : quXz(i));
-          endif;
+        for y = 1 to z - f;                // nada todavia: quAbre
+          val(2 * y - 1) = ancho;
+          val(2 * y) = 0;
         endfor;
-        c0 = %min(c0 : c1);
-        for y = f to z - 1;
-          liTrozo(y : pImagen + aEnt64(y) * ancho * 3 : 0 : c0);
-          liTrozo(y : pImagen + aEnt64(y) * ancho * 3 : c1 : ancho);
-          liLee(y : c0 : c1 : pB + aEnt64(y - f) * ancho * 16);
-        endfor;
-        if c1 <= c0;
-          iter;
-        endif;
       endif;
     endif;
     for i = pri to quHay;
@@ -742,7 +754,7 @@ dcl-proc quObrero;
         iter;
       endif;
       if quFran(i);
-        quFranjas(i : y0 : y1 : pC : %si(quDirecto : pB : *null) : f);
+        quFranjas(i : y0 : y1 : pC : %si(quDirecto : pB : *null) : f : %addr(val));
         iter;
       endif;
       if 2 * quCua(i) + 2 > quCapT(h);           // las de una letra pueden ser mas que sus puntos: se cierra cada trozo
@@ -796,18 +808,54 @@ dcl-proc quObrero;
             quBordes(pF : y : a : b : %addr(quCaja) + (i - 1) * 32);
           endif;
           quCompon(i : y : pF : %max(a : quX0(i)) : %min(b : quX1(i))
-                   : %si(quDirecto : pB + aEnt64(y - f) * ancho * 16 : *null));
+                   : %si(quDirecto : pB + aEnt64(y - f) * ancho * 16 : *null) : %addr(val) + (y - f) * 8);
           quLimpia(pF : a : b);
         endif;
       endfor;
     endfor;
     if quDirecto and not quMal;
       for y = f to z - 1;
-        liPasa(pImagen + (aEnt64(y) * ancho + c0) * 3 : pB + (aEnt64(y - f) * ancho + c0) * 16 : c1 - c0);
+        a = %min(val(2 * (y - f) + 1) : val(2 * (y - f) + 2));
+        b = val(2 * (y - f) + 2);
+        liTrozo(y : pImagen + aEnt64(y) * ancho * 3 : 0 : a);
+        liPasa(pImagen + (aEnt64(y) * ancho + a) * 3 : pB + (aEnt64(y - f) * ancho + a) * 16 : b - a);
+        liTrozo(y : pImagen + aEnt64(y) * ancho * 3 : b : ancho);
       endfor;
     endif;
   enddo;
   return *null;
+end-proc;
+
+// Se van a pintar los pixeles [a, z) de la fila y en la banda. En pO, su fila; en pV, lo que ya vale de ella: lo que falta se trae de
+// la capa o se blanquea, y lo que no pida nadie no pasa por aqui, que es media pagina de texto.
+dcl-proc quAbre;
+  dcl-pi *n;
+    y  int(10) value;
+    a  int(10) value;
+    z  int(10) value;
+    pO pointer value;
+    pV pointer value;
+  end-pi;
+  dcl-s v int(10) dim(2) based(pV);
+  if z <= a or (a >= v(1) and z <= v(2));
+    return;
+  endif;
+  a = %bitand(a : -32);
+  z = %min(%bitand(z + 31 : -32) : ancho);
+  if v(2) <= v(1);
+    liLee(y : a : z : pO);
+    v(1) = a;
+    v(2) = z;
+    return;
+  endif;
+  if a < v(1);
+    liLee(y : a : v(1) : pO);
+    v(1) = a;
+  endif;
+  if z > v(2);
+    liLee(y : v(2) : z : pO);
+    v(2) = z;
+  endif;
 end-proc;
 
 // El ultimo relleno que tapa enteras las filas [f, z), sin transparencia, o 0: dos lados verticales, uno a cada lado de la
@@ -980,7 +1028,9 @@ dcl-proc quCompon;
     a  int(10) value;
     z  int(10) value;
     pO pointer value;
+    pV pointer value;                  // como en quAbre
   end-pi;
+  dcl-s v  int(10) dim(2) based(pV);
   dcl-s c  float(4) dim(1) based(pF);
   dcl-s pP pointer;
   dcl-s p  float(4) dim(16) based(pP);
@@ -1021,6 +1071,15 @@ dcl-proc quCompon;
     endif;
     liFila(y : a : z);
     pO = liCapa + aEnt64(y) * ancho * 16;
+  else;
+    if s(1) = 1 and s(2) = 1 and s(3) = 1;
+      a = %max(a : %min(%si(v(2) > v(1) : v(1) : ancho) : %si(liB(y + 1) > liA(y + 1) : liA(y + 1) : ancho)));
+      z = %min(z : %max(v(2) : liB(y + 1)));
+    endif;
+    if z <= a;
+      return;
+    endif;
+    quAbre(y : a : z : pO : pV);
   endif;
   x = a;
   dow x + 16 <= z;

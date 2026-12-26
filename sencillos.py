@@ -2411,6 +2411,24 @@ def menudencias(x):
     return "".join(c[:9000]) + x + "".join(c[9000:])
 
 
+def bordes(d, que, largo):
+    """Cuadros con «B» bajo Multiply o una mascara suave, solos o en medio de mas de 1 MB: relleno y borde son un solo objeto."""
+    fuera = "1 0 0 rg 300 300 1 1 re f 0 0 1 rg 300 300 1 1 re f\n" * (20000 if largo else 0)
+    m = "<</BM/Multiply>>"
+    if que != "fusion":
+        m = "<</SMask<</S/Luminosity/G " + d.form(".5 g -200 -200 600 600 re f", "-200 -200 600 600", "/Group<</S/Transparency/CS/DeviceGray>>") + ">>>>"
+    return d.do(d.form("/M gs .6 .8 1 RG 8 w\n" + fuera + "1 1 0 rg\n" + "".join(f"{x} {y} 24 24 re {o}\n" for x in (10, 55) for y, o in ((10, "B"), (55, "b"))) + fuera,
+                       rec={"ExtGState": {"M": m}}))
+
+
+def marcas(d, largo):
+    """1500 marcas abiertas al principio de mucho dibujo menudo y cerradas al final; detras, una capa apagada."""
+    si, no = (d.obj("<</Type/OCG/Name(x)>>") for _ in range(2))
+    d.cat = f"/OCProperties<</OCGs[{si} {no}]/D<</OFF[{no}]>>>>"
+    return d.do(d.form("0 1 0 rg 0 0 90 90 re f\n" + "/P <</MCID 1>> BDC\n" * 1500 + "0 1 0 rg 9 9 1 1 re f 0 .99 0 rg 9 9 1 1 re f\n" * (400000 if largo else 9)
+                       + "EMC\n" * 1500 + "/OC /C BDC 1 0 0 rg 0 0 90 90 re f EMC", rec={"Properties": {"C": no}}, comprime=True))
+
+
 def bloque_dc(dif):
     """Un bloque liso que se aparta dif niveles del anterior de su componente."""
     v = 8 * dif
@@ -2702,6 +2720,57 @@ def giradas():
                                  for w, h, k in ((300, 400, 7), (400, 300, 9))], 3)
 
 
+def estreno():
+    """Una pagina muy grande con un patron: lo que no se pinta queda en blanco aunque la pagina se blanquee mientras se dibuja la
+    tesela, que tiene otras medidas. Devuelve cuantas veces no."""
+    r = random.Random(5)
+    v = lambda: f"{r.uniform(0, 13):.2f}"
+    d = Doc(r)
+    t = d.flujo("/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 13 13]/XStep 13/YStep 13/Resources<<>>",
+                "".join(f"{r.random():.2f} g {v()} {v()} m {v()} {v()} {v()} {v()} {v()} {v()} c f\n" for _ in range(500)))
+    d.pon("/Pattern cs /" + d.res("Pattern", t) + " scn 0 0 40 40 re f")
+    f = os.path.join(SAL, "estreno.pdf")
+    with open(f, "wb") as g:
+        g.write(d.bytes())
+    mal = 0
+    for _ in range(6):
+        a = p.dibuja(f, 4000, os.environ.get("EXE", p.EXE), "estreno", 60)[2]
+        mal += a is None or a[:, 2000:].min() < 255 or a[2000:].min() < 255 or a[:2000, :2000].min() == 255
+    return mal
+
+
+def sueltos():
+    """Paginas cada vez mayores en un proceso: cada una estrena memoria y crea sus hilos, y Windows no los suelta si no se recogen.
+    Devuelve cuantos recursos del sistema (handles) ha ido dejando, o 0 en otros sistemas, donde no se cuentan asi."""
+    if os.name != "nt":
+        return 0
+    import ctypes
+    n = 40
+    objs = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Count %d/Kids[%s]>>" % (n, b" ".join(b"%d 0 R" % (3 + i) for i in range(n)))]
+    objs += [b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 1000 %d]/Resources<<>>>>" % (500 + 10 * i) for i in range(n)]
+    o, off = b"%PDF-1.7\n", []
+    for i, x in enumerate(objs):
+        off.append(len(o))
+        o += b"%d 0 obj\n%s\nendobj\n" % (i + 1, x)
+    x = len(o)
+    o += b"xref\n0 %d\n0000000000 65535 f \n" % (n + 3) + b"".join(b"%010d 00000 n \n" % k for k in off)
+    o += b"trailer<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % (n + 3, x)
+    f = os.path.join(SAL, "sueltos.pdf")
+    with open(f, "wb") as g:
+        g.write(o)
+    q = subprocess.Popen([os.environ.get("EXE", p.EXE), f, "2500", os.path.join(SAL, "sueltos"), *(str(i + 1) for i in range(n))], stdout=subprocess.PIPE)
+    k, v = ctypes.c_ulong(), []
+    for _ in q.stdout:                     # una linea por pagina
+        if ctypes.windll.kernel32.GetProcessHandleCount(ctypes.c_void_p(int(q._handle)), ctypes.byref(k)) and k.value:
+            v.append(k.value)
+    q.wait()
+    for i in range(n):
+        s = os.path.join(SAL, f"sueltos_p{i + 1}.ppm")
+        if os.path.exists(s):
+            os.remove(s)
+    return v[-1] - v[4] if len(v) > 4 else 0    # en las primeras se crean los hilos que se quedan
+
+
 def propios():
     """Un caso por cada fallo corregido: (nombre, celda, celda que tiene que salir igual o color del centro de la celda)."""
     r = random.Random(7)
@@ -2971,6 +3040,12 @@ def propios():
         ("mucho dibujo menudo y dos fuentes que se turnan", lambda d: turnos(d, 1), lambda d: turnos(d, 0)),
         ("mucho dibujo menudo y una fuente que no se lee", lambda d: d.do(d.form(menudencias(f"BT /{d.res('Font', mala(d))} 9 Tf 9 9 Td <0001> Tj ET\n"), rec={"Font": d.rec["Font"]})),
          lambda d: d.do(d.form(menudencias("")))),
+        *((f"cuadros con borde y {q} entre mucho dibujo", lambda d, q=q: bordes(d, q, True), lambda d, q=q: bordes(d, q, False)) for q in ("fusion", "mascara suave")),
+        # la caja empieza a medias de un pixel: por ahi no se ve el negro que tapa el blanco del propio patron
+        ("borde de una caja con un patron de tesela grande", lambda d: "/Pattern cs /" + d.res("Pattern", d.flujo(
+            "/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 200 200]/XStep 200/YStep 200/Resources<<>>", "0 g 0 0 200 200 re f 1 g 0 0 200 200 re f"))
+         + " scn 45.2 -105 160 200 re f", (255, 255, 255)),
+        ("mas de mil marcas entre mucho dibujo menudo", lambda d: marcas(d, True), (0, 255, 0)),
     ] + casos_web() + casos_grupos()
     os.makedirs(SAL, exist_ok=True)
     mal = 0
@@ -3001,7 +3076,15 @@ def propios():
     if k:
         print("MAL mascaras suaves en paginas de pie y apaisadas:", k, "de 3 veces")
         mal += 1
-    print(f"propios: {len(casos) + 2} pruebas, {mal} mal")
+    k = estreno()
+    if k:
+        print("MAL pagina muy grande con un patron:", k, "de 6 veces")
+        mal += 1
+    k = sueltos()
+    if k > 20:
+        print("MAL hilos sin soltar: quedan", k, "handles")
+        mal += 1
+    print(f"propios: {len(casos) + 4} pruebas, {mal} mal")
     return mal
 
 

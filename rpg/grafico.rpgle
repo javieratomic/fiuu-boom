@@ -1909,6 +1909,7 @@ dcl-proc pintaTodo;
   endif;
   a = %int(g(G_REC + 1));
   b = %int(g(G_REC + 3));
+  colaAparta(a : g(G_REC + 2) : b : g(G_REC + 4));   // lo que no toque sigue en espera
   for y = %int(g(G_REC + 2)) to %int(g(G_REC + 4)) - 1;
     for x = a + 1 to b;
       cob(x) = 1;
@@ -1917,6 +1918,7 @@ dcl-proc pintaTodo;
     cobB = b;
     pintaFila(y);
   endfor;
+  colaJunta();
   for x = 1 to ancho;
     cob(x) = 0;
   endfor;
