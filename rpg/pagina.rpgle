@@ -2925,6 +2925,7 @@ dcl-proc dibujaUna;
   endif;
   vaciaTexturas();
   msGasto = 0;
+  soGasto = 0;
   vaciaLosas();
   vaciaCeldillas();
   vaciaGuiones();

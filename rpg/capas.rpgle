@@ -681,6 +681,10 @@ dcl-proc sombraPuntos;
   dcl-s y   float(8) dim(TANDA) based(pY);
   dcl-s t   float(8) dim(TANDA) based(pT);
   dcl-s hay float(4) dim(TANDA);
+  dcl-s mal uns(3) dim(TANDA);
+  dcl-s eran uns(3) dim(TANDA);
+  dcl-s vivos int(10);
+  dcl-s bien ind;
   dcl-s idx int(10) dim(MAXPILA);
   dcl-s tip int(10) dim(PS_TIPOS);
   dcl-s m   float(8) dim(6);
@@ -700,7 +704,7 @@ dcl-proc sombraPuntos;
   copia(%addr(m) : %addr(shInv) : 48);
   if shTipo = 1;
     copia(%addr(m) : %addr(shInvD) : 48);
-    for i = 1 to n;                      // si la funcion falla, no se pinta nada
+    for i = 1 to n;                      // donde la funcion falle no se pinta nada
       for c = 0 to 3;
         s(4 * sit(i) - c) = 0;
       endfor;
@@ -719,6 +723,7 @@ dcl-proc sombraPuntos;
     endfor;
     for i = 1 to TANDA;
       hay(i) = %si(x(i) >= shDom(1) and x(i) <= shDom(2) and y(i) >= shDom(3) and y(i) <= shDom(4) : 1 : 0);
+      mal(i) = %si(hay(i) > 0 and i <= n : 0 : 1);
       x(i) = %min(%max(x(i) : shDom(1)) : shDom(2));
       y(i) = %min(%max(y(i) : shDom(3)) : shDom(4));
     endfor;
@@ -728,8 +733,17 @@ dcl-proc sombraPuntos;
     tip(1) = TV_REAL;
     tip(2) = TV_REAL;
     k = 2;
-    if not psEjecuta(pB : %addr(idx) : %addr(tip) : k : 1 : nOps + 1);
-      for i = 1 to MAXPILA;              // punto a punto, desde el principio
+    vivos = psVivos(%addr(mal));
+    if vivos = 0;
+      return;
+    endif;
+    copia(%addr(eran) : %addr(mal) : TANDA);
+    bien = psEjecuta(pB : %addr(idx) : %addr(tip) : k : 1 : nOps + 1 : %addr(mal));
+    if bien and k < shComp;
+      bien = psMueren(%addr(mal));
+    endif;
+    if psQuedan(%addr(mal)) or (not bien and psVivos(%addr(mal)) > 0);
+      for i = 1 to MAXPILA;              // desde el principio
         idx(i) = i;
       endfor;
       for i = 1 to TANDA;
@@ -738,15 +752,22 @@ dcl-proc sombraPuntos;
         x(i) = %min(%max(m(1) * cx + m(3) * cy + m(5) : shDom(1)) : shDom(2));
         y(i) = %min(%max(m(2) * cx + m(4) * cy + m(6) : shDom(3)) : shDom(4));
       endfor;
-      if not psSueltos(2 : pB : shComp : pB : n);
-        return;
-      endif;
+      copia(%addr(mal) : %addr(eran) : TANDA);
+      psTodos(1 : 2 : TV_REAL : pB : %addr(idx) : shComp : pB + 2 * BYTESV : %addr(mal) : *off);
       k = shComp;
+      for i = 1 to shComp;
+        idx(i) = i + 2;
+      endfor;
     endif;
-    if k < shComp;
-      falla('~la funcion no devuelve los colores que dice /Range');
+    if psVivos(%addr(mal)) < vivos;
+      avisa('una funcion que falla en algunos puntos');
+    endif;
+    if psVivos(%addr(mal)) = 0;
       return;
     endif;
+    for i = 1 to n;
+      hay(i) = %si(mal(i) = 0 : 1 : 0);
+    endfor;
     encima = k - shComp;                 // si sobran, valen los de arriba
     for c = 1 to 3;
       k = %min(c : shComp) + encima;
@@ -867,7 +888,8 @@ dcl-proc sitioEje;
 end-proc;
 
 // Una mascara que solo es un sombreado axial o radial (un degradado: lo mas corriente), con sh o con un
-// rectangulo lleno de el, se calcula sin pasar por una capa. pM es la matriz de form a pixeles, con su recorte ya puesto, y pA donde se deja.
+// rectangulo lleno de el, se calcula sin pasar por una capa. pM es la matriz de form a pixeles, con su
+// recorte ya puesto, y pA donde se deja.
 // *off si no es el caso; si no hay error, hay que hacerla como siempre.
 dcl-proc mascaraSombra;
   dcl-pi *n ind;

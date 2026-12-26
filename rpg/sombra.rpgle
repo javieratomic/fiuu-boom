@@ -245,6 +245,7 @@ dcl-proc sombraLote;
   dcl-s vs   float(8) dim(TANDA);
   dcl-s pinta float(4) dim(TANDA);
   dcl-s q    float(4);
+  dcl-s mal  uns(3) dim(TANDA);
   cy = y + 0.5;
   if shTipo > 1 and not shHayCaja and not shHayFondo;      // lo corriente, de un tiron
     for i = 1 to n;
@@ -266,7 +267,7 @@ dcl-proc sombraLote;
     return;
   endif;
   if shTipo = 1;
-    for i = 1 to n;                      // si la funcion falla, no se pinta nada
+    for i = 1 to n;                      // si no se llega a pintar, que no quede lo de antes
       fil((x0 + i) * 4) = 0;
     endfor;
     for i = 1 to TANDA;
@@ -276,11 +277,18 @@ dcl-proc sombraLote;
       hay(i) = u >= shDom(1) and u <= shDom(2) and v >= shDom(3) and v <= shDom(4) and i <= n;
       t(i) = entre(u : shDom(1) : shDom(2));
       t(TANDA + i) = entre(v : shDom(3) : shDom(4));
+      mal(i) = %si(hay(i) <> 0 : 0 : 1);
     endfor;
-    if fnColor(shFn : pLote : pLote + 2 * BYTESV) < shComp;
+    fnMal = %addr(mal);                  // donde la funcion falle no se pinta, y en lo demas si
+    k = fnColor(shFn : pLote : pLote + 2 * BYTESV);
+    fnMal = *null;
+    if k < shComp;
       falla('~la funcion del sombreado no da todos los colores');
       return;
     endif;
+    for i = 1 to n;
+      hay(i) = mal(i) = 0;
+    endfor;
     if not aRgb(shEsp : pLote + 2 * BYTESV : pTabla : 0);
       return;
     endif;
@@ -634,6 +642,7 @@ dcl-proc tablaPrepara;
   dcl-s idx   int(10) dim(128);
   dcl-s tip   int(10) dim(128);
   dcl-s dentro uns(3) dim(TANDA);
+  dcl-s mal   uns(3) dim(TANDA);        // aqui todos tienen que valer
   dcl-s pV    pointer;
   dcl-s pA    pointer;
   dcl-s a     float(8) dim(TANDA) based(pA);
@@ -671,7 +680,7 @@ dcl-proc tablaPrepara;
     tip(2) = TV_REAL;
     for j = 1 to nPlan - 1;
       if plSeg(j) = 0;
-        bien = bien and psEjecuta(pV : %addr(idx) : %addr(tip) : nPila : plIni(j) : plFin(j));
+        bien = bien and psEjecuta(pV : %addr(idx) : %addr(tip) : nPila : plIni(j) : plFin(j) : %addr(mal));
       else;
         for i = 1 to sgHond(plSeg(j));
           if sgClase((plSeg(j) - 1) * 104 + i) > 0;
@@ -714,7 +723,8 @@ dcl-proc tablaPrepara;
     for i = 1 to TANDA;
       a(i) = taMin + %min(base + i : taNum) - 1;
     endfor;
-    bien = psEjecuta(pV : %addr(idx) : %addr(tip) : nPila : plIni(nPlan) : plFin(nPlan)) and nPila = shComp;
+    bien = psEjecuta(pV : %addr(idx) : %addr(tip) : nPila : plIni(nPlan) : plFin(nPlan) : %addr(mal)) and nPila = shComp
+           and psVivos(%addr(mal)) = TANDA;
     if bien;
       colorTanda(pTaCol + base * 16 : pV : %addr(idx));
     endif;
@@ -786,6 +796,196 @@ dcl-proc ponTabla;
   return *on;
 end-proc;
 
+// La funcion entera en una tanda, como psEjecuta, pero por los bucles reconocidos si los hay
+dcl-proc soEjecuta;
+  dcl-pi *n ind;
+    pV   pointer value;
+    pIdx pointer value;
+    pTip pointer value;
+    n    int(10);
+    pMal pointer value;
+  end-pi;
+  dcl-s tip int(10) dim(1) based(pTip);
+  dcl-s tab pointer dim(MAXPILA);
+  dcl-s c   int(10);
+  dcl-s i   int(10);
+  if nPlan = 0;
+    return psEjecuta(pV : pIdx : pTip : n : 1 : nOps + 1 : pMal);
+  endif;
+  for c = 1 to nPlan;
+    if plSeg(c) = 0;
+      if not psEjecuta(pV : pIdx : pTip : n : plIni(c) : plFin(c) : pMal);
+        return *off;
+      endif;
+      iter;
+    endif;
+    if n <> sgHond(plSeg(c));
+      return *off;                      // el bucle no se reconocio para una pila asi
+    endif;
+    for i = 1 to sgHond(plSeg(c));
+      tab(i) = hueco(pV : pIdx : i);
+      if sgClase((plSeg(c) - 1) * 104 + i) > 0;
+        tip(i) = TV_REAL;
+      endif;
+    endfor;
+    if not blEjecuta(plSeg(c) : %addr(tab) : 1);
+      return *off;                      // sin memoria
+    endif;
+  endfor;
+  return *on;
+end-proc;
+
+// Una tanda en que no todos los puntos hacen lo mismo, desde el principio (ver psTodos). Deja los colores en los shComp
+// primeros sitios de su pila, que empieza en el hueco sitio + 1, y en pMal, donde no los hay. Con rondas, que pueden ser
+// miles, solo se repite por vueltas lo de detras de ellas. Devuelve lo que ha costado, en tandas
+dcl-proc sueltaTanda;
+  dcl-pi *n int(10);
+    base    int(20) value;
+    cuantos int(10) value;
+    pV      pointer value;
+    pIdx    pointer value;
+    sitio   int(10) value;
+    pMal    pointer value;
+  end-pi;
+  dcl-s idx int(10) dim(1) based(pIdx);
+  dcl-s mal uns(3) dim(TANDA) based(pMal);
+  dcl-s ent int(10) dim(MAXPILA);       // la pila de las entradas
+  dcl-s tip int(10) dim(PS_TIPOS);
+  dcl-s dentro uns(3) dim(TANDA);
+  dcl-s pE  pointer;
+  dcl-s n   int(10) inz(2);
+  dcl-s i   int(10);
+  pE = tomaBloque();
+  if pE = *null;
+    falla('no hay memoria para un sombreado');
+    return 0;
+  endif;
+  for i = 1 to MAXPILA;
+    idx(i) = sitio + i;
+    ent(i) = i;
+  endfor;
+  puntosTanda(base : cuantos : pE : pE + BYTESV : %addr(dentro));
+  for i = 1 to TANDA;
+    mal(i) = 1 - dentro(i);
+  endfor;
+  if nRondas >= 8;
+    tip(1) = TV_REAL;
+    tip(2) = TV_REAL;
+    psEjecuta(pE : %addr(ent) : %addr(tip) : n : 1 : psIni : pMal);
+    psHazRondas(pE : %addr(ent) : %addr(tip) : %addr(n) : 1 : cuantos);
+    n = psTodos(psFin : n : TV_INT : pE : %addr(ent) : shComp : pV + sitio * BYTESV : pMal : *off);
+  else;
+    n = psTodos(1 : 2 : TV_REAL : pE : %addr(ent) : shComp : pV + sitio * BYTESV : pMal : nPlan > 0);
+  endif;
+  dejaBloque(pE);
+  return n;
+end-proc;
+
+// Se sabe, sin ejecutar nada, que la funcion da color en todos los puntos? (ver psSegura)
+dcl-proc soSegura;
+  dcl-pi *n ind;
+  end-pi;
+  dcl-s n int(10) inz(2);
+  dcl-s i int(10);
+  if nPlan = 0 and nRondas >= 8;
+    return psSegura(nSalida : psFin : nOps + 1) >= shComp;
+  elseif nPlan = 0;
+    return psSegura(2 : 1 : nOps + 1) >= shComp;
+  endif;
+  for i = 1 to nPlan;
+    if plSeg(i) = 0;
+      n = psSegura(n : plIni(i) : plFin(i));
+    elseif n <> sgHond(plSeg(i));
+      n = -1;
+    endif;
+    if n < 0;
+      return *off;
+    endif;
+  endfor;
+  return n >= shComp;
+end-proc;
+
+// Una funcion que falla en unos puntos cuesta casi como si no fallara, y con una larguisima se perderia la pagina entera por
+// tardar demasiado (ver vigia). Se prueban unas pocas tandas repartidas por la pagina y se cuentan los pasos: si falla en
+// algun punto y ya son demasiados, ese sombreado no se pinta. Se decide antes de repartir y sin mirar el reloj: siempre
+// sale igual.
+dcl-c SO_PRUEBA 200000000;              // pasos por pixeles; con menos, da lo mismo
+dcl-c SO_TOPE   48000000000;            // unos segundos
+dcl-c SO_MUESTRA 16;                    // tandas que se prueban
+dcl-s soGasto float(8);                 // lo que llevan en la pagina los que fallan
+
+dcl-proc soCabe;
+  dcl-pi *n ind;
+  end-pi;
+  dcl-s idx  int(10) dim(128);
+  dcl-s tip  int(10) dim(PS_TIPOS);
+  dcl-s mal  uns(3) dim(TANDA);
+  dcl-s dentro uns(3) dim(TANDA);
+  dcl-s pV   pointer;
+  dcl-s total float(8);
+  dcl-s ligero float(8);
+  dcl-s coste float(8) inz(0);          // tandas, de las probadas
+  dcl-s falla1 ind inz(*off);
+  dcl-s base int(20);
+  dcl-s n    int(10);
+  dcl-s i    int(10);
+  dcl-s k    int(10);
+  dcl-s vivos int(10);
+  dcl-s bien ind;
+  total = nOps;
+  total = total * numPix;
+  if total < SO_PRUEBA or numPix < 4 * SO_MUESTRA * TANDA;
+    return *on;
+  endif;
+  pV = tomaBloque();
+  if pV = *null;
+    return *on;
+  endif;
+  ligero = %si(nPlan = 0 : nOps : 0);   // un bucle reconocido va mucho mas deprisa
+  for i = 1 to nPlan;
+    ligero += %si(plSeg(i) = 0 : plFin(i) - plIni(i) : 0);
+  endfor;
+  ligero = (ligero + (nOps - ligero) / 25) / nOps;
+  for k = 0 to SO_MUESTRA - 1;
+    base = %div(numPix : TANDA) * (2 * k + 1);
+    base = %div(base : 2 * SO_MUESTRA) * TANDA;
+    for i = 1 to MAXPILA;
+      idx(i) = i;
+    endfor;
+    tip(1) = TV_REAL;
+    tip(2) = TV_REAL;
+    vivos = puntosTanda(base : TANDA : pV : pV + BYTESV : %addr(dentro));
+    if vivos = 0;
+      iter;
+    endif;
+    for i = 1 to TANDA;
+      mal(i) = 1 - dentro(i);
+    endfor;
+    n = 2;
+    bien = soEjecuta(pV : %addr(idx) : %addr(tip) : n : %addr(mal));
+    if bien and n < shComp;
+      bien = psMueren(%addr(mal));
+    endif;
+    coste += ligero;
+    if psQuedan(%addr(mal)) or (not bien and psVivos(%addr(mal)) > 0);
+      n = sueltaTanda(base : TANDA : pV : %addr(idx) : 0 : %addr(mal));
+      coste += %si(n > SU_VUELTAS : n : n * ligero);           // punto a punto, los bucles no se notan
+    endif;
+    falla1 = falla1 or psVivos(%addr(mal)) < vivos;
+  endfor;
+  dejaBloque(pV);
+  if not falla1;
+    return *on;
+  endif;
+  total = total * coste / SO_MUESTRA;
+  if soGasto + total > SO_TOPE;
+    avisa('un sombreado de una funcion larguisima, que falla en algunos puntos');
+    return *off;
+  endif;
+  soGasto += total;
+  return *on;
+end-proc;
+
 // Un hilo pintando el sombreado
 dcl-proc pintor;
   dcl-pi *n pointer;
@@ -795,13 +995,16 @@ dcl-proc pintor;
   dcl-s tip   int(10) dim(512);
   dcl-s tab   pointer dim(512);
   dcl-s dentro uns(3) dim(4096);
+  dcl-s mal   uns(3) dim(4096);         // ver psVivos
+  dcl-s pD    pointer;
+  dcl-s d     float(4) dim(4) based(pD);
+  dcl-s sana  ind dim(SO_LOTE);         // *off: no se puede seguir con ella (ver psEjecuta)
   dcl-s bases int(20) dim(SO_LOTE);
   dcl-s hay   int(10) dim(SO_LOTE);
   dcl-s cuan  int(10) dim(SO_LOTE);
   dcl-s nPila int(10) dim(SO_LOTE);
   dcl-s nT    int(10);
   dcl-s pV    pointer;
-  dcl-s pU    pointer;
   dcl-s base  int(20);
   dcl-s fin   int(20);
   dcl-s cuantos int(10);
@@ -809,7 +1012,6 @@ dcl-proc pintor;
   dcl-s i     int(10);
   dcl-s c     int(10);
   dcl-s o     int(10);
-  dcl-s bien  ind;
   dcl-s lotes int(10);
   dcl-s queda int(20);
   dcl-s plaza int(10) inz(0);           // si lo que hace lo tiene tambien la grafica, donde
@@ -824,7 +1026,7 @@ dcl-proc pintor;
   if pV = *null;
     return *null;                       // que lo hagan los demas; sombraHilos mira si queda algo
   endif;
-  dow not grave();                      // donde la funcion falle no se pinta, y en lo demas si: parar seria segun fueran los hilos
+  dow not grave();                      // donde la funcion falle no se pinta, y en lo demas si, vaya con quien vaya cada punto
     cierreEcha(%addr(cierre));
     if plaza > 0;
       grFalta(plaza) -= robados;        // hecho lo que tenia a medias la grafica
@@ -871,17 +1073,23 @@ dcl-proc pintor;
         nPila(nT) = 2;
         tip(o + 1) = TV_REAL;
         tip(o + 2) = TV_REAL;
+        sana(nT) = *on;
+        for i = (nT - 1) * TANDA + 1 to nT * TANDA;
+          mal(i) = 1 - dentro(i);
+        endfor;
       endif;
       base += TANDA;
     enddo;
     if nT = 0;
       iter;
     endif;
-    bien = *on;
     if nPlan > 0;
       for c = 1 to nPlan;
         if c = nPlan and taHueco > 0;
           for t = 0 to nT - 1;          // hecha: nPila = 0
+            if not sana(t + 1) or psVivos(%addr(mal) + t * TANDA) < hay(t + 1);
+              iter;
+            endif;
             if ponTabla(bases(t + 1) : %min(TANDA : numPix - bases(t + 1)) : hueco(pV : %addr(idx) + t * 512 : taHueco)
                         : %addr(dentro) + t * TANDA);
               nPila(t + 1) = 0;
@@ -890,6 +1098,7 @@ dcl-proc pintor;
         endif;
         if plSeg(c) > 0;
           for t = 0 to nT - 1;
+            sana(t + 1) = sana(t + 1) and nPila(t + 1) = sgHond(plSeg(c));
             for i = 1 to sgHond(plSeg(c));
               tab(t * 128 + i) = hueco(pV : %addr(idx) + t * 512 : i);
               if sgClase((plSeg(c) - 1) * 104 + i) > 0;
@@ -897,63 +1106,61 @@ dcl-proc pintor;
               endif;
             endfor;
           endfor;
-          bien = blEjecuta(plSeg(c) : %addr(tab) : nT);
+          if not blEjecuta(plSeg(c) : %addr(tab) : nT);
+            leave;                      // sin memoria
+          endif;
         else;
           for t = 0 to nT - 1;
-            if nPila(t + 1) = 0 and c = nPlan and taHueco > 0;
+            if not sana(t + 1) or (nPila(t + 1) = 0 and c = nPlan and taHueco > 0);
               iter;
             endif;
-            bien = bien and psEjecuta(pV : %addr(idx) + t * 512 : %addr(tip) + t * 512 : nPila(t + 1) : plIni(c) : plFin(c));
+            sana(t + 1) = psEjecuta(pV : %addr(idx) + t * 512 : %addr(tip) + t * 512 : nPila(t + 1) : plIni(c) : plFin(c)
+                                    : %addr(mal) + t * TANDA);
           endfor;
-        endif;
-        if not bien;
-          leave;
         endif;
       endfor;
     elseif nRondas >= 8;
       for t = 0 to nT - 1;
-        bien = bien and psEjecuta(pV : %addr(idx) + t * 512 : %addr(tip) + t * 512 : nPila(t + 1) : 1 : psIni);
+        psEjecuta(pV : %addr(idx) + t * 512 : %addr(tip) + t * 512 : nPila(t + 1) : 1 : psIni : %addr(mal) + t * TANDA);
+      endfor;                           // eso no falla: son cuentas seguidas, sin ramas (ver psRondas)
+      psHazRondas(pV : %addr(idx) : %addr(tip) : %addr(nPila) : nT : %si(nT = 1 : cuan(1) : nT * TANDA));
+      for t = 0 to nT - 1;
+        sana(t + 1) = psEjecuta(pV : %addr(idx) + t * 512 : %addr(tip) + t * 512 : nPila(t + 1) : psFin : nOps + 1
+                                : %addr(mal) + t * TANDA);
       endfor;
-      if bien;
-        psHazRondas(pV : %addr(idx) : %addr(tip) : %addr(nPila) : nT : %si(nT = 1 : cuan(1) : nT * TANDA));
-        for t = 0 to nT - 1;
-          bien = bien and psEjecuta(pV : %addr(idx) + t * 512 : %addr(tip) + t * 512 : nPila(t + 1) : psFin : nOps + 1);
-        endfor;
-      endif;
     else;
-      bien = psEjecuta(pV : %addr(idx) : %addr(tip) : nPila(1) : 1 : nOps + 1);
+      sana(1) = psEjecuta(pV : %addr(idx) : %addr(tip) : nPila(1) : 1 : nOps + 1 : %addr(mal));
     endif;
     if grave();
       leave;
     endif;
     for t = 0 to nT - 1;
-      if not bien;                      // punto a punto, desde el principio
-        for i = 1 to MAXPILA;
-          idx(t * 128 + i) = t * MAXPILA + i;
-        endfor;
-        cierreEcha(%addr(cierre));      // se leen todos los pasos, tambien los de los bucles reconocidos
-        psPon(1 : nOps + 1);
-        cierreQuita(%addr(cierre));
-        puntosTanda(bases(t + 1) : cuan(t + 1) : hueco(pV : %addr(idx) + t * 512 : 1) : hueco(pV : %addr(idx) + t * 512 : 2)
-                    : %addr(dentro) + t * TANDA);
-        for i = 1 to cuan(t + 1);
-          pU = hueco(pV : %addr(idx) + t * 512 : 1) + (i - 1) * 8;
-          if not psSueltos(2 : pU : shComp : pU : 1);
-            dentro(t * TANDA + i) = 0;
-            hay(t + 1) = 0;             // no estan todos
-          endif;
-        endfor;
+      if sana(t + 1) and nPila(t + 1) = 0 and taHueco > 0;
+        iter;                           // ya esta en la pagina
+      endif;
+      if sana(t + 1) and nPila(t + 1) < shComp;
+        sana(t + 1) = psMueren(%addr(mal) + t * TANDA);        // devuelve menos de lo que dice /Range
+      endif;
+      if psQuedan(%addr(mal) + t * TANDA) or (not sana(t + 1) and psVivos(%addr(mal) + t * TANDA) > 0);
+        sueltaTanda(bases(t + 1) : cuan(t + 1) : pV : %addr(idx) + t * 512 : t * MAXPILA : %addr(mal) + t * TANDA);
         nPila(t + 1) = shComp;
       endif;
-      if nPila(t + 1) = 0 and taHueco > 0;
+      c = psVivos(%addr(mal) + t * TANDA);
+      if c < hay(t + 1);
+        avisa('una funcion que falla en algunos puntos');
+        for i = 1 to cuan(t + 1);
+          if soCrudo and dentro(t * TANDA + i) <> 0 and mal(t * TANDA + i) <> 0;
+            pD = sitioPixel(bases(t + 1) + i - 1);
+            d(1) = SO_FALLA;
+          endif;
+          dentro(t * TANDA + i) = 1 - mal(t * TANDA + i);
+        endfor;
+      endif;
+      if c = 0;
         iter;
       endif;
-      if nPila(t + 1) < shComp;
-        falla('~la funcion no devuelve los colores que dice /Range');
-        leave;
-      endif;
       // si sobran valores, los de arriba
-      ponTanda(bases(t + 1) : cuan(t + 1) : hay(t + 1) = TANDA : pV : %addr(idx) + t * 512 + (nPila(t + 1) - shComp) * 4
+      ponTanda(bases(t + 1) : cuan(t + 1) : c = TANDA : pV : %addr(idx) + t * 512 + (nPila(t + 1) - shComp) * 4
                : %addr(dentro) + t * TANDA);
     endfor;
   enddo;
@@ -987,9 +1194,7 @@ dcl-proc sombraHilos;
   dcl-s n     int(10);
   dcl-s bien  ind;
   dcl-s cubre ind;
-  dcl-s mal   pointer;
-  dcl-s pPru  pointer;
-  dcl-s pru   float(8) dim(1) based(pPru);
+  dcl-s segura ind;
   soCorto = *off;
   if apuntando or shTipo <> 1 or shHayCaja or shHayFondo or (shEsp <> E_RGB and shEsp <> E_GRIS and not soCrudo) or fuAlfa <> 1
      or g(G_FUSION) <> 0 or capaKo or oculto > 0 or pSuave(nivel) <> *null;
@@ -1032,21 +1237,6 @@ dcl-proc sombraHilos;
       endif;
     endif;
   endif;
-  if bien and nOps <= 4096;             // si en medio del dominio falla, por el otro camino, que no toca lo de debajo
-    psPon(1 : nOps + 1);
-    pPru = reservaCeros((MAXCOMP + 2) * BYTESV : 1);
-    if pPru <> *null;
-      pru(1) = (shDom(1) + shDom(2)) / 2;
-      pru(TANDA + 1) = (shDom(3) + shDom(4)) / 2;
-      bien = psSueltos(2 : pPru : shComp : pPru : 1);
-      libera(pPru);
-      if not bien;
-        psSuelta();
-        nRondas = 0;
-        pError = *null;
-      endif;
-    endif;
-  endif;
   if bien and pRecorte(nivel) <> *null;   // mirarla en cada punto sale mas caro que quitarla, si el programa es largo
     bien = nRondas >= 8 or nOps >= 200;
     soCorto = not bien;
@@ -1079,7 +1269,15 @@ dcl-proc sombraHilos;
     endif;
   endfor;
   soBytes = *off;
-  cubre = cubreRecorte();
+  soNada = *off;
+  segura = soSegura();
+  if not segura and nRondas < 8;
+    if not soCabe();
+      sigTanda = numPix;                // como si ya estuviera
+      soNada = *on;
+    endif;
+  endif;
+  cubre = segura and cubreRecorte();    // donde falle se tiene que ver lo de debajo
   if cubre;
     soBytes = pCapa = liCapa;
     if soBytes;
@@ -1120,16 +1318,6 @@ dcl-proc sombraHilos;
   p16Suelta();
   pgSuelta();
   nRondas = 0;
-  if pError <> *null and cubre and pCapa = liCapa;       // ha fallado a medias, y lo de debajo ya se ha dado por tapado: el papel
-    mal = pError;
-    pError = *null;
-    fuente = F_LISO;
-    fuR = 1;
-    fuG = 1;
-    fuB = 1;
-    pintaTodo();
-    pError = mal;
-  endif;
   return *on;
 end-proc;
 
@@ -1230,6 +1418,8 @@ end-proc;
 
 dcl-c SO_POCO 16384;                    // con menos pixeles, no compensa
 dcl-s soCrudo ind;                      // las componentes, como salen de la funcion
+dcl-c SO_FALLA -1;                      // y entonces, la primera de un punto en que falla
+dcl-s soNada  ind;                      // no se ha pintado (ver soCabe)
 dcl-s soCorto ind;                      // sombraHilos no lo ha querido por ser sencillo y llevar mascara
 
 // El sombreado activo, si es de los que sabe hacer sombraHilos salvo por como se compone (opacidad, fusion, mascara suave,
@@ -1290,7 +1480,7 @@ dcl-proc sombraCapa;
     libera(capa);
     return *null;
   endif;
-  if pError <> *null;                  // lo que haya dado tiempo a pintar depende de los hilos: nada
+  if pError <> *null;                  // a medias, no
     libera(capa);
     capa = nuevaCapa();
   endif;
@@ -1317,6 +1507,10 @@ dcl-proc sombraColor;
     if soCrudo;
       for i = 1 to n;
         pD = sitioPixel(base + i - 1);
+        if d(1) = SO_FALLA or soNada;
+          dentro(i) = 0;
+          sinPunto(pD);
+        endif;
         for c = 1 to shComp;
           t((c - 1) * TANDA + i) = d(c);
         endfor;
@@ -1327,7 +1521,7 @@ dcl-proc sombraColor;
     endif;
     for i = 1 to n;
       pD = sitioPixel(base + i - 1);
-      if dentro(i) = 0;
+      if dentro(i) = 0 or (not soCrudo and d(4) = 0);      // fuera del dominio, o donde la funcion falla
         for c = 1 to 4;
           d(c) = %si(not fondo : 0 : %si(c = 4 : 1 : shFondo(%min(c : 3))));
         endfor;

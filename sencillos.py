@@ -2628,6 +2628,47 @@ def seguidas():
     return sum(bool((la2("1", "2") != sola).any()) for _ in range(6))
 
 
+def fallan():
+    """Sombreados cuya funcion falla en unos puntos: en esos se ve el fondo, y en los demas sale lo que tiene que salir, vayan
+    como vayan los hilos; o sea, lo mismo que si ahi diera el color del fondo. Y sin tardar mucho mas. Devuelve lo que esta mal."""
+    r = random.Random(5)
+    lejos = "2 copy 500 sub dup mul exch 500 sub dup mul add 90000 gt 3 1 roll "
+    calcula = " ".join(["dup mul 1.0001 mul .3 add sin"] * 330)
+    vueltas = lambda n: "0 0 4 2 roll " + "\n".join(["4 copy pop pop dup mul exch dup mul add 9 lt { 4 2 roll 1 index .001 mul add exch .7 mul exch 4 2 roll } if"] * n) + " pop pop exch pop .3 "
+    ronda = " ".join(f"dup dup mul {r.randrange(4096)} add 3 -1 roll add 3331 mod" for _ in range(40))
+    # la funcion, con @ en lo que se hace donde falla: con lo que hay en la pila, o dejando el fondo
+    casos = [("en una rama", "{ " + lejos + "add .0005 mul .2 .3 4 -1 roll { @ } if }", "pop pop pop pop", "pop pop pop 0 0 1"),
+             ("detras de las ramas", "{ " + lejos + "add .0005 mul .2 .3 4 -1 roll { @ } if }", "pop pop pop", "pop pop pop 0 0 1"),
+             ("en casi todo", "{ 2 copy add 400 gt 3 1 roll add .001 mul .2 .3 4 -1 roll { @ } if }", "pop", "pop pop pop 0 0 1"),
+             ("en el centro", "{ 500 sub dup mul exch 500 sub dup mul add 90000 lt { @ } { 0 1 0 } ifelse }", "1", "0 0 1"),
+             ("con un index", "{ exch pop 250 div cvi dup 2 gt { @ } { 0 1 0 4 -1 roll index 1 exch 0 } ifelse }", "3 index", "pop 0 0 1"),
+             ("con un copy de cuantos sean", "{ " + lejos + "add cvi 4 mod 1 .2 .7 4 -1 roll 4 index { @ } if copy }", "100 add", "pop 0 0 1 0"),
+             *((nom, "{ " + lejos + ".001 mul exch .001 mul exch " + vueltas(n) + ".6 4 -1 roll { @ } if }", "pop pop pop", "pop pop pop 0 0 1") for nom, n in (("detras de un bucle", 60), ("detras de un bucle larguisimo", 9000))),
+             ("detras de unas rondas", "{ cvi exch cvi " + ronda + " 2 copy add 2 mod 0 eq 3 1 roll 4096 div exch 4096 div .5 4 -1 roll { @ } if }", "pop", "pop pop pop 0 0 1"),
+             ("y es larga", "{ " + lejos + "add " + calcula + " .2 .3 4 -1 roll { @ } if }", "pop pop pop", "pop pop pop 0 0 1")]
+    f = os.path.join(SAL, "falla.pdf")
+    mal = 0
+    for nom, prog, falla, fondo in casos:
+        for lado in (150, 900) + (2500,) * (nom == "y es larga"):
+            v, seg = [], []
+            for que in (falla, fondo):
+                with open(f, "wb") as g:
+                    g.write(p.pdf(prog.replace("@", que), (0, 1000, 0, 1000), caja="0 0 200 200", cont="0 0 1 rg 0 0 200 200 re f /S sh", sh="/Matrix[.24 0 0 .24 -20 -20]"))
+                try:
+                    rc, sal, a = p.dibuja(f, lado, os.environ.get("EXE", p.EXE), "falla", 60)
+                except subprocess.TimeoutExpired:
+                    rc, sal, a = 0, "cuelgue", None
+                v.append(a)
+                seg += [float(x) for x in re.findall(r'"paso":"pagina".*?"s":([0-9.]+)', sal)] or [99]
+            m = ("sin dibujo" if v[0] is None or v[1] is None else "la prueba no pinta nada" if (v[1] == v[1][0, 0]).all() else
+                 f"{(np.abs(v[0] - v[1]).max(2) > 1).mean():.1%} de los puntos mal" if np.abs(v[0] - v[1]).max() > 1 else
+                 f"tarda {seg[0]:.2f} s, y sin fallar {seg[1]:.2f}" if seg[0] > 4 * seg[1] + .3 else "")
+            if m:
+                print(f"MAL funcion que falla {nom}, a {lado}: {m}")
+                mal += 1
+    return mal
+
+
 def propios():
     """Un caso por cada fallo corregido: (nombre, celda, celda que tiene que salir igual o color del centro de la celda)."""
     r = random.Random(7)
@@ -2959,7 +3000,8 @@ def propios():
     if k:
         print("MAL paginas seguidas de ancho parecido:", k, "de 6 veces")
         mal += 1
-    print(f"propios: {len(casos) + 1} pruebas, {mal} mal")
+    mal += fallan()
+    print(f"propios: {len(casos) + 22} pruebas, {mal} mal")
     return mal
 
 
