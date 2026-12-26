@@ -2366,10 +2366,10 @@ def bloques(a):
     return a[:h, :w].reshape(h // 8, 8, w // 8, 8, 3).mean(axis=(1, 3))
 
 
-def nuestro(f):
+def nuestro(f, limite=60):
     exe = os.environ.get("EXE", p.EXE)
     try:
-        rc, sal, a = p.dibuja(f, LADO, exe, os.path.basename(f)[:-4], 60)
+        rc, sal, a = p.dibuja(f, LADO, exe, os.path.basename(f)[:-4], limite)
     except subprocess.TimeoutExpired:
         return None, "cuelgue"
     return a, "" if a is not None else f"rc {rc}: {sal[-110:].strip()}"
@@ -2661,8 +2661,35 @@ def casos_fichero():
         i = z.rindex(b"startxref")
         return z[:i] + b"7 0 obj\n" + forma(b"1 0 0") + b"\nendobj\n" + z[i:]
 
+    def cadena(vueltas, xs=b"", mas=b"", cola=b">>"):      # tablas enlazadas por /Prev; si es una, consigo misma
+        z, x = con_tabla(pagina(b"/XObject<</F 7 0 R>>"))
+        tabla, y = z[x:z.index(b"trailer", x)], len(z)
+        z += xs
+        for v in range(vueltas):
+            x, prev = len(z), x
+            z += tabla + mas + b"trailer\n<</Size 9/Root 1 0 R/Prev %d%s\n" % (prev if vueltas > 1 else x, cola.replace(b"AQUI", b"%d" % y))
+        return z + (b" " * 8000000 if b">>" not in cola else b"") + b"startxref\n%d\n%%%%EOF\n" % x
+
+    def abiertos(n):                                   # un object stream con n diccionarios sin cerrar, y ningun catalogo a la vista
+        cab = b"".join(b"%d %d " % (k + 10, 6 * k) for k in range(n))
+        z = zlib.compress(cab + b"<</A( " * n)
+        return sin_raiz + b"9 0 obj\n" + st(b"/Type/ObjStm/N %d/First %d/Filter/FlateDecode" % (n, len(cab)), z) + b"\nendobj\n"
+
+    lejos = 8388600                                    # casi el ultimo objeto que cabe
+    libre = b"%d 1\n0000000000 00001 f \n" % (lejos - 1)
+    enorme = b"9 0 obj\n" + st(b"/Type/XRef/Filter/FlateDecode/W[1 0 0]/Size %d" % lejos, zlib.compress(bytes(lejos))) + b"\nendobj\n"
     rojo, verde = b"<</F 6 0 R>>", b"<</F 7 0 R>>"
     basta = junta(*pagina(b"/XObject<</F 7 0 R>>").items())
+    sin_raiz = basta.replace(b"/Type/Catalog", b"/Nada/Catalog")
+    prontos = [                                        # poco fichero y mucho que mirar, si se mira mas de una vez
+        ("una tabla que se sigue a si misma, con el ultimo objeto libre", cadena(1, b"", libre, b"/XRefStm 0>>")),
+        ("una tabla que se sigue a si misma, con otra enorme en un stream", cadena(1, enorme, libre, b"/XRefStm AQUI>>")),
+        ("cientos de tablas con la misma, enorme, en un stream", cadena(900, enorme, libre, b"/XRefStm AQUI>>")),
+        ("cientos de trailers sin cerrar", cadena(900, cola=b"/A(")),
+        ("sin tabla y con miles de /XRef sin cerrar", basta + b"9 0 obj<</Type/XRef/A( " * (4000000 // 23)),
+        ("sin tabla ni catalogo, con miles de objetos sin cerrar", sin_raiz + b"".join(b"%d 0 obj<</A(\n" % k for k in range(10, 300000))),
+        ("sin tabla ni catalogo, con miles de objetos sin cerrar en un object stream", abiertos(300000)),
+    ]
     casos = [
         # sin tabla hay que buscar los objetos, y estas tiras se leian enteras una y otra vez
         *((f"sin tabla y con una tira de {nom}", basta + q * n) for nom, q, n in (
@@ -2688,12 +2715,12 @@ def casos_fichero():
         ("se pide un objeto que no existe", no_existe()),
     ]
 
-    def pone(z):
+    def pone(z, limite):
         def x(d):
-            d.hecho = z
+            d.hecho, d.limite = z, limite
             return ""
         return x
-    return [(f"fichero: {nom}", pone(z), V) for nom, z in casos]
+    return [(f"fichero: {nom}", pone(z, s), V) for g, s in ((casos, 60), (prontos, 10)) for nom, z in g]
 
 
 def seguidas():
@@ -3004,7 +3031,7 @@ def propios():
         f = os.path.join(SAL, f"propio_{i}.pdf")
         with open(f, "wb") as g:
             g.write(d.bytes())
-        a, m = nuestro(f)
+        a, m = nuestro(f, getattr(d, "limite", 60))
         if a is not None:
             u = a[12:188, 12:188]
             if callable(y):

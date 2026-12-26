@@ -23,6 +23,7 @@ dcl-s rehecho ind;
 dcl-s tbLista ind;              // la tabla del fichero se leyo bien
 dcl-s pRaiz   int(20) inz(-1);  // valor de /Root
 dcl-s reCola  int(20) inz(-1);  // al rehacer la tabla: el ultimo diccionario con /Encrypt
+dcl-s reGasto int(20);          // bytes de diccionario leidos al buscar la tabla o los objetos: lo que no se cierra se lee hasta el final
 
 // Ultima pieza leida
 dcl-s tkIni   int(20);
@@ -744,8 +745,8 @@ dcl-proc rehace;
   dcl-s guarda int(20) dim(MAXABRE);
   dcl-s raiz int(20) inz(-1);
   dcl-s tipo int(20);
-  dcl-s gasto int(20) inz(0);         // bytes de diccionario leidos
   rehecho = *on;
+  reGasto = 0;
   sano = pError = *null;
   if not vaciaTablas();
     falla('no hay memoria');
@@ -759,15 +760,11 @@ dcl-proc rehace;
       if j >= 0;
         offs(q + 1) = i + 1;
         topeObj = %max(topeObj : q);
-        tipo = -1;
-        if gasto < 16 * fin + 1000000;    // con miles de diccionarios sin cerrar, cada uno se lee hasta el final
-          tipo = claveDirecta(j : '/Type');
-          gasto += tkFin - j;
-        endif;
+        tipo = claveTasada(j : '/Type');
         if esNombre(tipo : '/Catalog');
           pRaiz = j;
           nRaiz = q;
-        elseif esNombre(tipo : '/XRef') and claveDirecta(j : '/Encrypt') >= 0;
+        elseif esNombre(tipo : '/XRef') and claveTasada(j : '/Encrypt') >= 0;
           reCola = j;
         elseif esNombre(tipo : '/ObjStm') and nStm < 20000;
           nStm += 1;
@@ -822,7 +819,7 @@ dcl-proc rehace;
   if pRaiz < 0;                     // el catalogo puede estar comprimido
     for i = 1 to topeObj + 1;
       if offs(i) < 0;
-        if esNombre(claveDirecta(-offs(i) - 1 : '/Type') : '/Catalog');
+        if esNombre(claveTasada(-offs(i) - 1 : '/Type') : '/Catalog');
           pRaiz = -offs(i) - 1;
         endif;
       endif;
@@ -840,6 +837,7 @@ dcl-proc paginasSueltas;
   dcl-s p   pointer;
   dcl-s t   int(20);
   dcl-s cap int(20);
+  reGasto = 0;
   cap = 100;
   p = reserva(cap);
   if p = *null;
@@ -847,7 +845,7 @@ dcl-proc paginasSueltas;
   endif;
   t = compon(p : '<</Pages<</Type/Pages/Kids[');
   for i = 1 to topeObj;
-    if esNombre(claveDirecta(objeto(i) : '/Type') : '/Page');
+    if esNombre(claveTasada(objeto(i) : '/Type') : '/Page');
       if t + 80 > cap;
         cap *= 2;
         p = amplia(p : cap);
@@ -891,6 +889,23 @@ dcl-proc claveDirecta;
   return -1;
 end-proc;
 
+// Como claveDirecta(), para mirar todos los objetos del fichero: pasado un tope ya no se mira ninguno
+dcl-proc claveTasada;
+  dcl-pi *n int(20);
+    dic   int(20) value;
+    clave pointer value options(*string);
+  end-pi;
+  dcl-s q int(20);
+  if dic < 0 or reGasto > 16 * nPdf + 1000000;
+    return -1;
+  endif;
+  q = claveDirecta(dic : clave);
+  reGasto += %max(tkFin - dic : 0);
+  return q;
+end-proc;
+
+dcl-c MAXVUELTA 1000;            // tablas que se siguen, de /Prev en /Prev
+
 // Tabla de referencias clasica, con sus /Prev. *off si no se puede usar.
 dcl-proc leeTabla;
   dcl-pi *n ind;
@@ -909,6 +924,10 @@ dcl-proc leeTabla;
   dcl-s lo     int(20);                  // entre que objetos hay libres en esta tabla
   dcl-s hi     int(20);
   dcl-s cree   ind;
+  dcl-s hayTab int(10);
+  dcl-s vista  int(20) dim(MAXVUELTA) static;    // donde estaban las tablas ya leidas
+  dcl-s colga  int(20) dim(MAXVUELTA) static;    // y las que cuelgan de /XRefStm
+  dcl-s nCol   int(10) inz(0);
   i = nPdf - 9;
   dow i > 0 and i > nPdf - 2048 and not aqui(i : 'startxref' : 9);
     i -= 1;
@@ -921,12 +940,17 @@ dcl-proc leeTabla;
     return *off;
   endif;
   donde = tkNum;
-  for vuelta = 1 to 1000;
+  for vuelta = 1 to MAXVUELTA;
     q = donde;
     if q < 0 or q >= nPdf;
       return *off;
     endif;
-    if pieza(pPdf : nPdf : q) <> T_PALABRA or not esTexto(pPdf : tkIni : tkFin : 'xref');
+    t = pieza(pPdf : nPdf : q);
+    if yaVista(%addr(vista) : vuelta - 1 : tkFin);
+      return *off;                       // los /Prev dan vueltas
+    endif;
+    vista(vuelta) = tkFin;
+    if t <> T_PALABRA or not esTexto(pPdf : tkIni : tkFin : 'xref');
       q = leeXrefStream(donde);
       if q < 0;
         pError = *null;
@@ -1000,20 +1024,56 @@ dcl-proc leeTabla;
       pRaiz = q;
     endif;
     k = numero(dato(q : '/XRefStm') : -1);
+    reGasto += %max(tkFin - q : 0);
     if k >= 0;
+      i = k;
+      pieza(pPdf : nPdf : i);
+      i = tkFin;
+      if yaVista(%addr(colga) : nCol : i) or yaVista(%addr(vista) : vuelta : i);
+        k = -1;                          // otra vez la misma no dice nada nuevo
+      else;
+        nCol += 1;
+        colga(nCol) = i;
+      endif;
+    endif;
+    if k >= 0;
+      hayTab = nTab;
       xrLibre = libre;                   // lo que esta en object streams, la tabla lo da por libre
       leeXrefStream(k);
       xrLibre = 0;
       pError = *null;
-      for i = lo to hi;
-        if offs(i) = libre and entradaTabla(i - 1) > 0;
-          offs(i) = 0;                   // lo dice una tabla de las que no se vuelcan
-        endif;
+      for t = hayTab + 1 to nTab;        // lo dice una tabla de las que no se vuelcan. Solo donde llega: hay 8 millones de sitios
+        for i = %max(lo : tbIni(t) + 1) to %min(hi : tbIni(t) + tbNum(t));
+          if offs(i) = libre and entradaTabla(i - 1) > 0;
+            offs(i) = 0;
+          endif;
+        endfor;
       endfor;
     endif;
     donde = numero(dato(q : '/Prev') : -1);
+    reGasto += %max(tkFin - q : 0);
     if donde < 0;
       return raizDe(pRaiz);
+    endif;
+    if reGasto > 16 * nPdf + 1000000;    // cientos de trailers sin cerrar
+      return *off;
+    endif;
+  endfor;
+  return *off;
+end-proc;
+
+// Esta pos entre las n primeras de la lista? Se apunta donde acaba la primera pieza: da igual entrar por los blancos de antes
+dcl-proc yaVista;
+  dcl-pi *n ind;
+    pLis pointer value;
+    n    int(10) value;
+    pos  int(20) value;
+  end-pi;
+  dcl-s lista int(20) dim(1) based(pLis);
+  dcl-s i int(10);
+  for i = 1 to n;
+    if lista(i) = pos;
+      return *on;
     endif;
   endfor;
   return *off;
