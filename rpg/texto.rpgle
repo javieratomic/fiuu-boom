@@ -918,8 +918,8 @@ dcl-proc cargaCid;
 end-proc;
 
 // Las medidas verticales de una fuente van de 256 en 256 CID, y solo se pide sitio para las que dice; un tramo largo con las
-// mismas comparte bloque: hay documentos con miles de fuentes. pV: los 256 bloques, y un 1 en los compartidos. En cada CID, si
-// tiene, w1, vx y vy. Las del CID c, o *null
+// mismas comparte bloque: hay documentos con miles de fuentes. pV: los 256 bloques. En cada CID, si tiene, w1, vx y vy. Las del
+// CID c, o *null
 dcl-c VE_BLO 8192;
 dcl-proc veSitio;
   dcl-pi *n pointer;
@@ -938,6 +938,23 @@ dcl-proc veSitio;
   return %si(ve(1) = 0 : *null : pT);
 end-proc;
 
+// Un bloque lleva detras cuantos sitios lo usan: el que se queda sin ninguno se libera
+dcl-proc veDeja;
+  dcl-pi *n;
+    q pointer value;
+  end-pi;
+  dcl-s pN pointer;
+  dcl-s n  int(20) based(pN);
+  if q = *null;
+    return;
+  endif;
+  pN = q + VE_BLO;
+  n -= 1;
+  if n = 0;
+    libera(q);
+  endif;
+end-proc;
+
 // Pone x en los CID [a, b]
 dcl-proc vePon;
   dcl-pi *n;
@@ -947,42 +964,48 @@ dcl-proc vePon;
     pX pointer value;
   end-pi;
   dcl-s p  pointer dim(256) based(pV);
-  dcl-s pS pointer;
-  dcl-s so uns(3) dim(256) based(pS);
+  dcl-s pN pointer;
+  dcl-s n  int(20) based(pN);
   dcl-s x  float(8) dim(3) based(pX);
   dcl-s pT pointer;
   dcl-s ve float(8) dim(4) based(pT);
   dcl-s q  pointer;
   dcl-s todo pointer inz(*null);
+  dcl-s suyo ind;
   dcl-s k  int(20);
   dcl-s i  int(20);
   dcl-s z  int(20);
-  pS = pV + 2048;
   dow a <= b;
     k = %div(a : 256);
     z = %min(b : k * 256 + 255);
     q = p(k + 1);
     if a = k * 256 and z = a + 255 and todo <> *null;
-      if so(k + 1) = 0;
-        libera(q);
-      endif;
+      pN = todo + VE_BLO;
+      n += 1;
+      veDeja(q);
       p(k + 1) = todo;
-      so(k + 1) = 1;
       a = z + 1;
       iter;
     endif;
-    if q = *null or so(k + 1) = 1;
-      pT = reservaCeros(VE_BLO : 1);
+    suyo = q <> *null;
+    if suyo;
+      pN = q + VE_BLO;
+      suyo = n = 1;
+    endif;
+    if not suyo;
+      pT = reservaCeros(VE_BLO + 8 : 1);
       if pT = *null;
         falla('no hay memoria para una fuente');
         return;
       endif;
       if q <> *null;
         copia(pT : q : VE_BLO);
+        veDeja(q);
       endif;
       q = pT;
       p(k + 1) = q;
-      so(k + 1) = 0;
+      pN = q + VE_BLO;
+      n = 1;
     endif;
     for i = a to z;
       pT = q + %rem(i : 256) * 32;
@@ -991,9 +1014,8 @@ dcl-proc vePon;
       ve(3) = x(2);
       ve(4) = x(3);
     endfor;
-    if a = k * 256 and z = a + 255 and z < b;      // vale para los que siguen
+    if a = k * 256 and z = a + 255;      // vale para los que siguen
       todo = q;
-      so(k + 1) = 1;
     endif;
     a = z + 1;
   enddo;
@@ -1016,7 +1038,7 @@ dcl-proc leeW2;
   if not esLista(w);
     return;
   endif;
-  pV = reservaCeros(2304 : 1);
+  pV = reservaCeros(2048 : 1);
   if pV = *null;
     falla('~no hay memoria para una fuente');
     return;

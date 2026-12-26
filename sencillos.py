@@ -2725,6 +2725,16 @@ def casos_letras():
             s += f"/{d.res('Font', q)} 40 Tf <> Tj "
         return f"BT {s}10 30 Td <{''.join(f'{k:04x}' for k in g[:2])}> Tj ET"
 
+    def verticales(d, veces):      # de punta a punta, por trozos, otra vez de punta a punta, y encima las letras
+        o, w, nom = datos()
+        g = [o.index(nom[c]) for c in "LA"]
+        t = margen(0)
+        fd = descriptor(d, 4, "FontFile2", t, f"/Length1 {len(t)}")
+        v = d.obj("[" + ("0 65535 -300 0 0 5 600 -900 9 9 300 70000 -200 1 1 " * veces) + f"0 65535 -1000 0 900 {g[1]} {g[1]} -700 200 650]")
+        h = d.obj(f"<</Type/Font/Subtype/CIDFontType2/BaseFont/X/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>/FontDescriptor {fd}/DW 600/W2 {v}/CIDToGIDMap/Identity>>")
+        q = d.obj(f"<</Type/Font/Subtype/Type0/BaseFont/X/Encoding/Identity-V/DescendantFonts[{h}]>>")
+        return f"BT /{d.res('Font', q)} 36 Tf 20 88 Td <{''.join(f'{k:04x}' for k in g)}> Tj ET"
+
     return [
         *((f"compuesto por puntos{', girado' * q}", lambda d, q=q: tt(d, acento(True, q), "H"), lambda d, q=q: tt(d, acento(False, q), "H")) for q in (False, True)),
         ("compuesto por puntos que no existen: sin letra", lambda d: tt(d, acento(True, fuera=True), "HL"), lambda d: tt(d, margen(0), "L", 38)),
@@ -2734,6 +2744,7 @@ def casos_letras():
         ("CFF con muchos glifos y suplementos que no estan", lambda d: suplementos(d, 65535, 255), lambda d: suplementos(d, 40, 1)),
         ("CFF con el charset Expert: por nombre y por codigo", lambda d: experta(d, "/Encoding<</Differences[65/zerooldstyle]>>", "(A)"), lambda d: experta(d, "", "(0)")),
         ("un /W con el mismo tramo entero muchas veces", lambda d: anchuras(d, 700000), lambda d: anchuras(d, 1)),
+        ("un /W2 con el mismo tramo entero muchas veces, y trozos encima", lambda d: verticales(d, 20000), lambda d: verticales(d, 0)),
         ("margen de hmtx que no es el de la letra", lambda d: tt(d, margen(300), "LA"), lambda d: tt(d, margen(0), "LA", 22)),
         ("margen de hmtx en un compuesto", lambda d: tt(d, compuesto(200, 90), "H"), lambda d: tt(d, compuesto(110, 0), "H")),
         ("compuesto con las medidas de una pieza", lambda d: tt(d, compuesto(200, 90, True), "H"), lambda d: tt(d, compuesto(200, 0), "H")),
