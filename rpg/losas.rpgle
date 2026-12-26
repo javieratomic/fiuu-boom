@@ -422,6 +422,7 @@ dcl-proc losas;
   dcl-s uno   float(8) dim(3);
   dcl-s pTin  pointer inz(*null);
   dcl-s guarda ind;
+  dcl-s pocas ind;
   dcl-s cual  int(10) inz(0);
   dcl-s clave int(20);
   dcl-s s     int(10);
@@ -483,6 +484,7 @@ dcl-proc losas;
     falla('~patron con demasiadas teselas: todavia no soportado');
     return;
   endif;
+  pocas = pTin = *null and (aEnt64(i1 - i0) + 1) * (j1 - j0 + 1) <= 16;
   for j = j0 to j1;
     for i = i0 to i1;
       if pError <> *null;
@@ -511,6 +513,13 @@ dcl-proc losas;
           ponLosa(lsDatos(s) : ox + lsX(s) : oy + lsY(s) : lsW(s) : lsH(s) : pRe : pTin);
           iter;
         endif;
+      endif;
+      // de una que apenas asoma se dibuja solo eso; si son muchas, sale mejor guardarla entera
+      if pocas and (%min(tx + x1 : r(3)) - %max(tx + x0 : r(1))) * (%min(ty + y1 : r(4)) - %max(ty + y0 : r(2))) * 8 < (x1 - x0) * (y1 - y0);
+        losaEncima(%int(entre(cSuelo(tx + x0) - 1 : r(1) : r(3))) : %int(entre(cSuelo(ty + y0) - 1 : r(2) : r(4))) :
+                   %int(entre(cTecho(tx + x1) + 1 : r(1) : r(3))) : %int(entre(cTecho(ty + y1) + 1 : r(2) : r(4))) :
+                   tx : ty);
+        iter;
       endif;
       x = qx / (LS_PARTES * 1.0);
       y = qy / (LS_PARTES * 1.0);

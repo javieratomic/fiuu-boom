@@ -460,6 +460,12 @@ dcl-proc mascaraSuave;
     falla('~mascara suave no soportada');
     return;
   endif;
+  if apuntando;                  // lo que se pinte con ella no se puede apuntar: da igual lo que valga
+    pSuave(nivel) = pM;
+    suaveMio(nivel) = *on;
+    nMias += 1;
+    return;
+  endif;
   antes = pCapa;
   koAnt = capaKo;
   ocAnt = oculto;
