@@ -2918,6 +2918,7 @@ dcl-proc dibujaUna;
   pImagen = *null;
   fGasto = 0;
   tiGasto = 0;
+  contornosDePagina();
   liberaPendiente();
   if not fpVivo;
     fpSuelta(0);

@@ -373,8 +373,10 @@ dcl-s coN     int(10) dim(MAXCON);
 dcl-s pCoX    pointer;                  // float(8)
 dcl-s pCoY    pointer;
 dcl-s pCoM    pointer;                  // uns(3)
+dcl-s coPag   ind dim(MAXCON);          // solo vale en esta pagina: se hizo ya sin instrucciones que gastar
+dcl-s coHayPag ind;                     // hay alguno de esos
 dcl-s nCo     int(10);
-dcl-s coVez   int(20);                  // las veces que se ha empezado de cero
+dcl-s coVez   int(20);                  // las veces que se ha empezado de cero, o que se ha quitado alguno
 dcl-s coCaja  float(8) dim(16384);      // de cada uno, x0 y0 x1 y1
 
 // El sitio que le toca a un glifo, su clave y si es el que esta guardado ahi
@@ -408,6 +410,22 @@ dcl-proc contornoSitio;
     igual = igual and v(i) = cla(i);
   endfor;
   return s;
+end-proc;
+
+// Al empezar una pagina, fuera los que se quedaron sin colocar en la anterior: en esta puede haber para ellos
+dcl-proc contornosDePagina;
+  dcl-s i int(10);
+  if not coHayPag;
+    return;
+  endif;
+  coHayPag = *off;
+  coVez += 1;                           // los formularios apuntados pueden llevar alguno
+  for i = 1 to MAXCON;
+    if coPag(i);
+      coPag(i) = *off;
+      coClave(10 * i - 9) = 0;
+    endif;
+  endfor;
 end-proc;
 
 // Anade al camino el contorno de un glifo de la fuente activa
@@ -461,7 +479,7 @@ dcl-proc contornoDe;
     matG(5) = tx;
     matG(6) = ty;
     n = nCam;
-    if n < MAXCONP / 4 and pError = *null and not tiAgota;
+    if n < MAXCONP / 4 and pError = *null;
       if nCo + n > MAXCONP;
         colaSinLetras();
         nCo = 0;
@@ -470,6 +488,8 @@ dcl-proc contornoDe;
           coClave(i) = 0;
         endfor;
       endif;
+      coPag(s + 1) = tiAgota;
+      coHayPag = coHayPag or tiAgota;
       copia(pV : %addr(cla) : 80);
       coIni(s + 1) = nCo;
       coN(s + 1) = %int(n);

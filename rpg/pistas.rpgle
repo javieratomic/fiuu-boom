@@ -14,7 +14,7 @@ dcl-c TI_LLAMADAS 64;
 dcl-c TI_UNO     16384;                 // 1 en los vectores (2.14)
 
 dcl-s tiGasto int(20);                  // instrucciones que lleva esta pagina: a cero en cada una, que no salga distinta por lo leido antes
-dcl-s tiAgota ind;                      // la ultima letra se ha quedado sin colocar por eso: no se guarda para las que vengan
+dcl-s tiAgota ind;                      // la ultima letra se ha quedado sin colocar por eso: se guarda, pero solo para esta pagina
 dcl-s tiFu    int(10);                  // fuente preparada; negativo: no se pudo
 dcl-s tiMem   pointer;                  // un solo bloque
 dcl-s pTiCop  pointer;                  // memoria, CVT y zona 0, como los deja el /prep: cada glifo parte de ahi
