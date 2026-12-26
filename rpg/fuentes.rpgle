@@ -808,6 +808,10 @@ dcl-proc ttGlifo;
         m(4) = fs(o + 6) / 16384.0;
         o += 8;
       endif;
+      if %bitand(fla : 2050) = 2050;    // la distancia, en la escala de la pieza
+        v *= %sqrt(m(1) * m(1) + m(3) * m(3));
+        w *= %sqrt(m(2) * m(2) + m(4) * m(4));
+      endif;
       m(5) = v;
       m(6) = w;
       multiplica(%addr(m) : pM : %addr(m));

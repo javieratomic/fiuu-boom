@@ -2621,6 +2621,17 @@ def casos_letras():
                 f["hmtx"].metrics[g] = a, m + mas
         return retoca(c)
 
+    def escalado(dx, marcas):      # la H, una L a la mitad y corrida dx
+        def c(f, gs, nom):
+            from fontTools.ttLib.tables._g_l_y_f import Glyph, GlyphComponent
+            x, k = Glyph(), GlyphComponent()
+            k.glyphName, k.x, k.y, k.flags, k.transform = nom["L"], dx, dx, marcas, [[.5, 0], [0, .5]]
+            x.numberOfContours, x.components = -1, [k]
+            gs[nom["H"]] = x
+            x.xMin, x.yMin, x.xMax, x.yMax = 0, 0, 700, 700
+            f["hmtx"].metrics[nom["H"]] = 700, 0
+        return retoca(c)
+
     def compuesto(dx, mal, de_la_l=False):    # la H pasa a ser una L corrida dx, con un margen bueno o malo, o con las medidas de la L
         def c(f, gs, nom):
             from fontTools.ttLib.tables._g_l_y_f import Glyph, GlyphComponent
@@ -2738,6 +2749,7 @@ def casos_letras():
     return [
         *((f"compuesto por puntos{', girado' * q}", lambda d, q=q: tt(d, acento(True, q), "H"), lambda d, q=q: tt(d, acento(False, q), "H")) for q in (False, True)),
         ("compuesto por puntos que no existen: sin letra", lambda d: tt(d, acento(True, fuera=True), "HL"), lambda d: tt(d, margen(0), "L", 38)),
+        ("compuesto con las distancias a escala", lambda d: tt(d, escalado(400, 0x804), "H"), lambda d: tt(d, escalado(200, 4), "H")),
         ("cmap de Unicode con la tabla de variantes detras", lambda d: tt(d, unicode0(True), "LA"), lambda d: tt(d, unicode0(False), "LA")),
         *((f"acento con seac y sin /Widths, {q}", lambda d, q=q: seac(d, q, "(\\351D) Tj"), lambda d, q=q: seac(d, q, f"(\\351) Tj {n(ancho_seac[q] * .04)} 0 Td (D) Tj")) for q in ancho_seac),
         ("Type 3 con una letra que no se lee: las demas, en su sitio", lambda d: tipo3(d, "(abc) Tj [(ab) 0 (c)] TJ"), lambda d: tipo3(d, "[(a) -1000 (c) 0 (a) -1000 (c)] TJ")),

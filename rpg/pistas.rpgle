@@ -1563,6 +1563,10 @@ dcl-proc tiCarga;
       a = v;
       b = w;
       if %bitand(fla : 2) <> 0;
+        if %bitand(fla : 2048) <> 0;    // la distancia, en la escala de la pieza
+          v = v * %sqrt(1.0 * m(1) * m(1) + m(3) * m(3)) / TI_UNO;
+          w = w * %sqrt(1.0 * m(2) * m(2) + m(4) * m(4)) / TI_UNO;
+        endif;
         v = tiPorFijo(v : tiEsc);
         w = tiPorFijo(w : tiEsc);
         a = v;
