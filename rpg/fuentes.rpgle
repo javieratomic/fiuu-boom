@@ -482,7 +482,7 @@ dcl-proc ttAbre;
         ponFt(X_C30 : l);
       elseif pl = 1;
         ponFt(X_C10 : l);
-      elseif pl = 0;
+      elseif pl = 0 and en <> 5;        // la 5 es la de las variantes: no lleva de codigo a glifo
         ponFt(X_COT : l);
       endif;
     endfor;

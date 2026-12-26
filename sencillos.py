@@ -2647,9 +2647,22 @@ def casos_letras():
             gs[nom["H"]] = x
             x.xMin, x.yMin, x.xMax, x.yMax = 50, 0, 700, 900
         return retoca(c)
+    def unicode0(var):             # solo con cmap de plataforma 0, y sin nombres
+        def c(f, gs, nom):
+            from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
+            v = CmapSubtable.newSubtable(4)
+            v.platformID, v.platEncID, v.language, v.cmap = 0, 3, 0, dict(f.getBestCmap())
+            f["cmap"].tables, f["post"].formatType = [v], 3.0
+            if var:
+                v = CmapSubtable.newSubtable(14)
+                v.platformID, v.platEncID, v.language, v.cmap, v.uvsDict = 0, 5, 0, {}, {0xFE00: [(65, None)]}
+                f["cmap"].tables.append(v)
+        return retoca(c)
+
     return [
         *((f"compuesto por puntos{', girado' * q}", lambda d, q=q: tt(d, acento(True, q), "H"), lambda d, q=q: tt(d, acento(False, q), "H")) for q in (False, True)),
         ("compuesto por puntos que no existen: sin letra", lambda d: tt(d, acento(True, fuera=True), "HL"), lambda d: tt(d, margen(0), "L", 38)),
+        ("cmap de Unicode con la tabla de variantes detras", lambda d: tt(d, unicode0(True), "LA"), lambda d: tt(d, unicode0(False), "LA")),
         ("margen de hmtx que no es el de la letra", lambda d: tt(d, margen(300), "LA"), lambda d: tt(d, margen(0), "LA", 22)),
         ("margen de hmtx en un compuesto", lambda d: tt(d, compuesto(200, 90), "H"), lambda d: tt(d, compuesto(110, 0), "H")),
         ("compuesto con las medidas de una pieza", lambda d: tt(d, compuesto(200, 90, True), "H"), lambda d: tt(d, compuesto(200, 0), "H")),
