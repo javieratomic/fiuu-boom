@@ -1048,7 +1048,7 @@ dcl-proc imMatteFilas;
 end-proc;
 
 // ------------------------------------------------------------------ mascara de estampar con un patron
-dcl-s esFuente int(10);      // de donde sale el color: F_SOMBRA o F_CAPA
+dcl-s esFuente int(10);      // de donde sale el color: F_SOMBRA, F_CAPA o F_LISO
 dcl-s pEsFila  pointer;      // otra fila, para lo que deja pasar la mascara
 dcl-s esHondo  int(10);      // patrones pintados a traves de una mascara, uno dentro de otro
 

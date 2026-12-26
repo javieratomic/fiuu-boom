@@ -15,6 +15,7 @@ import binascii
 import functools
 import hashlib
 import io
+import math
 import os
 import random
 import re
@@ -2786,6 +2787,14 @@ def casos_cruces():
              "mucho dibujo menudo": "1 0 0 rg " + "".join(f"{i % 90} {i // 90} 1.2 1.2 re f " for i in range(8100)),
              "blanco sobre nada": "1 g 0 0 90 90 re f "}[que]
         return "q 0 0 90 90 re W n " + c + "Q " + d.do(d.form("/M gs .2 .9 .4 rg 0 0 90 90 re f", rec={"ExtGState": {"M": "<</BM/Difference>>"}}))
+
+    def estampa(d, patron, q):           # reducida, para que haya pixeles a medias
+        x = d.gs({", con opacidad": "<</ca .6>>", ", con una fusion": "<</BM/Multiply>>"}[q]) if q in (", con opacidad", ", con una fusion") else ""
+        pat = d.obj("<</Type/Pattern/PatternType 2/Shading<<" + eje % (".1 .3 .6", ".1 .3 .6") + ">>>>")
+        x += f"/Pattern cs /{d.res('Pattern', pat)} scn " if patron else ".1 .3 .6 rg "
+        cuadros = bytes(0x33 if y // 2 % 2 else 0xCC for y in range(256) for _ in range(32))
+        x += "q 80 0 0 47 5 20 cm " + d.do(d.flujo("/Subtype/Image/Width 256/Height 256/BitsPerComponent 1/ImageMask true", cuadros, False)) + "Q "
+        return d.do(d.form(x, mas="/Group<</S/Transparency/K true>>", rec=d.rec)) if q == ", en un knockout" else x
     return [
         *((f"una mascara suave que es un degradado, con {q}, tras otra mayor", lambda d, q=q: otra_mascara(d, q, True), lambda d, q=q: otra_mascara(d, q, False))
           for q in ("sh", "un rectangulo")),
@@ -2793,6 +2802,8 @@ def casos_cruces():
         *((f"el papel, al final, tras {q}", lambda d, q=q: al_final(d, q), v) for q, v in (
             ("un degradado de un color", (204, 230, 102)), ("un sombreado que falla", (51, 230, 102)), ("un patron que apenas asoma", (204, 230, 102)),
             ("mucho dibujo menudo", (204, 230, 102)), ("blanco sobre nada", (204, 25, 153)))),
+        *((f"una mascara de estampar, reducida, con un degradado de un color{q}", lambda d, q=q: estampa(d, True, q), lambda d, q=q: estampa(d, False, q))
+          for q in ("", ", con opacidad", ", con una fusion", ", en un knockout")),
     ]
 
 
@@ -3213,13 +3224,8 @@ def estreno():
     return mal
 
 
-def sueltos():
-    """Paginas cada vez mayores en un proceso: cada una estrena memoria y crea sus hilos, y Windows no los suelta si no se recogen.
-    Devuelve cuantos recursos del sistema (handles) ha ido dejando, o 0 en otros sistemas, donde no se cuentan asi."""
-    if os.name != "nt":
-        return 0
-    import ctypes
-    n = 40
+def crecen(n):
+    """Un PDF de n paginas vacias, cada una mayor que la anterior."""
     objs = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Count %d/Kids[%s]>>" % (n, b" ".join(b"%d 0 R" % (3 + i) for i in range(n)))]
     objs += [b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 1000 %d]/Resources<<>>>>" % (500 + 10 * i) for i in range(n)]
     o, off = b"%PDF-1.7\n", []
@@ -3229,9 +3235,20 @@ def sueltos():
     x = len(o)
     o += b"xref\n0 %d\n0000000000 65535 f \n" % (n + 3) + b"".join(b"%010d 00000 n \n" % k for k in off)
     o += b"trailer<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % (n + 3, x)
-    f = os.path.join(SAL, "sueltos.pdf")
+    f = os.path.join(SAL, "crecen.pdf")
     with open(f, "wb") as g:
         g.write(o)
+    return f
+
+
+def sueltos():
+    """Paginas cada vez mayores en un proceso: cada una estrena memoria y crea sus hilos, y Windows no los suelta si no se recogen.
+    Devuelve cuantos recursos del sistema (handles) ha ido dejando, o 0 en otros sistemas, donde no se cuentan asi."""
+    if os.name != "nt":
+        return 0
+    import ctypes
+    n = 40
+    f = crecen(n)
     q = subprocess.Popen([os.environ.get("EXE", p.EXE), f, "2500", os.path.join(SAL, "sueltos"), *(str(i + 1) for i in range(n))], stdout=subprocess.PIPE)
     k, v = ctypes.c_ulong(), []
     for _ in q.stdout:                     # una linea por pagina
@@ -3243,6 +3260,63 @@ def sueltos():
         if os.path.exists(s):
             os.remove(s)
     return v[-1] - v[4] if len(v) > 4 else 0    # en las primeras se crean los hilos que se quedan
+
+
+def motas():
+    """Cien trazos, o rellenos, que se cruzan con cada modo de fusion sobre un fondo opaco. Los canales que se miran se tienen que quedar
+    en 0 o en 1, o el gris en gris: el redondeo no puede crecer de uno a otro. Devuelve los que no."""
+    rojo, gris = ".47 0 0", ".47 .47 .47"
+    modos = [("Overlay", rojo, "1 1 .7"), ("ColorDodge", rojo, "1 1 .7"), ("ColorDodge", rojo, ".9 .8 .7"), ("ColorBurn", ".47 1 1", ".1 .2 .3"),
+             ("SoftLight", rojo, "1 1 .7"), ("HardLight", rojo, "1 0 0"), ("Difference", rojo, "1 0 0"), ("Exclusion", rojo, "1 0 0"),
+             ("Lighten", rojo, "1 0 0"), ("Darken", rojo, "1 1 .7"), ("Saturation", gris, "1 .2 .7"), ("Hue", gris, "1 .2 .7"), ("Luminosity", gris, "1 .2 .7")]
+    mal = []
+    for bm, b, c in modos:
+        for trazos in (True, False):
+            d = Doc(random.Random(1))
+            x = f"{c} RG {c} rg 8 w " + d.gs(f"<</BM/{bm}>>")
+            for i in range(100):
+                u, v = math.cos(math.pi * i / 100), math.sin(math.pi * i / 100)
+                q = ((-1, 0), (1, 0)) if trazos else ((-1, 1), (1, 1), (1, -1), (-1, -1))
+                q = [ns(45 + s * 40 * u - t * 4 * v, 45 + s * 40 * v + t * 4 * u) for s, t in q]
+                x += q[0] + " m " + "".join(k + " l " for k in q[1:]) + ("S " if trazos else "f ")
+            f = f"{b} rg 0 0 90 90 re f "
+            capas = d.gs("<</ca .9>>") + f * 7 + d.gs("<</ca 1>>")       # opaco, pero no del todo: 1 - 1e-7
+            aisla = "/Group<</S/Transparency/I true>>"
+            d.pon(f + x)
+            d.pon(f + d.do(d.form(x, mas="/Group<</S/Transparency>>", rec=d.rec)))
+            d.pon(d.do(d.form(f + x, mas=aisla, rec=d.rec)))
+            d.pon(d.do(d.form(capas + x, mas=aisla, rec=d.rec)))
+            nom = os.path.join(SAL, "motas.pdf")
+            with open(nom, "wb") as g:
+                g.write(d.bytes())
+            a, m = nuestro(nom)
+            for i, donde in enumerate(("la pagina", "un grupo", "un grupo aislado", "siete capas")):
+                if a is not None:
+                    z = a[12 + 200 * (i // 2):188 + 200 * (i // 2), 12 + 200 * (i % 2):188 + 200 * (i % 2)].astype(int)
+                    k = np.ptp(z, axis=2) if b == gris else np.abs(z[..., 1:] - (255 if bm == "ColorBurn" else 0)).max(2)
+                    m = f"{(k > 1).sum()} pixeles" if k.max() > 1 else ""
+                if m:
+                    mal.append(f"{'trazos' if trazos else 'rellenos'} con {bm} en {donde}: {m}")
+    return mal
+
+
+def esperas():
+    """Esas paginas, con mas procesos a la vez que nucleos, para que el sistema pare a los hilos en cualquier sitio: ninguno se puede
+    quedar esperando a un hilo que no llego a empezar. Devuelve cuantos procesos se quedan parados."""
+    n = 30
+    f = crecen(n)
+
+    def una(_):                            # sin sitio donde escribir: aqui el dibujo da igual, y el disco lo frena todo
+        q = subprocess.Popen([os.environ.get("EXE", p.EXE), f, "2500", os.path.join(SAL, "no_esta", "x"), *(str(i + 1) for i in range(n))], stdout=subprocess.PIPE)
+        try:
+            return q.communicate(timeout=60)[0].count(b'"paso":"pagina"') != n
+        except subprocess.TimeoutExpired:
+            q.kill()
+            q.communicate()
+            return True
+    k = os.cpu_count() + 8
+    with ThreadPoolExecutor(k) as ex:
+        return sum(ex.map(una, range(4 * k)))
 
 
 def reservadas():
@@ -3693,6 +3767,14 @@ def propios():
     if k > 20:
         print("MAL hilos sin soltar: quedan", k, "handles")
         mal += 1
+    k = esperas()
+    if k:
+        print("MAL paginas grandes que se blanquean con hilos:", k, "procesos se quedan parados")
+        mal += 1
+    k = motas()
+    for m in k:
+        print("MAL motas de redondeo:", m)
+    mal += bool(k)
     for k in reservadas():
         print("MAL una imagen en dos paginas:", k)
         mal += 1
@@ -3704,7 +3786,7 @@ def propios():
     if k > 6:
         print(f"MAL un /W con tramos de punta a punta: {k:.1f} veces lo que con tramos cortos")
         mal += 1
-    print(f"propios: {len(casos) + 33} pruebas, {mal} mal")
+    print(f"propios: {len(casos) + 35} pruebas, {mal} mal")
     return mal
 
 
