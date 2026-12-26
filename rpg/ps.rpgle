@@ -1518,6 +1518,86 @@ dcl-proc psMueren;                      // fallan todos los que quedaban
   return *off;
 end-proc;
 
+// Pintar lo que vale de una funcion que falla en parte cuesta mas que dejarla en el primer fallo, y no puede ser a costa de
+// que la pagina se pierda por tardar (ver vigia). Se apunta lo que gastan en la pagina las que fallan, contando pasos y no
+// tiempo. La que se pase del tope, y desde ahi las demas que fallen, no se pintan, y se dejan en el primer fallo; las que no
+// fallan se pintan siempre. Para eso cuentan tambien los puntos de relleno de cada tanda, que no se ven: ahi suele salir
+// antes. No depende de cuantos hilos haya: lo que cuesta cada tanda es siempre lo mismo, y lo que queda se mira antes de
+// repartirlas.
+dcl-c SO_TOPE 12000000;                 // en sumas de una tanda entera: un par de segundos de un solo hilo
+dcl-c SO_VARIOS 6;                      // lo que va repartido en al menos tantas tandas cuenta esas veces menos, haya los hilos que haya
+dcl-s soGasto int(20);                  // lo que llevan en la pagina
+dcl-s soResto int(20);                  // lo que les queda, visto antes de empezar con esta funcion
+dcl-s soPara  ind;                      // otro hilo ha visto ya que se pasa: lo que se haga se va a tirar
+dcl-s soBasta ind;                      // con un punto que falle, no vale ninguno
+dcl-s psPeso  int(20);                  // lo que cuesta la funcion en una tanda
+dcl-s psPunto int(20);                  // y en una tanda punto a punto
+dcl-s psPronto ind;                     // no queda ni para una tanda: psEjecuta vuelve en cuanto un punto falle o se aparte
+
+// Lo que cuestan los pasos [ini, fin): una tanda, y punto a punto
+dcl-proc psPesa;
+  dcl-pi *n;
+    ini   int(10) value;
+    fin   int(10) value;
+    peso  int(20);
+    punto int(20);
+  end-pi;
+  dcl-s op int(10) dim(1) based(pOp);
+  dcl-s i  int(10);
+  dcl-s o  int(10);
+  peso = 1;
+  for i = ini to fin - 1;
+    o = op(i);
+    if o = O_EXP;                       // medido, con lo que tarda una suma como unidad
+      peso += 95;
+    elseif o = O_ATAN;
+      peso += 65;
+    elseif o = O_SIN or o = O_COS or o = O_LN or o = O_LOG;
+      peso += 35;
+    elseif o = O_AND or o = O_OR or o = O_XOR or o = O_SHIFT or o = O_SQRT;
+      peso += 9;
+    else;
+      peso += 1;
+    endif;
+  endfor;
+  punto = peso + 30 * %max(0 : fin - ini);
+end-proc;
+
+// Antes de empezar con una funcion: cuanto queda. tandas: en cuantas se va a repartir
+dcl-proc psReserva;
+  dcl-pi *n;
+    basta  ind value;
+    tandas int(20) value;
+  end-pi;
+  soResto = %max(0 : SO_TOPE - soGasto) * %max(1 : %min(SO_VARIOS : tandas));
+  soBasta = basta;
+  psPronto = psPeso > soResto;
+end-proc;
+
+dcl-proc psGasta;                       // y al acabar
+  dcl-pi *n;
+    n      int(20) value;
+    tandas int(20) value;
+  end-pi;
+  soGasto = %min(SO_TOPE : soGasto + %div(n : %max(1 : %min(SO_VARIOS : tandas))));
+end-proc;
+
+// Ha fallado alguno de los que en pEran estaban vivos? (los que se quedan para otra vuelta, no)
+dcl-proc psMuere;
+  dcl-pi *n ind;
+    pMal  pointer value;
+    pEran pointer value;
+  end-pi;
+  dcl-s mal  uns(3) dim(TANDA) based(pMal);
+  dcl-s eran uns(3) dim(TANDA) based(pEran);
+  dcl-s i    int(10);
+  dcl-s n    int(10) inz(0);
+  for i = 1 to psN;
+    n += %si(mal(i) = 1 and eran(i) = 0 : 1 : 0);
+  endfor;
+  return n > 0;
+end-proc;
+
 // Puede fallar en algun punto? Mira los pasos [ini, fin) sin ejecutarlos. Devuelve la altura de la pila al acabar, o -1 si
 // puede: ramas que dejan pilas distintas, o un index, copy o roll cuyos numeros no estan escritos justo delante
 dcl-proc psSegura;
@@ -1616,8 +1696,19 @@ dcl-proc psEjecuta;
   dcl-s c2   int(10);
   dcl-s v    float(8);
   dcl-s vario ind inz(*off);
+  dcl-s eran int(10) inz(0);            // los vivos al empezar, si hay prisa
+  dcl-s mira ind inz(*off);
+  if psPronto and pMal <> *null;
+    eran = psVivos(pMal);
+  endif;
   i = ini;
   dow i < fin;
+    if mira;
+      mira = *off;
+      if psVivos(pMal) < eran;
+        return *off;
+      endif;
+    endif;
     o = op(i);
     if o <= O_BOOL;
       if n >= MAXPILA;
@@ -1654,6 +1745,7 @@ dcl-proc psEjecuta;
       if not psCondicion(pV : pIdx : pTip : n : i + 1 : cie : b2 : c2 : pMal);
         return *off;
       endif;
+      mira = eran > 0;
       i = k;
     elseif o = O_IF or o = O_IFELSE or o = O_CIERRA;
       return psMueren(pMal);
@@ -1675,6 +1767,7 @@ dcl-proc psEjecuta;
       endif;
       n -= 1;
       if vario;
+        mira = eran > 0;
         if o = O_COPY;                  // valen los que copian tantos como el primero
           m = copyVario(hueco(pV : pIdx : n + 1) : n : pMal);
         elseif not indexVario(pV : pIdx : pTip : n : hueco(pV : pIdx : n + 1) : pMal);
@@ -1727,6 +1820,7 @@ dcl-proc psEjecuta;
         endif;
         n -= 2;
         if vario or j = -1000000;       // un giro enorme
+          mira = eran > 0;
           if not rollVario(pV : pIdx : pTip : n : hueco(pV : pIdx : n + 1) : hueco(pV : pIdx : n + 2) : pMal);
             return *off;
           endif;
@@ -1766,7 +1860,7 @@ dcl-proc psEjecuta;
     endif;
     i += 1;
   enddo;
-  return *on;
+  return not mira or psVivos(pMal) = eran;
 end-proc;
 
 // if / ifelse: cada pixel se queda con el resultado de su rama
@@ -1860,6 +1954,9 @@ dcl-proc psCondicion;
     guarda(pV : pIdx : pTip : n : pAnt : pCo + BYTESV : *on);
     dejaBloque(pAnt);
     tip(MAXPILA + 1) -= 1;
+    if psPronto;
+      return *off;
+    endif;
     return psEjecuta(pV : pIdx : pTip : n : b2 : c2 : pMal);
   endif;
   if bien;

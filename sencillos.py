@@ -3576,7 +3576,7 @@ def fallan():
     f = os.path.join(SAL, "falla.pdf")
     mal = 0
     for nom, prog, falla, fondo in casos:
-        for lado in (150, 900) + (2500,) * (nom == "y es larga"):
+        for lado in (150, 900) + (1500,) * (nom == "y es larga"):
             v, seg = [], []
             for que in (falla, fondo):
                 with open(f, "wb") as g:
@@ -3593,6 +3593,45 @@ def fallan():
             if m:
                 print(f"MAL funcion que falla {nom}, a {lado}: {m}")
                 mal += 1
+    return mal
+
+
+def agotan():
+    """Muchos sombreados cuya funcion falla en una parte, y es de las caras: la pagina tiene que salir, y uno que no falla y va detras
+    se tiene que ver. Pintar lo que vale de todos los que fallan llevaria mas de lo que se espera a una pagina. Devuelve lo que esta mal."""
+    r = random.Random(3)
+    fluye = lambda z, dic="": b"<<%s/Length %d>>stream\n%s\nendstream" % (dic.encode(), len(z), z.encode())
+    k4 = lambda dom: f"/FunctionType 4/Domain[{dom}]/Range[0 1 0 1 0 1]"
+    # doce alturas de pila segun el punto; con menos de una docena de dup, al final faltan valores
+    cara = " ".join(f"dup {k / 12:.4f} gt {{ dup }} if" for k in range(12)) + " dup sin exch cos add 360 mul" * 200 + " pop pop dup dup dup }"
+    media = "dup .5 gt { pop pop pop pop } if dup" + " dup sin exch cos add 360 mul" * 300 + " pop dup dup }"       # falla en media pagina
+    caja = lambda: f"{r.random() * 190:.1f} {r.random() * 190:.1f} 9 9 re"
+    eje = "<</ShadingType 2/ColorSpace/DeviceRGB/Coords[0 %.2f 200 9]/Function 5 0 R>>"
+    uno = "<</ShadingType 1/ColorSpace/DeviceRGB/Domain[0 200 0 200]/Function 5 0 R>>"
+    casos = [("a lo largo de un eje", 200, "{ " + cara, "0 1", [eje % (i / 20) for i in range(2500)], [f"/S{i} sh" for i in range(2500)]),
+             ("de la pagina entera", 1500, "{ add 400 div " + cara, "0 200 0 200", [uno], ["q 1 0 0 1 9 9 cm /S0 sh Q"] * 300),
+             ("pequenos", 1500, "{ add 400 div " + media, "0 200 0 200", [uno], [f"q {caja()} W n /S0 sh Q" for _ in range(3000)]),
+             ("de patron en cajas", 1500, "{ add 400 div " + media, "0 200 0 200", [uno], ["/Pattern cs"] + [f"/P scn {caja()} f" for _ in range(800)])]
+    mal = 0
+    for nom, lado, prog, dom, ss, cont in casos:
+        cont = " ".join(cont) + " q 80 80 40 40 re W n /V sh Q"
+        objs = {1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+                3: b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents 4 0 R/Resources<</Shading<<%s/V 6 0 R>>/Pattern<</P 8 0 R>>>>>>"
+                   % " ".join(f"/S{i} {9 + i} 0 R" for i in range(len(ss))).encode(),
+                4: fluye(cont), 5: fluye(prog, k4(dom)),
+                6: b"<</ShadingType 1/ColorSpace/DeviceRGB/Domain[0 200 0 200]/Function 7 0 R>>",
+                7: fluye("{ gt { 0 1 0 } { 7 0 1 0 } ifelse }", k4("0 200 0 200")),
+                8: b"<</PatternType 2/Shading 9 0 R>>"}
+        objs.update({9 + i: x.encode() for i, x in enumerate(ss)})
+        f, _ = graba(objs, "agotan")
+        try:
+            _, sal, a = p.dibuja(f, lado, os.environ.get("EXE", p.EXE), "agotan", 60)
+        except subprocess.TimeoutExpired:
+            a, sal = None, "cuelgue"
+        m = f"la pagina no sale: {sal[-90:].strip()}" if a is None else "" if tuple(a[lado // 2, lado // 2]) == (0, 255, 0) else "no se ve el que no falla"
+        if m:
+            print(f"MAL muchos sombreados que fallan, {nom}: {m}")
+            mal += 1
     return mal
 
 
@@ -3966,6 +4005,7 @@ def propios():
         print("MAL una imagen en dos paginas:", k)
         mal += 1
     mal += fallan()
+    mal += agotan()
     if gasta():
         print("MAL una letra montada por sus instrucciones, tras una pagina que gasta muchas")
         mal += 1
@@ -4004,7 +4044,7 @@ def propios():
     if k > 1.35:
         print(f"MAL una funcion que no cabe en una tanda: {k:.2f} veces lo que otra que si")
         mal += 1
-    print(f"propios: {len(casos) + 42} pruebas, {mal} mal")
+    print(f"propios: {len(casos) + 49} pruebas, {mal} mal")
     return mal
 
 

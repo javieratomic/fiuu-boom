@@ -2219,7 +2219,7 @@ dcl-proc contenido;
       if oculto = 0;
         fuAlfa = g(G_RELL + C_ALFA);
         if sombraPrepara(recurso(recursos : '/Shading' : pBuf : nomIni : nomFin) : %addr(g) : *off : recursos);
-          if not sombraHilos() and not sombraAparte() and not sombraEntera();
+          if not sombraHilos() and not sombraAparte(*off) and not sombraEntera();
             fuente = F_SOMBRA;
             if shTipo >= 4;
               fuente = F_CAPA;

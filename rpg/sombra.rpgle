@@ -424,8 +424,15 @@ dcl-proc puntosTanda;
       si = %bitand(si : %bitand(%bitand(cx >= g(G_REC + 1) : cx < g(G_REC + 3)) : %bitand(j <= cuantos : malY = 0)));
       dentro(j) = si;
       hay += si;
-      x(j) = %si(si = 1 : u : shDom(1));
-      y(j) = %si(si = 1 : v : shDom(3));
+      if soForzado and psPronto;        // los de fuera, en el borde, como en sombraPuntos
+        u = %min(%max(u : shDom(1)) : shDom(2));
+        v = %min(%max(v : shDom(3)) : shDom(4));
+        x(j) = u;
+        y(j) = v;
+      else;
+        x(j) = %si(si = 1 : u : shDom(1));
+        y(j) = %si(si = 1 : v : shDom(3));
+      endif;
     endfor;
     i += soAnc - col;
   enddo;
@@ -486,7 +493,7 @@ dcl-proc ponTanda;
     enddo;
     return;
   endif;
-  if todos and soAnc = ancho;
+  if todos and (soAnc = ancho or pSoSitio <> *null);
     colorTanda(sitioPixel(base) : pV : pIdx);
     return;
   endif;
@@ -521,6 +528,9 @@ dcl-proc sitioPixel;                    // donde esta en la capa el pixel n del 
     n int(20) value;
   end-pi;
   dcl-s y int(20);
+  if pSoSitio <> *null;
+    return pSoSitio + n * 16;
+  endif;
   y = soY0 + %div(n : soAnc);
   return pCapa + (y * ancho + soX0 + %rem(n : soAnc)) * 16;
 end-proc;
@@ -837,9 +847,9 @@ end-proc;
 
 // Una tanda en que no todos los puntos hacen lo mismo, desde el principio (ver psTodos). Deja los colores en los shComp
 // primeros sitios de su pila, que empieza en el hueco sitio + 1, y en pMal, donde no los hay. Con rondas, que pueden ser
-// miles, solo se repite por vueltas lo de detras de ellas. sigue: como en psTodos. Devuelve lo que ha costado, en tandas
+// miles, solo se repite por vueltas lo de detras de ellas. sigue y falla1: como en psTodos. Devuelve lo que ha costado, con lo de quien llama
 dcl-proc sueltaTanda;
-  dcl-pi *n int(10);
+  dcl-pi *n int(20);
     base    int(20) value;
     cuantos int(10) value;
     pV      pointer value;
@@ -847,6 +857,7 @@ dcl-proc sueltaTanda;
     sitio   int(10) value;
     pMal    pointer value;
     sigue   ind value;
+    falla1  ind value;
   end-pi;
   dcl-s idx int(10) dim(1) based(pIdx);
   dcl-s mal uns(3) dim(TANDA) based(pMal);
@@ -856,6 +867,7 @@ dcl-proc sueltaTanda;
   dcl-s pE  pointer;
   dcl-s n   int(10) inz(2);
   dcl-s i   int(10);
+  dcl-s gasto int(20);
   pE = tomaBloque();
   if pE = *null;
     falla('no hay memoria para un sombreado');
@@ -874,12 +886,13 @@ dcl-proc sueltaTanda;
     tip(2) = TV_REAL;
     psEjecuta(pE : %addr(ent) : %addr(tip) : n : 1 : psIni : pMal);
     psHazRondas(pE : %addr(ent) : %addr(tip) : %addr(n) : 1 : cuantos);
-    n = psTodos(psFin : n : TV_INT : pE : %addr(ent) : shComp : pV + sitio * BYTESV : pMal : *off : sigue);
+    gasto = 2 * soFijo + psTodos(psFin : n : TV_INT : pE : %addr(ent) : shComp : pV + sitio * BYTESV : pMal : *off : sigue
+                                 : falla1);
   else;
-    n = psTodos(1 : 2 : TV_REAL : pE : %addr(ent) : shComp : pV + sitio * BYTESV : pMal : nPlan > 0 : sigue);
+    gasto = psTodos(1 : 2 : TV_REAL : pE : %addr(ent) : shComp : pV + sitio * BYTESV : pMal : nPlan > 0 : sigue : falla1);
   endif;
   dejaBloque(pE);
-  return n;
+  return gasto;
 end-proc;
 
 // Se sabe, sin ejecutar nada, que la funcion da color en todos los puntos? (ver psSegura)
@@ -906,87 +919,107 @@ dcl-proc soSegura;
   return n >= shComp;
 end-proc;
 
-// Una funcion que falla en unos puntos cuesta casi como si no fallara, y con una larguisima se perderia la pagina entera por
-// tardar demasiado (ver vigia). Se prueban unas pocas tandas repartidas por la pagina y se cuentan los pasos: si falla en
-// algun punto y ya son demasiados, ese sombreado no se pinta. Se decide antes de repartir y sin mirar el reloj: siempre
-// sale igual.
-dcl-c SO_PRUEBA 200000000;              // pasos por pixeles; con menos, da lo mismo
-dcl-c SO_TOPE   48000000000;            // unos segundos
-dcl-c SO_MUESTRA 16;                    // tandas que se prueban
+// Lo que gastan los hilos en un sombreado, si falla en algun punto (ver SO_TOPE). Cuando podria pasarse de lo que queda, se
+// pinta en un sitio aparte: si al final falla y se pasa, da igual hasta donde haya llegado cada hilo, porque se tira.
 dcl-s soSana  ind;                      // lo que ha dicho soSegura del que se pinta
-dcl-s soGasto float(8);                 // lo que llevan en la pagina los que fallan
+dcl-s soLleva int(20);                  // lo que siguen se toca con «cierre» echado
+dcl-s soTandas int(20);
+dcl-s soMas   int(20);                  // de eso, lo que se cobra aunque no falle
+dcl-s soFallo ind;
+dcl-s soFijo  int(20);                  // lo de cada tanda que no es psPeso: las rondas, y lo de antes de ellas
+dcl-s pSoSitio pointer inz(*null);      // el sitio aparte: 4 float(4) por pixel, seguidos
 
-dcl-proc soCabe;
+dcl-proc soEmpieza;
+  if not soListo;
+    cierreInicia(%addr(cierre) : *null);
+    soListo = *on;
+  endif;
+  soLleva = 0;
+  soTandas = 0;
+  soMas = 0;
+  soFallo = *off;
+  soPara = *off;
+end-proc;
+
+dcl-proc soApunta;                      // con «cierre» echado
+  dcl-pi *n;
+    tandas int(10) value;
+    n   int(20) value;
+    mas int(20) value;
+    mal ind value;
+  end-pi;
+  soTandas += tandas;
+  soLleva += n;
+  soMas += mas;
+  soFallo = soFallo or mal;
+  soPara = soFallo and soLleva > soResto;
+end-proc;
+
+dcl-proc soAcaba;
+  if soPara;                            // cuanto de mas, depende de los hilos: se acabo
+    psGasta(SO_TOPE : 1);
+  else;
+    psGasta(%si(soFallo : soLleva : soMas) : soTandas);
+  endif;
+end-proc;
+
+// Lo que cuesta el programa del sombreado, y si puede pasarse de lo que queda
+dcl-proc soArriesga;
   dcl-pi *n ind;
   end-pi;
-  dcl-s idx  int(10) dim(128);
-  dcl-s tip  int(10) dim(PS_TIPOS);
-  dcl-s mal  uns(3) dim(TANDA);
-  dcl-s dentro uns(3) dim(TANDA);
-  dcl-s pV   pointer;
-  dcl-s total float(8);
-  dcl-s ligero float(8);
-  dcl-s coste float(8) inz(0);          // tandas, de las probadas
-  dcl-s falla1 ind inz(*off);
-  dcl-s base int(20);
-  dcl-s n    int(10);
-  dcl-s i    int(10);
-  dcl-s k    int(10);
-  dcl-s vivos int(10);
-  dcl-s bien ind;
-  total = nOps;
-  total = total * numPix;
-  if total < SO_PRUEBA or numPix < 4 * SO_MUESTRA * TANDA;
-    return *on;
-  endif;
-  pV = tomaBloque();
-  if pV = *null;
-    return *on;
-  endif;
-  ligero = %si(nPlan = 0 : nOps : 0);   // un bucle reconocido va mucho mas deprisa
-  for i = 1 to nPlan;
-    ligero += %si(plSeg(i) = 0 : plFin(i) - plIni(i) : 0);
-  endfor;
-  ligero = (ligero + (nOps - ligero) / 25) / nOps;
-  for k = 0 to SO_MUESTRA - 1;
-    base = %div(numPix : TANDA) * (2 * k + 1);
-    base = %div(base : 2 * SO_MUESTRA) * TANDA;
-    for i = 1 to MAXPILA;
-      idx(i) = i;
-    endfor;
-    tip(1) = TV_REAL;
-    tip(2) = TV_REAL;
-    vivos = puntosTanda(base : TANDA : pV : pV + BYTESV : %addr(dentro));
-    if vivos = 0;
-      iter;
+  dcl-s i  int(10);
+  dcl-s p  int(20);
+  dcl-s q  int(20);
+  dcl-s todo int(20);
+  soFijo = 0;
+  if nPlan = 0 and nRondas >= 8;
+    psPesa(1 : psIni : p : q);
+    psPesa(psFin : nOps + 1 : psPeso : psPunto);
+    soFijo = p + %div(psFin - psIni : 25);
+  else;
+    psPesa(1 : nOps + 1 : psPeso : psPunto);
+    todo = psPeso;
+    if nPlan > 0;                       // un bucle reconocido va mucho mas deprisa
+      psPeso = 0;
+      for i = 1 to nPlan;
+        if plSeg(i) = 0;
+          psPesa(plIni(i) : plFin(i) : p : q);
+          psPeso += p;
+        endif;
+      endfor;
+      psPeso += %div(%max(0 : todo - psPeso) : 25) + 1;
     endif;
-    for i = 1 to TANDA;
-      mal(i) = 1 - dentro(i);
-    endfor;
-    n = 2;
-    bien = soEjecuta(pV : %addr(idx) : %addr(tip) : n : %addr(mal));
-    if bien and n < shComp;
-      bien = psMueren(%addr(mal));
-    endif;
-    coste += ligero;
-    bien = bien or psVivos(%addr(mal)) = 0;
-    if psQuedan(%addr(mal)) or not bien;
-      n = sueltaTanda(base : TANDA : pV : %addr(idx) : 0 : %addr(mal) : not bien);
-      coste += %si(n > SU_VUELTAS : n : n * ligero);           // punto a punto, los bucles no se notan
-    endif;
-    falla1 = falla1 or psVivos(%addr(mal)) < vivos;
-  endfor;
-  dejaBloque(pV);
-  if not falla1;
-    return *on;
   endif;
-  total = total * coste / SO_MUESTRA;
-  if soGasto + total > SO_TOPE;
-    avisa('un sombreado de una funcion larguisima, que falla en algunos puntos');
-    return *off;
-  endif;
-  soGasto += total;
-  return *on;
+  psReserva(*off : %div(numPix : TANDA));
+  return (%div(numPix : TANDA) + 1) * (2 * soFijo + (SU_VUELTAS + 1) * psPeso + psPunto) > soResto;
+end-proc;
+
+// Del sitio aparte a la capa. Con soCrudo la capa esta recien hecha y va todo; si no, los puntos con color
+dcl-proc soPasa;
+  dcl-s i   int(20);
+  dcl-s n   int(20);
+  dcl-s pD  pointer;
+  dcl-s pO  pointer;
+  dcl-s o   float(4) dim(4) based(pO);
+  dcl-s pA  pointer;
+  pA = pSoSitio;
+  pSoSitio = *null;                     // sitioPixel vuelve a ser el de la capa
+  n = 0;
+  dow n < numPix;
+    pD = sitioPixel(n);
+    if soCrudo;
+      copia(pD : pA + n * 16 : aEnt64(soAnc) * 16);
+    else;
+      for i = 0 to soAnc - 1;
+        pO = pA + (n + i) * 16;
+        if o(4) <> 0;
+          copia(pD + i * 16 : pO : 16);
+        endif;
+      endfor;
+    endif;
+    n += soAnc;
+  enddo;
+  pSoSitio = pA;
 end-proc;
 
 // Un hilo pintando el sombreado
@@ -1019,6 +1052,13 @@ dcl-proc pintor;
   dcl-s queda int(20);
   dcl-s plaza int(10) inz(0);           // si lo que hace lo tiene tambien la grafica, donde
   dcl-s robados int(10) inz(0);
+  dcl-s eran  uns(3) dim(TANDA);
+  dcl-s muere ind;
+  dcl-s coste int(20);                  // de una tanda
+  dcl-s gasto int(20) inz(0);           // y de las que no se han apuntado aun
+  dcl-s mas   int(20) inz(0);
+  dcl-s hechas int(10) inz(0);
+  dcl-s fallo ind inz(*off);
   // con rondas, cuatro tandas caben de sobra en la L1 de un ARM64 (64 o 128 KB), y en la de un x86-64, justas
   lotes = %si(nPlan > 0 or (nRondas >= 8 and ES_ARM = 1) : SO_LOTE : 1);
   if lotes > 1;
@@ -1035,6 +1075,16 @@ dcl-proc pintor;
       grFalta(plaza) -= robados;        // hecho lo que tenia a medias la grafica
       plaza = 0;
     endif;
+    if gasto > 0;
+      soApunta(hechas : gasto : mas : fallo);
+      hechas = 0;
+      gasto = 0;
+      mas = 0;
+    endif;
+    if soPara;
+      cierreQuita(%addr(cierre));
+      leave;
+    endif;
     base = sigTanda;
     fin = base + TANDA;
     if lotes > 1 and finPix - base > 2 * SO_LOTE * TANDA * numHilos;       // al final, de una en una
@@ -1044,7 +1094,7 @@ dcl-proc pintor;
       // trozos cada vez mas pequenos, para que nadie espere al ultimo de un nucleo lento (cuatro veces mas lento), y
       // antes si la grafica tambien va comiendo
       queda = %div(finPix - base : %si(grVive : 12 : 4) * numHilos);
-      fin = base + %si(queda >= lotes * TANDA : lotes * TANDA : %si(queda >= TANDA : TANDA : %div(TANDA : 4)));
+      fin = base + %si(queda >= lotes * TANDA : lotes * TANDA : %si(queda >= TANDA or not soSana : TANDA : %div(TANDA : 4)));
     endif;
     if base < finPix;
       fin = %min(fin : finPix);
@@ -1080,6 +1130,9 @@ dcl-proc pintor;
         for i = (nT - 1) * TANDA + 1 to nT * TANDA;
           mal(i) = 1 - dentro(i);
         endfor;
+        for i = 1 to %si(psPronto : cuantos : 0);
+          mal((nT - 1) * TANDA + i) = 0;                       // con prisa, todos cuentan (ver SO_TOPE)
+        endfor;
       endif;
       base += TANDA;
     enddo;
@@ -1090,7 +1143,7 @@ dcl-proc pintor;
       for c = 1 to nPlan;
         if c = nPlan and taHueco > 0;
           for t = 0 to nT - 1;          // hecha: nPila = 0
-            if not sana(t + 1) or psVivos(%addr(mal) + t * TANDA) < hay(t + 1);
+            if not sana(t + 1) or psVivos(%addr(mal) + t * TANDA) < %si(psPronto : cuan(t + 1) : hay(t + 1));
               iter;
             endif;
             if ponTabla(bases(t + 1) : %min(TANDA : numPix - bases(t + 1)) : hueco(pV : %addr(idx) + t * 512 : taHueco)
@@ -1138,6 +1191,9 @@ dcl-proc pintor;
       leave;
     endif;
     for t = 0 to nT - 1;
+      if soPara;
+        leave;
+      endif;
       if sana(t + 1) and nPila(t + 1) = 0 and taHueco > 0;
         iter;                           // ya esta en la pagina
       endif;
@@ -1145,13 +1201,32 @@ dcl-proc pintor;
         sana(t + 1) = psMueren(%addr(mal) + t * TANDA);        // devuelve menos de lo que dice /Range
       endif;
       sana(t + 1) = sana(t + 1) or psVivos(%addr(mal) + t * TANDA) = 0;
+      coste = soFijo + psPeso;
       if psQuedan(%addr(mal) + t * TANDA) or not sana(t + 1);
-        sueltaTanda(bases(t + 1) : cuan(t + 1) : pV : %addr(idx) + t * 512 : t * MAXPILA : %addr(mal) + t * TANDA
-                    : not sana(t + 1));
+        for i = 1 to TANDA;
+          eran(i) = %si(psPronto and i <= cuan(t + 1) : 0 : 1 - dentro(t * TANDA + i));
+        endfor;
+        muere = psMuere(%addr(mal) + t * TANDA : %addr(eran));
+        if psPronto and muere;          // no se va a pintar
+          fallo = *on;
+          gasto += coste;
+          leave;
+        endif;
+        coste = sueltaTanda(bases(t + 1) : cuan(t + 1) : pV : %addr(idx) + t * 512 : t * MAXPILA : %addr(mal) + t * TANDA
+                            : not sana(t + 1) : muere);
         nPila(t + 1) = shComp;
       endif;
+      if not soSana;
+        hechas += 1;
+        gasto += coste;
+        mas += %si(coste > 2 * soFijo + psPeso + psPunto : coste : 0);
+      endif;
       c = psVivos(%addr(mal) + t * TANDA);
-      if c < hay(t + 1);
+      if c < %si(psPronto : cuan(t + 1) : hay(t + 1));
+        fallo = *on;
+        if psPronto;                    // los demas, que lo dejen
+          leave;
+        endif;
         avisa('una funcion que falla en algunos puntos');
         for i = 1 to cuan(t + 1);
           if soCrudo and dentro(t * TANDA + i) <> 0 and mal(t * TANDA + i) <> 0;
@@ -1165,7 +1240,7 @@ dcl-proc pintor;
         iter;
       endif;
       // si sobran valores, los de arriba
-      ponTanda(bases(t + 1) : cuan(t + 1) : c = TANDA : pV : %addr(idx) + t * 512 + (nPila(t + 1) - shComp) * 4
+      ponTanda(bases(t + 1) : cuan(t + 1) : hay(t + 1) = TANDA and c = TANDA : pV : %addr(idx) + t * 512 + (nPila(t + 1) - shComp) * 4
                : %addr(dentro) + t * TANDA);
     endfor;
   enddo;
@@ -1200,7 +1275,9 @@ dcl-proc sombraHilos;
   dcl-s bien  ind;
   dcl-s cubre ind;
   dcl-s segura ind;
+  dcl-s aparte ind inz(*off);
   soCorto = *off;
+  soNada = *off;
   if apuntando or shTipo <> 1 or shHayCaja or shHayFondo or (shEsp <> E_RGB and shEsp <> E_GRIS and not soCrudo) or fuAlfa <> 1
      or g(G_FUSION) <> 0 or capaKo or oculto > 0 or pSuave(nivel) <> *null;
     return *off;
@@ -1223,10 +1300,7 @@ dcl-proc sombraHilos;
   numPix *= %int(cTecho(g(G_REC + 4))) - soY0;
   sigTanda = 0;
   finPix = numPix;
-  if not soListo;
-    cierreInicia(%addr(cierre) : *null);
-    soListo = *on;
-  endif;
+  soEmpieza();
   grPide(datos : tam : numPix);
   tzPide = *on;
   bien = psCompila(datos : tam : *on);
@@ -1243,7 +1317,7 @@ dcl-proc sombraHilos;
     endif;
   endif;
   if bien and pRecorte(nivel) <> *null;   // mirarla en cada punto sale mas caro que quitarla, si el programa es largo
-    bien = nRondas >= 8 or nOps >= 200;
+    bien = nRondas >= 8 or nOps >= 200 or soForzado;
     soCorto = not bien;
     if bien;
       bien = apAplaza();
@@ -1274,14 +1348,11 @@ dcl-proc sombraHilos;
     endif;
   endfor;
   soBytes = *off;
-  soNada = *off;
   segura = soSegura();
   soSana = segura;
-  if not segura and nRondas < 8;
-    if not soCabe();
-      sigTanda = numPix;                // como si ya estuviera
-      soNada = *on;
-    endif;
+  psPronto = *off;
+  if not segura;
+    aparte = soArriesga();
   endif;
   cubre = segura and cubreRecorte();    // donde falle se tiene que ver lo de debajo
   if cubre;
@@ -1297,8 +1368,20 @@ dcl-proc sombraHilos;
   else;
     liCaja();
   endif;
+  if aparte;
+    pSoSitio = reservaCeros(numPix : 16);
+    if pSoSitio = *null;
+      falla('no hay memoria para un sombreado');
+      sigTanda = numPix;
+      aparte = *off;
+    endif;
+  endif;
   tablaPrepara();
-  grLanza();
+  if segura;
+    grLanza();
+  else;
+    grAcaba();                          // en la grafica no se lleva la cuenta
+  endif;
   // los hilos que valgan la pena: crear uno cuesta como unas decenas de miles de pasos en una tanda
   n = %max(1 : %min(numHilos : MAXHILOS));
   if numPix / TANDA * nOps < 2000 * n;
@@ -1310,13 +1393,26 @@ dcl-proc sombraHilos;
   else;
     pintor(*null);
   endif;
-  if sigTanda < finPix or grQueda();
+  if not soPara and (sigTanda < finPix or grQueda());
     pintor(*null);
-    if sigTanda < finPix or grQueda();
+    if not soPara and (sigTanda < finPix or grQueda());
       falla('no hay memoria para pintar un sombreado');
     endif;
   endif;
   grAcaba();
+  if not segura;
+    soAcaba();
+  endif;
+  if soPara;
+    avisa('un sombreado cuya funcion falla en algunos puntos, y ya van muchos');
+    soNada = *on;
+    soPara = *off;
+  elseif aparte;
+    soPasa();
+  endif;
+  libera(pSoSitio);
+  pSoSitio = *null;
+  psPronto = *off;
   libera(pTaCol);
   pTaCol = *null;
   taHueco = 0;
@@ -1425,7 +1521,8 @@ end-proc;
 dcl-c SO_POCO 16384;                    // con menos pixeles, no compensa
 dcl-s soCrudo ind;                      // las componentes, como salen de la funcion
 dcl-c SO_FALLA -1;                      // y entonces, la primera de un punto en que falla
-dcl-s soNada  ind;                      // no se ha pintado (ver soCabe)
+dcl-s soNada  ind;                      // no se ha pintado (ver SO_TOPE)
+dcl-s soForzado ind inz(*off);          // tambien los pequenos y los sencillos (ver sombraEntera)
 dcl-s soCorto ind;                      // sombraHilos no lo ha querido por ser sencillo y llevar mascara
 
 // El sombreado activo, si es de los que sabe hacer sombraHilos salvo por como se compone (opacidad, fusion, mascara suave,
@@ -1441,7 +1538,8 @@ dcl-proc sombraCapa;
   dcl-s fondo ind;
   dcl-s fn    int(20);
   dcl-s bien  ind inz(*off);
-  if apuntando or oculto > 0 or shTipo <> 1 or (g(G_REC + 3) - g(G_REC + 1)) * (g(G_REC + 4) - g(G_REC + 2)) < SO_POCO;
+  if apuntando or oculto > 0 or shTipo <> 1
+     or (not soForzado and (g(G_REC + 3) - g(G_REC + 1)) * (g(G_REC + 4) - g(G_REC + 2)) < SO_POCO);
     return *null;
   endif;
   fn = shFn;
@@ -1471,7 +1569,7 @@ dcl-proc sombraCapa;
   soCrudo = shEsp <> E_RGB and shEsp <> E_GRIS;
   if apilaLimpio(*on);
     bien = sombraHilos();
-    if bien and (soCrudo or fondo) and pError = *null;
+    if bien and (soCrudo or fondo) and pError = *null and not soNada;       // si no se pinta, tampoco el fondo
       sombraColor(fondo);
     endif;
     desapila();
@@ -1513,7 +1611,7 @@ dcl-proc sombraColor;
     if soCrudo;
       for i = 1 to n;
         pD = sitioPixel(base + i - 1);
-        if d(1) = SO_FALLA or soNada;
+        if d(1) = SO_FALLA;
           dentro(i) = 0;
           sinPunto(pD);
         endif;
@@ -1545,13 +1643,16 @@ end-proc;
 // Lo mismo, y compuesto donde toca, para el operador sh. *off si no es el caso.
 dcl-proc sombraAparte;
   dcl-pi *n ind;
+    forzado ind value;
   end-pi;
   dcl-s capa pointer;
   dcl-s caja ind;
-  if soCorto;                           // una capa entera cuesta mas que mirar la mascara
+  if soCorto and not forzado;           // una capa entera cuesta mas que mirar la mascara
     return *off;
   endif;
+  soForzado = forzado;
   capa = sombraCapa();
+  soForzado = *off;
   if capa = *null;
     return *off;
   endif;

@@ -415,14 +415,14 @@ end-proc;
 
 // Los pasos desde ini hasta el final, para los puntos vivos de pMal: nIn entradas del tipo que se dice, en los sitios de pIn
 // que dice pIdx, y los nSal valores de arriba en pSal, que es otro sitio, por bloques de TANDA. Al volver, en pMal hay un 0
-// donde hay color y un 1 donde no. Devuelve lo que ha costado, en tandas.
+// donde hay color y un 1 donde no. Devuelve lo que ha costado, en pasos por tanda (ver psPesa), con lo de quien llama.
 // sigue: quien llama ya la ha hecho una vez y psEjecuta se ha rendido con puntos vivos; pMal, como lo haya dejado. Repetir la
 // tanda acabaria igual, y puede costar tanto como lo demas: se va derecho punto a punto.
+// falla1: ya ha fallado alguno. Con uno, y si no vale entonces ninguno o se pasa de lo que queda, no se sigue.
 dcl-c SU_VUELTAS 6;                     // y si quedan, punto a punto
-dcl-c SU_PUNTOS  10;                    // lo que cuesta eso
 
 dcl-proc psTodos;
-  dcl-pi *n int(10);
+  dcl-pi *n int(20);
     ini  int(10) value;
     nIn  int(10) value;
     tipo int(10) value;
@@ -433,9 +433,11 @@ dcl-proc psTodos;
     pMal pointer value;
     plan ind value;                     // ir por los bucles reconocidos (ver soEjecuta)
     sigue ind value;
+    falla1 ind value;
   end-pi;
   dcl-s mal uns(3) dim(TANDA) based(pMal);
   dcl-s mio uns(3) dim(TANDA);
+  dcl-s eran uns(3) dim(TANDA);
   dcl-s idx int(10) dim(MAXPILA);
   dcl-s tip int(10) dim(PS_TIPOS);
   dcl-s p   float(8) dim(MAXPILA);
@@ -447,14 +449,17 @@ dcl-proc psTodos;
   dcl-s k   int(10);
   dcl-s n   int(10);
   dcl-s vueltas int(10) inz(0);
+  dcl-s gasto int(20);
+  dcl-s hechos int(20) inz(0);          // punto a punto
   dcl-s sueltos ind;
   dcl-s bien ind;
-  sueltos = sigue;
+  gasto = psPeso;
+  sueltos = sigue or psPronto;
   pW = *null;
-  if not sigue;
+  if not sueltos;
     pW = tomaBloque();
   endif;
-  if pW = *null and not sigue;
+  if pW = *null and not sueltos;
     falla('no hay memoria para una funcion');
     return 0;
   endif;
@@ -462,8 +467,14 @@ dcl-proc psTodos;
     mio(i) = %si(mal(i) = 2 and sigue : 0 : mal(i));
     mal(i) = 1;
   endfor;
+  // las vueltas, mientras no puedan salir mas caras que ir punto a punto
   dow vueltas < SU_VUELTAS and not sueltos and psVivos(%addr(mio)) > 0;
+    if gasto > soResto or vueltas * psPeso > psPunto;
+      sueltos = *on;
+      leave;
+    endif;
     vueltas += 1;
+    gasto += psPeso;
     for k = 1 to MAXPILA;
       idx(k) = k;
     endfor;
@@ -473,11 +484,13 @@ dcl-proc psTodos;
       tip(k) = tipo;
     endfor;
     n = nIn;
+    copia(%addr(eran) : %addr(mio) : TANDA);
     if plan;
       bien = soEjecuta(pW : %addr(idx) : %addr(tip) : n : %addr(mio));
     else;
       bien = psEjecuta(pW : %addr(idx) : %addr(tip) : n : ini : nOps + 1 : %addr(mio));
     endif;
+    falla1 = falla1 or psMuere(%addr(mio) : %addr(eran));
     if not bien;
       sueltos = psVivos(%addr(mio)) > 0;
     elseif n >= nSal;                   // si devuelve menos, es que falla
@@ -490,10 +503,16 @@ dcl-proc psTodos;
           endif;
         endfor;
       endfor;
+    else;
+      falla1 = *on;
     endif;
     for i = 1 to psN;                   // los que quedan para la siguiente
       mio(i) = %si(mio(i) = 2 or (sueltos and mio(i) = 0) : 0 : 1);
     endfor;
+    if falla1 and (soBasta or gasto > soResto);
+      dejaBloque(pW);
+      return gasto;
+    endif;
   enddo;
   dejaBloque(pW);
   sueltos = psVivos(%addr(mio)) > 0;
@@ -506,6 +525,13 @@ dcl-proc psTodos;
     if mio(i) <> 0;
       iter;
     endif;
+    if soPara;
+      leave;
+    endif;
+    if falla1 and (soBasta or gasto + %div(hechos * psPunto : TANDA) > soResto);
+      leave;
+    endif;
+    hechos += 1;
     for k = 1 to nIn;
       pA = hueco(pIn : pIdx : k);
       p(k) = a(i);
@@ -513,6 +539,7 @@ dcl-proc psTodos;
     endfor;
     n = nIn;
     if not psUno(%addr(p) : %addr(tip) : n : ini : nOps + 1) or n < nSal;
+      falla1 = *on;
       iter;
     endif;
     for k = 1 to nSal;
@@ -520,5 +547,5 @@ dcl-proc psTodos;
     endfor;
     mal(i) = 0;
   endfor;
-  return vueltas + %si(sueltos : SU_PUNTOS : 0);
+  return gasto + %div(hechos * psPunto : TANDA);
 end-proc;
