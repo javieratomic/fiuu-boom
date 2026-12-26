@@ -2630,7 +2630,26 @@ def casos_letras():
             x.recalcBounds(gs)
             f["hmtx"].metrics[nom["H"]] = 700, x.xMin - mal
         return retoca(c)
+    def acento(puntos, giro=False, fuera=False):      # la H: una A y encima un punto, puesto por distancia o casando dos puntos suyos
+        def c(f, gs, nom):
+            from fontTools.ttLib.tables._g_l_y_f import Glyph, GlyphComponent
+            x, a, k = Glyph(), GlyphComponent(), GlyphComponent()
+            pa, pk = (list(gs[nom[q]].getCoordinates(gs)[0]) for q in "AL")
+            m = [[-1, 0], [0, 1]] if giro else [[1, 0], [0, 1]]
+            a.glyphName, a.x, a.y, a.flags = nom["A"], 50, 0, 4
+            k.glyphName, k.flags, k.transform = nom["L"], 4, m
+            if puntos:
+                k.firstPt, k.secondPt = 200 if fuera else 2, 1
+            else:
+                k.x, k.y = 50 + pa[2][0] - round(pk[1][0] * m[0][0]), pa[2][1] - round(pk[1][1] * m[1][1])
+            x.numberOfContours, x.components = -1, [a, k]
+            f["hmtx"].metrics[nom["H"]] = 700, 50
+            gs[nom["H"]] = x
+            x.xMin, x.yMin, x.xMax, x.yMax = 50, 0, 700, 900
+        return retoca(c)
     return [
+        *((f"compuesto por puntos{', girado' * q}", lambda d, q=q: tt(d, acento(True, q), "H"), lambda d, q=q: tt(d, acento(False, q), "H")) for q in (False, True)),
+        ("compuesto por puntos que no existen: sin letra", lambda d: tt(d, acento(True, fuera=True), "HL"), lambda d: tt(d, margen(0), "L", 38)),
         ("margen de hmtx que no es el de la letra", lambda d: tt(d, margen(300), "LA"), lambda d: tt(d, margen(0), "LA", 22)),
         ("margen de hmtx en un compuesto", lambda d: tt(d, compuesto(200, 90), "H"), lambda d: tt(d, compuesto(110, 0), "H")),
         ("compuesto con las medidas de una pieza", lambda d: tt(d, compuesto(200, 90, True), "H"), lambda d: tt(d, compuesto(200, 0), "H")),

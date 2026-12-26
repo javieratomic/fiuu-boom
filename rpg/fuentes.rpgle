@@ -620,6 +620,61 @@ dcl-proc ttHmtx;
   endif;
 end-proc;
 
+dcl-s pTtX  pointer;                    // puntos del glifo que se lee, ya con sus matrices: solo si alguna pieza va por puntos
+dcl-s pTtY  pointer;
+dcl-s ttPn  int(20);
+dcl-s ttCap int(20);
+dcl-s ttApunta ind;
+dcl-s ttMalo  ind;                      // un compuesto sin sentido
+
+dcl-proc ttPunto;                       // guarda un punto. *off si no hay sitio
+  dcl-pi *n ind;
+    x float(8) value;
+    y float(8) value;
+  end-pi;
+  dcl-s vx float(8) dim(1) based(pTtX);
+  dcl-s vy float(8) dim(1) based(pTtY);
+  dcl-s p  pointer;
+  if ttPn >= ttCap;
+    p = amplia(pTtX : (2 * ttCap + 1024) * 8);
+    if p = *null;
+      return *off;
+    endif;
+    pTtX = p;
+    p = amplia(pTtY : (2 * ttCap + 1024) * 8);
+    if p = *null;
+      return *off;
+    endif;
+    pTtY = p;
+    ttCap = 2 * ttCap + 1024;
+  endif;
+  ttPn += 1;
+  vx(ttPn) = x;
+  vy(ttPn) = y;
+  return *on;
+end-proc;
+
+// Alguna pieza de este compuesto va por puntos y no por distancias? Lleva apagada la marca 2
+dcl-proc ttPorPuntos;
+  dcl-pi *n ind;
+    o int(20) value;                    // la primera pieza
+  end-pi;
+  dcl-s fla int(20) inz(32);
+  dcl-s i   int(10);
+  for i = 1 to 2000;
+    if %bitand(fla : 32) = 0 or o >= nFt;
+      return *off;
+    endif;
+    fla = fw(o);
+    if %bitand(fla : 2) = 0;
+      return *on;
+    endif;
+    o += 6 + %si(%bitand(fla : 1) <> 0 : 2 : 0) + %si(%bitand(fla : 8) <> 0 : 2 : 0) + %si(%bitand(fla : 72) = 64 : 4 : 0)
+         + %si(%bitand(fla : 200) = 128 : 8 : 0);
+  endfor;
+  return *off;
+end-proc;
+
 dcl-s ttPp float(8);                    // donde empieza el ultimo glifo leido: su xMin menos su margen
 
 // Corre lo que se ha anadido al camino desde el punto n0: x e y, en unidades del glifo
@@ -672,6 +727,11 @@ dcl-proc ttGlifo;
   dcl-s w    float(8);
   dcl-s lim  int(20);
   dcl-s pp   float(8);
+  dcl-s n0   int(20);                   // puntos guardados y del camino antes del glifo, y antes de la pieza
+  dcl-s n1   int(20);
+  dcl-s c1   int(20);
+  dcl-s vx   float(8) dim(1) based(pTtX);
+  dcl-s vy   float(8) dim(1) based(pTtY);
   gPasos += 1;
   if gid < 0 or gid >= foNG(fA) or prof > 8 or gPasos > 2000;
     return;
@@ -696,9 +756,17 @@ dcl-proc ttGlifo;
   ttPp = %si(ft(X_HMTX) = 0 : 0 : fs(o + 2) - j);
   if nc < 0;                            // compuesto
     o += 10;
+    ttApunta = ttApunta or ttPorPuntos(o);
+    n0 = ttPn;
     dow *on;
       fla = fw(o);
       g2 = fw(o + 2);
+      i = fb(o + 4);                    // si va por puntos: este de lo que ya hay, con el j de la pieza
+      j = fb(o + 5);
+      if %bitand(fla : 1) <> 0;
+        i = fw(o + 4);
+        j = fw(o + 6);
+      endif;
       o += 4;
       v = 0;
       w = 0;
@@ -744,11 +812,26 @@ dcl-proc ttGlifo;
       m(6) = w;
       multiplica(%addr(m) : pM : %addr(m));
       pp = ttPp;
+      n1 = ttPn;
+      c1 = nCam;
       ttGlifo(g2 : %addr(m) : prof + 1);
       if %bitand(fla : 512) = 0;        // las medidas son las suyas, no las de la pieza
         ttPp = pp;
       endif;
-      if %bitand(fla : 32) = 0 or o >= nFt or gPasos > 2000;
+      if %bitand(fla : 2) = 0;
+        if n0 + i >= n1 or n1 + j >= ttPn;
+          ttMalo = *on;                 // no existen: como FreeType, sin letra
+          return;
+        endif;
+        v = vx(n0 + i + 1) - vx(n1 + j + 1);
+        w = vy(n0 + i + 1) - vy(n1 + j + 1);
+        ttDesplaza(c1 : v : w);
+        for i = n1 + 1 to ttPn;
+          vx(i) = vx(i) + v;
+          vy(i) = vy(i) + w;
+        endfor;
+      endif;
+      if %bitand(fla : 32) = 0 or o >= nFt or gPasos > 2000 or ttMalo;
         leave;
       endif;
     enddo;
@@ -836,6 +919,12 @@ dcl-proc ttGlifo;
     v = x(i) * mm(1) + y(i) * mm(3) + mm(5);
     y(i) = x(i) * mm(2) + y(i) * mm(4) + mm(6);
     x(i) = v;
+    if ttApunta;
+      if not ttPunto(v : y(i));
+        libera(pB);
+        return;
+      endif;
+    endif;
   endfor;
   i = 1;
   for j = 0 to nc - 1;
@@ -2224,8 +2313,15 @@ dcl-proc contorno;
     endif;
     n = nCam;
     ttPp = 0;
+    ttPn = 0;
+    ttApunta = *off;
+    ttMalo = *off;
     ttGlifo(gid : %addr(m) : 0);
-    ttDesplaza(n : -ttPp : 0);
+    if ttMalo;
+      nCam = n;
+    else;
+      ttDesplaza(n : -ttPp : 0);
+    endif;
   elseif foTipo(fA) = FU_CFF;
     cffGlifo(gid : 0 : 0 : 0);
   elseif foTipo(fA) = FU_T1;
