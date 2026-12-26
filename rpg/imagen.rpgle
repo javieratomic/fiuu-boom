@@ -23,11 +23,32 @@ dcl-proc clave2;             // un dato, con su nombre largo o corto
     corta pointer value options(*string);
   end-pi;
   dcl-s v int(20);
+  if dic >= nFich;             // en linea: si estan los dos, manda el corto (ISO 32000-2, 8.9.7)
+    v = dato(dic : corta);
+    if v >= 0;
+      return v;
+    endif;
+  endif;
   v = dato(dic : larga);
   if v < 0;
     v = dato(dic : corta);
   endif;
   return v;
+end-proc;
+
+// La mascara de una imagen. Si no se entiende, la imagen va sin ella
+dcl-proc suMascara;
+  dcl-pi *n ind;
+    im      int(20) value;
+    estampa ind value;
+  end-pi;
+  if cargaMascara(im : estampa);
+    return *on;
+  endif;
+  perdona();
+  libera(pImA);
+  pImA = *null;
+  return pError = *null;
 end-proc;
 
 // Muestra de una fila de imagen
@@ -147,11 +168,7 @@ dcl-proc cargaMascara;
   imAW = %int(entre(numero(clave2(im : '/Width' : '/W') : 0) : 0 : 1000000));
   imAH = %int(entre(numero(clave2(im : '/Height' : '/H') : 0) : 0 : 1000000));
   if imAW < 1 or imAH < 1 or imAW * imAH > MAXPIXG;
-    if imAW < 1 or imAH < 1;
-      avisa('una mascara sin medidas');
-    else;
-      falla('mascara con un tamano no soportado');
-    endif;
+    falla('~mascara con un tamano no soportado');
     return *off;
   endif;
   if not estampa;
@@ -161,7 +178,7 @@ dcl-proc cargaMascara;
       return imMascaraLuz(im);
     endif;
     if (bits <> 1 and bits <> 2 and bits <> 4 and bits <> 8 and bits <> 16);
-      falla('/SMask no soportada');
+      falla('~/SMask no soportada');
       return *off;
     endif;
   endif;
@@ -196,7 +213,7 @@ dcl-proc cargaMascara;
   fila = %div(imAW * bits + 7 : 8);
   pImA = reservaCeros(imAW * imAH : 1);
   if pImA = *null;
-    falla('no hay memoria para una mascara');
+    falla('~no hay memoria para una mascara');
     return *off;
   endif;
   if bits <= 8;
@@ -315,7 +332,7 @@ dcl-proc imMengua;
     libera(datos);
     libera(pS);
     libera(pAc);
-    falla('no hay memoria para una imagen');
+    falla('~no hay memoria para una imagen');
     return *null;
   endif;
   for i = 0 to 15;
@@ -491,8 +508,8 @@ dcl-proc cargaImagen;
         endfor;
       endif;
     endif;
-    if jxHay and (n > 0 and (n < jNc or esIndexado(esp)) or (jNc = 2 and n <> 2));
-      jxAjusta(datos : %si(jNc = 2 and n <> 2 : 1 : n) : esIndexado(esp));
+    if jxHay and n > 0 and (n < jNc or esIndexado(esp)) or (jNc = 2 and n <> 2);     // de dos sin saber que son, el primero
+      jxAjusta(datos : %si(jNc = 2 and n <> 2 : 1 : n) : jxHay and esIndexado(esp));
     endif;
     if n <> jNc and jNc > MAXCOMP;     // sin saber que son, bastan los tres primeros
       jxAjusta(datos : 3 : *off);
@@ -511,14 +528,9 @@ dcl-proc cargaImagen;
     libera(datos);
     return *off;
   endif;
-  if n < 1 and pError = *null;
-    avisa('una imagen sin espacio de color');
-    libera(datos);
-    return *off;
-  endif;
-  if imW * imH > MAXPIXG or n < 1 or n > MAXCOMP or (fJpeg and n = 2 and not jxHay)
+  if imW * imH > MAXPIXG or n < 1 or n > MAXCOMP
      or (bits <> 1 and bits <> 2 and bits <> 4 and bits <> 8 and bits <> 16);
-    falla('imagen no soportada');
+    falla('~imagen no soportada');
     libera(datos);
     return *off;
   endif;
@@ -536,17 +548,20 @@ dcl-proc cargaImagen;
     dec(6) = 100;
     numeros(dato(elemento(esp : 2) : '/Range') : %addr(dec) + 16 : 4);
   endif;
-  if not (fJpeg and jxHay);    // en un JPEG 2000 no se mira /Decode
+  // En un JPEG 2000, la norma no quiere que se mire /Decode; pero Acrobat los escribe, y los demas les hacen caso si el PDF
+  // trae tambien su espacio de color
+  if not (fJpeg and jxHay) or (esp <> E_RGB and dato(im : '/ColorSpace') >= 0);
     numeros(clave2(im : '/Decode' : '/D') : %addr(dec) : 2 * n);
   endif;
   if imMascaraDe(im : '/SMask') >= 0 and esp <> E_RGB and esp <> E_GRIS and not esIndexado(esp);
     conMatte = numeros(dato(imMascaraDe(im : '/SMask') : '/Matte') : %addr(mat) : MAXCOMP) = n;
   endif;
   if conMatte;                 // hay que quitarlo antes de pasar a RGB: primero la opacidad
-    if not cargaMascara(imMascaraDe(im : '/SMask') : *off);
+    if not suMascara(imMascaraDe(im : '/SMask') : *off);
       libera(datos);
       return *off;
     endif;
+    conMatte = pImA <> *null;
   elseif esLista(imMascaraDe(im : '/Mask')) and imMascaraDe(im : '/SMask') < 0;
     nCla = numeros(imMascaraDe(im : '/Mask') : %addr(cla) : 64);
     if nCla <> 2 * n;
@@ -581,7 +596,7 @@ dcl-proc cargaImagen;
   endif;
   hecha = 0;
   if conMatte and imW * imH > MAXPIX;
-    falla('imagen no soportada');
+    falla('~imagen no soportada');
     libera(datos);
     return *off;
   endif;
@@ -602,7 +617,7 @@ dcl-proc cargaImagen;
       pImA = reservaCeros(imW * imH : 1);
     endif;
     if pImRgb = *null or pT = *null or (nCla > 0 and pImA = *null);
-      falla('no hay memoria para una imagen');
+      falla('~no hay memoria para una imagen');
       return *off;
     endif;
     pS = pT + MAXCOMP * BYTESV;
@@ -657,8 +672,8 @@ dcl-proc cargaImagen;
   elseif bien and imMascaraDe(im : '/SMask') >= 0;
     libera(pImA);
     pImA = *null;
-    bien = cargaMascara(imMascaraDe(im : '/SMask') : *off);
-    if bien and dato(imMascaraDe(im : '/SMask') : '/Matte') >= 0;
+    bien = suMascara(imMascaraDe(im : '/SMask') : *off);
+    if bien and pImA <> *null and dato(imMascaraDe(im : '/SMask') : '/Matte') >= 0;
       bien = imQuitaMatte(dato(imMascaraDe(im : '/SMask') : '/Matte') : esp : n);
     endif;
   elseif bien and pAlf <> *null;
@@ -668,12 +683,7 @@ dcl-proc cargaImagen;
     imAH = hAlf;
   elseif bien and nCla = 0 and imMascaraDe(im : '/Mask') >= 0;
     // una /Mask que no es de estampar se toma como opacidad en grises
-    bien = cargaMascara(imMascaraDe(im : '/Mask') : esVerdad(dato(imMascaraDe(im : '/Mask') : '/ImageMask') : *off));
-  endif;
-  if not bien and pError = *null and pImRgb <> *null and hecha >= 0;
-    libera(pImA);                // lo que falla es la mascara: la imagen, sin ella
-    pImA = *null;
-    bien = *on;
+    bien = suMascara(imMascaraDe(im : '/Mask') : esVerdad(dato(imMascaraDe(im : '/Mask') : '/ImageMask') : *off));
   endif;
   return bien;
 end-proc;

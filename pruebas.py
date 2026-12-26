@@ -15,6 +15,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 
@@ -623,13 +624,13 @@ def prueba_forma(_):
             mal += 1
             print("MAL", nombre, sal[-150:])
 
-    def da_error(nombre, datos, aviso=False):          # aviso: se salta lo que esta mal, y se dice
+    def da_error(nombre, datos, blanco=True):
         nonlocal n, mal
         n += 1
         ruta = os.path.join(TMP, "forma.pdf")
         open(ruta, "wb").write(datos)
         rc, sal, img = dibuja(ruta, 40, nombre="forma")
-        if not (rc == 1 and '"error"' in sal or aviso and rc == 0 and '"aviso"' in sal and img is not None and img.min() == 255):
+        if not (rc == 1 and '"error"' in sal or rc == 0 and '"aviso"' in sal and img is not None and (img.min() == 255 or not blanco)):
             mal += 1
             print("MAL, debía dar error:", nombre, rc, sal[-150:])
     def parecida(cont):
@@ -841,7 +842,7 @@ def hondos(da_error):
     for e in (b"[6 0 R]", b"[/Indexed 6 0 R 1 <00>]", b"[" * 5000 + b"/DeviceRGB" + b"]" * 5000):
         o = h.pagina_simple(b"/C cs 1 scn 0 0 9 9 re f", b"/ColorSpace << /C 6 0 R >>")
         o[6] = e
-        da_error("espacio de color que no acaba", h.ensamblar(o, 1), aviso=True)
+        da_error("espacio de color que no acaba", h.ensamblar(o, 1), False)        # se queda con el color que tenia
     # 40 componentes sin espacio: bastan los tres primeros
     datos = h.jpx_componentes(40)
     comprueba("JPEG 2000 de 40 componentes", datos, np.full((40, 40, 3), 128.0), 1)
@@ -1130,6 +1131,52 @@ def prueba_lectura(sem):
     raya = np.full((40, 40, 3), 255.)
     raya[4:] = 0
     mira("rellenos sin área, muchos", pagina(b"\n".join(b"%d %d 0 30 re" % (i % 40, i % 7) for i in range(60000)) + b" f"), raya)
+    # lo que no se sabe dibujar no deja rastro, ni en lo de debajo, ni en lo que viene detras, ni en la memoria
+    def fn(prog, nin=2):
+        return b"/FunctionType 4/Domain[%s]/Range[0 1 0 1 0 1]" % b" ".join([b"0 1"] * nin), prog
+    sh = b"<</ShadingType 1/ColorSpace/DeviceRGB/Matrix[40 0 0 40 0 0]/Function 5 0 R>>"
+    for corta in (b"", b"5 5 20 20 re W n ", b"5 5 m 35 9 l 20 38 l h W n "):
+        mira("sombreado que falla, sobre un fondo", pagina(b"1 0 0 rg 0 0 40 40 re f q " + corta + b"/S sh Q", fn(b"{pop pop pop}"), sh,
+                                                           rec=b"/Shading<</S 6 0 R>>"), rojo, aviso=True)
+    open(ruta, "wb").write(pagina(b"1 0 0 rg 0 0 40 40 re f q 5 5 m 35 9 l 20 38 l h W n /S sh Q", fn(b"{pop dup 0.5 gt {pop pop pop} if dup dup}"),
+                                  sh, rec=b"/Shading<</S 6 0 R>>"))
+    ims = [dibuja(ruta, 1000, EXE, "lectura")[2] for _ in range(8)]
+    n += 1
+    if any(i is None or (i != ims[0]).any() for i in ims):
+        mal += 1
+        print("MAL, un sombreado que falla en unos puntos sale distinto cada vez")
+    mos = (b"/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 9 9]/XStep 9/YStep 9/Resources<<>>/Filter/NoHay", b"0 0 9 9 re f")
+    grande = b"1 0 0 rg 0 0 40 40 re f /Pattern cs " + b"/P scn 0 0 40 40 re f " * 30000
+    mira("30000 mosaicos que no se leen", pagina(grande, mos, rec=b"/Pattern<</P 5 0 R>>"),
+         rojo, aviso=True)
+    f0 = b"<</Type/Font/Subtype/Type0/BaseFont/X/Encoding/No-Hay-H/DescendantFonts[<</Subtype/CIDFontType2/BaseFont/X>>]>>"
+    mira("9000 veces una fuente que no se lee", pagina(b"1 0 0 rg 0 0 40 40 re f BT " + b"/F 9 Tf /G 9 Tf (A) Tj " * 9000 + b"ET", f0, f0,
+                                                      rec=b"/Font<</F 5 0 R/G 6 0 R>>"), rojo, aviso=True)
+    hojas = [b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 40 40]/Contents 3 0 R>>"] * 9000
+    t0 = time.time()
+    mira("9000 paginas sin /Count", pdf_objetos(cat[0], b"<</Type/Pages/Kids[%s]>>" % b" ".join(b"%d 0 R" % (i + 4) for i in range(9000)),
+                                                (b"", b"1 0 0 rg 0 0 40 40 re f"), *hojas), rojo)
+    d = pagina(b"1 0 0 rg 0 0 40 40 re f " + b"/E gs " * 9000, rec=b"/ExtGState 5 0 R") + b"\n5 0 obj\n<<" + b" 1 2 (x) z" * 100000
+    mira("diccionario que no se cierra", d, rojo)
+    n += 1
+    if time.time() - t0 > 20:
+        mal += 1
+        print("MAL, se eterniza", time.time() - t0)
+    # una pagina detras de otra un poco mas ancha: cada hilo tiene que encontrar limpio su sitio de trabajo
+    cosas = b"".join(b"%.2f g %.1f %.1f m %.1f %.1f l %.1f %.1f l %.1f %.1f l %.1f %.1f l %.1f %.1f l f " % (
+        r.random(), x, y, x + 9, y + 2, x + 8, y + 5, x + 6, y + 9, x + 3, y + 8, x + 1, y + 6)
+                     for x, y in ((r.uniform(0, 580), r.uniform(0, 780)) for _ in range(3000)))
+    hoja = b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 %d 842]/Contents 5 0 R>>"
+    open(ruta, "wb").write(pdf_objetos(cat[0], b"<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2>>", hoja % 650, hoja % 595, (b"", cosas)))
+    ims = []
+    for paginas in (("2",), *[("1", "2")] * 6):
+        pre = os.path.join(TMP, "anchos")
+        subprocess.run([EXE, ruta, "400", pre, *paginas], capture_output=True, timeout=60)
+        ims.append(ppm(pre + "_p2.ppm"))
+    n += 1
+    if any((i != ims[0]).any() for i in ims):
+        mal += 1
+        print("MAL, la segunda pagina cambia segun la primera", [int((i != ims[0]).sum()) for i in ims])
     # Brotli, y estropeado contra el binario con comprobaciones
     b = base64.b64decode(BROTLI)
     lado = 40
@@ -1302,7 +1349,7 @@ def prueba_papel(sem):
 
 
 def aplazados_en_serie(sem):
-    """Páginas de varios tamaños con recortes curvos, algunas con un error dentro de ellos: seguidas en el mismo proceso, y al
+    """Páginas de varios tamaños con recortes curvos, algunas con un error de los que paran la página: seguidas en el mismo proceso, y al
     revés, salen igual que cada una por su cuenta."""
     ruta, n, mal = os.path.join(TMP, f"serie{sem}.pdf"), 0, 0
     for i in range(4):
@@ -1321,7 +1368,7 @@ def aplazados_en_serie(sem):
         malas = [r.random() < 0.3 for _ in range(6)]
         objs, hijos = {}, []
         for k, m in enumerate(malas):
-            t = f"{c()} rg 0 0 300 300 re f q {dentro(0)} " + ("/Mal sh " if m else "") + dentro(2)
+            t = f"{c()} rg 0 0 300 300 re f q {dentro(0)} " + ("q " * 70000 if m else "") + dentro(2)
             objs[5 + 2 * k] = ("", t + (" Q" if r.random() < 0.7 else ""))
             objs[6 + 2 * k] = (f"<</Type/Page/Parent 2 0 R/MediaBox[0 0 {r.randint(60, 200)} {r.randint(60, 200)}]/Contents {5 + 2 * k} 0 R"
                                "/Resources<</XObject<</F 17 0 R>>/Shading<</Mal<</ShadingType 1/ColorSpace/DeviceRGB/Function 18 0 R>>>>>>>>")

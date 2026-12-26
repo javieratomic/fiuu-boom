@@ -1082,7 +1082,7 @@ dcl-proc trazaSub;
           nace = pinta and hecho >= l;
           cuantos += 1;
           if cuantos > MAXTRAZO or not (total > 0);
-            falla('demasiados guiones: todavia no soportado');
+            falla('~demasiados guiones: todavia no soportado');
             return;
           endif;
           if hecho < l or pinta = *off;
@@ -1380,7 +1380,7 @@ dcl-proc recorteSuyo;        // que el nivel tenga una mascara suya, sin nada au
   n = ancho;
   n = n * alto;
   if nMias >= MAXMASC;
-    falla('demasiados recortes anidados');
+    falla('~demasiados recortes anidados');
     return *off;
   endif;
   p = recortePide(n);             // solo se escribe lo que cae en el recorte rectangular

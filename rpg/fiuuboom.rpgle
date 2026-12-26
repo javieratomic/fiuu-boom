@@ -56,7 +56,7 @@ ctl-opt main(main);
 /copy gigante.rpgle
 /copy nombres.rpgle
 /copy fuentes.rpgle
-/copy arma.rpgle
+/copy pistas.rpgle
 /copy letras.rpgle
 /copy texto.rpgle
 /copy cmaps.rpgle
@@ -79,6 +79,19 @@ dcl-s linea char(1) dim(4096);
 dcl-proc cuenta;            // escribe lo compuesto en «linea», ya
   di(%addr(linea));
   vacia(*null);
+end-proc;
+
+dcl-proc sinVirgulilla;      // el error, sin la marca de los que se perdonan
+  dcl-pi *n pointer;
+    p pointer value;
+  end-pi;
+  dcl-s b uns(3) dim(1) based(p);
+  if p <> *null;
+    if b(1) = 126;
+      return p + 1;
+    endif;
+  endif;
+  return p;
 end-proc;
 
 dcl-proc grabaPpm;
@@ -171,6 +184,7 @@ dcl-proc main;
   paginas = abrePdf(args(2));
   t1 = segundos();
   if pError <> *null or paginas < 1;
+    pError = sinVirgulilla(pError);
     compon(%addr(linea) : '{"paso":"abrir","error":"%s"}' : pError);
     cuenta();
     return 1;
@@ -201,6 +215,7 @@ dcl-proc main;
     endif;
     if pError <> *null;
       mal = 1;
+      pError = sinVirgulilla(pError);
       compon(%addr(linea) : '{"paso":"pagina","n":%d,"error":"%s"}' : n : pError);
     else;
       compon(%addr(linea) : '{"paso":"pagina","n":%d,"s":%.6f,"pt":[%.3f,%.3f],"px":[%d,%d]'

@@ -203,6 +203,7 @@ end-proc;
 // ------------------------------------------------------------------ datos de la fuente activa
 dcl-s foPos   int(20) dim(MAXFU);       // posicion + 2 del diccionario; 0 = libre
 dcl-s foTipo  int(10) dim(MAXFU);
+dcl-s foMal   pointer dim(MAXFU);           // por que no se pudo cargar; *null si se pudo
 dcl-s foCid   ind dim(MAXFU);           // Type0
 dcl-s foDat   pointer dim(MAXFU);
 dcl-s foTam   int(20) dim(MAXFU);
@@ -234,7 +235,6 @@ dcl-c X_C31  7;
 dcl-c X_C30  8;
 dcl-c X_C10  9;
 dcl-c X_COT  10;
-dcl-c X_FPGM 15;                        // hay que ejecutar los programas (arma.rpgle)
 dcl-c X_CHS  1;                         // CFF: CharStrings, subrutinas, charset, FD, cadenas
 dcl-c X_GSU  2;
 dcl-c X_LSU  3;
@@ -248,6 +248,7 @@ dcl-c X_T1N  11;                        // Type 1: cuantos glifos y subrutinas
 dcl-c X_T1S  12;
 dcl-c X_DEFW 13;                        // CFF: /defaultWidthX y /nominalWidthX
 dcl-c X_NOMW 14;
+dcl-c X_PIS  15;                        // TrueType: puede que haga falta ejecutar sus instrucciones (pistas.rpgle)
 
 dcl-s fA      int(10);                  // fuente activa
 dcl-s pFt     pointer;
@@ -395,6 +396,9 @@ dcl-proc ttTabla;
   for i = 0 to fw(dir + 4) - 1;
     if fl(dir + 12 + i * 16) = cual;
       largo = fl(dir + 12 + i * 16 + 12);
+      if fl(dir + 12 + i * 16 + 8) + %si(cual = clave('hmtx') : 0 : largo) > nFt;   // no cabe: como FreeType, sin ella
+        leave;
+      endif;
       return fl(dir + 12 + i * 16 + 8);
     endif;
   endfor;
@@ -450,8 +454,6 @@ dcl-proc ttAbre;
   foNG(fA) = %int(fw(t + 4));
   ponFt(X_GLYF : ttTabla(dir : clave('glyf') : l));
   ponFt(X_LOCA : ttTabla(dir : clave('loca') : l));
-  t = ttTabla(dir : clave('fpgm') : l);
-  ponFt(X_FPGM : %si(dir = 0 and l >= AM_MIN and t > 0 and t + l <= nFt : 1 : 0));
   if foNG(fA) = 0;
     foNG(fA) = %int(%div(l : 2 + 2 * ft(X_LOCL))) - 1;
   endif;
@@ -461,6 +463,8 @@ dcl-proc ttAbre;
   endif;
   ponFt(X_HMTX : ttTabla(dir : clave('hmtx') : l));
   ponFt(X_POST : ttTabla(dir : clave('post') : l));
+  ttTabla(dir : clave('fpgm') : l);
+  ponFt(X_PIS : %si(l >= TI_MINPROG : 1 : 0));
   t = ttTabla(dir : clave('cmap') : l);
   if t > 0 and fw(t + 2) * 8 + 4 <= l;
     lc = l;
@@ -607,6 +611,7 @@ dcl-proc ttGlifo;
   dcl-s f    int(20);
   dcl-s v    float(8);
   dcl-s w    float(8);
+  dcl-s lim  int(20);
   gPasos += 1;
   if gid < 0 or gid >= foNG(fA) or prof > 8 or gPasos > 2000;
     return;
@@ -620,6 +625,10 @@ dcl-proc ttGlifo;
   endif;
   if z = o;                             // si acaba antes de empezar, la tabla miente: se lee igual
     return;
+  endif;
+  lim = nFt;                            // lo que se sale de su sitio esta roto, y no se dibuja: saldria cualquier cosa
+  if z > o;
+    lim = %min(lim : ft(X_GLYF) + z);
   endif;
   o += ft(X_GLYF);
   nc = fs(o);
@@ -683,9 +692,14 @@ dcl-proc ttGlifo;
     return;
   endif;
   np = fw(o + 10 + 2 * (nc - 1)) + 1;
-  if np > MAXPT;
+  if np > MAXPT or o + 12 + 2 * nc > lim;
     return;
   endif;
+  for j = 1 to nc - 1;                  // los contornos, en orden
+    if fw(o + 10 + 2 * j) < fw(o + 8 + 2 * j);
+      return;
+    endif;
+  endfor;
   gPasos += %int(%div(np : 64));        // un compuesto de miles de piezas enormes: entre todas, unos 128.000 puntos
   pB = reservaCeros(np + 9 : 17);
   if pB = *null;
@@ -697,6 +711,10 @@ dcl-proc ttGlifo;
   q += 2 + fw(q);                       // se saltan las instrucciones
   i = 1;
   dow i <= np;
+    if q >= lim;
+      libera(pB);
+      return;
+    endif;
     f = fb(q);
     q += 1;
     k = 1;
@@ -740,6 +758,14 @@ dcl-proc ttGlifo;
     endif;
     y(i) = v;
   endfor;
+  w = 0;
+  for i = 1 to np;
+    w = %max(w : %max(%abs(x(i)) : %abs(y(i))));
+  endfor;
+  if q > lim or w > 32767;              // ni las coordenadas pueden pasar de 16 bits
+    libera(pB);
+    return;
+  endif;
   for i = 1 to np;
     v = x(i) * mm(1) + y(i) * mm(3) + mm(5);
     y(i) = x(i) * mm(2) + y(i) * mm(4) + mm(6);
@@ -1217,6 +1243,8 @@ dcl-proc cRel;                          // curva con incrementos
   gCurva(x1 : y1 : x1 + c : y1 + d : x1 + c + e : y1 + d + f);
 end-proc;
 
+dcl-s cRoto ind;                        // el programa no se entiende: el glifo no se dibuja, que saldria cualquier cosa
+
 dcl-proc cffPrograma;
   dcl-pi *n;
     o    int(20) value;
@@ -1246,10 +1274,12 @@ dcl-proc cffPrograma;
     b = fb(q);
     q += 1;
     if b >= 32 or b = 28;
+      cRoto = cRoto or %abs(gX) > 32767 or %abs(gY) > 32767;
       if cN >= 60;
         cN = 0;
       endif;
       cN += 1;
+      cRoto = cRoto or cN > 48;         // no caben mas (CFF, apendice B): son datos cualesquiera
       if b = 28;
         cPila(cN) = fs(q);
         q += 2;
@@ -1281,21 +1311,28 @@ dcl-proc cffPrograma;
       cLimpia(2);
       if cN >= 2;
         gMueve(gX + cPila(cN - 1) : gY + cPila(cN));
+      else;
+        cRoto = *on;
       endif;
       cN = 0;
     elseif b = 22;
       cLimpia(1);
       if cN >= 1;
         gMueve(gX + cPila(cN) : gY);
+      else;
+        cRoto = *on;
       endif;
       cN = 0;
     elseif b = 4;
       cLimpia(1);
       if cN >= 1;
         gMueve(gX : gY + cPila(cN));
+      else;
+        cRoto = *on;
       endif;
       cN = 0;
     elseif b = 5;                       // rlineto
+      cRoto = cRoto or %rem(cN : 2) = 1;
       for i = 1 to cN - 1 by 2;
         gLinea(gX + cPila(i) : gY + cPila(i + 1));
       endfor;
@@ -1367,6 +1404,7 @@ dcl-proc cffPrograma;
       cN = 0;
     elseif b = 10 or b = 29;            // callsubr, callgsubr
       if cN < 1;
+        cRoto = *on;
         return;
       endif;
       s = cLsu;
@@ -1385,6 +1423,8 @@ dcl-proc cffPrograma;
       s = ixDato(s : z : n);
       if s > 0;
         cffPrograma(s : n : prof + 1);
+      else;
+        cRoto = *on;
       endif;
     elseif b = 11;
       return;
@@ -1464,6 +1504,7 @@ dcl-proc cffGlifo;
   dcl-s i  int(20);
   dcl-s pr int(20);
   dcl-s su int(20);
+  dcl-s n0 int(20);
   cLsu = ft(X_LSU);
   if ft(X_FDA) > 0;                     // cada glifo, con las subrutinas de su FD
     s = ft(X_FDS);
@@ -1495,9 +1536,14 @@ dcl-proc cffGlifo;
   cPis = 0;
   cFin = *off;
   cAnch = *off;
+  cRoto = *off;
+  n0 = nCam;
   gMueve(x : y);
   cffPrograma(o : l : prof);
   gCierra();
+  if cRoto;
+    nCam = n0;
+  endif;
 end-proc;
 
 // ------------------------------------------------------------------ Type 1
@@ -1995,9 +2041,13 @@ dcl-proc contorno;
   if foTipo(fA) = FU_TT;
     m(1) = 1;
     m(4) = 1;
-    if not amContorno(gid);
-      ttGlifo(gid : %addr(m) : 0);
+    if ft(X_PIS) > 0;
+      if tiGlifo(gid);
+        return;
+      endif;
+      gPasos = 0;
     endif;
+    ttGlifo(gid : %addr(m) : 0);
   elseif foTipo(fA) = FU_CFF;
     cffGlifo(gid : 0 : 0 : 0);
   elseif foTipo(fA) = FU_T1;

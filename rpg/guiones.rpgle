@@ -167,7 +167,7 @@ dcl-proc ponGuion;
   i = %int(%bitand(%shr(h : 20) : GU_CASAS - 1)) + 1;
   if guDe(i) = 0 or guNum(i) <> n or compara(pGu + guDe(i) * 8 : lista : tam) <> 0;
     if nGu + 2 * n + 1 > GU_TODOS;
-      falla('demasiados guiones');
+      falla('~demasiados guiones');
       return;
     endif;
     if nGu + 2 * n + 1 > capGu;

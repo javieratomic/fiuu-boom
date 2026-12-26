@@ -7,9 +7,10 @@ Lector de PDF escrito en **RPG IV**, el lenguaje de los AS/400, para [PDF Arena]
 - **Conformidad: 68 de 68.**
 - **PDF reales: 798 de 816** de los que juzga la arena, comparando solo con PDFium (la arena usa cuatro jueces).
 - **Monstruos: los 13**, y las páginas sueltas del infinito y de babel. Todos pasan los testigos de la arena que tienen.
-- Lo que sabe que no sabe dibujar da error, nunca una página a medias. La excepción: lo que está mal
-  escrito en el PDF (un contenido o una imagen que no se descomprimen, un patrón o un sombreado que no existen...) se salta,
-  como hacen los demás lectores, y la salida lleva un `"aviso"`.
+- Lo que no sabe dibujar, o está mal escrito (una imagen, una fuente, un sombreado...), se queda sin dibujar y la salida de esa
+  página lleva un `"aviso"` que lo dice; lo demás se dibuja. Da error si no hay nada que dibujar (un PDF que pide contraseña,
+  una página que no existe), si falta memoria o si el PDF pide un trabajo desmedido.
+- **Mil PDF de la web** (los de la arena), hasta 40 páginas de cada uno: ninguna página da error (tres de los ficheros no son PDF).
 
 ## Es RPG, con un asterisco
 
@@ -67,7 +68,7 @@ el RPG de IBM i:
 | `rpg/directa.rpgle` | Imágenes derechas que ocupan un buen trozo de página: las de un bit sin convertir, las filas repetidas una vez, y directas a los bytes |
 | `rpg/gigante.rpgle` | Imágenes enormes: se reducen promediando por área mientras se descomprimen, sin guardarlas |
 | `rpg/fuentes.rpgle` | Programas de fuente: TrueType, CFF y Type 1 |
-| `rpg/arma.rpgle` | Intérprete de los programas de los glifos TrueType, solo para las fuentes hechas de trozos que ellos colocan (DFKai y otras, con más de 8 KB de funciones); en las demás no se ejecutan |
+| `rpg/pistas.rpgle` | Instrucciones de las TrueType: solo para las fuentes, casi todas chinas, que sin ellas dejan los trazos descolocados |
 | `rpg/texto.rpgle` | Codificaciones, CMaps, Type0, Type3 y operadores de texto |
 | `rpg/letras.rpgle` | Lo que se guarda de las fuentes: glifos por nombre, programas de Type3 y contornos |
 | `rpg/sinincrustar.rpgle`, `rpg/cmaps.rpgle` | CMaps predefinidos y fuentes que no vienen en el PDF: chinas, japonesas, coreanas, de símbolos y otras del sistema (los datos, generados) |
