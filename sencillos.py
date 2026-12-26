@@ -2901,6 +2901,47 @@ def reservadas():
     return mal
 
 
+def fallan():
+    """Sombreados cuya funcion falla en unos puntos: en esos se ve el fondo, y en los demas sale lo que tiene que salir, vayan
+    como vayan los hilos; o sea, lo mismo que si ahi diera el color del fondo. Y sin tardar mucho mas. Devuelve lo que esta mal."""
+    r = random.Random(5)
+    lejos = "2 copy 500 sub dup mul exch 500 sub dup mul add 90000 gt 3 1 roll "
+    calcula = " ".join(["dup mul 1.0001 mul .3 add sin"] * 330)
+    vueltas = lambda n: "0 0 4 2 roll " + "\n".join(["4 copy pop pop dup mul exch dup mul add 9 lt { 4 2 roll 1 index .001 mul add exch .7 mul exch 4 2 roll } if"] * n) + " pop pop exch pop .3 "
+    ronda = " ".join(f"dup dup mul {r.randrange(4096)} add 3 -1 roll add 3331 mod" for _ in range(40))
+    # la funcion, con @ en lo que se hace donde falla: con lo que hay en la pila, o dejando el fondo
+    casos = [("en una rama", "{ " + lejos + "add .0005 mul .2 .3 4 -1 roll { @ } if }", "pop pop pop pop", "pop pop pop 0 0 1"),
+             ("detras de las ramas", "{ " + lejos + "add .0005 mul .2 .3 4 -1 roll { @ } if }", "pop pop pop", "pop pop pop 0 0 1"),
+             ("en casi todo", "{ 2 copy add 400 gt 3 1 roll add .001 mul .2 .3 4 -1 roll { @ } if }", "pop", "pop pop pop 0 0 1"),
+             ("en el centro", "{ 500 sub dup mul exch 500 sub dup mul add 90000 lt { @ } { 0 1 0 } ifelse }", "1", "0 0 1"),
+             ("con un index", "{ exch pop 250 div cvi dup 2 gt { @ } { 0 1 0 4 -1 roll index 1 exch 0 } ifelse }", "3 index", "pop 0 0 1"),
+             ("con un copy de cuantos sean", "{ " + lejos + "add cvi 4 mod 1 .2 .7 4 -1 roll 4 index { @ } if copy }", "100 add", "pop 0 0 1 0"),
+             *((nom, "{ " + lejos + ".001 mul exch .001 mul exch " + vueltas(n) + ".6 4 -1 roll { @ } if }", "pop pop pop", "pop pop pop 0 0 1") for nom, n in (("detras de un bucle", 60), ("detras de un bucle larguisimo", 9000))),
+             ("detras de unas rondas", "{ cvi exch cvi " + ronda + " 2 copy add 2 mod 0 eq 3 1 roll 4096 div exch 4096 div .5 4 -1 roll { @ } if }", "pop", "pop pop pop 0 0 1"),
+             ("y es larga", "{ " + lejos + "add " + calcula + " .2 .3 4 -1 roll { @ } if }", "pop pop pop", "pop pop pop 0 0 1")]
+    f = os.path.join(SAL, "falla.pdf")
+    mal = 0
+    for nom, prog, falla, fondo in casos:
+        for lado in (150, 900) + (2500,) * (nom == "y es larga"):
+            v, seg = [], []
+            for que in (falla, fondo):
+                with open(f, "wb") as g:
+                    g.write(p.pdf(prog.replace("@", que), (0, 1000, 0, 1000), caja="0 0 200 200", cont="0 0 1 rg 0 0 200 200 re f /S sh", sh="/Matrix[.24 0 0 .24 -20 -20]"))
+                try:
+                    rc, sal, a = p.dibuja(f, lado, os.environ.get("EXE", p.EXE), "falla", 60)
+                except subprocess.TimeoutExpired:
+                    rc, sal, a = 0, "cuelgue", None
+                v.append(a)
+                seg += [float(x) for x in re.findall(r'"paso":"pagina".*?"s":([0-9.]+)', sal)] or [99]
+            m = ("sin dibujo" if v[0] is None or v[1] is None else "la prueba no pinta nada" if (v[1] == v[1][0, 0]).all() else
+                 f"{(np.abs(v[0] - v[1]).max(2) > 1).mean():.1%} de los puntos mal" if np.abs(v[0] - v[1]).max() > 1 else
+                 f"tarda {seg[0]:.2f} s, y sin fallar {seg[1]:.2f}" if seg[0] > 4 * seg[1] + .3 else "")
+            if m:
+                print(f"MAL funcion que falla {nom}, a {lado}: {m}")
+                mal += 1
+    return mal
+
+
 def propios():
     """Un caso por cada fallo corregido: (nombre, celda, celda que tiene que salir igual o color del centro de la celda)."""
     r = random.Random(7)
@@ -3084,6 +3125,37 @@ def propios():
         f = d.do(d.form(f"1 .8 0 rg 0 0 90 90 re f {algo} 0 .4 0 rg 40 40 9 9 re f", rec=d.rec))
         return "0 g 5 5 9 9 re f " + (f + "1 g 0 0 90 90 re f 0 g " if dos else "") + f
 
+    def comparten(d, dos):
+        """Dos mosaicos que se llenan con el mismo de dentro, o el segundo con una copia."""
+        k = lambda paso, s, rec="": d.flujo(f"/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 {paso} {paso}]/XStep {paso}/YStep {paso}/Resources<<{rec}>>", s)
+        dentro = [k(12.5, "1 0 0 rg 0 0 12.5 12.5 re f 0 0 1 rg 0 0 6.25 6.25 re f 0 1 0 rg 6.25 6.25 6.25 6.25 re f") for _ in range(2)]
+        medio = [k(paso, f"1 g 0 0 {paso} {paso} re f /Pattern cs /C scn 1.3 2.6 {paso - 4} {paso - 5} re f", f"/Pattern<</C {c}>>") for paso, c in ((20, dentro[0]), (25, dentro[dos]))]
+        q = k(100, "/Pattern cs /A scn 0 0 100 45 re f /B scn 0 45 100 55 re f", f"/Pattern<</A {medio[0]}/B {medio[1]}>>")
+        return f"/Pattern cs /{d.res('Pattern', q)} scn 0 0 90 90 re f"
+
+    def malla(d, dec):
+        k = "/ShadingType 4/ColorSpace/DeviceRGB/BitsPerCoordinate 8/BitsPerComponent 8/BitsPerFlag 8/Decode[0 90 0 90 " + dec + "]"
+        return "/" + d.res("Shading", d.flujo(k, bytes(v for x, y in ((0, 0), (255, 0), (0, 255), (255, 0), (0, 255), (255, 255)) for v in (0, x, y, 255, 0, 255)), False)) + " sh "
+
+    def falla_arriba(d, grupo):        # la funcion se queda sin pila en lo alto del dominio
+        fn = d.flujo("/FunctionType 4/Domain[0 1 0 1]/Range[0 1 0 1 0 1]", "{ dup .8 gt { pop pop pop pop } if pop pop 0 1 0 }")
+        x = f"<</ShadingType 1/ColorSpace/DeviceRGB/Matrix[86 0 0 86 2 2]/Function {fn}>>"
+        if grupo:
+            return "/" + d.res("ExtGState", "<</ca .999>>") + " gs " + d.do(d.form("/S sh", mas="/Group<</S/Transparency/I true>>", rec={"Shading": {"S": x}}))
+        return f"/{d.res('Shading', x)} sh"
+
+    def velo(d, lleno, celda=False):   # la opacidad es un degradado: con un rectangulo lleno de el, o con sh; y en una celda justa, o suelto
+        f = "<</FunctionType 2/Domain[0 1]/C0[.1]/C1[.9]/N 1>>"
+        s = f"<</ShadingType 3/ColorSpace/DeviceGray/Coords[30 40 5 45 45 60]/Extend[true true]/Function {f}>>"
+        caja = "2 2 80 82 re"
+        m = (d.form(f"/Pattern CS /Pattern cs /P SCN /P scn {caja} f*", mas="/Group<</S/Transparency/CS/DeviceGray>>", rec={"Pattern": {"P": f"<</PatternType 2/Shading {s}>>"}}) if lleno else
+             d.form(f"{caja} W n /P sh", mas="/Group<</S/Transparency/CS/DeviceGray>>", rec={"Shading": {"P": s}}))
+        g = f"<</SMask<</S/Luminosity/G {m}>>>>"
+        if not celda:
+            return f"/{d.res('ExtGState', g)} gs 0 .2 .6 rg 2 2 80 82 re f"
+        q = d.flujo(f"/PatternType 1/PaintType 1/TilingType 1/BBox[2 2 82 84]/XStep 80/YStep 82/Matrix[1 0 0 1 {5 + 100 * d.celda} 105]/Resources<</ExtGState<</G {g}>>>>", "/G gs 0 .2 .6 rg 2 2 80 82 re f")
+        return f"/Pattern cs /{d.res('Pattern', q)} scn 2 2 80 82 re f"
+
     def letra(d, prog, rec):
         q = d.obj(f"<</Type/Font/Subtype/Type3/FontBBox[0 0 1 1]/FontMatrix[1 0 0 1 0 0]/CharProcs<</a {d.flujo('', prog)}>>/Resources<<{rec}>>"
                   "/Encoding<</Differences[97/a]>>/FirstChar 97/LastChar 97/Widths[1]>>")
@@ -3153,6 +3225,11 @@ def propios():
          lambda d: d.do(d.form("/Pattern cs /Q scn 0 0 1 1 re f", "0 0 1 1", "/Matrix[60 0 0 60 7 3]", {"Pattern": {"Q": franjas_p(d, .5)}}))),
         # la segunda vez sale de lo guardado, si todo eran rellenos; con algo mas, no se puede guardar
         *((f"formulario repetido con {q}", lambda d, q=q: repetido(d, q, True), lambda d, q=q: repetido(d, q, False)) for q in ("una imagen", "un recorte", "una fusion")),
+        ("dos mosaicos que comparten el de dentro", lambda d: comparten(d, 0), lambda d: comparten(d, 1)),
+        ("malla con /Decode corto, detras de otra", lambda d: "q .01 0 0 .01 0 0 cm " + malla(d, "0 1 0 1 0 1") + "Q 0 1 0 rg 0 0 90 90 re f " + malla(d, "0 1"), (0, 255, 0)),
+        *((f"sombreado cuya funcion falla en una parte{', en un grupo' * q}", lambda d, q=q: falla_arriba(d, q), (0, 255, 0)) for q in (0, 1)),
+        ("mascara suave que es un rectangulo lleno de un degradado", lambda d: velo(d, True), lambda d: velo(d, False)),
+        ("y esa mascara en la celda de un mosaico", lambda d: velo(d, True, True), lambda d: velo(d, False)),
         ("un recorte dentro de otro que no deja nada", lambda d: "0 1 0 rg 0 0 90 90 re f q 300.3 5.3 9.4 70.4 re W n 20.3 20.3 40.4 40.4 re W n 1 0 0 rg 0 0 90 90 re f Q q 9.3 9.3 .4 .4 re W n Q", (0, 255, 0)),
     ]
     blancos = " " * 6000000
@@ -3222,7 +3299,8 @@ def propios():
     for k in reservadas():
         print("MAL una imagen en dos paginas:", k)
         mal += 1
-    print(f"propios: {len(casos) + 10} pruebas, {mal} mal")
+    mal += fallan()
+    print(f"propios: {len(casos) + 31} pruebas, {mal} mal")
     return mal
 
 

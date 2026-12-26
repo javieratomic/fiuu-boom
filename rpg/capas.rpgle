@@ -694,6 +694,10 @@ dcl-proc sombraPuntos;
   dcl-s y   float(8) dim(TANDA) based(pY);
   dcl-s t   float(8) dim(TANDA) based(pT);
   dcl-s hay float(4) dim(TANDA);
+  dcl-s mal uns(3) dim(TANDA);
+  dcl-s eran uns(3) dim(TANDA);
+  dcl-s vivos int(10);
+  dcl-s bien ind;
   dcl-s idx int(10) dim(MAXPILA);
   dcl-s tip int(10) dim(PS_TIPOS);
   dcl-s m   float(8) dim(6);
@@ -713,7 +717,7 @@ dcl-proc sombraPuntos;
   copia(%addr(m) : %addr(shInv) : 48);
   if shTipo = 1;
     copia(%addr(m) : %addr(shInvD) : 48);
-    for i = 1 to n;                      // si la funcion falla, no se pinta nada
+    for i = 1 to n;                      // donde la funcion falle no se pinta nada
       for c = 0 to 3;
         s(4 * sit(i) - c) = 0;
       endfor;
@@ -732,6 +736,7 @@ dcl-proc sombraPuntos;
     endfor;
     for i = 1 to TANDA;
       hay(i) = %si(x(i) >= shDom(1) and x(i) <= shDom(2) and y(i) >= shDom(3) and y(i) <= shDom(4) : 1 : 0);
+      mal(i) = %si(hay(i) > 0 and i <= n : 0 : 1);
       x(i) = %min(%max(x(i) : shDom(1)) : shDom(2));
       y(i) = %min(%max(y(i) : shDom(3)) : shDom(4));
     endfor;
@@ -741,8 +746,17 @@ dcl-proc sombraPuntos;
     tip(1) = TV_REAL;
     tip(2) = TV_REAL;
     k = 2;
-    if not psEjecuta(pB : %addr(idx) : %addr(tip) : k : 1 : nOps + 1);
-      for i = 1 to MAXPILA;              // punto a punto, desde el principio
+    vivos = psVivos(%addr(mal));
+    if vivos = 0;
+      return;
+    endif;
+    copia(%addr(eran) : %addr(mal) : TANDA);
+    bien = psEjecuta(pB : %addr(idx) : %addr(tip) : k : 1 : nOps + 1 : %addr(mal));
+    if bien and k < shComp;
+      bien = psMueren(%addr(mal));
+    endif;
+    if psQuedan(%addr(mal)) or (not bien and psVivos(%addr(mal)) > 0);
+      for i = 1 to MAXPILA;              // desde el principio
         idx(i) = i;
       endfor;
       for i = 1 to TANDA;
@@ -751,15 +765,22 @@ dcl-proc sombraPuntos;
         x(i) = %min(%max(m(1) * cx + m(3) * cy + m(5) : shDom(1)) : shDom(2));
         y(i) = %min(%max(m(2) * cx + m(4) * cy + m(6) : shDom(3)) : shDom(4));
       endfor;
-      if not psSueltos(2 : pB : shComp : pB : n);
-        return;
-      endif;
+      copia(%addr(mal) : %addr(eran) : TANDA);
+      psTodos(1 : 2 : TV_REAL : pB : %addr(idx) : shComp : pB + 2 * BYTESV : %addr(mal) : *off);
       k = shComp;
+      for i = 1 to shComp;
+        idx(i) = i + 2;
+      endfor;
     endif;
-    if k < shComp;
-      falla('~la funcion no devuelve los colores que dice /Range');
+    if psVivos(%addr(mal)) < vivos;
+      avisa('una funcion que falla en algunos puntos');
+    endif;
+    if psVivos(%addr(mal)) = 0;
       return;
     endif;
+    for i = 1 to n;
+      hay(i) = %si(mal(i) = 0 : 1 : 0);
+    endfor;
     encima = k - shComp;                 // si sobran, valen los de arriba
     for c = 1 to 3;
       k = %min(c : shComp) + encima;
@@ -879,8 +900,9 @@ dcl-proc sitioEje;
   endfor;
 end-proc;
 
-// Una mascara que solo es un sombreado axial o radial (un degradado: lo mas corriente) se calcula sin
-// pasar por una capa. pM es la matriz de form a pixeles, con su recorte ya puesto, y pA donde se deja.
+// Una mascara que solo es un sombreado axial o radial (un degradado: lo mas corriente), con sh o con un
+// rectangulo lleno de el, se calcula sin pasar por una capa. pM es la matriz de form a pixeles, con su
+// recorte ya puesto, y pA donde se deja.
 // *off si no es el caso; si no hay error, hay que hacerla como siempre.
 dcl-proc mascaraSombra;
   dcl-pi *n ind;
@@ -895,6 +917,9 @@ dcl-proc mascaraSombra;
   dcl-s datos pointer;
   dcl-s tam   int(20);
   dcl-s sh    int(20);
+  dcl-s pat   int(20) inz(-1);
+  dcl-s re    float(8) dim(4);
+  dcl-s m     float(8) dim(6);
   dcl-s i     int(20);
   if apuntando or capaKo or dato(form : '/Subtype') < 0;
     return *off;
@@ -907,11 +932,21 @@ dcl-proc mascaraSombra;
     recursos = dato(form : '/Resources');
   endif;
   sh = soloSombra(datos : tam : recursos);
+  if sh < 0 and (g(2) = 0 and g(3) = 0 or g(1) = 0 and g(4) = 0);
+    pat = soloPatron(datos : tam : recursos : %addr(re));
+    sh = dato(pat : '/Shading');
+  endif;
   sueltaForm(datos);
   if sh < 0 or numero(dato(sh : '/ShadingType') : 0) < 2 or numero(dato(sh : '/ShadingType') : 0) > 3;
     return *off;
   endif;
-  if not sombraPrepara(sh : %addr(g) : *off : recursos);
+  m(1) = 1;
+  m(4) = 1;
+  if pat >= 0;
+    numeros(dato(pat : '/Matrix') : %addr(m) : 6);
+  endif;
+  multiplica(%addr(m) : %addr(g) : %addr(m));
+  if not sombraPrepara(sh : %addr(m) : pat >= 0 : recursos);
     return *off;
   endif;
   if shHayCaja or shHayFondo;
@@ -921,6 +956,9 @@ dcl-proc mascaraSombra;
     cpEje(i) = 0.3 * tab(i) + 0.59 * tab(TANDA + i) + 0.11 * tab(2 * TANDA + i);
   endfor;
   cpEje(TANDA + 1) = cpEje(TANDA);
+  if pat >= 0;
+    recortaCaja(%addr(re));
+  endif;
   fuAlfa = 1;
   preparaCapas();
   cpA = pA;
@@ -929,8 +967,71 @@ dcl-proc mascaraSombra;
   if not esLuz;
     cpFondo(1) = 0;
   endif;
-  obra(OB_MASCARA : 0 : alto : ancho : 8);
+  if cpFondo(1) = 0;               // lo de fuera ya vale cero
+    obra(OB_MASCARA : %int(g(G_REC + 2)) : %int(g(G_REC + 4)) : cpX1 - cpX0 : 8);
+  else;
+    obra(OB_MASCARA : 0 : alto : ancho : 8);
+  endif;
   return *on;
+end-proc;
+
+// El patron de sombreado de un contenido «/Pattern cs /Nombre scn x y w h re f», o -1. El rectangulo, en pRe
+dcl-proc soloPatron;
+  dcl-pi *n int(20);
+    datos    pointer value;
+    tam      int(20) value;
+    recursos int(20) value;
+    pRe      pointer value;
+  end-pi;
+  dcl-s re  float(8) dim(4) based(pRe);
+  dcl-s pos int(20) inz(0);
+  dcl-s pat int(20) inz(-1);
+  dcl-s v   int(10);
+  dcl-s t   int(10);
+  dcl-s n   int(10) inz(0);        // numeros seguidos
+  dcl-s ini int(20) inz(-1);       // el ultimo nombre
+  dcl-s fin int(20);
+  dcl-s con ind inz(*off);         // ya se ha elegido el espacio de los patrones
+  dcl-s caja ind inz(*off);
+  if tam > 4096;
+    return -1;
+  endif;
+  for v = 1 to 16;
+    t = pieza(datos : tam : pos);
+    if t = T_NOMBRE and ini < 0 and n = 0 and not caja;
+      ini = tkIni;
+      fin = tkFin;
+    elseif t = T_NUMERO and n < 4 and pat >= 0 and ini < 0 and not caja;
+      n += 1;
+      re(n) = tkReal;
+    elseif t <> T_PALABRA;
+      return -1;
+    elseif ini >= 0 and (esTexto(datos : tkIni : tkFin : 'cs') or esTexto(datos : tkIni : tkFin : 'CS'));
+      if not esTexto(datos : ini : fin : '/Pattern');
+        return -1;
+      endif;
+      con = con or esTexto(datos : tkIni : tkFin : 'cs');
+      ini = -1;
+    elseif ini >= 0 and esTexto(datos : tkIni : tkFin : 'SCN');      // con que se traza: aqui no se usa
+      ini = -1;
+    elseif ini >= 0 and con and esTexto(datos : tkIni : tkFin : 'scn');
+      pat = recurso(recursos : '/Pattern' : datos : ini : fin);
+      ini = -1;
+      if pat < 0 or numero(dato(pat : '/PatternType') : 0) <> 2;
+        return -1;
+      endif;
+    elseif n = 4 and esTexto(datos : tkIni : tkFin : 're');
+      re(3) += re(1);
+      re(4) += re(2);
+      n = 0;
+      caja = *on;
+    elseif caja and (esTexto(datos : tkIni : tkFin : 'f') or esTexto(datos : tkIni : tkFin : 'f*'));
+      return %si(pieza(datos : tam : pos) = T_FIN : pat : -1);
+    else;
+      return -1;
+    endif;
+  endfor;
+  return -1;
 end-proc;
 
 dcl-proc soloSombra;             // el sombreado de un contenido «[q] /Nombre sh [Q]», o -1
@@ -1025,12 +1126,14 @@ dcl-proc mascaraFila;
     endfor;
     return;
   endif;
-  for i = 1 to cpX0;
-    d(i) = cpFondo(1);
-  endfor;
-  for i = cpX1 + 1 to ancho;
-    d(i) = cpFondo(1);
-  endfor;
+  if cpFondo(1) <> 0;              // y si es cero, ya lo es
+    for i = 1 to cpX0;
+      d(i) = cpFondo(1);
+    endfor;
+    for i = cpX1 + 1 to ancho;
+      d(i) = cpFondo(1);
+    endfor;
+  endif;
   cuantoSeVe(y : cpX0 : cpX1 : pMu : *null);
   a = cpX0;
   if cpLuz and shTipo = 3 and shPos(1) = shPos(4) and shPos(2) = shPos(5) and shPos(3) = 0 and shPos(6) > 0

@@ -1,7 +1,7 @@
 **FREE
-// Fiuu-Boom: funciones PostScript, punto a punto. Lo que cada punto hace a su manera y no cabe en una tanda: un copy de
-// cuenta variable, ramas de un if que dejan pilas de distinta altura... El interprete por tandas (ps.rpgle) avisa
-// volviendo con *off sin apuntar ningun error, y quien lo llamo repite esa tanda aqui, desde el principio.
+// Fiuu-Boom: funciones PostScript en que no todos los puntos hacen lo mismo. Con un copy de cuenta variable, o ramas de un if
+// que dejan pilas de distinta altura, los de cada altura van en una vuelta aparte; y lo que no cabe en una tanda, o si
+// salen demasiadas vueltas, punto a punto (psTodos).
 // Aqui estan tambien index y roll cuando el numero cambia de un punto a otro pero todos caen dentro de la pila,
 // que si caben en una tanda.
 
@@ -13,6 +13,7 @@ dcl-proc indexVario;
     pTip pointer value;
     n    int(10) value;
     pM   pointer value;
+    pMal pointer value;
   end-pi;
   dcl-s tip int(10) dim(1) based(pTip);
   dcl-s idx int(10) dim(1) based(pIdx);
@@ -21,7 +22,7 @@ dcl-proc indexVario;
   dcl-s i   int(10);
   dcl-s k   int(10);
   dcl-s tope int(10);
-  tope = varioTope(pM : n - 1);
+  tope = varioTope(pM : n - 1 : pMal);
   if tope < 0;
     return *off;
   endif;
@@ -36,6 +37,29 @@ dcl-proc indexVario;
   return *on;
 end-proc;
 
+// copy: cuantos copia el primero de los vivos, o -1 si no queda ninguno. Los que copien otros, para otra vuelta
+dcl-proc copyVario;
+  dcl-pi *n int(10);
+    pM   pointer value;
+    tope int(10) value;
+    pMal pointer value;
+  end-pi;
+  dcl-s m   float(8) dim(TANDA) based(pM);
+  dcl-s mal uns(3) dim(TANDA) based(pMal);
+  dcl-s i   int(10);
+  dcl-s c   int(10) inz(-1);
+  if varioTope(pM : tope : pMal) < 0;
+    return -1;
+  endif;
+  for i = 1 to psN;
+    if mal(i) = 0;
+      c = %si(c < 0 : %int(m(i)) : c);
+      mal(i) = %si(%int(m(i)) = c : 0 : 2);
+    endif;
+  endfor;
+  return c;
+end-proc;
+
 // roll: cada punto gira sus m(i) elementos de arriba j(i) sitios
 dcl-proc rollVario;
   dcl-pi *n ind;
@@ -45,11 +69,13 @@ dcl-proc rollVario;
     n    int(10) value;          // lo que queda en la pila sin los dos numeros
     pM   pointer value;
     pJ   pointer value;
+    pMal pointer value;
   end-pi;
   dcl-s tip int(10) dim(1) based(pTip);
   dcl-s idx int(10) dim(1) based(pIdx);
   dcl-s m   float(8) dim(TANDA) based(pM);
   dcl-s j   float(8) dim(TANDA) based(pJ);
+  dcl-s mal uns(3) dim(TANDA) based(pMal);
   dcl-s v   float(8) dim(1) based(pV);
   dcl-s pT  pointer;
   dcl-s t   float(8) dim(1) based(pT);
@@ -59,7 +85,13 @@ dcl-proc rollVario;
   dcl-s q   int(10);
   dcl-s d   int(10);
   dcl-s tope int(10);
-  tope = varioTope(pM : n);
+  for i = 1 to psN;
+    if not (%abs(j(i)) < 1000000000.0);
+      mal(i) = %si(mal(i) = 0 : 1 : mal(i));
+      j(i) = 0;
+    endif;
+  endfor;
+  tope = varioTope(pM : n : pMal);
   if tope < 0;
     return *off;
   endif;
@@ -70,11 +102,6 @@ dcl-proc rollVario;
   if c = 0;
     return *off;
   endif;
-  for i = 1 to psN;
-    if not (%abs(j(i)) < 1000000000.0);
-      return *off;
-    endif;
-  endfor;
   pT = tomaBloque();
   if pT = *null;
     return *off;
@@ -102,21 +129,25 @@ dcl-proc rollVario;
   return *on;
 end-proc;
 
-dcl-proc varioTope;                     // el mayor de esos numeros, o -1 si alguno no esta entre 0 y tope
+// El mayor de esos numeros. El punto en que no esta entre 0 y tope falla, y se queda con un 0. -1 si no queda ninguno vivo
+dcl-proc varioTope;
   dcl-pi *n int(10);
     pM   pointer value;
     tope int(10) value;
+    pMal pointer value;
   end-pi;
   dcl-s m float(8) dim(TANDA) based(pM);
   dcl-s i int(10);
   dcl-s r int(10) inz(0);
+  dcl-s mal uns(3) dim(TANDA) based(pMal);
   for i = 1 to psN;
-    if not (m(i) >= 0 and m(i) < tope + 1);
-      return -1;
+    if mal(i) <> 0 or not (m(i) > -1 and m(i) < tope + 1);
+      mal(i) = %si(mal(i) = 0 : 1 : mal(i));
+      m(i) = 0;
     endif;
     r = %max(r : %int(m(i)));
   endfor;
-  return r;
+  return %si(psVivos(pMal) = 0 : -1 : r);
 end-proc;
 
 dcl-proc mismoTipo;                     // el tipo de los elementos [a, b] de la pila; 0 si hay logicos y numeros
@@ -167,7 +198,6 @@ dcl-proc psUno;
     o = op(i);
     if o <= O_BOOL;
       if n >= MAXPILA;
-        falla('~pila PostScript desbordada');
         return *off;
       endif;
       n += 1;
@@ -177,7 +207,6 @@ dcl-proc psUno;
       iter;
     endif;
     if n < 1 or o = O_CIERRA or o = O_IF or o = O_IFELSE;
-      falla('~pila PostScript vacia');
       return *off;
     endif;
     if o = O_LLAVE;
@@ -189,7 +218,6 @@ dcl-proc psUno;
         m = k;
         k = %int(val(m)) + 1;
         if k >= fin or op(k) <> O_IFELSE;
-          falla('~llaves sin if ni ifelse');
           return *off;
         endif;
         if si;
@@ -201,7 +229,6 @@ dcl-proc psUno;
           return *off;
         endif;
       elseif k >= fin or op(k) <> O_IF;
-        falla('~llaves sin if ni ifelse');
         return *off;
       elseif si;
         if not psUno(pPila : pTip : n : i + 1 : cie);
@@ -216,7 +243,6 @@ dcl-proc psUno;
       n -= 1;
     elseif o = O_DUP;
       if n >= MAXPILA;
-        falla('~pila PostScript desbordada');
         return *off;
       endif;
       p(n + 1) = p(n);
@@ -224,13 +250,11 @@ dcl-proc psUno;
       n += 1;
     elseif o = O_INDEX or o = O_COPY;
       n -= 1;
-      if not (p(n + 1) >= 0 and p(n + 1) <= n);
-        falla('~index o copy fuera de la pila');
+      if not (p(n + 1) > -1 and p(n + 1) < n + 1);
         return *off;
       endif;
       m = %int(p(n + 1));
       if (o = O_INDEX and m >= n) or (o = O_COPY and n + m > MAXPILA);
-        falla('~index o copy fuera de la pila');
         return *off;
       endif;
       if o = O_INDEX;
@@ -254,7 +278,6 @@ dcl-proc psUno;
         tip(n) = TV_REAL;
       endif;
     elseif n < 2;
-      falla('~pila PostScript vacia');
       return *off;
     elseif o = O_EXCH;
       gi(1) = p(n);
@@ -265,8 +288,7 @@ dcl-proc psUno;
       tip(n - 1) = m;
     elseif o = O_ROLL;
       n -= 2;
-      if not (p(n + 1) >= 0 and p(n + 1) <= n) or not (%abs(p(n + 2)) < 1000000000.0);
-        falla('~roll fuera de la pila');
+      if not (p(n + 1) > -1 and p(n + 1) < n + 1) or not (%abs(p(n + 2)) < 1000000000.0);
         return *off;
       endif;
       m = %int(p(n + 1));
@@ -391,39 +413,105 @@ dcl-proc dosSueltas;
   return x;
 end-proc;
 
-// El programa entero, punto a punto: nIn entradas en pIn y los nSal valores de arriba en pSal, por bloques de
-// TANDA. pIn y pSal pueden ser el mismo sitio. *off = error (en pError)
-dcl-proc psSueltos;
-  dcl-pi *n ind;
+// Los pasos desde ini hasta el final, para los puntos vivos de pMal: nIn entradas del tipo que se dice, en los sitios de pIn
+// que dice pIdx, y los nSal valores de arriba en pSal, que es otro sitio, por bloques de TANDA. Al volver, en pMal hay un 0
+// donde hay color y un 1 donde no. Devuelve lo que ha costado, en tandas.
+dcl-c SU_VUELTAS 6;                     // y si quedan, punto a punto
+dcl-c SU_PUNTOS  10;                    // lo que cuesta eso
+
+dcl-proc psTodos;
+  dcl-pi *n int(10);
+    ini  int(10) value;
     nIn  int(10) value;
+    tipo int(10) value;
     pIn  pointer value;
+    pIdx pointer value;
     nSal int(10) value;
     pSal pointer value;
-    cuantos int(10) value;
+    pMal pointer value;
+    plan ind value;                     // ir por los bucles reconocidos (ver soEjecuta)
   end-pi;
+  dcl-s mal uns(3) dim(TANDA) based(pMal);
+  dcl-s mio uns(3) dim(TANDA);
+  dcl-s idx int(10) dim(MAXPILA);
+  dcl-s tip int(10) dim(PS_TIPOS);
   dcl-s p   float(8) dim(MAXPILA);
-  dcl-s tip int(10) dim(MAXPILA);
-  dcl-s ent float(8) dim(1) based(pIn);
+  dcl-s pW  pointer;
+  dcl-s pA  pointer;
+  dcl-s a   float(8) dim(TANDA) based(pA);
   dcl-s sal float(8) dim(1) based(pSal);
   dcl-s i   int(10);
   dcl-s k   int(10);
   dcl-s n   int(10);
-  for i = 1 to cuantos;
+  dcl-s vueltas int(10) inz(0);
+  dcl-s sueltos ind inz(*off);
+  dcl-s bien ind;
+  pW = tomaBloque();
+  if pW = *null;
+    falla('no hay memoria para una funcion');
+    return 0;
+  endif;
+  for i = 1 to psN;
+    mio(i) = mal(i);
+    mal(i) = 1;
+  endfor;
+  dow vueltas < SU_VUELTAS and not sueltos and psVivos(%addr(mio)) > 0;
+    vueltas += 1;
+    for k = 1 to MAXPILA;
+      idx(k) = k;
+    endfor;
+    tip(MAXPILA + 1) = 0;
     for k = 1 to nIn;
-      p(k) = ent((k - 1) * TANDA + i);
-      tip(k) = TV_REAL;
+      copia(pW + (k - 1) * BYTESV : hueco(pIn : pIdx : k) : psN * 8);
+      tip(k) = tipo;
     endfor;
     n = nIn;
-    if not psUno(%addr(p) : %addr(tip) : n : 1 : nOps + 1);
-      return *off;
+    if plan;
+      bien = soEjecuta(pW : %addr(idx) : %addr(tip) : n : %addr(mio));
+    else;
+      bien = psEjecuta(pW : %addr(idx) : %addr(tip) : n : ini : nOps + 1 : %addr(mio));
     endif;
-    if n < nSal;
-      falla('~la funcion devuelve menos de lo que dice /Range');
-      return *off;
+    if not bien;
+      sueltos = psVivos(%addr(mio)) > 0;
+    elseif n >= nSal;                   // si devuelve menos, es que falla
+      for k = 1 to nSal;
+        pA = hueco(pW : %addr(idx) : n - nSal + k);
+        for i = 1 to psN;
+          if mio(i) = 0;
+            sal((k - 1) * TANDA + i) = a(i);
+            mal(i) = 0;
+          endif;
+        endfor;
+      endfor;
+    endif;
+    for i = 1 to psN;                   // los que quedan para la siguiente
+      mio(i) = %si(mio(i) = 2 or (sueltos and mio(i) = 0) : 0 : 1);
+    endfor;
+  enddo;
+  dejaBloque(pW);
+  sueltos = psVivos(%addr(mio)) > 0;
+  if sueltos and plan;                  // se leen todos los pasos, tambien los de los bucles
+    cierreEcha(%addr(cierre));
+    psPon(1 : nOps + 1);
+    cierreQuita(%addr(cierre));
+  endif;
+  for i = 1 to %si(sueltos : psN : 0);
+    if mio(i) <> 0;
+      iter;
+    endif;
+    for k = 1 to nIn;
+      pA = hueco(pIn : pIdx : k);
+      p(k) = a(i);
+      tip(k) = tipo;
+    endfor;
+    n = nIn;
+    if not psUno(%addr(p) : %addr(tip) : n : ini : nOps + 1) or n < nSal;
+      iter;
     endif;
     for k = 1 to nSal;
       sal((k - 1) * TANDA + i) = p(n - nSal + k);
     endfor;
+    mal(i) = 0;
   endfor;
-  return *on;
+  return vueltas + %si(sueltos : SU_PUNTOS : 0);
 end-proc;
