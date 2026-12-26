@@ -1154,6 +1154,15 @@ dcl-proc esJpx;              // su ultimo filtro es JPXDecode?
   return *off;
 end-proc;
 
+// Cae entera fuera del recorte, con dos pixeles de margen?
+dcl-proc imFuera;
+  dcl-pi *n ind;
+  end-pi;
+  return g(5) + %max(0 : g(1)) + %max(0 : g(3)) < g(G_REC + 1) - 2 or g(5) + %min(0 : g(1)) + %min(0 : g(3)) > g(G_REC + 3) + 2
+      or g(6) + %max(0 : g(2)) + %max(0 : g(4)) < g(G_REC + 2) - 2 or g(6) + %min(0 : g(2)) + %min(0 : g(4)) > g(G_REC + 4) + 2
+      or g(G_REC + 1) >= g(G_REC + 3) or g(G_REC + 2) >= g(G_REC + 4);
+end-proc;
+
 dcl-s imPuesta ind;            // la ultima se ha pintado, y es opaca
 
 dcl-proc pintaImagen;
@@ -1180,6 +1189,12 @@ dcl-proc pintaImagen;
   diQuiere = diVale();
   colaAparta(g(5) + %min(0 : g(1)) + %min(0 : g(3)) : g(6) + %min(0 : g(2)) + %min(0 : g(4))
              : g(5) + %max(0 : g(1)) + %max(0 : g(3)) : g(6) + %max(0 : g(2)) + %max(0 : g(4)));
+  if not apuntando and imFuera();        // no toca lo que se ve: ni se lee. Una celda que se apunta puede verse luego en otro sitio
+    colaJunta();
+    pSuave(nivel) = sua;
+    diQuiere = *off;
+    return;
+  endif;
   if (not imEspera(im : recursos) and gzCarga(im : recursos)) or (pError = *null and cargaImagen(im : recursos));
     if pGz = *null and pImRgb = *null and (g(G_RELL + C_PAT) >= 0 or g(G_RELL + C_ESP) = E_PATRON);
       diQuiere = *off;
