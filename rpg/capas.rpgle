@@ -1209,7 +1209,7 @@ dcl-proc bytesFila;
   liBytes(y : pImagen);
 end-proc;
 
-// Una fila de la mascara suave cpA. En la caja suDen sale de la capa cpDe (la luminosidad, sobre un fondo de suFon, o la opacidad),
+// Una fila de la mascara suave cpA. En la caja suDen, que no sale de suVis, sale de la capa cpDe (la luminosidad, sobre un fondo de suFon, o la opacidad),
 // por la tabla pSuTab si la hay; en el resto de suVis vale suLf
 dcl-s suVis  int(10) dim(4);
 dcl-s suDen  int(10) dim(4);
@@ -1247,6 +1247,8 @@ dcl-proc suaveFila;
       ta = a;
       tz = z;
       capaAcota(cpDe : y : ta : tz);
+      ta = %min(ta : z);           // lo tocado puede empezar mas alla
+      tz = %max(ta : %min(tz : z));
       if cpLuz;
         mascaraLuz(pC + ta * 16 : pM + ta * 4 : tz - ta : suFon);
         if suFon <> 0;

@@ -1425,12 +1425,13 @@ dcl-proc fundeSobre;                     // como fundeFila, con el fondo en pF
 end-proc;
 
 dcl-c MAXUF 4096;                        // potencia de dos
-dcl-c UF_NOMBRES 200000;                 // que se miran para contestar una vez
+dcl-c UF_NOMBRES 200000;                 // que se miran en una pagina
 dcl-c UF_HONDO   200;
 dcl-c UF_NO      0;
 dcl-c UF_MULTI   1;           // solo /Multiply
 dcl-c UF_SI      2;
 dcl-c UF_MIRANDO 3;
+dcl-c UF_DUDA    4;           // mas lo visto: falta lo de uno que se esta mirando
 dcl-s ufRe int(20) dim(MAXUF);           // diccionario de recursos + 1 y lo que se vio en el
 dcl-s ufQue int(10) dim(MAXUF);
 dcl-s ufN  int(10);
@@ -1438,6 +1439,7 @@ dcl-s ufCiclo ind;                       // se ha llegado a uno que se esta mira
 
 // Hay algun /BM que no sea /Normal en estos recursos, o en los de los formularios, mosaicos y letras Type3 que llevan? Si hay
 // tantos que no se pueden mirar todos, se dice que si: solo cuesta tiempo. Devuelve UF_NO, UF_MULTI o UF_SI. En hondo, un 0
+// Los recursos que se nombran en circulo quedan en duda hasta que acaba la consulta: se miran una vez, y no una por grupo
 dcl-proc usaFusion;
   dcl-pi *n int(10);
     re    int(20) value;
@@ -1448,11 +1450,11 @@ dcl-proc usaFusion;
   dcl-s s  int(10);
   dcl-s cual int(10);
   dcl-s si int(10) inz(UF_NO);
+  dcl-s otra int(10);
   if re < 0;
     return UF_NO;
   endif;
   if hondo = 0;
-    ufN = 0;
     ufCiclo = *off;
   endif;
   s = %int(%bitand(%shr(re * 40503 : 7) : MAXUF - 1)) + 1;
@@ -1460,12 +1462,16 @@ dcl-proc usaFusion;
     if ufQue(s) = UF_MIRANDO;
       ufCiclo = *on;
       return UF_NO;
+    elseif ufQue(s) >= UF_DUDA;
+      ufCiclo = *on;
+      return ufQue(s) - UF_DUDA;
     endif;
     return ufQue(s);
   endif;
-  if hondo > UF_HONDO;
+  if hondo > UF_HONDO or ufN > UF_NOMBRES;
     return UF_SI;
   endif;
+  ufCuesta(re);
   ufRe(s) = re + 1;
   ufQue(s) = UF_MIRANDO;
   for cual = 1 to 4;
@@ -1487,6 +1493,7 @@ dcl-proc usaFusion;
     dow si < UF_SI and pieza(pPdf : nPdf : q) = T_NOMBRE;
       ufN += 1;
       v = valor(q);
+      ufCuesta(v);
       if ufN > UF_NOMBRES;
         si = UF_SI;
       elseif cual = 1;
@@ -1498,7 +1505,8 @@ dcl-proc usaFusion;
         endif;
       elseif (cual = 2 and esNombre(dato(v : '/Subtype') : '/Form')) or cual = 3
              or (cual = 4 and esNombre(dato(v : '/Subtype') : '/Type3'));
-        si = %max(si : usaFusion(dato(v : '/Resources') : hondo + 1));      // sin ellos valen los de fuera, que son estos
+        otra = usaFusion(dato(v : '/Resources') : hondo + 1);      // sin ellos valen los de fuera, que son estos
+        si = %max(si : otra);
       endif;
       if not saltaValor(q);
         leave;
@@ -1511,9 +1519,38 @@ dcl-proc usaFusion;
   ufRe(s) = re + 1;                      // otro ha podido quitarle el sitio
   ufQue(s) = si;
   if si < UF_SI and ufCiclo and hondo > 0;
-    ufRe(s) = 0;                         // no se sabe: lo que falta lo mira quien lo ha llamado
+    ufQue(s) = UF_DUDA + si;             // lo que falta lo mira quien lo ha llamado
+  elseif ufCiclo and hondo = 0;
+    for s = 1 to MAXUF;                  // si en todo lo mirado no hay nada mas, en ellos tampoco
+      if ufQue(s) >= UF_DUDA;
+        ufQue(s) -= UF_DUDA;
+        if ufQue(s) <> si;
+          ufRe(s) = 0;
+        endif;
+      endif;
+    endfor;
   endif;
   return si;
+end-proc;
+
+dcl-proc ufCuesta;                       // un diccionario enorme cuenta por muchos nombres: se recorre entero al buscar en el
+  dcl-pi *n;
+    d int(20) value;
+  end-pi;
+  dcl-s q int(20);
+  q = d;
+  if d >= 0;
+    if saltaValor(q);
+      ufN += %div(q - d : 32);
+    endif;
+  endif;
+end-proc;
+
+dcl-proc ufEmpieza;                      // otra pagina
+  if ufN > UF_NOMBRES;                   // lo que se dijo por no mirar mas no vale para esta
+    llena(%addr(ufRe) : 0 : MAXUF * 8);
+  endif;
+  ufN = 0;
 end-proc;
 
 // Lo que ve debajo un grupo no aislado que se pinta sobre la capa activa. propio: hay que liberarlo

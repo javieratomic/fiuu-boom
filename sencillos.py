@@ -2546,7 +2546,7 @@ def casos_web():
         Image.new("L", (32, 32), 0 if dec else 255).save(g, "JPEG2000")
         return img(d, f"/Width 32/Height 32/BitsPerComponent 8/Filter/JPXDecode/ColorSpace[/Separation/X/DeviceRGB {f1}]{dec}", g.getvalue())
 
-    def mueve(d, sigue=False):    # unas instrucciones que corren la letra un cuarto de eme, como las de las fuentes que se montan asi
+    def mueve(d, sigue=False, cuanto=b""):    # unas instrucciones que corren la letra un cuarto de eme, como las de las fuentes que se montan asi
         from fontTools.ttLib import newTable
         from fontTools.ttLib.tables.ttProgram import Program
         f = abre()
@@ -2563,7 +2563,7 @@ def casos_web():
         if sigue:                 # SHPIX mueve solo el punto 0, y SHP[0] corre los demas lo que se haya movido rp2, que es el 0; rp1 es el 1, quieto
             x.program.fromBytecode(b"\1\x40" + bytes([k + 3, *range(1, k), k - 1, 0, 1, 0]) + bytes([0xB8, 4, 0, 0x38, 0x11, 0x12, 0x17, 0x32]))
         else:
-            x.program.fromBytecode(b"\1\x40" + bytes([k, *range(k)]) + bytes([0xB0, k, 0x17, 0xB8, 4, 0, 0x38]))
+            x.program.fromBytecode(b"\1\x40" + bytes([k, *range(k)]) + bytes([0xB0, k, 0x17, 0xB8, 4, 0, *cuanto, 0x38]))
         g = io.BytesIO()
         f.save(g)
         fd = descriptor(d, 32, "FontFile2", g.getvalue(), f"/Length1 {len(g.getvalue())}")
@@ -2672,6 +2672,8 @@ def casos_web():
         ("un operador dentro de la lista de TJ", lambda d: simb(d, "").replace("(ABC) Tj", "[(A) 0.0 Tc 0 (B) 0 Tc (C)] TJ"), lambda d: simb(d, "")),
         ("instrucciones que montan la letra", mueve, (0, 0, 0)),         # el palo de la L, en el centro
         ("instrucciones que mueven un punto, y los demas detras", lambda d: mueve(d, True), mueve),
+        ("instrucciones: el mayor de dos", lambda d: mueve(d, cuanto=b"\xb0\5\x8b"), mueve),
+        ("instrucciones: el menor de dos", lambda d: mueve(d, cuanto=b"\xb8\x07\xd0\x8c"), mueve),
         ("mascara de estampar: un fax detras de un JPEG", lambda d: fax_tras_jpeg(d, True), V),
         ("/SMask: un fax detras de un JPEG", lambda d: fax_tras_jpeg(d, False), V),
         ("mascara de estampar en un JPEG sin medidas", lambda d: verde + img(d, "/Width 10/Height 10/BitsPerComponent 1/ImageMask true/Filter/DCTDecode", b"x"), V),
@@ -2772,6 +2774,20 @@ def casos_cruces():
     def mascara(d, g):
         return d.gs(f"<</SMask<</S/Luminosity/G {g}>>>>")
 
+    def fuera(d, mas, antes):            # la /BBox de la primera cae fuera del recorte: ahi no se puede dejar nada escrito
+        g = d.form("1 g 60 40 20 20 re f", "55 30 85 70", luz)
+        x = "q 0 30 10 40 re W n " + (d.gs(f"<</SMask<</S/Luminosity/G {g}{mas}>>>>") if antes else "") + "1 0 0 rg 0 0 90 90 re f Q "
+        return x + mascara(d, d.form("1 g 5 5 20 20 re f", mas=luz)) + "0 0 1 rg 0 0 90 90 re f"
+
+    def fuera_las_dos(d, mas, con):      # y si nada de lo suyo cae dentro, vale lo de fuera en todo el recorte
+        g, h = d.form("1 g 0 0 90 90 re f", "5 5 20 20", luz), d.form("1 g 0 0 90 90 re f", "10 10 30 30", luz)
+        x = mascara(d, g) + d.gs(f"<</SMask<</S/Luminosity/G {h}{mas}>>>>") if con else ""
+        return "50 40 20 40 re W n " + x + "0 0 1 rg 0 0 90 90 re f"
+
+    def mal_escrita(d, con):             # no deja ver nada, aunque use el sitio de otra que lo dejaba ver todo
+        x = f"q {mascara(d, d.form('1 g 0 0 90 90 re f', mas=luz))}1 0 0 rg 0 0 9 9 re f Q "
+        return x + (mascara(d, d.form("1 g 0 0 90 90 re f", "0 0 /X 90", luz)) + "0 0 1 rg 0 0 90 90 re f" if con else "")
+
     def en_tesela(d):                    # la fusion esta en la tesela, que tiene sus medidas, y debajo no hay nada
         pat = d.flujo("/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 30 30]/XStep 30/YStep 30/Resources<</ExtGState<</M<</BM/Overlay>>>>>>", "/M gs 1 0 1 rg 0 0 30 30 re f")
         return d.do(d.form("/Pattern cs /P scn 0 0 90 90 re f", rec={"Pattern": {"P": pat}}))
@@ -2798,6 +2814,10 @@ def casos_cruces():
     return [
         *((f"una mascara suave que es un degradado, con {q}, tras otra mayor", lambda d, q=q: otra_mascara(d, q, True), lambda d, q=q: otra_mascara(d, q, False))
           for q in ("sh", "un rectangulo")),
+        *((f"{n} con {q} y la /BBox fuera del recorte", lambda d, h=h, m=m: h(d, m, True), lambda d, h=h, m=m: h(d, m, False))
+          for n, h in (("una mascara suave tras otra", fuera), ("dos mascaras suaves", fuera_las_dos))
+          for q, m in (("/BC", "/BC[1 1 1]"), ("/TR", "/TR<</FunctionType 2/Domain[0 1]/C0[1]/C1[0]/N 1>>"))),
+        ("una mascara suave mal escrita, tras otra", lambda d: mal_escrita(d, True), lambda d: mal_escrita(d, False)),
         ("una fusion en la tesela de un patron, sobre nada", en_tesela, (255, 0, 255)),
         *((f"el papel, al final, tras {q}", lambda d, q=q: al_final(d, q), v) for q, v in (
             ("un degradado de un color", (204, 230, 102)), ("un sombreado que falla", (51, 230, 102)), ("un patron que apenas asoma", (204, 230, 102)),
@@ -3233,13 +3253,13 @@ def tramos_w():
     return min(con(b"0 65535 300 ") / con(b"0 00015 300 ") for _ in range(3))
 
 
-def tras_otra(nom, pags, veces):
-    """Dos paginas (ancho, alto, recursos, contenido) en un proceso: la segunda sale como si fuera sola. Devuelve cuantas veces no."""
+def tras_otra(nom, pags, veces, cajas=(None, None)):
+    """Dos paginas (ancho, alto, recursos, contenido), cada una con un formulario de esa caja, en un proceso: la segunda sale como si fuera sola. Devuelve cuantas veces no."""
     objs = {1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R 5 0 R]/Count 2>>"}
-    for k, (w, h, rec, c) in zip((3, 5), pags):
+    for k, (w, h, rec, c), caja in zip((3, 5), pags, cajas):
         objs[k] = f"<</Type/Page/Parent 2 0 R/MediaBox[0 0 {w} {h}]/Resources<<{rec}>>/Contents {k + 1} 0 R>>".encode()
         objs[k + 1] = b"<</Length %d>>stream\n%s\nendstream" % (len(c), b(c))
-        objs[k + 4] = b(f"<</Type/XObject/Subtype/Form/BBox[0 0 {w} {h}]/Group<</S/Transparency/CS/DeviceGray>>/Length 27>>stream\n1 g 10 10 150 200 re f      \nendstream")
+        objs[k + 4] = b(f"<</Type/XObject/Subtype/Form/BBox[{caja or f'0 0 {w} {h}'}]/Group<</S/Transparency/CS/DeviceGray>>/Length 27>>stream\n1 g 10 10 150 200 re f      \nendstream")
     o, off = b"%PDF-1.7\n", {}
     for k in sorted(objs):
         off[k] = len(o)
@@ -3294,6 +3314,42 @@ def giradas():
     """Una pagina de pie y otra apaisada, con los mismos pixeles y las dos con mascara suave."""
     return tras_otra("giradas", [(w, h, f"/ExtGState<</G<</SMask<</S/Luminosity/G {k} 0 R>>>>>>", f"/G gs 1 0 0 rg 0 0 {w} {h} re f")
                                  for w, h, k in ((300, 400, 7), (400, 300, 9))], 3)
+
+
+def arrastra():
+    """Una mascara suave con la /BBox fuera del recorte, y otra en la pagina siguiente."""
+    return tras_otra("arrastra", [(300, 300, f"/ExtGState<</G<</SMask<</S/Luminosity/G {k} 0 R{mas}>>>>>>", c + "/G gs 1 0 0 rg 0 0 300 300 re f")
+                                  for k, mas, c in ((7, "/BC[1]", "0 90 30 120 re W n "), (9, "", ""))], 3, ("200 100 280 200", None))
+
+
+def asoman():
+    """Un patron de tesela mayor que el paso, en muchas cajas pequenas: la tesela se dibuja una vez, y no una por caja. Cuantas veces
+    lo que tarda con una caja."""
+    r = random.Random(4)
+    t = " ".join(f"{r.uniform(0, 68):.1f} {r.uniform(0, 68):.1f} m {r.uniform(0, 68):.1f} {r.uniform(0, 68):.1f} l S" for _ in range(6000)).encode()
+
+    def con(n):
+        c = b"/Pattern cs /P scn " + b" ".join(b"%d %d 1 1 re f" % (i % 40 * 5, i // 40 * 5) for i in range(n))
+        return tarda({1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R]/Count 1>>", 4: b"<</Length %d>>stream\n%s\nendstream" % (len(c), c),
+                      3: b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Resources<</Pattern<</P 5 0 R>>>>/Contents 4 0 R>>",
+                      5: b"<</PatternType 1/PaintType 1/TilingType 1/BBox[0 0 70 70]/XStep 40/YStep 40/Resources<<>>/Length %d>>stream\n%s\nendstream" % (len(t), t)}, "asoman")
+    return min(con(400) / con(1) for _ in range(3))
+
+
+def en_circulo():
+    """Muchos grupos aislados cuyos recursos llevan a otros que se nombran en circulo: esos se miran una vez, y no una por grupo.
+    Cuantas veces lo que tarda con uno."""
+    def con(n):
+        c = b" ".join(b"/F%d Do" % i for i in range(n))
+        o = {1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R]/Count 1>>", 4: b"<</Length %d>>stream\n%s\nendstream" % (len(c), c),
+             3: b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents 4 0 R/Resources<</XObject<<%s>>>>>>" % b"".join(b"/F%d %d 0 R" % (i, i + 7) for i in range(n)),
+             5: b"<</Type/XObject/Subtype/Form/BBox[0 0 9 9]/Resources 6 0 R/Length 1>>stream\n \nendstream",
+             6: b"<</XObject<<%s>>>>" % b"".join(b"/x%d 5 0 R" % i for i in range(20000))}
+        for i in range(n):
+            c = b"0 0 1 rg %d 5 20 20 re f" % (i % 90)
+            o[i + 7] = b"<</Type/XObject/Subtype/Form/BBox[0 0 200 200]/Group<</S/Transparency/I true>>/Resources<</XObject<</X 5 0 R>>/N%d 1>>/Length %d>>stream\n%s\nendstream" % (i, len(c), c)
+        return tarda(o, "en_circulo")
+    return min(con(100) / con(1) for _ in range(3))
 
 
 def estreno():
@@ -3850,6 +3906,10 @@ def propios():
     if k:
         print("MAL mascaras suaves en paginas de pie y apaisadas:", k, "de 3 veces")
         mal += 1
+    k = arrastra()
+    if k:
+        print("MAL lo que deja una mascara suave para la de otra pagina:", k, "de 3 veces")
+        mal += 1
     k = estreno()
     if k:
         print("MAL pagina muy grande con un patron:", k, "de 6 veces")
@@ -3888,11 +3948,19 @@ def propios():
     if k > 6:
         print(f"MAL un /W con tramos de punta a punta: {k:.1f} veces lo que con tramos cortos")
         mal += 1
+    k = asoman()
+    if k > 6:
+        print(f"MAL un patron que apenas asoma en muchas cajas: {k:.1f} veces lo que en una")
+        mal += 1
+    k = en_circulo()
+    if k > 6:
+        print(f"MAL muchos grupos con recursos en circulo: {k:.1f} veces lo que uno")
+        mal += 1
     k = rendida()
     if k > 1.35:
         print(f"MAL una funcion que no cabe en una tanda: {k:.2f} veces lo que otra que si")
         mal += 1
-    print(f"propios: {len(casos) + 39} pruebas, {mal} mal")
+    print(f"propios: {len(casos) + 42} pruebas, {mal} mal")
     return mal
 
 

@@ -23,7 +23,7 @@ dcl-s lsColor  float(8) dim(192);            // y el color, si va dentro
 dcl-s lsHay    int(10);
 dcl-s lsTotal  int(20);
 dcl-s lsClave  int(20) dim(LS_HUECOS);       // 0, hueco libre
-dcl-s lsDatos  pointer dim(LS_HUECOS);
+dcl-s lsDatos  pointer dim(LS_HUECOS);       // *null: solo se ha dibujado lo que asomaba
 dcl-s lsX      int(10) dim(LS_HUECOS);       // sitio y tamano, desde el pixel del origen
 dcl-s lsY      int(10) dim(LS_HUECOS);
 dcl-s lsW      int(10) dim(LS_HUECOS);
@@ -424,6 +424,7 @@ dcl-proc losas;
   dcl-s pTin  pointer inz(*null);
   dcl-s guarda ind;
   dcl-s pocas ind;
+  dcl-s asoma ind;
   dcl-s cual  int(10) inz(0);
   dcl-s clave int(20);
   dcl-s s     int(10);
@@ -510,13 +511,22 @@ dcl-proc losas;
       if cual > 0;
         clave = (cual * aEnt64(2097152) + qx) * 2097152 + qy;
         s = sitioLosa(clave);
-        if lsClave(s) <> 0;
+        if lsClave(s) <> 0 and lsDatos(s) <> *null;
           ponLosa(lsDatos(s) : ox + lsX(s) : oy + lsY(s) : lsW(s) : lsH(s) : pRe : pTin);
           iter;
         endif;
       endif;
-      // de una que apenas asoma se dibuja solo eso; si son muchas, sale mejor guardarla entera
-      if pocas and (%min(tx + x1 : r(3)) - %max(tx + x0 : r(1))) * (%min(ty + y1 : r(4)) - %max(ty + y0 : r(2))) * 8 < (x1 - x0) * (y1 - y0);
+      // de una que apenas asoma se dibuja solo eso, pero leyendo todo su contenido: la segunda vez, en este relleno o en otro, se guarda
+      asoma = pocas;
+      if asoma and s > 0;
+        asoma = lsClave(s) = 0 and lsHay < LS_LLENO;
+      endif;
+      if asoma and (%min(tx + x1 : r(3)) - %max(tx + x0 : r(1))) * (%min(ty + y1 : r(4)) - %max(ty + y0 : r(2))) * 8 < (x1 - x0) * (y1 - y0);
+        if s > 0;
+          lsClave(s) = clave;
+          lsDatos(s) = *null;
+          lsHay += 1;
+        endif;
         losaEncima(%int(entre(cSuelo(tx + x0) - 1 : r(1) : r(3))) : %int(entre(cSuelo(ty + y0) - 1 : r(2) : r(4))) :
                    %int(entre(cTecho(tx + x1) + 1 : r(1) : r(3))) : %int(entre(cTecho(ty + y1) + 1 : r(2) : r(4))) :
                    tx : ty);
@@ -546,13 +556,15 @@ dcl-proc losas;
         libera(p);
         iter;
       endif;
+      if lsClave(s) = 0;
+        lsHay += 1;
+      endif;
       lsClave(s) = clave;
       lsDatos(s) = p;
       lsX(s) = bx;
       lsY(s) = by1;
       lsW(s) = w;
       lsH(s) = h;
-      lsHay += 1;
       lsTotal += aEnt64(w) * h * 16;
     endfor;
   endfor;
