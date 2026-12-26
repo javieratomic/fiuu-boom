@@ -1920,7 +1920,7 @@ T2 = {
 
 
 @functools.lru_cache(None)
-def cff_a_mano():
+def cff_a_mano(mas=()):
     """Una CFF con los operadores de Type 2 que no saca fontTools de una letra: flex, hintmask, subrutinas, curvas cortas."""
     from fontTools.fontBuilder import FontBuilder
     from fontTools.misc.psCharStrings import T2CharString
@@ -1940,11 +1940,12 @@ def cff_a_mano():
         if o[-1] != "return":
             o.append("endchar")
         return o
+    T2 = {**globals()["T2"], **dict(mas)}
     nombres = [".notdef"] + list(T2)
     cs = {k: T2CharString(program=prog(T2.get(k, "600 50 0 rmoveto 400 hlineto 600 vlineto -400 hlineto"))) for k in nombres}
     fb = FontBuilder(1000, isTTF=False)
     fb.setupGlyphOrder(nombres)
-    fb.setupCharacterMap({ord(k): k for k in T2})
+    fb.setupCharacterMap({ord(k): k for k in T2 if len(k) == 1})
     fb.setupCFF("Mano", {"FullName": "Mano"}, cs, {})
     t = fb.font["CFF "].cff
     top = t.topDictIndex[0]
@@ -2753,7 +2754,239 @@ def casos_grupos():
     ]
 
 
+def casos_letras():
+    """Fuentes raras o mal hechas."""
+    def tt(d, t, texto, x=10, enc="/Encoding/WinAnsiEncoding"):
+        fd = descriptor(d, 32, "FontFile2", t, f"/Length1 {len(t)}")
+        q = d.obj(f"<</Type/Font/Subtype/TrueType/BaseFont/X/FirstChar 65/LastChar 90/Widths[{'700 ' * 26}]{enc}/FontDescriptor {fd}>>")
+        return f"BT /{d.res('Font', q)} 40 Tf {n(x)} 30 Td ({texto}) Tj ET"
+
+    def retoca(f_):                # la TrueType de siempre, con algo cambiado
+        f = abre()
+        f.recalcBBoxes = False
+        f_(f, f["glyf"], datos()[2])
+        g = io.BytesIO()
+        f.save(g)
+        return g.getvalue()
+
+    def margen(mas):
+        def c(f, gs, nom):
+            for g, (a, m) in f["hmtx"].metrics.items():
+                f["hmtx"].metrics[g] = a, m + mas
+        return retoca(c)
+
+    def escalado(dx, marcas):      # la H, una L a la mitad y corrida dx
+        def c(f, gs, nom):
+            from fontTools.ttLib.tables._g_l_y_f import Glyph, GlyphComponent
+            x, k = Glyph(), GlyphComponent()
+            k.glyphName, k.x, k.y, k.flags, k.transform = nom["L"], dx, dx, marcas, [[.5, 0], [0, .5]]
+            x.numberOfContours, x.components = -1, [k]
+            gs[nom["H"]] = x
+            x.xMin, x.yMin, x.xMax, x.yMax = 0, 0, 700, 700
+            f["hmtx"].metrics[nom["H"]] = 700, 0
+        return retoca(c)
+
+    def compuesto(dx, mal, de_la_l=False):    # la H pasa a ser una L corrida dx, con un margen bueno o malo, o con las medidas de la L
+        def c(f, gs, nom):
+            from fontTools.ttLib.tables._g_l_y_f import Glyph, GlyphComponent
+            x, k = Glyph(), GlyphComponent()
+            k.glyphName, k.x, k.y, k.flags = nom["L"], dx, 0, 4 | 512 * de_la_l
+            x.numberOfContours, x.components = -1, [k]
+            gs[nom["H"]] = x
+            x.recalcBounds(gs)
+            f["hmtx"].metrics[nom["H"]] = 700, x.xMin - mal
+        return retoca(c)
+    def acento(puntos, giro=False, fuera=False):      # la H: una A y encima un punto, puesto por distancia o casando dos puntos suyos
+        def c(f, gs, nom):
+            from fontTools.ttLib.tables._g_l_y_f import Glyph, GlyphComponent
+            x, a, k = Glyph(), GlyphComponent(), GlyphComponent()
+            pa, pk = (list(gs[nom[q]].getCoordinates(gs)[0]) for q in "AL")
+            m = [[-1, 0], [0, 1]] if giro else [[1, 0], [0, 1]]
+            a.glyphName, a.x, a.y, a.flags = nom["A"], 50, 0, 4
+            k.glyphName, k.flags, k.transform = nom["L"], 4, m
+            if puntos:
+                k.firstPt, k.secondPt = 200 if fuera else 2, 1
+            else:
+                k.x, k.y = 50 + pa[2][0] - round(pk[1][0] * m[0][0]), pa[2][1] - round(pk[1][1] * m[1][1])
+            x.numberOfContours, x.components = -1, [a, k]
+            f["hmtx"].metrics[nom["H"]] = 700, 50
+            gs[nom["H"]] = x
+            x.xMin, x.yMin, x.xMax, x.yMax = 50, 0, 700, 900
+        return retoca(c)
+    def unicode0(var):             # solo con cmap de plataforma 0, y sin nombres
+        def c(f, gs, nom):
+            from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
+            v = CmapSubtable.newSubtable(4)
+            v.platformID, v.platEncID, v.language, v.cmap = 0, 3, 0, dict(f.getBestCmap())
+            f["cmap"].tables, f["post"].formatType = [v], 3.0
+            if var:
+                v = CmapSubtable.newSubtable(14)
+                v.platformID, v.platEncID, v.language, v.cmap, v.uvsDict = 0, 5, 0, {}, {0xFE00: [(65, None)]}
+                f["cmap"].tables.append(v)
+        return retoca(c)
+
+    ancho_seac = {"Type 1": 500, "CFF": 570}
+
+    def seac(d, clase, texto):     # la e con acento mide lo que dice ella, y no lo que su acento
+        if clase == "CFF":
+            fd = descriptor(d, 32, "FontFile3", cff_a_mano((("e", "500 50 0 rmoveto 350 hlineto 400 vlineto -350 hlineto"), ("acute", "300 100 500 rmoveto 100 hlineto 60 150 rlineto -100 hlineto"),
+                                                            ("eacute", "570 130 0 101 194"))), "/Subtype/Type1C")
+        else:
+            t = tipo1_a_mano()
+            fd = descriptor(d, 32, "FontFile", t[0], f"/Length1 {t[1]}/Length2 {t[2]}/Length3 {t[3]}")
+        q = d.obj(f"<</Type/Font/Subtype/Type1/BaseFont/Mano/Encoding/WinAnsiEncoding/FontDescriptor {fd}>>")
+        return f"BT /{d.res('Font', q)} 40 Tf 10 30 Td {texto} ET"
+
+    def tipo3(d, texto):           # la b esta, pero es un diccionario sin programa
+        q = d.obj(f"<</Type/Font/Subtype/Type3/FontBBox[0 0 1 1]/FontMatrix[1 0 0 1 0 0]/CharProcs<</a {d.flujo('', '1 0 0 0 1 1 d1 0 0 .8 1 re f')}/b<</Length 0>>"
+                  f"/c {d.flujo('', '1 0 0 0 1 1 d1 0 0 .5 .5 re f')}>>/Encoding<</Differences[97/a/b/c]>>/FirstChar 97/LastChar 99/Widths[1 1 1]>>")
+        return f"BT /{d.res('Font', q)} 14 Tf 2 30 Td {texto} ET"
+
+    def indice(xs):
+        q, o = 1, b""
+        for x in [b"", *xs]:
+            q += len(x)
+            o += struct.pack(">I", q)
+        return struct.pack(">HB", len(xs), 4) + o + b"".join(xs) if xs else b"\0\0"
+
+    def cff_suelta(cs, ros, enc):   # charset y codificacion: los datos, o el numero de una de la norma
+        num = lambda v: b"\x1d" + struct.pack(">i", v)
+        cab = b"\1\0\4\4" + indice([b"X"])
+        fin = indice([]) + indice([])
+        pos = lambda z, x: x if isinstance(x, int) else z
+        top = b""
+        for _ in range(2):
+            a = len(cab) + len(indice([top or bytes(18)])) + len(fin)
+            c = a + (0 if isinstance(ros, int) else len(ros))
+            e = c + (0 if isinstance(enc, int) else len(enc))
+            top = num(pos(a, ros)) + b"\x0f" + num(pos(c, enc)) + b"\x10" + num(e) + b"\x11"
+        return cab + indice([top]) + fin + b"".join(x for x in (ros, enc) if isinstance(x, bytes)) + indice(cs)
+
+    def caja(x):                   # 100 0 rmoveto x hlineto 600 vlineto -x hlineto endchar
+        return b"".join(b"\x1c" + struct.pack(">h", v) + o for v, o in ((100, b""), (0, b"\x15"), (x, b"\x06"), (600, b"\x07"), (-x, b"\x06"))) + b"\x0e"
+
+    def una_cff(d, t, enc, texto):
+        q = d.obj(f"<</Type/Font/Subtype/Type1/BaseFont/X/FirstChar 0/LastChar 255/Widths[{'600 ' * 256}]{enc}/FontDescriptor {descriptor(d, 4, 'FontFile3', t, '/Subtype/Type1C')}>>")
+        return f"BT /{d.res('Font', q)} 40 Tf 10 30 Td {texto} Tj ET"
+
+    def suplementos(d, k, veces):  # el charset, de glifo en glifo; casi todos los codigos piden uno que no esta, y la A, el 34
+        ros = b"\1" + b"".join(struct.pack(">HB", 34 if i == 1 else 1000 + i % 50, 0) for i in range(1, k))
+        enc = b"\x80\0" + bytes([veces]) + b"".join(struct.pack(">BH", c, 34 if c == 65 else 60000) for c in ([65] if veces == 1 else range(1, 256)))
+        return una_cff(d, cff_suelta([b"\x0e", caja(300)] + [b"\x0e"] * (k - 2), ros, enc), "", "(A)")
+
+    def experta(d, enc, texto):    # glifo i, una caja de ancho 4 i: la 16 es zerooldstyle, y en la codificacion Expert, el codigo 48
+        return una_cff(d, cff_suelta([b"\x0e"] + [caja(20 * i) for i in range(1, 30)], 1, 1), enc, texto)
+
+    def anchuras(d, veces):        # de punta a punta, y encima unos trozos y una lista
+        o, w, nom = datos()
+        g = [o.index(nom[c]) for c in "LAO"]
+        t = margen(0)
+        fd = descriptor(d, 4, "FontFile2", t, f"/Length1 {len(t)}")
+        v = d.obj("[" + "0 65535 300 " * veces + f"0 65535 500 {g[0]} 700 650 {g[1]}[720] {g[2]} {g[2]} 760]")
+        h = d.obj(f"<</Type/Font/Subtype/CIDFontType2/BaseFont/X/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>/FontDescriptor {fd}/DW 600/W {v}/CIDToGIDMap/Identity>>")
+        q = d.obj(f"<</Type/Font/Subtype/Type0/BaseFont/X/Encoding/Identity-H/DescendantFonts[{h}]>>")
+        return f"BT /{d.res('Font', q)} 40 Tf 10 30 Td <{''.join(f'{k:04x}' for k in g[:2])}> Tj ET"
+
+    def verticales(d, veces):      # de punta a punta, por trozos, otra vez de punta a punta, y encima las letras
+        o, w, nom = datos()
+        g = [o.index(nom[c]) for c in "LA"]
+        t = margen(0)
+        fd = descriptor(d, 4, "FontFile2", t, f"/Length1 {len(t)}")
+        v = d.obj("[" + ("0 65535 -300 0 0 5 600 -900 9 9 300 70000 -200 1 1 " * veces) + f"0 65535 -1000 0 900 {g[1]} {g[1]} -700 200 650]")
+        h = d.obj(f"<</Type/Font/Subtype/CIDFontType2/BaseFont/X/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>/FontDescriptor {fd}/DW 600/W2 {v}/CIDToGIDMap/Identity>>")
+        q = d.obj(f"<</Type/Font/Subtype/Type0/BaseFont/X/Encoding/Identity-V/DescendantFonts[{h}]>>")
+        return f"BT /{d.res('Font', q)} 36 Tf 20 88 Td <{''.join(f'{k:04x}' for k in g)}> Tj ET"
+
+    return [
+        *((f"compuesto por puntos{', girado' * q}", lambda d, q=q: tt(d, acento(True, q), "H"), lambda d, q=q: tt(d, acento(False, q), "H")) for q in (False, True)),
+        ("compuesto por puntos que no existen: sin letra", lambda d: tt(d, acento(True, fuera=True), "HL"), lambda d: tt(d, margen(0), "L", 38)),
+        ("compuesto con las distancias a escala", lambda d: tt(d, escalado(400, 0x804), "H"), lambda d: tt(d, escalado(200, 4), "H")),
+        ("cmap de Unicode con la tabla de variantes detras", lambda d: tt(d, unicode0(True), "LA"), lambda d: tt(d, unicode0(False), "LA")),
+        *((f"acento con seac y sin /Widths, {q}", lambda d, q=q: seac(d, q, "(\\351D) Tj"), lambda d, q=q: seac(d, q, f"(\\351) Tj {n(ancho_seac[q] * .04)} 0 Td (D) Tj")) for q in ancho_seac),
+        ("Type 3 con una letra que no se lee: las demas, en su sitio", lambda d: tipo3(d, "(abc) Tj [(ab) 0 (c)] TJ"), lambda d: tipo3(d, "[(a) -1000 (c) 0 (a) -1000 (c)] TJ")),
+        ("CFF con muchos glifos y suplementos que no estan", lambda d: suplementos(d, 65535, 255), lambda d: suplementos(d, 40, 1)),
+        ("CFF con el charset Expert: por nombre y por codigo", lambda d: experta(d, "/Encoding<</Differences[65/zerooldstyle]>>", "(A)"), lambda d: experta(d, "", "(0)")),
+        ("un /W con el mismo tramo entero muchas veces", lambda d: anchuras(d, 3000), lambda d: anchuras(d, 1)),
+        ("un /W2 con el mismo tramo entero muchas veces, y trozos encima", lambda d: verticales(d, 20000), lambda d: verticales(d, 0)),
+        ("margen de hmtx que no es el de la letra", lambda d: tt(d, margen(300), "LA"), lambda d: tt(d, margen(0), "LA", 22)),
+        ("margen de hmtx en un compuesto", lambda d: tt(d, compuesto(200, 90), "H"), lambda d: tt(d, compuesto(110, 0), "H")),
+        ("compuesto con las medidas de una pieza", lambda d: tt(d, compuesto(200, 90, True), "H"), lambda d: tt(d, compuesto(200, 0), "H")),
+    ]
+
+
 # ------------------------------------------------------------------ casos propios, sin PDFium
+def graba(objs, nombre):
+    """Un PDF con esos objetos, del 1 en adelante: (fichero, prefijo de los dibujos)."""
+    o, off = b"%PDF-1.7\n", []
+    for k in range(1, len(objs) + 1):
+        off.append(len(o))
+        o += b"%d 0 obj\n%s\nendobj\n" % (k, objs[k])
+    x = len(o)
+    o += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1) + b"".join(b"%010d 00000 n \n" % k for k in off)
+    o += b"trailer<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % (len(objs) + 1, x)
+    f = os.path.join(SAL, nombre + ".pdf")
+    with open(f, "wb") as g:
+        g.write(o)
+    return f, os.path.join(SAL, nombre)
+
+
+def gasta():
+    """Una letra que montan sus instrucciones, tras una pagina que ha gastado muchisimas: sale como si esa no estuviera. 0 si es asi."""
+    from fontTools.ttLib import newTable
+    from fontTools.ttLib.tables.ttProgram import Program
+    f = abre()
+    gs = f["glyf"]
+    x = gs[f.getBestCmap()[76]]
+    x.expand(gs)
+    k = len(x.coordinates)
+    f["fpgm"] = newTable("fpgm")
+    f["fpgm"].program, x.program = Program(), Program()
+    f["fpgm"].program.fromBytecode(b"\xb0\0\x2c" + b"\x18" * 12500 + b"\x2d")
+    m = f["maxp"]
+    m.maxFunctionDefs, m.maxStackElements, m.maxZones, m.maxSizeOfInstructions = 1, 400, 2, 600
+    vueltas = b"\xb8\x7f\xff" + b"\xb0\1\x61\x20\xb8\xff\xf8\x23\x78" + b"\x21"          # de 32767 a 0, restando
+    x.program.fromBytecode(vueltas * 4 + b"\1\x40" + bytes([k, *range(k)]) + bytes([0xB0, k, 0x17, 0xB8, 4, 0, 0x38]))
+    g = io.BytesIO()
+    f.save(g)
+    t = g.getvalue()
+    flujo = lambda z: b"<</Length %d>>stream\n%s\nendstream" % (len(z), z)
+    pag = b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Resources<</Font<</F 7 0 R>>>>/Contents %d 0 R>>"
+    objs = {1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R 5 0 R]/Count 2>>", 3: pag % 4, 5: pag % 6,
+            4: flujo(b"BT 5 5 Td " + b"".join(b"/F %.2f Tf (L) Tj " % (5 + i / 20) for i in range(150)) + b"ET"), 6: flujo(b"BT /F 80 Tf 60 50 Td (L) Tj ET"),
+            7: b"<</Type/Font/Subtype/TrueType/BaseFont/X/FirstChar 76/LastChar 76/Widths[0]/Encoding/WinAnsiEncoding/FontDescriptor 8 0 R>>",
+            8: b"<</Type/FontDescriptor/FontName/X/Flags 32/FontBBox[0 0 999 999]/ItalicAngle 0/Ascent 999/Descent 0/CapHeight 700/StemV 80/FontFile2 9 0 R>>", 9: flujo(t)}
+    f, pre = graba(objs, "gasta")
+
+    def la2(*ks):
+        subprocess.run([os.environ.get("EXE", p.EXE), f, "400", pre, *ks], capture_output=True, timeout=60)
+        return p.ppm(pre + "_p2.ppm")
+    sola = la2("2")
+    return int(sola.min() == 255 or (la2("1", "2") != sola).any())
+
+
+def tramos_w():
+    """Un /W con muchisimos tramos cuesta lo que ocupa, y no lo que abarcan. Devuelve cuantas veces mas tardan los que van de punta
+    a punta que los cortos; con hasta 3 intentos, que el PC puede estar a otra cosa."""
+    g = io.BytesIO()
+    abre().save(g)
+    t = g.getvalue()
+    flujo = lambda z: b"<</Length %d>>stream\n%s\nendstream" % (len(z), z)
+
+    def tarda(q):
+        objs = {1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R]/Count 1>>", 4: flujo(b"BT /F 40 Tf 9 9 Td <0005> Tj ET"),
+                3: b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Resources<</Font<</F 5 0 R>>>>/Contents 4 0 R>>",
+                5: b"<</Type/Font/Subtype/Type0/BaseFont/X/Encoding/Identity-H/DescendantFonts[6 0 R]>>",
+                6: b"<</Type/Font/Subtype/CIDFontType2/BaseFont/X/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>/FontDescriptor 7 0 R"
+                   b"/W 9 0 R/CIDToGIDMap/Identity>>",
+                7: b"<</Type/FontDescriptor/FontName/X/Flags 4/FontBBox[0 0 999 999]/ItalicAngle 0/Ascent 999/Descent 0/CapHeight 700/StemV 80/FontFile2 8 0 R>>",
+                8: flujo(t), 9: b"[" + q * 200000 + b"]"}
+        f, pre = graba(objs, "tramos_w")
+        x = subprocess.run([os.environ.get("EXE", p.EXE), f, "200", pre, "1"], capture_output=True, timeout=60).stdout.decode("latin1")
+        m = re.search(r'"n":1,"s":([\d.]+)', x)
+        return float(m[1]) if m else 60
+    return min(tarda(b"0 65535 300 ") / tarda(b"0 00015 300 ") for _ in range(3))
+
+
 def tras_otra(nom, pags, veces):
     """Dos paginas (ancho, alto, recursos, contenido) en un proceso: la segunda sale como si fuera sola. Devuelve cuantas veces no."""
     objs = {1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R 5 0 R]/Count 2>>"}
@@ -3258,7 +3491,7 @@ def propios():
             "/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 200 200]/XStep 200/YStep 200/Resources<<>>", "0 g 0 0 200 200 re f 1 g 0 0 200 200 re f"))
          + " scn 45.2 -105 160 200 re f", (255, 255, 255)),
         ("mas de mil marcas entre mucho dibujo menudo", lambda d: marcas(d, True), (0, 255, 0)),
-    ] + casos_web() + casos_grupos()
+    ] + casos_web() + casos_grupos() + casos_letras()
     os.makedirs(SAL, exist_ok=True)
     mal = 0
     for i, (nom, x, y) in enumerate(casos):
@@ -3300,7 +3533,14 @@ def propios():
         print("MAL una imagen en dos paginas:", k)
         mal += 1
     mal += fallan()
-    print(f"propios: {len(casos) + 31} pruebas, {mal} mal")
+    if gasta():
+        print("MAL una letra montada por sus instrucciones, tras una pagina que gasta muchas")
+        mal += 1
+    k = tramos_w()
+    if k > 6:
+        print(f"MAL un /W con tramos de punta a punta: {k:.1f} veces lo que con tramos cortos")
+        mal += 1
+    print(f"propios: {len(casos) + 33} pruebas, {mal} mal")
     return mal
 
 

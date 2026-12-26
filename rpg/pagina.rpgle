@@ -2917,6 +2917,7 @@ dcl-proc dibujaUna;
   biAcaba();
   pImagen = *null;
   fGasto = 0;
+  tiGasto = 0;
   liberaPendiente();
   if not fpVivo;
     fpSuelta(0);

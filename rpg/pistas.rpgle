@@ -9,10 +9,12 @@ dcl-c TI_MINPROG 8192;                  // /fpgm desde el que se prueba
 dcl-c TI_PPEM    64;
 dcl-c TI_MUEVE   128;                   // desplazamiento, en 1/64 de pixel, que ya no es afinar
 dcl-c TI_MAXPASOS 1000000;              // instrucciones por glifo
-dcl-c TI_TODOS   100000000;             // y entre todos los glifos de una fuente
+dcl-c TI_TODOS   100000000;             // y entre todos los glifos de una pagina
 dcl-c TI_LLAMADAS 64;
 dcl-c TI_UNO     16384;                 // 1 en los vectores (2.14)
 
+dcl-s tiGasto int(20);                  // instrucciones que lleva esta pagina: a cero en cada una, que no salga distinta por lo leido antes
+dcl-s tiAgota ind;                      // la ultima letra se ha quedado sin colocar por eso: no se guarda para las que vengan
 dcl-s tiFu    int(10);                  // fuente preparada; negativo: no se pudo
 dcl-s tiMem   pointer;                  // un solo bloque
 dcl-s pTiCop  pointer;                  // memoria, CVT y zona 0, como los deja el /prep: cada glifo parte de ahi
@@ -1234,7 +1236,7 @@ end-proc;
 dcl-proc tiPrepara;
   dcl-pi *n ind;
   end-pi;
-  dcl-s dir int(20) inz(0);
+  dcl-s dir int(20);
   dcl-s t   int(20);
   dcl-s l   int(20);
   dcl-s cv  int(20);
@@ -1249,9 +1251,7 @@ dcl-proc tiPrepara;
   tiFu = -fA;
   libera(tiMem);
   tiMem = *null;
-  if fl(0) = clave('ttcf');
-    dir = ttCara();
-  endif;
+  dir = ft(X_DIR);                      // el de la cara que se abrio
   t = ttTabla(dir : clave('head') : l);
   upm = fw(t + 18);
   t = ttTabla(dir : clave('maxp') : l);
@@ -1479,14 +1479,7 @@ dcl-proc tiCarga;
   endif;
   a = 0;
   b = 0;
-  if ft(X_HMTX) > 0 and ft(X_NHM) > 0;
-    i = %min(gid : ft(X_NHM) - 1);
-    a = fw(ft(X_HMTX) + 4 * i);
-    b = fs(ft(X_HMTX) + 4 * i + 2);
-    if gid > i;
-      b = fs(ft(X_HMTX) + 4 * ft(X_NHM) + 2 * (gid - ft(X_NHM)));
-    endif;
-  endif;
+  ttHmtx(gid : a : b);
   for k = 1 to 4;
     tiPpX(k) = 0;
     tiPpY(k) = 0;
@@ -1498,6 +1491,9 @@ dcl-proc tiCarga;
   endif;
   o += ft(X_GLYF);
   nc = fs(o);
+  if ft(X_HMTX) = 0;
+    b = fs(o + 2);
+  endif;
   tiPpX(1) = tiPorFijo(fs(o + 2) - b : tiEsc);
   tiPpX(2) = tiPorFijo(fs(o + 2) - b + a : tiEsc);
   tiPpY(3) = tiPorFijo(fs(o + 8) : tiEsc);
@@ -1566,6 +1562,10 @@ dcl-proc tiCarga;
       a = v;
       b = w;
       if %bitand(fla : 2) <> 0;
+        if %bitand(fla : 2048) <> 0;    // la distancia, en la escala de la pieza
+          v = v * %sqrt(1.0 * m(1) * m(1) + m(3) * m(3)) / TI_UNO;
+          w = w * %sqrt(1.0 * m(2) * m(2) + m(4) * m(4)) / TI_UNO;
+        endif;
         v = tiPorFijo(v : tiEsc);
         w = tiPorFijo(w : tiEsc);
         a = v;
@@ -1703,22 +1703,24 @@ dcl-proc tiGlifo;
   dcl-s pY  pointer;
   dcl-s y   float(8) dim(1) based(pY);
   dcl-s f   float(8);
-  dcl-s gasto int(20);
   dcl-s bien ind;
+  if tiGasto > TI_TODOS;
+    tiAgota = *on;
+    return *off;
+  endif;
   tiPasos = 0;
   if not tiPrepara();
     ponFt(X_PIS : 0);                   // no se vuelve a probar
     return *off;
   endif;
-  gasto = tiPasos;
+  tiGasto += tiPasos;
   tiVuelca(*off);
   tiN = 0;
   tiNC = 0;
   tiMal = *off;
   tiPasos = 0;
   bien = tiCarga(gid : 0);
-  gasto += tiPasos + 100 + ft(X_PIS);
-  ponFt(X_PIS : %si(gasto > TI_TODOS : 0 : gasto));
+  tiGasto += tiPasos + 100;
   if not bien or tiN = 0;
     return *off;
   endif;

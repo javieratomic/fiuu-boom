@@ -221,6 +221,7 @@ dcl-s foCmap  pointer dim(MAXFU);       // tramos del CMap: tipo, bytes, desde, 
 dcl-s foCmapN int(10) dim(MAXFU);
 dcl-s foDic   int(20) dim(MAXFU);
 dcl-s foNG    int(10) dim(MAXFU);
+dcl-s foHmtx  int(20) dim(MAXFU);       // TrueType: cuanto ocupa su hmtx
 // Tablas: TrueType usa glyf loca hmtx post cmaps; CFF, sus indices
 dcl-s foT     int(20) dim(131072);      // 16 por fuente
 dcl-s nFu     int(10);
@@ -249,6 +250,7 @@ dcl-c X_T1S  12;
 dcl-c X_DEFW 13;                        // CFF: /defaultWidthX y /nominalWidthX
 dcl-c X_NOMW 14;
 dcl-c X_PIS  15;                        // TrueType: puede que haga falta ejecutar sus instrucciones (pistas.rpgle)
+dcl-c X_DIR  16;                        // y donde esta su directorio: en una coleccion, el de la cara elegida
 
 dcl-s fA      int(10);                  // fuente activa
 dcl-s pFt     pointer;
@@ -442,6 +444,7 @@ dcl-proc ttAbre;
   if fl(0) = clave('ttcf');
     dir = ttCara();
   endif;
+  ponFt(X_DIR : dir);
   t = ttTabla(dir : clave('head') : l);
   upm = 1000;
   if t > 0 and fw(t + 18) > 0;
@@ -461,7 +464,9 @@ dcl-proc ttAbre;
   if t > 0;
     ponFt(X_NHM : fw(t + 34));
   endif;
-  ponFt(X_HMTX : ttTabla(dir : clave('hmtx') : l));
+  i = ttTabla(dir : clave('hmtx') : l);
+  ponFt(X_HMTX : %si(t = 0 : 0 : i));
+  foHmtx(fA) = %si(l > nFt - i : %bitand(nFt - i : -4) : l);     // cortada: lo que haya
   ponFt(X_POST : ttTabla(dir : clave('post') : l));
   ttTabla(dir : clave('fpgm') : l);
   ponFt(X_PIS : %si(l >= TI_MINPROG : 1 : 0));
@@ -480,7 +485,7 @@ dcl-proc ttAbre;
         ponFt(X_C30 : l);
       elseif pl = 1;
         ponFt(X_C10 : l);
-      elseif pl = 0;
+      elseif pl = 0 and en <> 5;        // la 5 es la de las variantes: no lleva de codigo a glifo
         ponFt(X_COT : l);
       endif;
     endfor;
@@ -582,6 +587,116 @@ dcl-proc ttAncho;                       // avance en em
   return fw(ft(X_HMTX) + 4 * i) * foMat((fA - 1) * 6 + 1);
 end-proc;
 
+// Avance y margen izquierdo de un glifo, en sus unidades. Lo que cae fuera de la tabla, como en FreeType: sin margen
+dcl-proc ttHmtx;
+  dcl-pi *n;
+    gid int(20) value;
+    av  int(20);
+    mar int(20);
+  end-pi;
+  dcl-s t int(20);
+  dcl-s l int(20);
+  dcl-s n int(20);
+  dcl-s i int(20);
+  av = 0;
+  mar = 0;
+  t = ft(X_HMTX);
+  l = foHmtx(fA);
+  n = ft(X_NHM);
+  if t = 0 or n = 0;
+    return;
+  endif;
+  i = %min(gid : n - 1);
+  if 4 * i + %si(gid > i : 2 : 4) > l;
+    return;
+  endif;
+  av = fw(t + 4 * i);
+  if gid > i;
+    i = 2 * (n + gid);                  // tras los pares, solo margenes
+    if i + 2 <= l;
+      mar = fs(t + i);
+    endif;
+  else;
+    mar = fs(t + 4 * i + 2);
+  endif;
+end-proc;
+
+dcl-s pTtX  pointer;                    // puntos del glifo que se lee, ya con sus matrices: solo si alguna pieza va por puntos
+dcl-s pTtY  pointer;
+dcl-s ttPn  int(20);
+dcl-s ttCap int(20);
+dcl-s ttApunta ind;
+dcl-s ttMalo  ind;                      // un compuesto sin sentido
+
+dcl-proc ttPunto;                       // guarda un punto. *off si no hay sitio
+  dcl-pi *n ind;
+    x float(8) value;
+    y float(8) value;
+  end-pi;
+  dcl-s vx float(8) dim(1) based(pTtX);
+  dcl-s vy float(8) dim(1) based(pTtY);
+  dcl-s p  pointer;
+  if ttPn >= ttCap;
+    p = amplia(pTtX : (2 * ttCap + 1024) * 8);
+    if p = *null;
+      return *off;
+    endif;
+    pTtX = p;
+    p = amplia(pTtY : (2 * ttCap + 1024) * 8);
+    if p = *null;
+      return *off;
+    endif;
+    pTtY = p;
+    ttCap = 2 * ttCap + 1024;
+  endif;
+  ttPn += 1;
+  vx(ttPn) = x;
+  vy(ttPn) = y;
+  return *on;
+end-proc;
+
+// Alguna pieza de este compuesto va por puntos y no por distancias? Lleva apagada la marca 2
+dcl-proc ttPorPuntos;
+  dcl-pi *n ind;
+    o int(20) value;                    // la primera pieza
+  end-pi;
+  dcl-s fla int(20) inz(32);
+  dcl-s i   int(10);
+  for i = 1 to 2000;
+    if %bitand(fla : 32) = 0 or o >= nFt;
+      return *off;
+    endif;
+    fla = fw(o);
+    if %bitand(fla : 2) = 0;
+      return *on;
+    endif;
+    o += 6 + %si(%bitand(fla : 1) <> 0 : 2 : 0) + %si(%bitand(fla : 8) <> 0 : 2 : 0) + %si(%bitand(fla : 72) = 64 : 4 : 0)
+         + %si(%bitand(fla : 200) = 128 : 8 : 0);
+  endfor;
+  return *off;
+end-proc;
+
+dcl-s ttPp float(8);                    // donde empieza el ultimo glifo leido: su xMin menos su margen
+
+// Corre lo que se ha anadido al camino desde el punto n0: x e y, en unidades del glifo
+dcl-proc ttDesplaza;
+  dcl-pi *n;
+    n0 int(20) value;
+    x  float(8) value;
+    y  float(8) value;
+  end-pi;
+  dcl-s cx float(8) dim(1) based(pCx);
+  dcl-s cy float(8) dim(1) based(pCy);
+  dcl-s i  int(20);
+  if x = 0 and y = 0;
+    return;
+  endif;
+  for i = n0 + 1 to nCam;
+    cx(i) = cx(i) + x * matG(1) + y * matG(3);
+    cy(i) = cy(i) + x * matG(2) + y * matG(4);
+  endfor;
+end-proc;
+
 dcl-c MAXPT 20000;
 
 dcl-proc ttGlifo;
@@ -612,6 +727,12 @@ dcl-proc ttGlifo;
   dcl-s v    float(8);
   dcl-s w    float(8);
   dcl-s lim  int(20);
+  dcl-s pp   float(8);
+  dcl-s n0   int(20);                   // puntos guardados y del camino antes del glifo, y antes de la pieza
+  dcl-s n1   int(20);
+  dcl-s c1   int(20);
+  dcl-s vx   float(8) dim(1) based(pTtX);
+  dcl-s vy   float(8) dim(1) based(pTtY);
   gPasos += 1;
   if gid < 0 or gid >= foNG(fA) or prof > 8 or gPasos > 2000;
     return;
@@ -632,11 +753,21 @@ dcl-proc ttGlifo;
   endif;
   o += ft(X_GLYF);
   nc = fs(o);
+  ttHmtx(gid : i : j);
+  ttPp = %si(ft(X_HMTX) = 0 : 0 : fs(o + 2) - j);
   if nc < 0;                            // compuesto
     o += 10;
+    ttApunta = ttApunta or ttPorPuntos(o);
+    n0 = ttPn;
     dow *on;
       fla = fw(o);
       g2 = fw(o + 2);
+      i = fb(o + 4);                    // si va por puntos: este de lo que ya hay, con el j de la pieza
+      j = fb(o + 5);
+      if %bitand(fla : 1) <> 0;
+        i = fw(o + 4);
+        j = fw(o + 6);
+      endif;
       o += 4;
       v = 0;
       w = 0;
@@ -678,11 +809,34 @@ dcl-proc ttGlifo;
         m(4) = fs(o + 6) / 16384.0;
         o += 8;
       endif;
+      if %bitand(fla : 2050) = 2050;    // la distancia, en la escala de la pieza
+        v *= %sqrt(m(1) * m(1) + m(3) * m(3));
+        w *= %sqrt(m(2) * m(2) + m(4) * m(4));
+      endif;
       m(5) = v;
       m(6) = w;
       multiplica(%addr(m) : pM : %addr(m));
+      pp = ttPp;
+      n1 = ttPn;
+      c1 = nCam;
       ttGlifo(g2 : %addr(m) : prof + 1);
-      if %bitand(fla : 32) = 0 or o >= nFt or gPasos > 2000;
+      if %bitand(fla : 512) = 0;        // las medidas son las suyas, no las de la pieza
+        ttPp = pp;
+      endif;
+      if %bitand(fla : 2) = 0;
+        if n0 + i >= n1 or n1 + j >= ttPn;
+          ttMalo = *on;                 // no existen: como FreeType, sin letra
+          return;
+        endif;
+        v = vx(n0 + i + 1) - vx(n1 + j + 1);
+        w = vy(n0 + i + 1) - vy(n1 + j + 1);
+        ttDesplaza(c1 : v : w);
+        for i = n1 + 1 to ttPn;
+          vx(i) = vx(i) + v;
+          vy(i) = vy(i) + w;
+        endfor;
+      endif;
+      if %bitand(fla : 32) = 0 or o >= nFt or gPasos > 2000 or ttMalo;
         leave;
       endif;
     enddo;
@@ -770,6 +924,12 @@ dcl-proc ttGlifo;
     v = x(i) * mm(1) + y(i) * mm(3) + mm(5);
     y(i) = x(i) * mm(2) + y(i) * mm(4) + mm(6);
     x(i) = v;
+    if ttApunta;
+      if not ttPunto(v : y(i));
+        libera(pB);
+        return;
+      endif;
+    endif;
   endfor;
   i = 1;
   for j = 0 to nc - 1;
@@ -1194,6 +1354,70 @@ dcl-proc cffPorCid;
   return 0;
 end-proc;
 
+// Deja apuntado el glifo de cada CID de una CFF por CID, como un /CIDToGIDMap: buscarlo por el charset en cada letra es
+// recorrerlo entero. Se hace con la primera letra, que hay documentos con miles de fuentes
+dcl-proc cffMapa;
+  dcl-s pM pointer;
+  dcl-s m  uns(3) dim(1) based(pM);
+  dcl-s o  int(20);
+  dcl-s f  int(20);
+  dcl-s k  int(20) inz(1);
+  dcl-s n  int(20);
+  dcl-s c  int(20);
+  dcl-s i  int(20);
+  dcl-s v  int(20);
+  o = ft(X_CST);
+  if o <= 2;
+    return;
+  endif;
+  pM = reservaCeros(65536 : 2);
+  if pM = *null;
+    return;
+  endif;
+  f = fb(o);
+  o += 1;
+  dow k < foNG(fA) and o < nFt;
+    n = 0;
+    if f = 1;
+      n = fb(o + 2);
+    elseif f = 2;
+      n = fw(o + 2);
+    endif;
+    c = fw(o);
+    for i = c to %min(c + n : 65535);
+      if m(2 * i + 1) = 0 and m(2 * i + 2) = 0 and i > 0;       // repetido, vale el primero
+        v = %min(k + i - c : 65535);
+        m(2 * i + 1) = %shr(v : 8);
+        m(2 * i + 2) = %bitand(v : 255);
+      endif;
+    endfor;
+    k += n + 1;
+    o += 2 + f;
+  enddo;
+  foMapa(fA) = pM;
+  foMapaN(fA) = 65536;
+end-proc;
+
+// El primer glifo de ese SID, o -1: de una pasada por el charset
+dcl-proc cffPorSid;
+  dcl-pi *n int(10);
+    sid int(20) value;
+  end-pi;
+  dcl-s i int(20);
+  if sid <= 0;
+    return -1;
+  elseif ft(X_CST) = 1 or ft(X_CST) = 2;
+    for i = 1 to %min(foNG(fA) - 1 : 165);     // no tienen mas
+      if cffExpert(ft(X_CST) : i) = sid;
+        return %int(i);
+      endif;
+    endfor;
+    return -1;
+  endif;
+  i = cffPorCid(sid);
+  return %si(i > 0 and i < foNG(fA) : %int(i) : -1);
+end-proc;
+
 dcl-proc cffPorNombre;                  // glifo por su nombre, o -1
   dcl-pi *n int(10);
     nom pointer value;
@@ -1215,13 +1439,7 @@ dcl-proc cffCodigo;                     // glifo de un codigo por la codificacio
   dcl-s g1 int(20) inz(1);
   o = ft(X_ENC);
   if o = 1;                              // la Expert
-    n = cffExpert(0 : c);
-    for g1 = 1 to %si(n > 0 : foNG(fA) - 1 : 0);
-      if cffSid(g1) = n;
-        return %int(g1);
-      endif;
-    endfor;
-    return -1;
+    return cffPorSid(cffExpert(0 : c));
   elseif o <= 0;
     return cffPorNombre(nombreEn(2 : c));
   endif;
@@ -1244,11 +1462,10 @@ dcl-proc cffCodigo;                     // glifo de un codigo por la codificacio
     o += n * (1 + f);
     for i = 0 to fb(o) - 1;
       if fb(o + 1 + 3 * i) = c;
-        for g1 = 1 to foNG(fA) - 1;
-          if cffSid(g1) = fw(o + 2 + 3 * i);
-            return %int(g1);
-          endif;
-        endfor;
+        g1 = cffPorSid(fw(o + 2 + 3 * i));
+        if g1 > 0;
+          return %int(g1);
+        endif;
       endif;
     endfor;
   endif;
@@ -1365,6 +1582,7 @@ dcl-proc cffPrograma;
   dcl-s hor ind;
   dcl-s x  float(8);
   dcl-s y  float(8);
+  dcl-s an float(8);
   if prof > 10;
     cFin = *on;
     return;
@@ -1546,8 +1764,10 @@ dcl-proc cffPrograma;
         cN = 0;
         gCierra();
         if prof < 5;
+          an = cAncho;                  // la suya: las piezas traen otra
           cffLetra(%int(n) : 0 : 0 : prof);
           cffLetra(%int(z) : x : y : prof);
+          cAncho = an;
         endif;
       endif;
       gCierra();
@@ -1946,6 +2166,7 @@ dcl-proc t1Programa;
   dcl-s z   float(8);
   dcl-s x0  float(8);
   dcl-s y0  float(8);
+  dcl-s an  float(8);
   pS1 = foT1s(fA);
   if prof > 12;
     cFin = *on;
@@ -2102,8 +2323,10 @@ dcl-proc t1Programa;
         y0 = gY;
         x += t1Lsb - z;
         if prof < 5;
+          an = cAncho;                   // la suya: las piezas traen otra
           t1Glifo(t1PorNombre(nombreEn(2 : i)) : x0 : y0 : prof + 5);
           t1Glifo(t1PorNombre(nombreEn(2 : %int(n))) : x0 + x : y0 + y : prof + 5);
+          cAncho = an;
         endif;
         cFin = *on;
       endif;
@@ -2142,7 +2365,9 @@ dcl-proc contorno;
     gid int(10) value;
   end-pi;
   dcl-s m float(8) dim(6);
+  dcl-s n int(20);
   gAbierto = *off;
+  tiAgota = *off;
   gPasos = 0;
   gX = 0;
   gY = 0;
@@ -2155,7 +2380,17 @@ dcl-proc contorno;
       endif;
       gPasos = 0;
     endif;
+    n = nCam;
+    ttPp = 0;
+    ttPn = 0;
+    ttApunta = *off;
+    ttMalo = *off;
     ttGlifo(gid : %addr(m) : 0);
+    if ttMalo;
+      nCam = n;
+    else;
+      ttDesplaza(n : -ttPp : 0);
+    endif;
   elseif foTipo(fA) = FU_CFF;
     cffGlifo(gid : 0 : 0 : 0);
   elseif foTipo(fA) = FU_T1;
