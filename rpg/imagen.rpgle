@@ -149,8 +149,8 @@ dcl-proc imMascaraLuz;
   diQuiere = quiA;
   diBitsSi = *off;
   imPart = partA or imPart;            // si la mascara se ha leido reducida, el conjunto tampoco vale a mayor tamano
-  imTopeW = %min(topA(1) : imTopeW);
-  imTopeH = %min(topA(2) : imTopeH);
+  imTopeW = topA(1);                   // y el conjunto, para el de ahora: los de la mascara, si estaba guardada, son los de
+  imTopeH = topA(2);                   // cuando se leyo, o cero si esta entera
   return p <> *null;
 end-proc;
 

@@ -2425,6 +2425,38 @@ def jpx_indices(d, dentro, jpx):
     return "q 81.337 0 0 83.119 3.1717 4.2323 cm %s Q" % d.do(d.flujo(f"/Subtype/Image/Width 800/Height 800/BitsPerComponent 8{cs}{k}", z, False))
 
 
+def jpx_cinco(d, n, jpx):
+    """Cinco componentes en un JPEG 2000 que trae una paleta sin cmap (no se usa), o los que pide el espacio, tal cual. Se monta con
+    cinco de uno: con los paquetes por componentes (CPRL), sus datos van uno detras de otro."""
+    from PIL import Image
+    y, x = np.mgrid[:64, :64]
+    a = [np.where(k, 210, 40).astype(np.uint8) for k in (x // 16 % 2, y // 16 % 2, (x + y) // 32 % 2, x // 32 % 2, y // 32 % 2)]
+    f = "" if n == 3 else d.flujo("/FunctionType 4/Domain[0 1 0 1 0 1 0 1 0 1]/Range[0 1 0 1 0 1]", "{3 1 roll pop pop}")
+    cs = "/DeviceRGB" if n == 3 else f"[/DeviceN[/A/B/C/D/E]/DeviceRGB {f}]"
+    mas = f"/Subtype/Image/Width 64/Height 64/BitsPerComponent 8/ColorSpace{cs}"
+    if not jpx:
+        return "q 88 0 0 88 1 1 cm %s Q" % d.do(d.flujo(mas, np.dstack(a[:n]).tobytes(), False))
+    datos = b""
+    for c in a:
+        g = io.BytesIO()
+        Image.fromarray(c).save(g, "JPEG2000", no_jp2=True, irreversible=False)
+        z = g.getvalue()
+        t = z.index(b"\xff\x90")
+        datos += z[t + 14:-2]
+    siz, cod = z.index(b"\xff\x51"), z.index(b"\xff\x52")
+    assert z[siz + 38:siz + 40] == b"\0\1" and z[t + 12:t + 14] == b"\xff\x93" and z[cod + 6:cod + 8] == b"\0\1"
+    cab = bytearray(z[:t])
+    cab[cod + 5] = 4
+    cab[siz + 38:siz + 43] = b"\0\5" + z[siz + 40:siz + 43] * 5
+    cab[siz + 2:siz + 4] = struct.pack(">H", 38 + 15)
+    z = bytes(cab) + z[t:t + 6] + struct.pack(">I", len(datos) + 14) + z[t + 10:t + 14] + datos + b"\xff\xd9"
+    caja = lambda t, x: struct.pack(">I", len(x) + 8) + t + x
+    z = (caja(b"jP  ", b"\r\n\x87\n") + caja(b"ftyp", b"jp2 \0\0\0\0jp2 ")
+         + caja(b"jp2h", caja(b"ihdr", struct.pack(">IIHBBBB", 64, 64, 5, 7, 7, 0, 0)) + caja(b"colr", b"\1\0\0" + struct.pack(">I", 16))
+                + caja(b"pclr", struct.pack(">HB", 2, 3) + b"\7\7\7" + b"\0\0\0\xff\xff\xff")) + caja(b"jp2c", z))
+    return "q 88 0 0 88 1 1 cm %s Q" % d.do(d.flujo(mas + "/Filter/JPXDecode", z, False))
+
+
 def tras_jpx(d, mas):
     """Un JPEG 2000 con opacidad que el PDF no pide, y detras una imagen que ocupa mas de 1 MB."""
     from PIL import Image
@@ -2692,15 +2724,18 @@ def reservadas():
     casos = [
         ("enorme y girada", [im(5000, zlib.compress(grande.tobytes(), 1), rgb + zl)], b"", b"", (120, 860)),
         ("/SMask JPEG 2000 en color", [im(8, zlib.compress(bytes(192)), rgb + zl + b"/SMask 9 0 R"), im(1600, jp2(raya), rgb + b"/Filter/JPXDecode")], b"", b"", (60, 500)),
+        # la mascara, pintada suelta antes, sale entera de lo guardado; y la imagen se lee reducida
+        *((f"/SMask en color ya guardada, {q}", [im(1600, jp2(raya), cs + b"/Filter/JPXDecode/SMask 9 0 R"), im(64, b"\xff" * 12288, rgb + mas)], b"", b"", (60, 500), b"/M Do") for q, cs, mas in (
+            ("con la imagen reducida", rgb, b""), ("con /Matte", b"/ColorSpace[/Lab<</WhitePoint[.95 1 1.09]>>]", b"/Matte[0 0 0]"))),
         ("cada pagina con su espacio de color", [im(16, bytes(range(0, 256)), b"/ColorSpace/C")], b"/C/DeviceGray", b"/C[/Indexed/DeviceRGB 255<%s>]" % (b"FF0000" * 128 + b"0000FF" * 128), (300, 300)),
         ("un espacio de color que solo entiende la segunda", [im(16, bytes(range(0, 256)), b"/ColorSpace[/C]")], b"/C/DeviceGray", b"/C[/Separation/X/DeviceRGB<</FunctionType 2/Domain[0 1]/C0[1 1 1]/C1[0 1 0]/N 1>>]", (300, 300)),
     ]
-    rec = b"<</XObject<</X 8 0 R>>/ColorSpace<<%s>>>>"
+    rec = b"<</XObject<</X 8 0 R/M 9 0 R>>/ColorSpace<<%s>>>>"
     mal = []
-    for nom, objs, c1, c2, lados in casos:
+    for nom, objs, c1, c2, lados, *antes in casos:
         o = {1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R 5 0 R]/Count 2>>"}
         for k, lado, cs in ((3, lados[0], c1), (5, lados[1], c2)):
-            c = b"q .8 .6 -.6 .8 350 80 cm %d 0 0 %d 0 0 cm /X Do Q" % (lado, lado)
+            c = b"q .8 .6 -.6 .8 350 80 cm %d 0 0 %d 0 0 cm %s /X Do Q" % (lado, lado, antes[0] if antes and k == 3 else b"")
             o[k] = b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 800 800]/Resources %s/Contents %d 0 R>>" % (rec % cs if cs else b"7 0 R", k + 1)
             o[k + 1] = b"<</Length %d>>stream\n%s\nendstream" % (len(c), c)
         o[7] = rec % b""                 # las dos con los mismos
@@ -2990,6 +3025,7 @@ def propios():
          lambda d: "37 3 30 60 re f"),
         ("JPEG 2000 muy reducido, con la paleta en el PDF", lambda d: jpx_indices(d, False, True), lambda d: jpx_indices(d, False, False)),
         ("JPEG 2000 muy reducido, con su paleta", lambda d: jpx_indices(d, True, True), lambda d: jpx_indices(d, True, False)),
+        *((f"JPEG 2000 de cinco componentes y una paleta que no se usa, en un espacio de {k}", lambda d, k=k: jpx_cinco(d, k, True), lambda d, k=k: jpx_cinco(d, k, False)) for k in (3, 5)),
         ("la opacidad de un JPEG 2000 no pasa a la imagen que sigue", lambda d: tras_jpx(d, "/SMaskInData 1"), lambda d: tras_jpx(d, "")),
         ("formulario repetido con la imagen fuera la primera vez", lambda d: imagen_fuera(d, True), lambda d: imagen_fuera(d, False)),
         ("una caja grande repetida entre cosas menudas", lambda d: d.do(d.form("1.25 w\n" * 200000 + rects, rec=alfas)), lambda d: d.do(d.form(rects, rec=alfas))),
@@ -3025,7 +3061,7 @@ def propios():
     for k in reservadas():
         print("MAL una imagen en dos paginas:", k)
         mal += 1
-    print(f"propios: {len(casos) + 5} pruebas, {mal} mal")
+    print(f"propios: {len(casos) + 7} pruebas, {mal} mal")
     return mal
 
 

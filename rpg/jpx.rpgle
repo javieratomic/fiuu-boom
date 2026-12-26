@@ -2881,7 +2881,7 @@ dcl-proc fJpx;
           endif;
         endfor;
       endif;
-      if nSal > 4 and nSal <= JX_COMPS and pal >= 0;
+      if nSal > 4 and pal >= 0 and cma >= 0 and not jxIndice;      // una paleta que no se usa no quita canales
         nSal = 3;
       endif;
       w = jxPW(1);
