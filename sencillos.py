@@ -3018,6 +3018,68 @@ def casos_letras():
         q = d.obj(f"<</Type/Font/Subtype/Type0/BaseFont/X/Encoding/Identity-V/DescendantFonts[{h}]>>")
         return f"BT /{d.res('Font', q)} 36 Tf 20 88 Td <{''.join(f'{k:04x}' for k in g)}> Tj ET"
 
+    def superindices(d, enc, dentro):      # los de WinAnsi, en una fuente del sistema o en una CFF con esos nombres
+        fd = ""
+        if dentro:
+            alto = {"twosuperior": 700, "threesuperior": 450, "onesuperior": 200}
+            t = cff_a_mano(tuple((k, f"600 50 0 rmoveto 400 hlineto {v} vlineto -400 hlineto") for k, v in alto.items()))
+            fd = f"/FontDescriptor {descriptor(d, 32, 'FontFile3', t, '/Subtype/Type1C')}"
+        q = d.obj(f"<</Type/Font/Subtype/Type1/BaseFont/{'Mano' if dentro else 'Helvetica'}/Encoding{enc}{fd}>>")
+        return f"BT /{d.res('Font', q)} 40 Tf 10 30 Td (\\262\\263\\271) Tj ET"
+
+    def tipo0(d, enc, g, sitio, veces=1, dentro=True, mas=""):     # las letras g con la Noto por CID, en tantas fuentes iguales
+        fd = descriptor(d, 4, "FontFile2" if dentro else "", margen(0) if dentro else None, f"/Length1 {len(margen(0))}")
+        o = "BT "
+        for _ in range(veces):
+            h = d.obj(f"<</Type/Font/Subtype/CIDFontType2/BaseFont/{'X' if dentro else 'Arial'}/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>/FontDescriptor {fd}/DW 600>>")
+            q = d.obj(f"<</Type/Font/Subtype/Type0/BaseFont/{'X' if dentro else 'Arial'}/Encoding {enc}{mas}/DescendantFonts[{h}]>>")
+            o += f"/F{q.split()[0]} 36 Tf 1 0 0 1 {sitio} Tm <{''.join(f'{k:04x}' for k in g)}> Tj "
+            d.rec.setdefault("Font", {})[f"F{q.split()[0]}"] = q
+        return o + "ET"
+
+    la = [datos()[0].index(datos()[2][c]) for c in "LA"]
+
+    def muchos_cid(d, veces, fuentes):     # un CMap con el mismo tramo entero muchas veces, y encima el de las dos letras
+        d.limite = 15
+        cm = "1 begincodespacerange <0000> <ffff> endcodespacerange\n9 begincidrange\n" + "<0000><ffff>0\n" * veces + f"<0041><0050>{la[1] - 1}\n<0041><0041>{la[0]}\nendcidrange"
+        return tipo0(d, d.flujo("/Type/CMap/CMapName/X", cm, True), [0x41, 0x42], "10 30", fuentes)
+
+    def muchos_uni(d, veces):              # lo mismo, en el /ToUnicode de una sin incrustar
+        d.limite = 8
+        tu = d.flujo("", "1 beginbfrange\n" + "<0000><ffff><0041>\n" * veces + "endbfrange", True)
+        return tipo0(d, "/Identity-H", [0, 1], "10 30", 1, False, f"/ToUnicode {tu}")
+
+    def tipo3_faltan(d, k):                # k letras que no estan, en una fuente con otros tantos programas
+        d.limite = 10
+        f = d.flujo("", "1 0 0 0 1 1 d1 0 0 .5 1 re f")
+        q = d.obj(f"<</Type/Font/Subtype/Type3/FontBBox[0 0 1 1]/FontMatrix[1 0 0 1 0 0]/CharProcs<<{''.join(f'/x{i} {f}' for i in range(k))}/a {f}>>"
+                  "/Encoding<</Differences[65/falta 97/a]>>/FirstChar 97/LastChar 97/Widths[1]>>")
+        return f"BT /{d.res('Font', q)} 40 Tf 10 30 Td ({'A' * k}a) Tj ET"
+
+    def cff_cid(d, k, largo, g):           # el glifo i es el rectangulo del FD i % 3, que lo tiene de subrutina; antes, todos los demas, y tapados
+        d.limite = 12
+        num = lambda *v: b"".join(b"\x1d" + struct.pack(">i", x) for x in v)
+        cab = b"\1\0\4\4" + indice([b"X"])
+        medio = indice([b"Adobe", b"Identity"]) + indice([])
+        ros = b"\2" + struct.pack(">HH", 1, k - 2)
+        sel = b"\3" + struct.pack(">H", k) + b"".join(struct.pack(">HB", i, i % 3) for i in range(k)) + struct.pack(">H", k)
+        cs = indice([b"\x20\x0a\x0e"] * k)              # 0 callsubr endchar
+        top = lambda *v: indice([num(391, 392, 0) + b"\x0c\x1e" + num(v[0]) + b"\x0f" + num(v[1]) + b"\x11" + num(v[2]) + b"\x0c\x24" + num(v[3]) + b"\x0c\x25"])
+        a = len(cab) + len(top(0, 0, 0, 0)) + len(medio)
+        c = a + len(ros) + len(sel)
+        o, fds, pr = c + len(cs), [], b""
+        for x in (150, 300, 450):
+            p_ = b"\x8b\x14" * largo
+            p_ += num(len(p_) + 6) + b"\x13"
+            fds.append(num(len(p_), o + len(pr)) + b"\x12")
+            pr += p_ + indice([caja(x)[:-1] + b"\x0b"])
+        t = cab + top(a, c, o + len(pr), a + len(ros)) + medio + ros + sel + cs + pr + indice(fds)
+        fd = descriptor(d, 4, "FontFile3", t, "/Subtype/CIDFontType0C")
+        h = d.obj(f"<</Type/Font/Subtype/CIDFontType0/BaseFont/X/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>/FontDescriptor {fd}/DW 600>>")
+        q = d.res("Font", d.obj(f"<</Type/Font/Subtype/Type0/BaseFont/X/Encoding/Identity-H/DescendantFonts[{h}]>>"))
+        todos = "".join(f"{i:04x}" for i in range(1, k))
+        return f"BT /{q} 1 Tf .001 0 0 1 10 30 Tm <{todos}> Tj ET 1 g 0 0 90 90 re f 0 g BT /{q} 40 Tf 5 30 Td <{''.join(f'{i:04x}' for i in g)}> Tj ET"
+
     return [
         *((f"compuesto por puntos{', girado' * q}", lambda d, q=q: tt(d, acento(True, q), "H"), lambda d, q=q: tt(d, acento(False, q), "H")) for q in (False, True)),
         ("compuesto por puntos que no existen: sin letra", lambda d: tt(d, acento(True, fuera=True), "HL"), lambda d: tt(d, margen(0), "L", 38)),
@@ -3032,6 +3094,14 @@ def casos_letras():
         ("margen de hmtx que no es el de la letra", lambda d: tt(d, margen(300), "LA"), lambda d: tt(d, margen(0), "LA", 22)),
         ("margen de hmtx en un compuesto", lambda d: tt(d, compuesto(200, 90), "H"), lambda d: tt(d, compuesto(110, 0), "H")),
         ("compuesto con las medidas de una pieza", lambda d: tt(d, compuesto(200, 90, True), "H"), lambda d: tt(d, compuesto(200, 0), "H")),
+        *((f"superindices de WinAnsi, {'en una CFF' if q else 'sin incrustar'}", lambda d, q=q: superindices(d, "/WinAnsiEncoding", q),
+           lambda d, q=q: superindices(d, "<</Differences[178/twosuperior/threesuperior 185/onesuperior]>>", q)) for q in (True, False)),
+        *((f"CMap con un nombre que no existe, {q}", lambda d, q=q, z=z: tipo0(d, f"/Raro-{q}", la, z), lambda d, q=q, z=z: tipo0(d, f"/Identity-{q}", la, z))
+          for q, z in (("H", "10 30"), ("V", "40 88"))),
+        ("un CMap con el mismo tramo entero muchas veces, en muchas fuentes", lambda d: muchos_cid(d, 90000, 80), lambda d: tipo0(d, "/Identity-H", la, "10 30", 80)),
+        ("un /ToUnicode con el mismo tramo entero muchas veces", lambda d: muchos_uni(d, 3000000), lambda d: muchos_uni(d, 1)),
+        ("Type 3 con muchas letras que no estan", lambda d: tipo3_faltan(d, 25000), lambda d: "10 30 20 40 re f"),
+        ("CFF por CID con muchos tramos en /FDSelect y unos /Private largos", lambda d: cff_cid(d, 60000, 49000, (30000, 30001, 30002)), lambda d: cff_cid(d, 40, 1, (3, 4, 5))),
     ]
 
 
@@ -3387,6 +3457,23 @@ def tramos_w():
                 7: b"<</Type/FontDescriptor/FontName/X/Flags 4/FontBBox[0 0 999 999]/ItalicAngle 0/Ascent 999/Descent 0/CapHeight 700/StemV 80/FontFile2 8 0 R>>",
                 8: flujo(t), 9: b"[" + q * 200000 + b"]"}, "tramos_w")
     return min(con(b"0 65535 300 ") / con(b"0 00015 300 ") for _ in range(3))
+
+
+def tramos_cmap():
+    """Lo mismo, con los tramos de un CMap incrustado."""
+    g = io.BytesIO()
+    abre().save(g)
+    t = g.getvalue()
+    flujo = lambda z: b"<</Length %d>>stream\n%s\nendstream" % (len(z), z)
+
+    def con(q):
+        return tarda({1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R]/Count 1>>", 4: flujo(b"BT /F 40 Tf 9 9 Td <0005> Tj ET"),
+                3: b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Resources<</Font<</F 5 0 R>>>>/Contents 4 0 R>>",
+                5: b"<</Type/Font/Subtype/Type0/BaseFont/X/Encoding 9 0 R/DescendantFonts[6 0 R]>>",
+                6: b"<</Type/Font/Subtype/CIDFontType2/BaseFont/X/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>/FontDescriptor 7 0 R>>",
+                7: b"<</Type/FontDescriptor/FontName/X/Flags 4/FontBBox[0 0 999 999]/ItalicAngle 0/Ascent 999/Descent 0/CapHeight 700/StemV 80/FontFile2 8 0 R>>",
+                8: flujo(t), 9: flujo(b"1 begincodespacerange <0000> <ffff> endcodespacerange\n9 begincidrange\n" + q * 20000 + b"endcidrange")}, "tramos_cmap")
+    return min(con(b"<0000><ffff>0\n") / con(b"<0000><000f>0\n") for _ in range(3))
 
 
 def tras_otra(nom, pags, veces, cajas=(None, None)):
@@ -4196,6 +4283,10 @@ def propios():
     if k > 6:
         print(f"MAL un /W con tramos de punta a punta: {k:.1f} veces lo que con tramos cortos")
         mal += 1
+    k = cuantas(tramos_cmap)
+    if k > 3:
+        print(f"MAL un CMap con tramos de punta a punta: {k:.1f} veces lo que con tramos cortos")
+        mal += 1
     k = cuantas(asoman)
     if k > 6:
         print(f"MAL un patron que apenas asoma en muchas cajas: {k:.1f} veces lo que en una")
@@ -4224,7 +4315,7 @@ def propios():
     if k > 1.35:
         print(f"MAL una funcion que no cabe en una tanda: {k:.2f} veces lo que otra que si")
         mal += 1
-    print(f"propios: {len(casos) + 55} pruebas, {mal} mal")
+    print(f"propios: {len(casos) + 56} pruebas, {mal} mal")
     return mal
 
 

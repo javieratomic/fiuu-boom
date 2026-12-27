@@ -765,8 +765,8 @@ dcl-proc tablasNombres;        // en orden; un guion es .notdef
   nomAnade('circumflex perthousand Scaron guilsinglleft OE bullet Zcaron bullet bullet quoteleft quoteright');
   nomAnade('quotedblleft quotedblright bullet endash emdash tilde trademark scaron guilsinglright oe bullet');
   nomAnade('zcaron Ydieresis space exclamdown cent sterling currency yen brokenbar section dieresis copyright');
-  nomAnade('ordfeminine guillemotleft logicalnot hyphen registered macron degree plusminus bullet bullet acute');
-  nomAnade('mu paragraph periodcentered cedilla bullet ordmasculine guillemotright onequarter onehalf');
+  nomAnade('ordfeminine guillemotleft logicalnot hyphen registered macron degree plusminus twosuperior threesuperior acute');
+  nomAnade('mu paragraph periodcentered cedilla onesuperior ordmasculine guillemotright onequarter onehalf');
   nomAnade('threequarters questiondown Agrave Aacute Acircumflex Atilde Adieresis Aring AE Ccedilla Egrave');
   nomAnade('Eacute Ecircumflex Edieresis Igrave Iacute Icircumflex Idieresis Eth Ntilde Ograve Oacute');
   nomAnade('Ocircumflex Otilde Odieresis multiply Oslash Ugrave Uacute Ucircumflex Udieresis Yacute Thorn');
