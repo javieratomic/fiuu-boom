@@ -443,6 +443,7 @@ dcl-proc objeto;
           endif;
         endif;
       endif;
+      reComen = 0;                           // el tope es para buscarlos todos, no para abrir uno muchas veces
       q = cabezaObj(offs(num + 1) - 1 : n);  // 3.0 0 obj, 3 ++1 obj: pieza() no los lee asi
       if q >= 0 and n = num;
         return q;
@@ -728,6 +729,8 @@ dcl-proc cabezaObj;
   dcl-s b uns(3) dim(1) based(pPdf);
   dcl-s j int(20);
   dcl-s k int(20);
+  dcl-s q int(20);
+  dcl-s antes int(20);
   dcl-s n int(20) inz(0);
   dcl-s vez int(10);
   j = i;
@@ -744,6 +747,7 @@ dcl-proc cabezaObj;
   if n >= MAXOBJ;
     return -1;
   endif;
+  antes = reComen;
   for vez = 1 to 2;                    // lo que queda del numero, y la generacion
     k = j;
     dow j < nPdf and piTipo(b(j + 1) + 1) >= 3;
@@ -752,9 +756,12 @@ dcl-proc cabezaObj;
     if vez = 2 and j = k;
       return -1;
     endif;
-    k = j;
+    q = j;
     j = saltaHueco(j);
-    if j = k;
+    if reComen > antes;                // detras de un comentario se llega desde muchos sitios: cuenta todo lo que se mira
+      reComen += j - k;
+    endif;
+    if j = q;
       return -1;
     endif;
   endfor;
@@ -775,6 +782,28 @@ dcl-proc traeObj;
     c int(10) value;
   end-pi;
   return esBlanco(c) or c = 106 or c = 62 or c = 41 or c = 91 or c = 93 or c = 123 or c = 125;
+end-proc;
+
+// Pegado a un ) > ] y demas puede ser parte de un texto o de un contenido: no quita el sitio a uno que va suelto
+dcl-proc tapaObj;
+  dcl-pi *n ind;
+    i   int(20) value;
+    num int(20) value;
+  end-pi;
+  dcl-s offs int(20) dim(MAXOBJ) based(pOffs);
+  dcl-s b    uns(3) dim(1) based(pPdf);
+  dcl-s a    int(20);
+  if i = 0 or offs(num + 1) <= 0;
+    return *off;
+  endif;
+  if esBlanco(b(i)) or b(i) = 106;
+    return *off;
+  endif;
+  a = offs(num + 1) - 1;
+  if a = 0;
+    return *on;
+  endif;
+  return esBlanco(b(a)) or b(a) = 106;
 end-proc;
 
 // Rehace la tabla buscando todos los «n g obj» del fichero
@@ -807,6 +836,9 @@ dcl-proc rehace;
   dow i < fin;
     if (piTipo(b(i + 1) + 1) = 3 or b(i + 1) = 43) and (i = 0 or traeObj(b(%max(i : 1))));    // endobj5 0 obj
       j = cabezaObj(i : q);
+      if j >= 0 and tapaObj(i : q);
+        j = -1;
+      endif;
       if j >= 0;
         offs(q + 1) = i + 1;
         topeObj = %max(topeObj : q);

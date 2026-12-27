@@ -3221,6 +3221,7 @@ def casos_fichero():
         ("sin tabla y con miles de /XRef sin cerrar", basta + b"9 0 obj<</Type/XRef/A( " * (4000000 // 23)),
         ("sin tabla ni catalogo, con miles de objetos sin cerrar", sin_raiz + b"".join(b"%d 0 obj<</A(\n" % k for k in range(10, 300000))),
         ("sin tabla ni catalogo, con miles de objetos sin cerrar en un object stream", abiertos(300000)),
+        *((f"sin tabla, con miles de comentarios y detras {nom}", basta + b"]1%" * 5164 + b"\n0" + q * 10000000) for nom, q in (("una generacion enorme", b"9"), ("blancos", b" "))),
     ]
     casos = [
         # sin tabla hay que buscar los objetos, y estas tiras se leian enteras una y otra vez
@@ -3228,6 +3229,8 @@ def casos_fichero():
             ("parentesis", b"1 (\n", 1 << 18), ("parentesis tras dos numeros", b"1 0 (\n", 1 << 18), ("diccionarios", b"1 0 obj<</A<<\n", 1 << 17),
             ("cadenas sin cerrar", b"1 0 obj<</A(\n", 1 << 17), ("jotas", b"j1", 1 << 21), ("un comentario", b"1 0 %", 1 << 20),
             ("comentarios", b"%1 0 \n", 1 << 20), ("comentarios y blancos", b"1 %\n 0 %\n" + b" " * 90, 1 << 16))),
+        # y lo que parece una cabecera dentro de un texto o de un contenido no tapa a la de verdad
+        *((f"sin tabla y con una cabecera falsa pegada a un {q.decode()}", basta + b"9 0 obj\n" + st(b"/A 1", b"a" + q + b"%d 0 obj<<>>" % k) + b"\nendobj\n") for k, q in ((3, b"]"), (4, b")"), (3, b"{"), (2, b">"))),
         # las cabeceras que leen los demas
         ("sin tabla, generaciones con signos y puntos", cabeceras(b"\nendobj\n", b"1 -1 obj\n", b"2 +0 obj\n", b"3 --1 obj\n", b"4 0-1 obj\n", b"5 - obj\n", b"7 +-1.5 obj\n")),
         ("sin tabla, numeros con signos, puntos y ceros", cabeceras(b"\nendobj\n", b"+1 0 obj\n", b"2.0 0 obj\n", b"3-1 0 obj\n", b"4. 0 obj\n", b"5.7 0 obj\n", b"0" * 40 + b"7 0 obj\n")),
