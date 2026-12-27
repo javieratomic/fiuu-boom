@@ -2950,6 +2950,121 @@ def casos_halo():
     return [(k, en_celda(x), en_celda(y) if callable(y) else y) for k, x, y in casos]
 
 
+def casos_sin_capa():
+    """Grupos que se pintan sin capa: cada uno, al lado de lo mismo por el camino largo, o de lo que tiene que salir hecho sin grupos."""
+    G, I, K = ("/Group<</S/Transparency%s>>" % x for x in ("", "/I true", "/K true"))
+    por, medio = "<</BM/Multiply>>", "<</ca .5/CA .3>>"
+    rombo = "45.3 5.2 m 84.9 44.1 l 46.2 84.7 l 5.7 45.8 l h W n "
+    dos = "1 .9 .2 rg 5.3 5.3 50 50 re f /M gs .3 .8 1 rg 30.6 30.4 50 50 re f 6 w .9 .4 .4 RG 5 80 m 80 5 l S"
+    nada = "-50 -50 9 9 re f "               # un relleno de mas, que cae fuera de la /BBox: ya no es uno solo
+
+    def estricto(d, x):                      # aqui sale lo mismo, y no algo parecido
+        d.holgura = 1
+        return x
+
+    def suave(d, v):
+        g = d.form(f"{v} g 0 0 90 90 re f", mas="/Group<</S/Transparency/CS/DeviceGray>>")
+        return f"<</SMask<</S/Luminosity/G {g}>>>>"
+
+    def papel(d, que, largo):                # un grupo que multiplica sobre el papel; largo: con un blanco debajo, que da lo mismo
+        gr = I if que == "aislado" else K if que == "knockout" else G
+        c = d.do(d.form(dos, "2.3 3.4 85.6 86.7", gr, {"ExtGState": {"M": por}}))
+        c = {"con opacidad": lambda: d.gs("<</BM/Multiply/ca .6>>") + c, "con una mascara suave": lambda: d.gs(suave(d, .4)) + d.gs(por) + c,
+             "con un recorte": lambda: rombo + d.gs(por) + c,
+             "con un recorte a medio pixel": lambda: "10.13 10.17 60.31 60.39 re W n " + d.gs(por) + d.do(d.form("0 g 0 0 90 90 re f 1 .9 .2 rg 0 0 90 90 re f", mas=gr)), "dentro de otro": lambda: d.do(d.form("/M gs " + c, mas=G, rec={**d.rec, "ExtGState": {"M": por}})),
+             "que multiplica por su cuenta": lambda: d.gs(por) + d.do(d.form("/M gs " + dos, mas=G, rec={"ExtGState": {"M": por}}))}.get(que, lambda: d.gs(por) + c)()
+        return estricto(d, ("1 g 0 0 90 90 re f " if largo else "") + c)
+
+    def debajo(d, que, hecho):               # y con algo cian debajo, el amarillo sale verde
+        ama = d.do(d.form("1 1 0 rg 0 0 90 90 re f", mas=G))
+        im = d.flujo("/Type/XObject/Subtype/Image/Width 64/Height 64/BitsPerComponent 8/ColorSpace/DeviceRGB", bytes((0, 255, 255)) * 4096)
+        pat = d.flujo("/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 9 9]/XStep 9/YStep 9/Resources<<>>", "0 1 1 rg 0 0 9 9 re f")
+        c = {"un relleno": "0 1 1 rg 30 30 40 40 re f ", "un trazo": "0 1 1 RG 40 w 30 50 m 70 50 l S ", "guiones": "0 1 1 RG 40 w [10 10] 0 d 30 50 m 70 50 l S [] 0 d ",
+             "una imagen": f"q 40 0 0 40 30 30 cm {d.do(im)}Q ", "un patron": f"/Pattern cs /{d.res('Pattern', pat)} scn 30 30 40 40 re f ",
+             "un grupo que multiplica": d.gs(por) + d.do(d.form("0 1 1 rg 30 30 40 40 re f", mas=G)),
+             "un grupo de una sola cosa": d.gs("<</ca .5>>") + d.do(d.form("0 1 1 rg 30 30 40 40 re f", mas=I)) + d.gs("<</ca 1>>"),
+             "un recorte a medias": rombo + "0 1 1 rg 0 0 90 40 re f 0 0 90 40 re f "}[que]
+        if not hecho:
+            return c + d.gs(por) + ama
+        if que == "un recorte a medias":
+            return rombo + "1 1 0 rg 0 0 90 90 re f 0 1 0 rg 0 0 90 40 re f"
+        cual = "30 30 10 40 re 50 30 10 40 re" if que == "guiones" else "30 30 40 40 re"
+        return f"1 1 0 rg 0 0 90 90 re f {.5 if que == 'un grupo de una sola cosa' else 0} 1 0 rg {cual} f"
+
+    def otra_vez(d, hecho):                  # el de fuera se dibuja dos veces igual: la primera sobre el papel, y la segunda sobre cian
+        x = d.do(d.form("/M gs " + d.do(d.form("1 1 0 rg 0 0 90 90 re f", "20 20 80 80", G)), rec={**d.rec, "ExtGState": {"M": por}}))
+        return "0 g 2 2 5 5 re f " + ("1 1 0 rg 20 20 60 60 re f 0 1 0 rg 30 30 30 30 re f" if hecho else x + "0 1 1 rg 30 30 30 30 re f 0 g " + x)
+
+    def papel_aparte(d, sabe, hecho):        # el papel se pone al final, y se sabe desde el principio o cuando ya se ha pintado el grupo
+        if hecho:
+            return ".2 .6 .6 rg 0 0 90 90 re f"
+        x = d.gs(por) + d.do(d.form("1 .2 .4 rg 0 0 90 90 re f", mas=G))
+        if sabe:
+            return x + d.gs("<</BM/Difference>>") + ".8 .8 1 rg 0 0 90 90 re f"
+        return x + d.do(d.form("/D gs .8 .8 1 rg 0 0 90 90 re f", rec={"ExtGState": {"D": "<</BM/Difference>>"}}))
+
+    una = {"un relleno": "1 .3 0 rg 5.3 6.4 70 60 re f", "su opacidad": "/A gs 1 .3 0 rg 5.3 6.4 70 60 re f", "f*": "/A gs 1 .3 0 rg 5 5 75 75 re 20 20 30 30 re f*",
+           "una estrella": "/A gs 1 .3 0 rg 45 5 m 65 80 l 5 33 l 85 33 l 25 80 l f", "un trazo": "/A gs 0 .3 1 RG 9.5 w 1 j 9 9 m 80 20 l 20 80 l 70 5 l s",
+           "guiones": "/A gs 0 .3 1 RG 7 w [9 5] 2 d 9 9 m 80 20 l 20 80 l S", "un trazo recto": "/A gs 0 .3 1 RG 7 w 9 9 m 80 73 l S", "un trazo fino": "/A gs 0 .3 1 RG .2 w 9 9 m 80 73 l 80 5 l S",
+           "guiones menudos": "/A gs 0 .3 1 RG 40 w [.02 .03] 0 d 5 45 m 85 45 l S", "una raya": "/A gs 0 .3 1 rg 9 30.3 70 0 re f", "muchos lados": "/A gs 1 .3 0 rg 45 45 m "
+           + " ".join(f"{ns(45 + 40 * math.cos(i * 2.4), 45 + 40 * math.sin(i * 2.4))} l" for i in range(150)) + " f",
+           "su opacidad en un q": "/A gs q /B gs Q 1 .3 0 rg 5.3 6.4 70 60 re f", "la opacidad del trazo sin usar": "/C gs 1 .3 0 rg 5.3 6.4 70 60 re f",
+           "un recorte dentro": "q " + rombo + "/A gs 1 .3 0 rg 0 0 90 90 re f Q", "un sc": "/A gs 1 .3 0 sc 5.3 6.4 70 60 re f"}
+
+    def sola(d, que, gr, largo, fuera=""):
+        rec = {"ExtGState": {"A": medio, "B": "<</ca .9/CA .8/BM/Normal/SMask/None>>", "C": "<</CA .1>>"}}
+        c = d.do(d.form(una[que] + (" " + nada if largo else ""), "3.4 2.3 82.7 85.6", gr, rec))
+        return estricto(d, "0 .6 .5 rg 20.2 0 30.3 90 re f 1 .3 0 rg " + fuera + d.gs("<</ca .6/CA .2>>") + c)
+
+    def varias(d, que, hecho):               # lo que no es una sola cosa, y lo que tiene que salir
+        doble = lambda ref: f"q {d.gs('<</ca .5>>')}{d.do(ref)}Q "
+        rec = {"ExtGState": {"M": por, "A": "<</ca .5>>", "S": suave(d, .5)}}
+        r = lambda *c, x="20 20 50 50": f"{ns(*c)} rg {x} re f "
+        x, y = {
+            "dos rellenos que se pisan": (lambda: doble(d.form("1 0 0 rg 5 5 50 50 re f 0 0 1 rg 30 30 50 50 re f", mas=I)), r(1, .5, .5, x="5 5 50 50") + r(.5, .5, 1, x="30 30 50 50")),
+            "relleno y trazo": (lambda: doble(d.form("1 0 0 rg 0 0 1 RG 20 w 20 20 50 50 re B", mas=G)), r(.5, .5, 1, x="10 10 70 70") + r(1, .5, .5, x="30 30 30 30")),
+            "una fusion dentro": (lambda: r(0, 1, 1, x="0 0 90 90") + doble(d.form("/M gs 1 1 0 rg 20 20 50 50 re f", mas=G, rec=rec)), r(0, 1, 1, x="0 0 90 90") + r(0, 1, .5)),
+            "una mascara suave dentro": (lambda: doble(d.form("/S gs 1 0 0 rg 20 20 50 50 re f", mas=G, rec=rec)), r(1, .75, .75)),
+            "un grupo dentro": (lambda: doble(d.form("/A gs /X Do", mas=G, rec={**rec, "XObject": {"X": d.form("/A gs 1 0 0 rg 20 20 50 50 re f", mas=I, rec=rec)}})), r(1, .875, .875)),
+            "un formulario dentro": (lambda: doble(d.form("0 0 1 rg 20 20 50 50 re f /X Do", mas=G, rec={"XObject": {"X": d.form("1 0 0 rg 40 40 50 50 re f")}})),
+                                     r(.5, .5, 1) + r(1, .5, .5, x="40 40 50 50")),
+            "un knockout": (lambda: doble(d.form("/A gs 1 0 0 rg 5 5 50 50 re f 0 0 1 rg 30 30 50 50 re f", mas=K, rec=rec)), r(1, .75, .75, x="5 5 50 50") + r(.75, .75, 1, x="30 30 50 50")),
+            "dentro de un knockout": (lambda: d.do(d.form("1 0 0 rg 5 5 50 50 re f /A gs /X Do", mas=K, rec={**rec, "XObject": {"X": d.form("0 0 1 rg 30 30 50 50 re f", mas=G)}})),
+                                      r(1, 0, 0, x="5 5 50 50") + r(.5, .5, 1, x="30 30 50 50")),
+            "algo detras": (lambda: doble(d.form("/A gs 1 0 0 rg 5 5 30 30 re f", mas=G, rec=rec)) + d.gs("<</ca .5>>") + "0 0 1 rg 50 50 30 30 re f", r(1, .75, .75, x="5 5 30 30") + r(.5, .5, 1, x="50 50 30 30")),
+        }[que]
+        return y if hecho else x()
+
+    def repetida(d, opaca):                  # el mismo formulario, con la opacidad del grupo y sin ella: lo guardado de uno no vale para el otro
+        c = d.do(d.form("/A gs 1 0 0 rg 20 20 50 50 re f", mas=G, rec={"ExtGState": {"A": medio}}))
+        a, b = (d.gs(f"<</ca {x}>>") + c for x in ((1, .5) if opaca else (.5, 1)))
+        return "0 g 5 5 9 9 re f " + a + d.gs("<</ca 1>>") + "1 g 0 0 90 90 re f 0 g 5 5 9 9 re f " + b
+
+    def con_patron(d, op, largo):            # la opacidad de dentro de la celda es cosa suya
+        q = d.flujo("/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 20 20]/XStep 20/YStep 20/Resources<</ExtGState<</A<</ca .5>>>>>>",
+                    "/A gs 1 0 0 rg 0 0 20 20 re f 0 0 1 rg 5 5 9 9 re f")
+        c = "5 5 70 70 re f " + nada * largo
+        if op:
+            return estricto(d, d.gs("<</ca .6>>") + d.do(d.form(f"/Pattern cs /P {op} " + c, mas=G, rec={"Pattern": {"P": q}})))
+        return estricto(d, f"/Pattern cs /{d.res('Pattern', q)} scn " + d.gs("<</ca .6>>") + d.do(d.form(c, mas=G)))
+
+    par = lambda h, *a: (lambda d: h(d, *a, False), lambda d: h(d, *a, True))
+    return [
+        *((f"un grupo que multiplica sobre el papel, {q}", *par(papel, q)) for q in ("no aislado", "aislado", "knockout", "con opacidad", "con una mascara suave", "con un recorte", "con un recorte a medio pixel",
+                                                                                   "dentro de otro", "que multiplica por su cuenta")),
+        *((f"un grupo que multiplica sobre {q}", *par(debajo, q)) for q in ("un relleno", "un trazo", "guiones", "una imagen", "un patron", "un grupo que multiplica",
+                                                                          "un grupo de una sola cosa", "un recorte a medias")),
+        ("un formulario repetido con un grupo que multiplica", *par(otra_vez)),
+        *((f"un grupo que multiplica con el papel al final{q}", *par(papel_aparte, s)) for q, s in (("", True), (", sin saberlo antes", False))),
+        *((f"un grupo{x} de una sola cosa, {q}", *par(sola, q, gr)) for q in una for x, gr in (("", G), (" aislado", I))),
+        *((f"un grupo de una sola cosa con un recorte, {q}", lambda d, q=q: sola(d, q, G, False, rombo), lambda d, q=q: sola(d, q, G, True, rombo)) for q in ("un relleno", "un recorte dentro", "guiones")),
+        *((f"un grupo con opacidad y {q}", *par(varias, q)) for q in ("dos rellenos que se pisan", "relleno y trazo", "una fusion dentro", "una mascara suave dentro", "un grupo dentro",
+                                                                    "un formulario dentro", "un knockout", "dentro de un knockout", "algo detras")),
+        *((f"un grupo de una sola cosa, repetido {q}", lambda d, o=o: repetida(d, o), v) for q, o, v in (("con opacidad", True, (255, 191, 191)), ("sin ella", False, (255, 127, 127)))),
+        *((f"un grupo de una sola cosa con un patron{q}", *par(con_patron, op)) for q, op in ((" heredado", ""), ("", "scn"), (" puesto con sc", "sc"))),
+    ]
+
+
 def casos_letras():
     """Fuentes raras o mal hechas."""
     def tt(d, t, texto, x=10, enc="/Encoding/WinAnsiEncoding"):
@@ -4396,7 +4511,7 @@ def propios():
             "/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 200 200]/XStep 200/YStep 200/Resources<<>>", "0 g 0 0 200 200 re f 1 g 0 0 200 200 re f"))
          + " scn 45.2 -105 160 200 re f", (255, 255, 255)),
         ("mas de mil marcas entre mucho dibujo menudo", lambda d: marcas(d, True), (0, 255, 0)),
-    ] + casos_web() + casos_grupos() + casos_letras() + casos_halo() + casos_fichero() + casos_cruces()
+    ] + casos_web() + casos_grupos() + casos_letras() + casos_halo() + casos_fichero() + casos_cruces() + casos_sin_capa()
     casos += casos_sombras()
     os.makedirs(SAL, exist_ok=True)
     mal = 0
@@ -4413,7 +4528,7 @@ def propios():
             u = a[12:188, 12:188]
             if callable(y):
                 k = np.abs(u - a[12:188, 212:388]).max()
-                m = f"se aparta {k}" if k > 6 else "nada pintado" if u.min() == 255 else ""
+                m = f"se aparta {k}" if k > getattr(d, "holgura", 6) else "nada pintado" if u.min() == 255 else ""
             else:
                 m = f"sale {tuple(int(q) for q in u[88, 88])}, no {y}" if np.abs(u[88, 88] - np.array(y)).max() > 3 else ""
         if m:

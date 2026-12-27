@@ -401,8 +401,8 @@ dcl-proc aplicaGs;
     g(G_TF) = fuenteDe(elemento(v : 1));
     g(G_TFS) = numero(elemento(v : 2) : g(G_TFS));
   endif;
-  g(G_RELL + C_ALFA) = entre(numero(dato(gs : '/ca') : g(G_RELL + C_ALFA)) : 0 : 1);
-  g(G_TRAZ + C_ALFA) = entre(numero(dato(gs : '/CA') : g(G_TRAZ + C_ALFA)) : 0 : 1);
+  g(G_RELL + C_ALFA) = entre(numero(dato(gs : '/ca') : g(G_RELL + C_ALFA) / grAlfa) : 0 : 1) * grAlfa;
+  g(G_TRAZ + C_ALFA) = entre(numero(dato(gs : '/CA') : g(G_TRAZ + C_ALFA) / grAlfa) : 0 : 1) * grAlfa;
   if dato(gs : '/BM') >= 0;
     g(G_FUSION) = modoFusion(dato(gs : '/BM'));
   endif;
@@ -1415,6 +1415,130 @@ dcl-proc interpretaForm;
   desapila();
 end-proc;
 
+// Donde va a caer un formulario, la pagina sigue en blanco? No basta con que se vea blanco: si el papel se pone al final (liVacio = 0),
+// o si hay un recorte a medias, se dice que no. Lo que espera se pinta o pasa a la cola, y ahi se mira.
+dcl-c PV_MAX 4194304;       // rellenos de la cola que se miran por pagina; a partir de ahi, con capa
+dcl-s pvGasto int(20);
+dcl-proc papelVirgen;
+  dcl-pi *n ind;
+    xo int(20) value;
+  end-pi;
+  dcl-s x0 int(10);
+  dcl-s y0 int(10);
+  dcl-s x1 int(10);
+  dcl-s y1 int(10);
+  dcl-s i  int(10);
+  dcl-s n  int(10) inz(0);
+  if pCapa <> liCapa or liVacio = 0 or capaKo or apuntando or apN > 0 or reEstado > 0;
+    return *off;
+  endif;
+  franjasVuelca();
+  gcVuelca();
+  if not apila();
+    return *off;
+  endif;
+  encogeForm(xo);
+  x0 = %int(g(G_REC + 1));
+  y0 = %int(g(G_REC + 2));
+  x1 = %int(g(G_REC + 3));
+  y1 = %int(g(G_REC + 4));
+  desapila();
+  for i = y0 + 1 to y1;
+    if liB(i) > liA(i) and liA(i) < x1 and liB(i) > x0;
+      return *off;
+    endif;
+  endfor;
+  if pvGasto + quN > PV_MAX;
+    return *off;
+  endif;
+  pvGasto += quN;
+  for i = 1 to quN;                        // como en colaAparta
+    n += %si(quXa(i) < x1 : 1 : 0) * %si(quXz(i) > x0 : 1 : 0) * %si(quY0(i) < y1 : 1 : 0) * %si(quY1(i) > y0 : 1 : 0);
+  endfor;
+  return n = 0;
+end-proc;
+
+// El contenido es un solo relleno o un solo trazo de un color liso, sin mas estado de transparencia que su /ca o su /CA? Entonces
+// en la capa del grupo no hay nada que se pise. Ante la duda se dice que no: solo cuesta la capa.
+dcl-c UR_MAX 4096;           // bytes del contenido
+dcl-proc unRelleno;
+  dcl-pi *n ind;
+    xo       int(20) value;
+    recursos int(20) value;
+  end-pi;
+  dcl-s datos pointer;
+  dcl-s b     uns(3) dim(1) based(datos);
+  dcl-s tam   int(20);
+  dcl-s pos   int(20) inz(0);
+  dcl-s nomI  int(20) inz(0);
+  dcl-s nomF  int(20) inz(0);
+  dcl-s gs    int(20);
+  dcl-s cl    int(20);
+  dcl-s t     int(10);
+  dcl-s i     int(10);
+  dcl-s n     int(10) inz(0);
+  dcl-s lista ind inz(*off);
+  dcl-s vale  ind inz(*on);
+  if g(G_RELL + C_PAT) >= 0 or g(G_TRAZ + C_PAT) >= 0 or g(G_RELL + C_ESP) = E_PATRON or g(G_TRAZ + C_ESP) = E_PATRON
+     or sitioStream(xo : tam) < 0 or tam > UR_MAX;
+    return *off;
+  endif;
+  datos = leeForm(xo : tam);
+  if datos = *null;
+    if not grave();
+      pError = *null;                      // si se ve, ya fallara al dibujarlo
+    endif;
+    return *off;
+  endif;
+  if dato(xo : '/Resources') >= 0;
+    recursos = dato(xo : '/Resources');
+  endif;
+  vale = tam <= UR_MAX;
+  dow vale;
+    t = pieza(datos : tam : pos);
+    if t = T_FIN;
+      leave;
+    elseif t = T_NUMERO;
+      iter;
+    elseif t = T_ABREL or t = T_CIERRAL;   // la de unos guiones: dentro, solo numeros
+      vale = lista = (t = T_CIERRAL);
+      lista = t = T_ABREL;
+      iter;
+    elseif lista or (t <> T_NOMBRE and t <> T_PALABRA);
+      vale = *off;
+      leave;
+    elseif t = T_NOMBRE;
+      nomI = tkIni;
+      nomF = tkFin;
+      iter;
+    endif;
+    cl = 0;
+    if tkFin - tkIni <= 7;
+      for i = 1 to tkFin - tkIni;
+        cl = cl * 256 + b(tkIni + i);
+      endfor;
+    endif;
+    if cl = c_gs;
+      gs = -1;
+      if nomF > 0;
+        gs = recurso(recursos : '/ExtGState' : datos : nomI : nomF);
+      endif;
+      vale = modoFusion(dato(gs : '/BM')) = 0 and (dato(gs : '/SMask') < 0 or esNombre(dato(gs : '/SMask') : '/None'));
+    elseif cl = c_sh or cl = c_cs or cl = c_CmaySmay or nomF > 0;
+      vale = *off;                         // puede ser un patron
+    else;
+      t = hoClase(cl);
+      if t > 0;
+        n += 1;
+      endif;
+      vale = t >= 0 and n <= 1;
+    endif;
+    nomF = 0;
+  enddo;
+  sueltaForm(datos);
+  return vale and n = 1;
+end-proc;
+
 dcl-proc formulario;
   dcl-pi *n;
     xo       int(20) value;
@@ -1447,6 +1571,17 @@ dcl-proc formulario;
   endif;
   ko = esVerdad(dato(gr : '/K') : *off);
   solo = esVerdad(dato(gr : '/I') : *off);
+  // multiplicar por el blanco del papel es lo mismo que Normal, y no hace falta tanta capa. Con un recorte de caja a medio pixel si:
+  // sin ella, cada relleno pasaria por su cuenta por ese borde, y asomaria lo tapado
+  if g(G_FUSION) = 1 and (pRecorte(nivel) = *null or czCaja(nivel * 8 - 7) = 0);
+    if papelVirgen(xo) and (solo or ko or g(G_RELL + C_ALFA) < 1 or grupoSinMasc());
+      quVeces += 1;                        // si va dentro de otro, ese no se puede repetir (rfGuarda): lo de debajo sera otra cosa
+      g(G_FUSION) = 0;
+      formulario(xo : recursos : prof);
+      g(G_FUSION) = 1;
+      return;
+    endif;
+  endif;
   simple = not ko and not capaKo and g(G_FUSION) = 0 and pSuave(nivel) = *null and g(G_RELL + C_ALFA) = 1;
   if simple and not solo;
     grupoAqui(xo : recursos : prof);
@@ -1455,6 +1590,13 @@ dcl-proc formulario;
   if apuntando;
     noApto = *on;                          // y sin dibujarlo: sus texturas saldrian vacias, y se quedarian para luego
     return;
+  endif;
+  // un grupo con una sola cosa dentro es esa cosa, con su opacidad por la del grupo
+  if not ko and not capaKo and g(G_FUSION) = 0 and pSuave(nivel) = *null and g(G_RELL + C_ALFA) > 0 and not (solo and guardando);
+    if unRelleno(xo : recursos);
+      grupoAqui(xo : recursos : prof);
+      return;
+    endif;
   endif;
   gAnt = guardando;
   if solo and not ko;
@@ -1539,11 +1681,15 @@ dcl-proc grupoAqui;          // un grupo que es lo mismo que dibujarlo en la cap
     prof     int(10) value;
   end-pi;
   dcl-s alfaT float(8);
+  dcl-s alfaG float(8);
   gcVuelca();
   alfaT = g(G_TRAZ + C_ALFA);
-  g(G_TRAZ + C_ALFA) = 1;                  // al entrar en un grupo, el alfa vuelve a 1
+  alfaG = grAlfa;
+  grAlfa = g(G_RELL + C_ALFA);             // 1, o el de un grupo con una sola cosa
+  g(G_TRAZ + C_ALFA) = grAlfa;             // al entrar en un grupo, el alfa vuelve a 1, y todo va por el del grupo
   formDirecto(xo : recursos : prof);
   g(G_TRAZ + C_ALFA) = alfaT;
+  grAlfa = alfaG;
 end-proc;
 
 // Con un recorte de forma libre, el grupo pasa por la mascara una vez, no cada cosa suya: tiene que poder aplazarse
@@ -3108,6 +3254,8 @@ dcl-proc dibujaUna;
   nMias = 0;
   apEstrena();
   capaKo = *off;
+  grAlfa = 1;
+  pvGasto = 0;
   sinColor = *off;
   oculto = 0;
   for i = 1 to NE;
