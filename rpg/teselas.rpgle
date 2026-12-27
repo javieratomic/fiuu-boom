@@ -2981,8 +2981,9 @@ dcl-proc preparaTeselas;
     endif;
   endfor;
   teRepite = periodo(teX1 - teX0 : y1 - y0);
-  if noMapa(n) <> *null and noCoste(n) * teLx * teLy * 256 > MAXCOSTE;
-    return *off;                 // punto a punto no se acabaria: tesela a tesela
+  // punto a punto no se acabaria: tesela a tesela. Si sale de la textura, que ya esta hecha, los lados ni se miran
+  if noMapa(n) <> *null and noK(n * 16) >= teS * TEXHASTA and noCoste(n) * teLx * teLy * 256 > MAXCOSTE;
+    return *off;
   endif;
   if vistaDe(n : teUx : teUy : teVx : teVy : teS) = 0;
     return *off;

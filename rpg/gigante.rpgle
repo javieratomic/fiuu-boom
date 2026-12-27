@@ -1090,8 +1090,9 @@ dcl-proc gzCarga;
   // que pixeles de la pagina toca; si la imagen no va derecha, una copia mas pequena
   derecha = imInv(2) = 0 and imInv(3) = 0;
   if derecha;
-    if gzW * gzH <= MAXPIX and (gzW < 2 * imPxW or gzH < 2 * imPxH);
-      return *off;               // apenas se reduce: entera se tarda menos
+    // apenas se reduce: entera se tarda menos. Con un lado mucho mas reducido que el otro, no: sale menos fiel
+    if gzW * gzH <= MAXPIX and gzW < 2 * imPxW and gzH < 2 * imPxH;
+      return *off;
     endif;
     u = -imInv(5) / imInv(1);
     v = (1 - imInv(5)) / imInv(1);

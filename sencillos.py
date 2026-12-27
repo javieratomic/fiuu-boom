@@ -3673,6 +3673,23 @@ def rayado():
     return t(b"/Pattern<</Q 6 0 R>>") / min(t(b"") for _ in range(3))
 
 
+def trama():
+    """Una trama de topos en celdas pequenas y giradas: salen de su textura, y los muchos lados no obligan a ir tesela a tesela. Cuantas
+    veces lo que tarda con un solo topo en cada celda."""
+    r = random.Random(4)
+
+    def topo():
+        x, y = r.uniform(.4, 6), r.uniform(.4, 6)
+        return b"%.3f %.3f m %.3f %.3f %.3f %.3f %.3f %.3f c %.3f %.3f %.3f %.3f %.3f %.3f c h" % (
+            x - .3, y, x - .3, y + .4, x + .3, y + .4, x + .3, y, x + .3, y - .4, x - .3, y - .4, x - .3, y)
+
+    def t(n):
+        c = b".2 .4 .8 rg " + b" ".join(topo() for _ in range(n)) + b" f"
+        celda = b"<</PatternType 1/PaintType 1/TilingType 1/BBox[0 0 6.4 6.4]/XStep 6.8/YStep 6.8/Matrix[.955 .296 -.296 .955 0 0]/Resources<<>>/Length %d>>stream\n%s\nendstream" % (len(c), c)
+        return min(tarda_a(1500, "trama", b"/Pattern cs /P scn 0 0 600 600 re f", b"/Pattern<</P 5 0 R>>", 600, b"", celda) for _ in range(3))
+    return t(200) / t(1)
+
+
 def capas_marcadas():
     """Muchas marcas de contenido opcional: si se ve una capa se decide una vez. Cuantas veces lo que tarda sin marcas."""
     n = 30
@@ -3708,6 +3725,16 @@ def escaneo():
         im = b"<</Subtype/Image/Width %d/Height %d/BitsPerComponent 8/ColorSpace/DeviceGray/Filter/FlateDecode/Length %d>>stream\n%s\nendstream" % (n, n, len(z), z)
         return min(tarda_a(4000, "escaneo", b"200 0 0 200 0 0 cm /I Do", b"/XObject<</I 5 0 R>>", 200, b"", im) for _ in range(4))
     return t(4110) / t(4080)
+
+
+def apaisada():
+    """Una imagen de mas de 16,8 millones de pixeles, anchisima y casi sin reducir a lo alto: lo que se aparta de la media de cada pixel."""
+    f = np.arange(60000) // 37 * 11 % 256
+    z = zlib.compress(np.tile(f.astype(np.uint8), (300, 1)).tobytes(), 4)
+    im = b"<</Subtype/Image/Width 60000/Height 300/BitsPerComponent 8/ColorSpace/DeviceGray/Filter/FlateDecode/Length %d>>stream\n%s\nendstream" % (len(z), z)
+    tarda_a(200, "apaisada", b"200 0 0 200 0 0 cm /I Do", b"/XObject<</I 5 0 R>>", 200, b"", im)
+    a = p.ppm(os.path.join(SAL, "apaisada_p1.ppm")).astype(float)
+    return np.abs(a - f.reshape(200, 300).mean(1)[None, :, None]).max()
 
 
 def estreno():
@@ -4395,6 +4422,10 @@ def propios():
     if k > 20:
         print(f"MAL un rayado fino con otro patron en sus recursos: {k:.1f} veces lo que sin el")
         mal += 1
+    k = cuantas(trama)
+    if k > 40:
+        print(f"MAL una trama de muchos topos en celdas pequenas: {k:.1f} veces lo que con uno")
+        mal += 1
     k = cuantas(capas_marcadas)
     if k > 5:
         print(f"MAL muchas marcas de contenido opcional: {k:.1f} veces lo que sin marcas")
@@ -4407,6 +4438,10 @@ def propios():
     if k > 3:
         print(f"MAL una imagen muy grande casi a su tamano: {k:.1f} veces lo que otra algo menor")
         mal += 1
+    k = cuantas(apaisada)
+    if k > 3:
+        print(f"MAL una imagen muy grande, anchisima y baja: {k:.0f} niveles de lo que toca")
+        mal += 1
     k = cuantas(rendida)
     if k > 1.35:
         print(f"MAL una funcion que no cabe en una tanda: {k:.2f} veces lo que otra que si")
@@ -4416,7 +4451,7 @@ def propios():
         if k > tope:
             print(f"MAL un sombreado, {que}: {k:.2f} veces lo que lo mismo sin el, o sin true")
             mal += 1
-    print(f"propios: {len(casos) + 61} pruebas, {mal} mal")
+    print(f"propios: {len(casos) + 63} pruebas, {mal} mal")
     return mal
 
 
