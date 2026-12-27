@@ -1818,6 +1818,93 @@ dcl-proc cffLetra;                      // una letra de StandardEncoding, despla
   endif;
 end-proc;
 
+// En una CFF por CID, las subrutinas de cada FD: cuales son sale de dos diccionarios, que se leen una vez
+dcl-s foFd pointer dim(MAXFU);
+
+dcl-proc fdDe;                          // el FD de un glifo, segun /FDSelect
+  dcl-pi *n int(20);
+    gid   int(20) value;
+    orden ind value;                    // los tramos van de menor a mayor
+  end-pi;
+  dcl-s s int(20);
+  dcl-s i int(20) inz(0);
+  dcl-s n int(20);
+  dcl-s m int(20);
+  s = ft(X_FDS);
+  if fb(s) = 0;
+    return fb(s + 1 + gid);
+  elseif fb(s) <> 3;
+    return 0;
+  endif;
+  n = fw(s + 1);
+  if orden;                             // por mitades: el ultimo que no empieza despues de el
+    dow n - i > 1;
+      m = %div(i + n : 2);
+      if fw(s + 3 + 3 * m) <= gid;
+        i = m;
+      else;
+        n = m;
+      endif;
+    enddo;
+  endif;
+  for i = i to n - 1;
+    if gid >= fw(s + 3 + 3 * i) and gid < fw(s + 6 + 3 * i);
+      return fb(s + 5 + 3 * i);
+    endif;
+  endfor;
+  return 0;
+end-proc;
+
+dcl-proc fdEnOrden;
+  dcl-pi *n ind;
+  end-pi;
+  dcl-s s int(20);
+  dcl-s i int(20);
+  s = ft(X_FDS);
+  if fb(s) = 3;
+    for i = 1 to fw(s + 1) - 1;
+      if fw(s + 3 + 3 * i) < fw(s + 3 * i);
+        return *off;
+      endif;
+    endfor;
+  endif;
+  return *on;
+end-proc;
+
+dcl-proc fdSubrutinas;                  // las del FD de un glifo; 0 si no tiene
+  dcl-pi *n int(20);
+    gid int(20) value;
+  end-pi;
+  dcl-s p   pointer;
+  dcl-s sub int(20) dim(257) based(p);  // la primera, 1 si /FDSelect va en orden y 2 si no; luego, por FD, donde estan + 1
+  dcl-s fd  int(20);
+  dcl-s o   int(20);
+  dcl-s l   int(20);
+  dcl-s pr  int(20);
+  dcl-s su  int(20) inz(0);
+  p = foFd(fA);
+  if p = *null;
+    p = reservaCeros(257 : 8);
+    if p = *null;
+      falla('~no hay memoria para una fuente');
+      return 0;
+    endif;
+    foFd(fA) = p;
+    sub(1) = %si(fdEnOrden() : 1 : 2);
+  endif;
+  fd = fdDe(gid : sub(1) = 1);
+  if sub(fd + 2) = 0;
+    o = ixDato(ft(X_FDA) : fd : l);
+    if o > 0;
+      pr = dicEnt(o : l : 18 : 2 : 0);
+      su = dicEnt(pr : %int(entre(dicCff(o : l : 18 : 1 : 0) : 0 : 100000)) : 19 : 1 : 0);
+      su = %si(pr > 0 and su > 0 : pr + su : 0);
+    endif;
+    sub(fd + 2) = su + 1;
+  endif;
+  return sub(fd + 2) - 1;
+end-proc;
+
 dcl-proc cffGlifo;
   dcl-pi *n;
     gid  int(10) value;
@@ -1827,34 +1914,10 @@ dcl-proc cffGlifo;
   end-pi;
   dcl-s o  int(20);
   dcl-s l  int(20);
-  dcl-s fd int(20) inz(0);
-  dcl-s s  int(20);
-  dcl-s i  int(20);
-  dcl-s pr int(20);
-  dcl-s su int(20);
   dcl-s n0 int(20);
   cLsu = ft(X_LSU);
   if ft(X_FDA) > 0;                     // cada glifo, con las subrutinas de su FD
-    s = ft(X_FDS);
-    if fb(s) = 0;
-      fd = fb(s + 1 + gid);
-    elseif fb(s) = 3;
-      for i = 0 to fw(s + 1) - 1;
-        if gid >= fw(s + 3 + 3 * i) and gid < fw(s + 6 + 3 * i);
-          fd = fb(s + 5 + 3 * i);
-          leave;
-        endif;
-      endfor;
-    endif;
-    o = ixDato(ft(X_FDA) : fd : l);
-    cLsu = 0;
-    if o > 0;
-      pr = dicEnt(o : l : 18 : 2 : 0);
-      su = dicEnt(pr : %int(entre(dicCff(o : l : 18 : 1 : 0) : 0 : 100000)) : 19 : 1 : 0);
-      if pr > 0 and su > 0;
-        cLsu = pr + su;
-      endif;
-    endif;
+    cLsu = fdSubrutinas(gid);
   endif;
   o = ixDato(ft(X_CHS) : gid : l);
   if o = 0;

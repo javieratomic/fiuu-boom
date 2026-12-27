@@ -821,6 +821,44 @@ dcl-proc anPon;                          // x en los CID [a, b]
   enddo;
 end-proc;
 
+// El CMap de la fuente activa. Si otra ya leyo el mismo objeto, el suyo: despues de leerlo ya no cambia
+dcl-proc cargaCmap;
+  dcl-pi *n ind;
+    en     int(20) value;
+    dentro ind value;          // el programa viene en el PDF
+  end-pi;
+  dcl-s b uns(3) dim(1) based(pPdf);
+  dcl-s i int(10);
+  dcl-s q int(20);
+  if en < 0;
+    return *off;
+  endif;
+  for i = 1 to nFu;
+    if foEnc(i) = en + 1;
+      foCmap(fA) = foCmap(i);
+      foCmapN(fA) = foCmapN(i);
+      foEsp(fA) = foEsp(i);
+      foVert(fA) = foVert(i);
+      foTab(fA) = foTab(i);
+      return *on;
+    endif;
+  endfor;
+  if not leeCmap(en : 0);
+    q = en;
+    if not dentro or pieza(pPdf : nPdf : q) <> T_NOMBRE;
+      return *off;
+    endif;
+    avisa('CMap desconocido');            // un nombre que no es de la norma: dos bytes por letra, y el codigo es el CID
+    foVert(fA) = b(tkFin) = 86;           // acaba en V
+    tramo5(1 : 2 : 0 : 65535 : 0);
+    tramo5(2 : 2 : 0 : 65535 : 0);
+    return *on;                           // sin apuntarlo: en otra sin incrustar no vale
+  endif;
+  cmTabla();
+  foEnc(fA) = en + 1;
+  return *on;
+end-proc;
+
 dcl-proc cargaCid;
   dcl-pi *n;
     dic int(20) value;
@@ -836,21 +874,22 @@ dcl-proc cargaCid;
   dcl-s pA  pointer;
   dcl-s d   float(8) dim(2);
   dcl-s tam int(20);
+  dcl-s dentro ind;
   des = elemento(dato(dic : '/DescendantFonts') : 1);
   if des < 0;
     des = dato(dic : '/DescendantFonts');
   endif;
-  if not leeCmap(dato(dic : '/Encoding') : 0);
+  dentro = incrustada(dato(des : '/FontDescriptor'));
+  if not cargaCmap(dato(dic : '/Encoding') : dentro);
     falla('~CMap no soportado');
     return;
   endif;
-  if not incrustada(dato(des : '/FontDescriptor'));
+  if not dentro;
     if not cidSistema(dic : des);
       falla('~fuente Type0 sin incrustar: no soportada');
       return;
     endif;
   endif;
-  cmTabla();
   pA = reservaCeros(65536 : 8);          // lo que cambia cada anchura respecto a /DW
   if pA = *null;
     falla('~no hay memoria para una fuente');

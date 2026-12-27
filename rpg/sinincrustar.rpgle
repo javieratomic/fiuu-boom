@@ -21,6 +21,7 @@ dcl-s foEntN  int(20) dim(MAXFU);
 dcl-s foCm    int(20) dim(MAXFU);
 dcl-s foTab   pointer dim(MAXFU);     // uns(5): CID de cada codigo de 2 bytes, y detras los de 1
 dcl-s foEsp   int(10) dim(MAXFU);     // cuantos espacios de codigos tiene el CMap
+dcl-s foEnc   int(20) dim(MAXFU);     // donde esta su /Encoding, mas uno, si ya se leyo; 0 = no
 
 // ------------------------------------------------------------------ CMaps predefinidos
 
@@ -221,6 +222,9 @@ dcl-proc cmTabla;
   dcl-s i  int(20);
   dcl-s c  int(20);
   dcl-s o  int(20);
+  dcl-s z  int(20);
+  dcl-s pS pointer;
+  dcl-s sig int(10) dim(65793) based(pS);  // el siguiente sitio que quizas este libre; el mismo, si lo esta
   if foCmapN(fA) < 32;
     return;
   endif;
@@ -228,15 +232,33 @@ dcl-proc cmTabla;
   if pT = *null;
     return;
   endif;
+  pS = reserva(65793 * 4);
+  if pS = *null;
+    libera(pT);
+    return;
+  endif;
+  for i = 1 to 65793;
+    sig(i) = i;
+  endfor;
   p = foCmap(fA);
-  for i = 0 to foCmapN(fA) - 1;
+  for i = foCmapN(fA) - 1 downto 0;    // manda el ultimo: de atras adelante, cada codigo se escribe una vez
     if r(i * 5 + 1) = 2 and r(i * 5 + 2) <= 2 and r(i * 5 + 3) >= 0;
       o = 1 + %si(r(i * 5 + 2) = 1 : 65536 : 0);
-      for c = r(i * 5 + 3) to %min(r(i * 5 + 4) : %si(o = 1 : 65535 : 255));
-        t(o + c) = %bitand(r(i * 5 + 5) + c - r(i * 5 + 3) : 65535);
-      endfor;
+      c = o + r(i * 5 + 3);
+      z = o + %min(r(i * 5 + 4) : %si(o = 1 : 65535 : 255));
+      dow c <= z;
+        if sig(c) = c;
+          t(c) = %bitand(r(i * 5 + 5) + c - o - r(i * 5 + 3) : 65535);
+          sig(c) = c + 1;
+          c += 1;
+        else;
+          sig(c) = sig(sig(c));        // se acorta el camino para la proxima
+          c = sig(c);
+        endif;
+      enddo;
     endif;
   endfor;
+  libera(pS);
   foTab(fA) = pT;
 end-proc;
 
@@ -372,6 +394,7 @@ dcl-proc cuDelPdf;
   dcl-s c    int(20);
   dcl-s v    int(20);
   dcl-s hay  ind inz(*off);
+  dcl-s puestos int(20) inz(0);
   if not esNombre(tu : '/Identity-H') and dato(tu : '/Length') < 0;
     return *null;
   endif;
@@ -418,6 +441,10 @@ dcl-proc cuDelPdf;
         for c = %max(a : 0) to %min(z : 65535);
           u(c + 1) = v + c - a;
         endfor;
+        puestos += %max(%min(z : 65535) - %max(a : 0) : 0);
+        if puestos > 20000000;        // la tabla entera cientos de veces: no es de verdad
+          leave;
+        endif;
       elseif t = T_ABREL;
         c = a;
         dow pieza(p : tam : q) = T_CADENA;

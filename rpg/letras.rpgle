@@ -333,7 +333,9 @@ dcl-proc t3Programa;
   endif;
   pP = foT3p(f);
   pN = foT3n(f);
-  if num(4 * c + 1) < 0;               // ya se intento, y no se lee
+  if num(4 * c + 1) = -2;              // ya se busco, y no esta
+    return *null;
+  elseif num(4 * c + 1) < 0;           // ya se intento, y no se lee
     falla('~una letra Type 3 que no se lee');
     return *null;
   endif;
@@ -341,6 +343,7 @@ dcl-proc t3Programa;
     compon(%addr(texto1) : '/%.250s' : nom);
     v = dato(dato(foDic(f) : '/CharProcs') : %addr(texto1));
     if v < 0;
+      num(4 * c + 1) = -2;
       return *null;
     endif;
     pro(c + 1) = leeOperadores(v : tam);
