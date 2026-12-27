@@ -48,6 +48,9 @@ dcl-s alto     int(10);
 dcl-s pCapa    pointer;      // capa activa: r g b a en float(4), con r g b multiplicados por a
 dcl-s capaKo   ind;          // la capa es un grupo knockout
 dcl-s numHilos int(10);
+// Dentro de un grupo que se pinta sin capa (grupoAqui, en pagina.rpgle), el del grupo: C_ALFA ya lo lleva multiplicado, y lo que se
+// lee de un estado grafico (aplicaGs), el unico sitio donde cambia dentro de uno, se multiplica por el. Fuera, 1
+dcl-s grAlfa   float(8) inz(1);
 
 dcl-proc apila;
   dcl-pi *n ind;
