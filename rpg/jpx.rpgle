@@ -59,6 +59,7 @@ dcl-s jxParG   pointer;                    // y los generales
 dcl-s jxPoc    int(10) dim(384);           // cambios de progresion: 6 numeros cada uno
 dcl-s jxNPoc   int(10);
 dcl-s jxNPocG  int(10);
+dcl-s jxPocT   ind;                        // la tesela ya ha traido alguno
 
 // La tesela que se esta leyendo
 dcl-s jxD      pointer;                    // sus paquetes, seguidos
@@ -427,8 +428,9 @@ dcl-proc jxCabecera;
         a(9) = jx1(q + 5 + w);
       endif;
     elseif m = 65375;                      // POC
-      if tesela and jxNPoc = jxNPocG;
-        jxNPoc = 0;                        // las de la tesela sustituyen a las generales
+      if tesela and not jxPocT;
+        jxPocT = *on;
+        jxNPoc = 0;                        // las de la tesela, en todos sus trozos, sustituyen a las generales
       endif;
       for i = 0 to %int(%div(l - 2 : 5 + 2 * w)) - 1;
         if jxNPoc < 64;
@@ -793,6 +795,9 @@ dcl-proc jxPasos;                          // de los componentes [c0, c1) y las 
   endfor;
 end-proc;
 
+dcl-c JX_VUELTAS 400000000;
+dcl-s jxVueltas int(20);                   // las dadas en toda la imagen buscando paquetes, los haya o no
+
 // Lee los paquetes de una progresion: resoluciones [r0, r1), componentes [c0, c1), capas hasta l1
 dcl-proc jxProgresa;
   dcl-pi *n ind;
@@ -821,7 +826,6 @@ dcl-proc jxProgresa;
   dcl-s n2 int(10);
   dcl-s i1 int(10);
   dcl-s i2 int(10);
-  dcl-s vueltas int(20) inz(0);
   if r0 >= r1 or c0 >= c1;
     return *on;
   endif;
@@ -832,6 +836,11 @@ dcl-proc jxProgresa;
       for a2 = %si(ord = 0 : r0 : 0) to n2 - 1;
         l = %si(ord = 0 : a1 : a2);
         r = %si(ord = 0 : a2 : a1);
+        jxVueltas += c1 - c0;
+        if jxVueltas > JX_VUELTAS;
+          jxMal = *on;
+          return *off;
+        endif;
         for c = c0 to c1 - 1;
           pR = jxRe + (c * jxNR + r) * JX_RE * 4;
           for k = 0 to re(5) * re(6) - 1;
@@ -858,8 +867,9 @@ dcl-proc jxProgresa;
           i2 = %si(ord = 2 : a1 : r0);
           a2 = %si(ord = 2 : a1 + 1 : r1);
           for r = i2 to a2 - 1;
-            vueltas += 1;
-            if vueltas > 400000000;
+            jxVueltas += 1;
+            if jxVueltas > JX_VUELTAS;
+              jxMal = *on;
               return *off;
             endif;
             k = jxPrecinto(c : r : x : y : x0 : y0);
@@ -2641,6 +2651,7 @@ dcl-proc jxCorriente;
     copia(%addr(jxOrden) : %addr(jxOrdenG) : 32);
     copia(%addr(jxPoc) : %addr(poc) : 1536);
     jxNPoc = jxNPocG;
+    jxPocT = *off;
     l = 0;
     i = pt(2 * t + 1);
     dow i > 0;
@@ -2859,6 +2870,7 @@ dcl-proc fJpx;
   jxE = e;
   jxN = n;
   jxMal = *off;
+  jxVueltas = 0;
   jxNPoc = 0;
   jxNPocG = 0;
   jxQuita = 0;
