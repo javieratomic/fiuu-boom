@@ -16,6 +16,9 @@ dcl-c AP_TOPE   16;          // paginas enteras que se pueden guardar en una
 dcl-c AP_VIVO   6;           // y a la vez
 dcl-c AP_JUNTOS 67108864;    // pixeles, 1 GB; si es mas, una pagina
 dcl-c AP_PRONTO 4;           // y lo que se puede guardar sin esperar a las AP_VECES
+dcl-c AP_RELL   125;         // los que tambien se rellenan (recortaRellena) tienen otras AP_PRONTO paginas, y cada uno gasta ademas una
+                             // parte de estas: con miles de los menudos no compensa
+dcl-c AP_RELLV  16777216;    // y lo que puede haber guardado a la vez con ellos: 256 MB; si es mas, una pagina
 dcl-c AP_LEJOS  4096;        // bytes que se miran por delante
 dcl-c AP_BLOQUE 16;          // pixeles que se miran de una vez
 
@@ -36,6 +39,7 @@ dcl-s apX1     int(10) dim(AP_MAX);
 dcl-s apN1     int(20) dim(AP_MAX);     // cuantos pixeles son
 dcl-s apVivo   float(8);                // los de todos los que siguen
 dcl-s apGasto  float(8);                // y los de toda la pagina
+dcl-s apRell   float(8);                // y con los que tambien se rellenan
 dcl-s apSobra  pointer;                 // un sitio para pixeles que ya no hace falta: el siguiente no lo tiene que estrenar
 dcl-s apCabe   int(20);
 dcl-s apCuenta int(10) dim(MAXESTADO);  // las veces que se ha pedido, por el nivel que puso el recorte
@@ -46,6 +50,7 @@ dcl-proc apEstrena;          // empieza una pagina
   enddo;
   apVivo = 0;
   apGasto = 0;
+  apRell = 0;
   reFracaso = 0;
   reNoVer = *off;
   rePasa = 0;
@@ -66,13 +71,19 @@ dcl-proc apSuelta;
   apN -= 1;
 end-proc;
 
+dcl-proc apVale;             // aqui se puede aplazar un recorte?
+  dcl-pi *n ind;
+  end-pi;
+  return not (capaKo or enTextura or apuntando or oculto > 0 or reEstado > 1 or apN >= AP_MAX
+              or g(G_REC + 3) <= g(G_REC + 1) or g(G_REC + 4) <= g(G_REC + 2));
+end-proc;
+
 // El nivel que puso la mascara de ahora, si se puede aplazar; si no, 0
 dcl-proc apDueno;
   dcl-pi *n int(10);
   end-pi;
   dcl-s k int(10);
-  if pRecorte(nivel) = *null or capaKo or enTextura or apuntando or oculto > 0 or reEstado > 1 or apN >= AP_MAX
-     or g(G_REC + 3) <= g(G_REC + 1) or g(G_REC + 4) <= g(G_REC + 2);
+  if pRecorte(nivel) = *null or not apVale();
     return 0;
   endif;
   k = nivel;
@@ -115,8 +126,63 @@ dcl-proc apPinta;
          or cl = c_BmayImay;
 end-proc;
 
+// Se pinta algo mas, detras de pos, antes de que se acabe el nivel k? Solo se mira en este contenido; si no se ve el final,
+// es que si. Con ristra, -1 si lo que viene es otro recorte en el nivel de recortes.rpgle.
+dcl-proc apSigue;
+  dcl-pi *n int(10);
+    pBuf   pointer value;
+    tam    int(20) value;
+    pos    int(20) value;
+    k      int(10) value;
+    ristra ind value;
+  end-pi;
+  dcl-s b    uns(3) dim(1) based(pBuf);
+  dcl-s fin  int(20);
+  dcl-s prof int(10);
+  dcl-s i    int(10);
+  dcl-s t    int(10);
+  dcl-s cl   int(20);
+  dcl-s tk   int(20) dim(2);
+  dcl-s que  int(10) inz(1);
+  prof = nivel;
+  tk(1) = tkIni;
+  tk(2) = tkFin;
+  fin = %min(tam : pos + AP_LEJOS);
+  dow pos < fin;
+    t = pieza(pBuf : tam : pos);
+    if t = T_FIN;
+      que = 0;
+      leave;
+    elseif t = T_PALABRA;
+      cl = 0;
+      if tkFin - tkIni <= 7;
+        for i = 1 to tkFin - tkIni;
+          cl = cl * 256 + b(tkIni + i);
+        endfor;
+      endif;
+      if cl = c_q;
+        prof += 1;
+      elseif cl = c_Qmay;
+        prof -= 1;
+        if prof < k;
+          que = 0;
+          leave;
+        endif;
+      elseif apPinta(cl);
+        leave;
+      elseif (cl = c_Wmay or cl = c_Wmayast) and ristra and prof = reNivel;
+        que = -1;
+        leave;
+      endif;
+    endif;
+  enddo;
+  tkIni = tk(1);
+  tkFin = tk(2);
+  return que;
+end-proc;
+
 // Lo primero que se hace con un recorte de forma libre (cl, que acaba en pos): si antes de que se quite el recorte se pinta
-// algo mas, se aplaza ya. Solo se mira en este contenido; si no se ve el final, es que hay mas.
+// algo mas, se aplaza ya.
 dcl-proc apMira;
   dcl-pi *n;
     pBuf  pointer value;
@@ -125,15 +191,9 @@ dcl-proc apMira;
     cl    int(20) value;
     suelo int(10) value;
   end-pi;
-  dcl-s b    uns(3) dim(1) based(pBuf);
-  dcl-s fin  int(20);
-  dcl-s prof int(10);
-  dcl-s i    int(10);
-  dcl-s t    int(10);
-  dcl-s k    int(10);
-  dcl-s tk   int(20) dim(2);
-  dcl-s re   int(10);
-  dcl-s mas  ind inz(*on);
+  dcl-s k   int(10);
+  dcl-s re  int(10);
+  dcl-s que int(10);
   if czCaja(nivel * 8 - 7) = 1 or reEstado = 2;    // los de lados rectos van bien como estan
     return;
   endif;
@@ -151,42 +211,10 @@ dcl-proc apMira;
   if cl = c_BmayImay;              // detras va la imagen, no operadores
     return;
   endif;
-  prof = nivel;
-  tk(1) = tkIni;
-  tk(2) = tkFin;
-  fin = %min(tam : pos + AP_LEJOS);
-  dow pos < fin;
-    t = pieza(pBuf : tam : pos);
-    if t = T_FIN;
-      mas = *off;
-      leave;
-    elseif t = T_PALABRA;
-      cl = 0;
-      if tkFin - tkIni <= 7;
-        for i = 1 to tkFin - tkIni;
-          cl = cl * 256 + b(tkIni + i);
-        endfor;
-      endif;
-      if cl = c_q;
-        prof += 1;
-      elseif cl = c_Qmay;
-        prof -= 1;
-        if prof < k;
-          mas = *off;
-          leave;
-        endif;
-      elseif apPinta(cl);
-        leave;
-      elseif (cl = c_Wmay or cl = c_Wmayast) and re = 1 and prof = reNivel;    // una ristra de recortes: es de recortes.rpgle
-        apCuenta(k) = 0;
-        mas = *off;
-        leave;
-      endif;
-    endif;
-  enddo;
-  tkIni = tk(1);
-  tkFin = tk(2);
-  if mas;
+  que = apSigue(pBuf : tam : pos : k : re = 1);
+  if que < 0;                      // una ristra de recortes: es de recortes.rpgle
+    apCuenta(k) = 0;
+  elseif que > 0;
     if re > 0;
       reCierra();
     endif;

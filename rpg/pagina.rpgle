@@ -1900,6 +1900,79 @@ dcl-proc listaAcaba;
   return fin;
 end-proc;
 
+// «W f» o «W* f*»: el mismo camino recorta y se rellena. Si se rellena con su borde suavizado y lo de dentro pasa luego por la
+// mascara, en el borde asoma el relleno por debajo de lo que lo tapa. Aqui se recorta antes, se aplaza el recorte
+// (aplaza.rpgle) y se rellena toda su caja: el borde pasa por la mascara una vez, al acabar el nivel. *off si no se ha hecho
+// nada: porque no se puede, porque dentro no se pinta nada mas o porque es de recortes.rpgle.
+dcl-proc recortaRellena;
+  dcl-pi *n ind;
+    par      ind value;
+    pBuf     pointer value;
+    tam      int(20) value;
+    pos      int(20) value;
+    recursos int(20) value;
+    prof     int(10) value;
+  end-pi;
+  dcl-s m  float(8) dim(6);
+  dcl-s c  float(8) dim(4);
+  dcl-s v  float(8);
+  dcl-s area  float(8);
+  dcl-s gasto float(8);
+  v = aEnt64(ancho) * alto;
+  if not apVale() or apN >= AP_MAX - 1 or nMias >= MAXMASC or apRell > AP_PRONTO * v     // recorta() puede aplazar otro antes
+     or (g(G_RELL + C_PAT) < 0 and g(G_RELL + C_ESP) = E_PATRON);
+    return *off;
+  endif;
+  if apSigue(pBuf : tam : pos : nivel : *off) = 0;
+    return *off;
+  endif;
+  aristasRelleno();
+  // las rayas sin ancho se rellenan, pero no dejan ver nada; y los de lados rectos van bien como estan
+  if nAri = 0 or ariRaya or esCaja();
+    return *off;
+  endif;
+  c(1) = %max(cSuelo(entre(ariX0 : 0 : ancho)) : g(G_REC + 1));      // como encoge()
+  c(2) = %max(cSuelo(entre(ariY0 : 0 : alto)) : g(G_REC + 2));
+  c(3) = %min(cTecho(entre(ariX1 : 0 : ancho)) : g(G_REC + 3));
+  c(4) = %min(cTecho(entre(ariY1 : 0 : alto)) : g(G_REC + 4));
+  area = (c(3) - c(1)) * (c(4) - c(2));
+  if c(3) <= c(1) or c(4) <= c(2) or apVivo + area > %max(v : %min(2 * v : 1.0 * AP_RELLV));
+    return *off;
+  endif;
+  if not reNoVer and nAri <= RE_MAX;
+    reBuf = pBuf;
+    rePos = pos;
+    reTam = tam;
+    if reVienen();
+      return *off;
+    endif;
+  endif;
+  reCierra();
+  if pRecorte(nivel) <> *null and czCaja(nivel * 8 - 7) = 0;
+    apCuenta(czDueno(nivel)) = apCuenta(czDueno(nivel)) + 2;     // lo que el relleno y lo de dentro ya no le piden al de fuera
+  endif;
+  recorta(par);
+  if pError <> *null;
+    return *on;
+  endif;
+  gasto = apGasto;
+  apAplaza();                      // si no queda memoria, la caja se rellena a traves de la mascara
+  apRell += apGasto - gasto + v / AP_RELL + %si(g(G_RELL + C_PAT) >= 0 : area : 0);     // un patron cuesta mas en la caja que en el camino
+  apGasto = gasto;
+  copia(%addr(m) : %addr(g) : 48);
+  g(1) = 1;                        // la caja esta en pixeles
+  g(2) = 0;
+  g(3) = 0;
+  g(4) = 1;
+  g(5) = 0;
+  g(6) = 0;
+  nCam = 0;
+  rectangulo(g(G_REC + 1) : g(G_REC + 2) : g(G_REC + 3) - g(G_REC + 1) : g(G_REC + 4) - g(G_REC + 2));
+  pintaCamino(1 : *off : recursos : prof);
+  copia(%addr(g) : %addr(m) : 48);
+  return *on;
+end-proc;
+
 dcl-c MAXNUM 40;
 
 dcl-proc contenido;
@@ -1922,6 +1995,7 @@ dcl-proc contenido;
   dcl-s cl     int(20);
   dcl-s b      uns(3) dim(1) based(pBuf);
   dcl-s corte  int(10) inz(0);     // W pendiente: 1 no nula, 2 par-impar
+  dcl-s hecho  ind;
   dcl-s marca  uns(3) dim(1024);    // por cada BMC/BDC abierto, si oculta
   dcl-s nMarca int(10) inz(0);
   dcl-s tapa   ind;
@@ -2116,10 +2190,14 @@ dcl-proc contenido;
       elseif cl = c_fast or cl = c_Bmayast or cl = c_bast;
         t = 2;
       endif;
-      if cl <> c_n;
+      hecho = *off;
+      if corte > 0 and corte = t and nCam > 2 and (cl = c_f or cl = c_Fmay or cl = c_fast) and not hoja;
+        hecho = recortaRellena(corte = 2 : pBuf : tam : pos : recursos : prof);
+      endif;
+      if cl <> c_n and not hecho;
         pintaCamino(t : cl <> c_f and cl <> c_Fmay and cl <> c_fast : recursos : prof);
       endif;
-      if corte > 0 and nCam = 0;       // sin camino no hay recorte: ni PDFium ni Poppler hacen caso
+      if hecho or (corte > 0 and nCam = 0);       // sin camino no hay recorte: ni PDFium ni Poppler hacen caso
         corte = 0;
       elseif corte > 0;
         aristasRelleno();

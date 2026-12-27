@@ -2875,6 +2875,81 @@ def casos_cruces():
     ]
 
 
+def casos_halo():
+    """«W f»: el mismo camino recorta y se rellena, y dentro se pinta algo mas. Si lo tapa entero, el relleno no asoma por el borde: sale lo
+    mismo que rellenando el camino con lo de encima. Y lo que no va por ahi sale como si el relleno y el recorte fueran por separado."""
+    cinco = "12.3 14.1 m 80.2 20.7 l 83.4 66.2 l 41.6 84.9 l 7.7 60.3 l h"
+    estrella = "12 12 m 80 30 l 20 82 l 76 78 l 28 6 l h"
+    curva = "45 6 m 86 6 86 82 45 84 c 4 82 4 10 45 6 c h"
+    girado = "20 5.3 m 82.4 24.2 l 66.1 80.8 l 4.6 61.7 l h"
+    caja = "10.3 12.6 65.45 60.7 re"
+    encima = "-90 -90 400 400 re f"
+    luz = "/Group<</S/Transparency/CS/DeviceGray>>"
+    fondo = f".9 .8 .4 rg {encima} "
+
+    def en(d, que, c):                   # c, dentro de otra cosa
+        if que == "un formulario, sin q":
+            return d.do(d.form(c, "-9 -9 99 99"))
+        if que == "un grupo aislado":
+            return fondo + d.gs("<</ca .6>>") + d.do(d.form("q " + c + " Q", mas="/Group<</S/Transparency/I true>>"))
+        if que == "un knockout":
+            return fondo + d.do(d.form("q " + c + " Q", mas="/Group<</S/Transparency/K true>>"))
+        if que == "otro recorte":
+            return f"q {curva} W n q {c} Q Q"
+        if que == "otro recorte, en su nivel":
+            return f"q {curva} W n {c} Q"
+        if que == "una mascara suave":
+            return fondo + "q " + d.gs(f"<</SMask<</S/Luminosity/G {d.form('1 g 0 0 50 90 re f', mas=luz)}>>>>") + c + " Q"
+        if que == "un glifo":
+            q = d.obj(f"<</Type/Font/Subtype/Type3/FontBBox[0 0 90 90]/FontMatrix[.01 0 0 .01 0 0]/CharProcs<</a {d.flujo('', '90 0 d0 q ' + c + ' Q')}>>"
+                      "/Resources<<>>/Encoding<</Differences[97/a]>>/FirstChar 97/LastChar 97/Widths[90]>>")
+            return f"BT /{d.res('Font', q)} 100 Tf (a) Tj ET"
+        return f"q {c} Q"
+
+    def tapado(d, que, x, junto, w="W", f="f"):
+        return en(d, que, f"{x} 1 0 0 rg {w} {f} 0 0 1 rg {encima}" if junto else f"{x} 0 0 1 rg {f}")
+
+    def mezcla_(d, gs, a, b_, junta, otro, junto):       # y si lo de encima no lo tapa, una sola vez la mezcla de los dos
+        return fondo + "q " + d.gs(gs) + (f"{cinco} {a} rg W f {b_} rg {encima} Q" if junto else d.gs(otro) + f"{cinco} {junta} rg f Q")
+
+    def patron(d, clase, junto):
+        if clase == "un mosaico":
+            q = d.flujo("/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 9 9]/XStep 9/YStep 9/Resources<<>>", "1 0 0 rg 0 0 5 9 re f 0 1 0 rg 5 0 4 9 re f")
+        else:
+            q = d.obj("<</PatternType 2/Shading<</ShadingType 2/ColorSpace/DeviceRGB/Coords[0 0 200 0]/Extend[true true]"
+                      "/Function<</FunctionType 2/Domain[0 1]/N 1/C0[1 0 0]/C1[0 1 0]>>>>>>")
+        return f"q {cinco} /Pattern cs /{d.res('Pattern', q)} scn W f 0 0 1 rg {encima} Q" if junto else f"{cinco} 0 0 1 rg f"
+
+    def nidos(d, junto):
+        return (f"q {cinco} 1 0 0 rg W f q {curva} 0 1 0 rg W f {estrella} 1 1 0 rg W* f* 0 0 1 rg {encima} Q Q" if junto else
+                f"q {cinco} W n 1 0 0 rg {encima} q {curva} W n 0 1 0 rg {encima} q {estrella} W* n 0 0 1 rg {encima} Q Q Q")
+
+    def aparte(d, x, w, f, junto, que="", dentro=f"0 0 1 rg {encima}"):      # por separado: f, y luego W n
+        return fondo + en(d, que, f"1 0 0 rg 0 1 0 RG 3 w {x} {w} {f} {dentro}" if junto else f"1 0 0 rg 0 1 0 RG 3 w {x} {f} {x} {w} n {dentro}")
+    casos = [(f"W f tapado: {k}", lambda d, a=a: tapado(d, "", *a[:1], True, *a[1:]), lambda d, a=a: tapado(d, "", *a[:1], False, *a[1:])) for k, a in (
+        ("cinco lados", (cinco,)), ("se cruza", (estrella,)), ("se cruza, par-impar", (estrella, "W*", "f*")), ("curvas", (curva,)), ("rectangulo girado", (girado,)),
+        ("se sale de la pagina", ("-300 -200 m 60 -100 l 80 300 l -100 400 l h",)))]
+    casos += [(f"W f tapado, en {k}", lambda d, k=k: tapado(d, k, cinco, True), lambda d, k=k: tapado(d, k, cinco, False)) for k in (
+        "un formulario, sin q", "un grupo aislado", "otro recorte", "una mascara suave", "un glifo")]
+    casos += [(f"W f de {k}, tapado", lambda d, k=k: patron(d, k, True), lambda d, k=k: patron(d, k, False)) for k in ("un mosaico", "un degradado")]
+    casos += [
+        ("W f y encima algo, a medias", lambda d: mezcla_(d, "<</ca .5>>", "1 0 0", "0 0 1", ".3333 0 .6667", "<</ca .75>>", True),
+         lambda d: mezcla_(d, "<</ca .5>>", "1 0 0", "0 0 1", ".3333 0 .6667", "<</ca .75>>", False)),
+        ("W f y encima algo, con Multiply", lambda d: mezcla_(d, "<</BM/Multiply>>", ".5 1 .5", "1 .5 .5", ".5 .5 .25", "<</ca 1>>", True),
+         lambda d: mezcla_(d, "<</BM/Multiply>>", ".5 1 .5", "1 .5 .5", ".5 .5 .25", "<</ca 1>>", False)),
+        ("W f dentro de W f", lambda d: nidos(d, True), lambda d: nidos(d, False)),
+    ]
+    casos += [(f"igual que por separado: {k}", lambda d, a=a: aparte(d, *a[:3], True, *a[3:]), lambda d, a=a: aparte(d, *a[:3], False, *a[3:])) for k, a in (
+        ("W f sin nada dentro", (cinco, "W", "f", "", "")), ("W* f* sin nada dentro", (estrella, "W*", "f*", "", "0 g 9 w")),
+        ("W* f", (estrella, "W*", "f")), ("W f*", (estrella, "W", "f*")), ("W B", (cinco, "W", "B")), ("W* b*", (estrella, "W*", "b*")),
+        ("W f de lados rectos", (caja, "W", "f")), ("W f de una raya", ("10 45 70 0 re", "W", "f")), ("W f con una raya de mas", (cinco + " 5 7.5 80 0 re", "W", "f")),
+        ("W f sin area", ("10 10 m 80 80 l 45 45 l h", "W", "f")), ("W f fuera de la pagina", ("400 400 m 500 400 l 450 500 l h", "W", "f")),
+        ("W f en un knockout", (cinco, "W", "f", "un knockout")))]
+    casos.append(("W f sin camino no recorta", lambda d: f"q 1 0 0 rg W f 0 0 1 rg {encima} Q", (0, 0, 255)))
+    en_celda = lambda h: (lambda d: "0 0 90 90 re W n " + h(d))
+    return [(k, en_celda(x), en_celda(y) if callable(y) else y) for k, x, y in casos]
+
+
 def casos_letras():
     """Fuentes raras o mal hechas."""
     def tt(d, t, texto, x=10, enc="/Encoding/WinAnsiEncoding"):
@@ -3690,6 +3765,19 @@ def trama():
     return t(200) / t(1)
 
 
+def recortes_rellenos():
+    """Miles de caminos pequenos que recortan y se rellenan, con algo dentro. Cuantas veces lo que tarda con el relleno por un lado y el
+    recorte por otro."""
+    r = random.Random(3)
+    v = [(r.uniform(5, 190), r.uniform(5, 190)) for _ in range(20000)]
+    x = lambda a, z: b"%.2f %.2f m %.2f %.2f l %.2f %.2f l h" % (a - 2, z - 2, a + 2, z - 1, a, z + 2)
+
+    def t(junto):
+        c = b"\n".join(b"q 1 0 0 rg " + (x(a, z) + b" W f" if junto else x(a, z) + b" f " + x(a, z) + b" W n") + b" 0 0 1 rg %.1f %.1f 2 4 re f Q" % (a - 2, z - 2) for a, z in v)
+        return tarda_a(1000, "recortes_rellenos", c, b"", 200, b"")
+    return min(t(True) for _ in range(3)) / min(t(False) for _ in range(3))
+
+
 def capas_marcadas():
     """Muchas marcas de contenido opcional: si se ve una capa se decide una vez. Cuantas veces lo que tarda sin marcas."""
     n = 30
@@ -4308,7 +4396,7 @@ def propios():
             "/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 200 200]/XStep 200/YStep 200/Resources<<>>", "0 g 0 0 200 200 re f 1 g 0 0 200 200 re f"))
          + " scn 45.2 -105 160 200 re f", (255, 255, 255)),
         ("mas de mil marcas entre mucho dibujo menudo", lambda d: marcas(d, True), (0, 255, 0)),
-    ] + casos_web() + casos_grupos() + casos_letras() + casos_fichero() + casos_cruces()
+    ] + casos_web() + casos_grupos() + casos_letras() + casos_halo() + casos_fichero() + casos_cruces()
     casos += casos_sombras()
     os.makedirs(SAL, exist_ok=True)
     mal = 0
@@ -4426,6 +4514,10 @@ def propios():
     if k > 40:
         print(f"MAL una trama de muchos topos en celdas pequenas: {k:.1f} veces lo que con uno")
         mal += 1
+    k = cuantas(recortes_rellenos)
+    if k > 2:
+        print(f"MAL miles de caminos que recortan y se rellenan: {k:.1f} veces lo que por separado")
+        mal += 1
     k = cuantas(capas_marcadas)
     if k > 5:
         print(f"MAL muchas marcas de contenido opcional: {k:.1f} veces lo que sin marcas")
@@ -4451,7 +4543,7 @@ def propios():
         if k > tope:
             print(f"MAL un sombreado, {que}: {k:.2f} veces lo que lo mismo sin el, o sin true")
             mal += 1
-    print(f"propios: {len(casos) + 63} pruebas, {mal} mal")
+    print(f"propios: {len(casos) + 64} pruebas, {mal} mal")
     return mal
 
 
