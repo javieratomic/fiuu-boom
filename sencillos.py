@@ -3136,6 +3136,58 @@ def casos_fichero():
     return [(f"fichero: {nom}", pone(z, s), V) for g, s in ((casos, 60), (prontos, 10)) for nom, z in g]
 
 
+def casos_sombras():
+    """Funciones PostScript de sombreados de tipo 1, como los casos de propios()."""
+    V = (0, 255, 0)
+
+    def sh(d, prog):
+        fn = d.flujo("/FunctionType 4/Domain[0 1 0 1]/Range[0 1 0 1 0 1]", "{ " + prog + " }")
+        x = f"<</ShadingType 1/ColorSpace/DeviceRGB/Matrix[90 0 0 90 0 0]/Function {fn}>>"
+        return f"0 1 0 rg 0 0 90 90 re f 0 0 90 90 re W n /{d.res('Shading', x)} sh"
+    # x, y, una marca y una cuenta; la marca se pone dentro de un bucle, y detras se le da la vuelta
+    marca = lambda pon: ("false" if pon == "true" else "0 1 eq") + " 0 " + ("dup .3 gt { exch pop " + pon + " exch } if dup 100 lt { .01 add } if\n") * 64 + "pop not { 1 0 0 } { 0 1 0 } ifelse"
+    pasos = "dup 100 lt { .01 add } if\n" * 64
+    return [
+        # no dan color en ningun punto: se ve lo de debajo, y no lo que hubiera en la memoria
+        ("dos ramas y un if", lambda d: sh(d, "pop .5 gt { .9 .2 .3 } { .1 .4 .8 } if"), V),
+        ("una rama y un ifelse", lambda d: sh(d, "pop .5 gt { .9 .2 .3 } ifelse"), V),
+        *((f"un {q} delante de un bucle", lambda d, q=q: sh(d, f"0 {q} {{ }} {{ .2 add }} ifelse " + pasos + "pop pop pop 0 1 0"), V) for q in ("true", "false")),
+        *((f"una marca puesta con {q} en un bucle", lambda d, q=q: sh(d, marca(q)), V) for q in ("true", "dup 0 ge")),
+    ]
+
+
+def pequenas(que):
+    """Cuantas veces mas se tarda en rellenar muchas formas menudas con un sombreado que con un color, o, con «bucle», una pagina con una
+    funcion que lleva un true delante de sus bucles que con la misma sin el."""
+    def hace(k):
+        eje = "/ShadingType 2/Coords[0 0 400 0]/Extend[true true]"
+        fn = b"<</FunctionType 2/Domain[0 1]/C0[1 0 0]/C1[0 0 1]/N 1>>"
+        cont = "/Pattern cs /P scn " if k else ".2 .3 .4 rg "
+        if que == "barras":
+            cont += "".join(f"{x / 2} 0 m {x / 2} 400 l {x / 2 + 3} 400 l h f\n" for x in range(780))
+        elif que == "cuadros":
+            eje = "/ShadingType 1/Matrix[400 0 0 400 0 0]"
+            z = bytes(range(256)) * 3
+            fn = b"<</FunctionType 0/Domain[0 1 0 1]/Range[0 1 0 1 0 1]/Size[16 16]/BitsPerSample 8/Length 768>>stream\n%s\nendstream" % z
+            cont += "".join(f"{x * 8} {y * 8} 6 6 re f\n" for x in range(48) for y in range(48))
+        else:
+            eje = "/ShadingType 1/Matrix[400 0 0 400 0 0]"
+            z = b"{ 0 0 0 0 " + b"true { } if " * k + b"dup 100 lt { .01 add } if\n" * 1000 + b" 6 -2 roll pop pop 4 -1 roll pop }"
+            fn = b"<</FunctionType 4/Domain[0 1 0 1]/Range[0 1 0 1 0 1]/Length %d>>stream\n%s\nendstream" % (len(z), z)
+            cont = "/Pattern cs /P scn 0 0 400 400 re f"
+        return graba({1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+                      3: b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 400 400]/Contents 4 0 R/Resources<</Pattern<</P 5 0 R>>>>>>",
+                      4: b"<</Length %d>>stream\n%s\nendstream" % (len(cont), cont.encode()),
+                      5: b"<</PatternType 2/Shading<</ColorSpace/DeviceRGB%s/Function 6 0 R>>>>" % eje.encode(), 6: fn}, f"pequenas{k}")
+    casos, t = [hace(1), hace(0)], [[], []]
+    for _ in range(7):
+        for k, (f, pre) in enumerate(casos):
+            x = subprocess.run([os.environ.get("EXE", p.EXE), f, "1000", pre, "1"], capture_output=True, timeout=60).stdout.decode("latin1")
+            m = re.search(r'"n":1,"s":([\d.]+)', x)
+            t[k].append(float(m[1]) if m else 60)
+    return min(t[0]) / min(t[1])
+
+
 def graba(objs, nombre):
     """Un PDF con esos objetos, del 1 en adelante: (fichero, prefijo de los dibujos)."""
     o, off = b"%PDF-1.7\n", []
@@ -3952,6 +4004,7 @@ def propios():
          + " scn 45.2 -105 160 200 re f", (255, 255, 255)),
         ("mas de mil marcas entre mucho dibujo menudo", lambda d: marcas(d, True), (0, 255, 0)),
     ] + casos_web() + casos_grupos() + casos_letras() + casos_fichero() + casos_cruces()
+    casos += casos_sombras()
     os.makedirs(SAL, exist_ok=True)
     mal = 0
     for i, (nom, x, y) in enumerate(casos):
@@ -4044,7 +4097,12 @@ def propios():
     if k > 1.35:
         print(f"MAL una funcion que no cabe en una tanda: {k:.2f} veces lo que otra que si")
         mal += 1
-    print(f"propios: {len(casos) + 49} pruebas, {mal} mal")
+    for que, tope in (("barras", .95), ("cuadros", 35), ("bucle", 4)):
+        k = pequenas(que)
+        if k > tope:
+            print(f"MAL un sombreado, {que}: {k:.2f} veces lo que lo mismo sin el, o sin true")
+            mal += 1
+    print(f"propios: {len(casos) + 52} pruebas, {mal} mal")
     return mal
 
 
