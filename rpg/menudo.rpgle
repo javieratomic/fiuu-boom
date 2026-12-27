@@ -303,7 +303,7 @@ dcl-proc meCapasDe;
       endif;
     endif;
     if k + n <= 8192 and v >= 0;
-      if seVe(v : 0);
+      if seVe(v);
         copia(%addr(meOcNom) + k : pPdf + ini : n);
         k += n;
         meOcN += 1;

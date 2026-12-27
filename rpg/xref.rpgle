@@ -356,6 +356,7 @@ dcl-proc vaciaTablas;
   dcl-pi *n ind;
   end-pi;
   dcl-s p pointer;
+  dcl-s i int(10);
   p = reservaCeros(MAXOBJ : 8);
   if p = *null;                        // se queda la que hubiera
     return *off;
@@ -370,6 +371,9 @@ dcl-proc vaciaTablas;
   arListo = *off;                      // los apuntes del arbol de paginas miden lo que la tabla de antes (arbol.rpgle)
   topeObj = -1;
   pStms = *null;
+  for i = 1 to 8192;                   // y lo que se ve de cada capa (seVe) puede cambiar
+    svOc(i) = 0;
+  endfor;
   return *on;
 end-proc;
 

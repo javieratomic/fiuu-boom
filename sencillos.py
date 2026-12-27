@@ -3388,6 +3388,67 @@ def en_circulo():
     return min(con(100) / con(1) for _ in range(3))
 
 
+def tarda_a(lado, nombre, cont, rec, caja, cat, *mas):
+    """Lo que tarda en dibujar, a ese lado, una pagina con ese contenido y esos recursos; mas: los objetos del 5 en adelante."""
+    o = {1: b"<</Type/Catalog/Pages 2 0 R%s>>" % cat, 2: b"<</Type/Pages/Kids[3 0 R]/Count 1>>", 4: b"<</Length %d>>stream\n%s\nendstream" % (len(cont), cont),
+         3: b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 %d %d]/Resources<<%s>>/Contents 4 0 R>>" % (caja, caja, rec)}
+    o.update({5 + i: x for i, x in enumerate(mas)})
+    f, pre = graba(o, nombre)
+    x = subprocess.run([os.environ.get("EXE", p.EXE), f, str(lado), pre, "1"], capture_output=True, timeout=200).stdout.decode("latin1")
+    m = re.search(r'"n":1,"s":([\d.]+)', x)
+    return float(m[1]) if m else 60
+
+
+def mosaico(lado, c, rec=b""):
+    return b"<</PatternType 1/PaintType 1/TilingType 1/BBox[0 0 %d %d]/XStep %d/YStep %d/Resources<<%s>>/Length %d>>stream\n%s\nendstream" % (
+        lado, lado, lado, lado, rec, len(c), c)
+
+
+def rayado():
+    """Un rayado muy fino en una celda grande, con otro patron en sus recursos: no se mira punto a punto. Cuantas veces lo que tarda sin
+    ese otro, que no se usa."""
+    c = b" ".join(b"%.3f 0 m %.3f 0 l %.3f 100 l %.3f 100 l h" % (x, x + .33, x + 8.33, x + 8) for x in (i * 100 / 150 for i in range(150))) + b" f"
+    t = lambda rec: tarda_a(1000, "rayado", b"/Pattern cs /P scn 5 5 600 600 re f", b"/Pattern<</P 5 0 R>>", 610, b"", mosaico(100, c, rec), mosaico(30, b"0 0 9 9 re f"))
+    return t(b"/Pattern<</Q 6 0 R>>") / min(t(b"") for _ in range(3))
+
+
+def capas_marcadas():
+    """Muchas marcas de contenido opcional: si se ve una capa se decide una vez. Cuantas veces lo que tarda sin marcas."""
+    n = 30
+    o = [b"<</Type/OCG/Name(%d)/Usage<</View<</ViewState/ON>>>>>>" % i for i in range(n)]
+    todas = b" ".join(b"%d 0 R" % (5 + i) for i in range(n))
+    cat = b"/OCProperties<</OCGs[%s]/D<</Order[%s]/ON[%s]/AS[<</Event/View/Category[/View]/OCGs[%s]>>]>>>>" % (todas, todas, todas, todas)
+    rec = b"/Properties<<%s>>" % b"".join(b"/M%d %d 0 R" % (i, 5 + i) for i in range(n))
+
+    def t(marca):
+        c = b" ".join((b"/OC /M%d BDC " % (i % n) if marca else b"") + b"0 0 %.2f rg %d %d 3 3 re f" % (i % 7 / 7, i % 190, i * 7 % 190)
+                      + (b" EMC" if marca else b"") for i in range(20000))
+        return tarda_a(1000, "capas_marcadas", c, rec, 200, cat, *o)
+    return min(t(True) for _ in range(3)) / min(t(False) for _ in range(3))
+
+
+def muchos_patrones():
+    """Cien patrones en una pagina: sus teselas se guardan igual que si fueran sesenta. Cuantas veces lo que tarda con esos."""
+    raya = b" ".join(b"%d 0 m %d 16 l S" % (j % 16, j * 7 % 16) for j in range(200))
+
+    def t(n):
+        c = b"/Pattern cs " + b" ".join(b"/P%d scn %d %d 40 40 re f" % (i % n, i % 20 * 10, i // 20 * 10) for i in range(400))
+        return tarda_a(1000, "muchos_patrones", c, b"/Pattern<<%s>>" % b"".join(b"/P%d %d 0 R" % (i, 5 + i) for i in range(n)), 200, b"",
+                       *(mosaico(16, b"0 0 %.2f RG " % (i / n) + raya) for i in range(n)))
+    return min(t(100) for _ in range(2)) / min(t(60) for _ in range(2))
+
+
+def escaneo():
+    """Una imagen de mas de 16,8 millones de pixeles que se ve casi a su tamano: cuantas veces lo que tarda otra que no llega."""
+    def t(n):
+        a = np.full((n, n), 255, np.uint8)
+        a[(np.arange(n) // 20 % 2 == 0)[:, None] & (np.arange(n) * 7 // 90 % 3 == 0)[None, :]] = 20
+        z = zlib.compress(a.tobytes(), 4)
+        im = b"<</Subtype/Image/Width %d/Height %d/BitsPerComponent 8/ColorSpace/DeviceGray/Filter/FlateDecode/Length %d>>stream\n%s\nendstream" % (n, n, len(z), z)
+        return min(tarda_a(4000, "escaneo", b"200 0 0 200 0 0 cm /I Do", b"/XObject<</I 5 0 R>>", 200, b"", im) for _ in range(4))
+    return t(4110) / t(4080)
+
+
 def estreno():
     """Una pagina muy grande con un patron: lo que no se pinta queda en blanco aunque la pagina se blanquee mientras se dibuja la
     tesela, que tiene otras medidas. Devuelve cuantas veces no."""
@@ -4040,11 +4101,27 @@ def propios():
     if k > 6:
         print(f"MAL muchos grupos con recursos en circulo: {k:.1f} veces lo que uno")
         mal += 1
+    k = rayado()
+    if k > 20:
+        print(f"MAL un rayado fino con otro patron en sus recursos: {k:.1f} veces lo que sin el")
+        mal += 1
+    k = capas_marcadas()
+    if k > 5:
+        print(f"MAL muchas marcas de contenido opcional: {k:.1f} veces lo que sin marcas")
+        mal += 1
+    k = muchos_patrones()
+    if k > 5:
+        print(f"MAL cien patrones en una pagina: {k:.1f} veces lo que sesenta")
+        mal += 1
+    k = escaneo()
+    if k > 3:
+        print(f"MAL una imagen muy grande casi a su tamano: {k:.1f} veces lo que otra algo menor")
+        mal += 1
     k = rendida()
     if k > 1.35:
         print(f"MAL una funcion que no cabe en una tanda: {k:.2f} veces lo que otra que si")
         mal += 1
-    print(f"propios: {len(casos) + 49} pruebas, {mal} mal")
+    print(f"propios: {len(casos) + 53} pruebas, {mal} mal")
     return mal
 
 

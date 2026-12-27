@@ -7,7 +7,7 @@
 // Eso vale si las teselas se ponen unas sobre otras sin mas. Si algo de dentro funde con el fondo, o si
 // la tesela es grande, se dibuja directamente sobre un recorte de la capa que luego se devuelve.
 
-dcl-c LS_PATRONES 64;
+dcl-c LS_PATRONES 1024;
 dcl-c LS_HUECOS   65536;         // potencia de 2
 dcl-c LS_LLENO    49152;
 dcl-c LS_BYTES    134217728;     // lo que se guarda, como mucho
@@ -18,8 +18,8 @@ dcl-c LS_PARTES   1048576;       // partes de pixel que se distinguen
 dcl-s lsN      int(10);                      // patrones vistos
 dcl-s lsPat    int(20) dim(LS_PATRONES);
 dcl-s lsRec    int(20) dim(LS_PATRONES);
-dcl-s lsM      float(8) dim(256);            // la parte lineal de su matriz: 4 por patron
-dcl-s lsColor  float(8) dim(192);            // y el color, si va dentro
+dcl-s lsM      float(8) dim(4096);           // la parte lineal de su matriz: 4 por patron
+dcl-s lsColor  float(8) dim(3072);           // y el color, si va dentro
 dcl-s lsHay    int(10);
 dcl-s lsTotal  int(20);
 dcl-s lsClave  int(20) dim(LS_HUECOS);       // 0, hueco libre

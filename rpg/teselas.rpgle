@@ -25,6 +25,8 @@ dcl-c TEXDENTRO 128;         // o si solo sirve para hacer la de otra celda o no
 dcl-c TEXPIDE   115;          // muestras por lado que pide esa textura a lo de dentro
 dcl-c PESOMIN   0.00002;     // lo que pesa menos en el color medio no se mira
 
+dcl-c MAXCOSTE 2e9;          // lados que se miran punto a punto en un relleno, como mucho
+
 dcl-c F_TESELAS 7;           // fuente: las celdas, sin pasar por una capa (sigue a F_CAPA...)
 
 dcl-s apuntando ind;         // el interprete apunta los caminos en vez de pintar
@@ -48,6 +50,7 @@ dcl-s noEsc    float(8) dim(MAXNODO);     // cuanto amplia esa inversa
 dcl-s noMedia  float(8) dim(1536);        // color medio
 dcl-s noHecha  float(8) dim(MAXNODO);     // 0: sin calcular; -1: calculandose; o el peso con que se hizo
 dcl-s noMapa   pointer dim(MAXNODO);      // pieza de cada casilla
+dcl-s noCoste  float(8) dim(MAXNODO);     // lados que hay que mirar, de media, en un punto cualquiera
 dcl-s noBanda  pointer dim(MAXNODO);      // aristas de cada fila de casillas: donde empiezan...
 dcl-s noLista  pointer dim(MAXNODO);      // ...y cuales
 dcl-s noUnos   pointer dim(MAXNODO);
@@ -599,6 +602,7 @@ dcl-proc mediaDe;
   m = noLados(n);
   pAct = reserva(aEnt64(m + 1) * 8);
   if pAct = *null or not sitioMedias(m);
+    libera(pAct);
     return *off;
   endif;
   for i = 1 to m;
@@ -757,6 +761,7 @@ dcl-proc mapaDe;
   endfor;
   pAct = reserva(aEnt64(k + 1) * 4);
   if pAct = *null or not sitioMedias(k);
+    libera(pAct);
     return *off;
   endif;
   for f = 0 to LADOM - 1;
@@ -867,6 +872,14 @@ dcl-proc mapaDe;
     endfor;
   endfor;
   libera(pAct);
+  noCoste(n) = 0;
+  for f = 0 to LADOM - 1;
+    k = 0;
+    for x = 1 to LADOM;
+      k += %si(mapa(f * LADOM + x) = MIXTA : 1 : 0);
+    endfor;
+    noCoste(n) += aEnt64(k) * (banda(f + 2) - banda(f + 1)) / 65536.0;
+  endfor;
   return *on;
 end-proc;
 
@@ -1007,6 +1020,7 @@ dcl-proc mediasDe;
   m = noLados(n);
   pAct = reserva(aEnt64(m + 1) * 8);
   if noMedias(n) = *null or pAct = *null or not sitioMedias(m);
+    libera(pAct);
     falla('no hay memoria para un patron');
     return *off;
   endif;
@@ -2967,6 +2981,9 @@ dcl-proc preparaTeselas;
     endif;
   endfor;
   teRepite = periodo(teX1 - teX0 : y1 - y0);
+  if noMapa(n) <> *null and noCoste(n) * teLx * teLy * 256 > MAXCOSTE;
+    return *off;                 // punto a punto no se acabaria: tesela a tesela
+  endif;
   if vistaDe(n : teUx : teUy : teVx : teVy : teS) = 0;
     return *off;
   endif;
