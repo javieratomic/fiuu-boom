@@ -124,6 +124,20 @@ dcl-c VG_CPU   15.0;
 dcl-s vgDesde float(8);
 dcl-s vgCpu   float(8);
 dcl-s vgPag   int(10);       // la pagina que se dibuja, o 0 al abrir
+dcl-s vgCierre int(20) dim(16);      // de los tres
+
+dcl-proc vgEmpieza;
+  dcl-pi *n;
+    pag   int(10) value;
+    desde float(8) value;
+    cpu   float(8) value;
+  end-pi;
+  cierreEcha(%addr(vgCierre));
+  vgDesde = desde;
+  vgCpu = cpu;
+  vgPag = pag;
+  cierreQuita(%addr(vgCierre));
+end-proc;
 
 dcl-proc vigia;
   dcl-pi *n pointer;
@@ -132,6 +146,7 @@ dcl-proc vigia;
   dcl-s aviso char(1) dim(200);
   dow *on;
     duerme(500000);
+    cierreEcha(%addr(vgCierre));
     if segundos() - vgDesde > VG_RELOJ and segundosCpu() - vgCpu > VG_CPU;
       if vgPag = 0;
         di('{"paso":"abrir","error":"se tarda demasiado"}');
@@ -142,6 +157,7 @@ dcl-proc vigia;
       vacia(*null);
       acaba(1);
     endif;
+    cierreQuita(%addr(vgCierre));
   enddo;
   return *null;
 end-proc;
@@ -171,17 +187,17 @@ dcl-proc main;
     di('{"paso":"abrir","error":"lado no valido"}');
     return 2;
   endif;
+  t0 = segundos();                       // preparar las tablas y los hilos cuenta en el tiempo de abrir
   numHilos = cuantosNucleos();
   rpEstrena();
   fzPrepara();
   piPrepara();
   psPrepara();
-  vgDesde = segundos();
-  vgCpu = 0;
+  cierreInicia(%addr(vgCierre) : *null);
+  vgEmpieza(0 : t0 : 0);
   hiloCrear(%addr(id) : %paddr(vigia) : *null);
 
-  t0 = segundos();
-  cuadrillaCrea(%min(numHilos : MAXREPARTO) - 1);      // cuenta en el tiempo de abrir
+  cuadrillaCrea(%min(numHilos : MAXREPARTO) - 1);
   paginas = abrePdf(args(2));
   t1 = segundos();
   if pError <> *null or paginas < 1;
@@ -198,10 +214,10 @@ dcl-proc main;
     pError = *null;
     pAviso = *null;
     if i > 5;
-      vgDesde = segundos();
-      vgCpu = segundosCpu();
+      vgEmpieza(n : segundos() : segundosCpu());
+    else;
+      vgEmpieza(n : vgDesde : vgCpu);    // el de la primera se cuenta desde abrir
     endif;
-    vgPag = n;
     t0 = segundos();
     if n < 1 or n > paginas;
       falla('esa pagina no existe');
