@@ -1635,6 +1635,9 @@ dcl-proc psSegura;
       if a < 0 or a <> b or k >= fin;
         return -1;
       endif;
+      if op(k) <> %si(k = %int(val(i)) + 1 : O_IF : O_IFELSE);      // con dos llaves, un if no vale, ni al reves
+        return -1;
+      endif;
       n = a;
       i = k;
     elseif o = O_INDEX or o = O_COPY or o = O_ROLL;

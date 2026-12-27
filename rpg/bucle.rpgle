@@ -20,7 +20,7 @@ dcl-c MAXSEG   8;
 dcl-c MAXCOD   200;
 dcl-c POR_VEZ  8;            // vueltas entre dos comprobaciones
 
-dcl-c N_CTE    1;
+dcl-c N_CTE    1;            // ndA = 1: es true o false
 dcl-c N_ENT    2;            // valor de entrada: hueco de la pila
 dcl-c N_ADD    3;
 dcl-c N_SUB    4;
@@ -66,6 +66,7 @@ dcl-s cdB     int(10) dim(3200);
 dcl-s cdC     int(10) dim(3200);
 dcl-s cdV     float(8) dim(3200);
 dcl-s sgClase int(10) dim(1664);         // por hueco (104): 0 no cambia, 1 contador, 2 estado
+dcl-s sgTipo  int(10) dim(1664);         // de que tipo sale, si cambia: un not de detras no hace lo mismo con todos
 dcl-s sgSal   int(10) dim(1664);         // registro con su valor nuevo
 
 dcl-proc mezcla64;
@@ -102,6 +103,8 @@ dcl-proc nodo;               // nodo canonico; 0 si no hay sitio
     return nodo(N_SUB : ndB(a) : ndA(a) : 0 : 0);
   elseif o = N_SEL and b = c;
     return b;
+  elseif o = N_SEL and ndOp(a) = N_CTE;
+    return %si(ndV(a) <> 0 : b : c);
   endif;
   if (o = N_ADD or o = N_MUL or o = N_EQ or o = N_NE) and ndH(a) > ndH(b);
     t = a;
@@ -110,7 +113,7 @@ dcl-proc nodo;               // nodo canonico; 0 si no hay sitio
   endif;
   h = mezcla64(o : 77);
   if o = N_CTE;
-    h = mezcla64(h : resumen(%addr(v) : 8));
+    h = mezcla64(h : resumen(%addr(v) : 8)) + a;
   elseif o = N_ENT;
     h = mezcla64(h : a);
   else;
@@ -204,9 +207,9 @@ dcl-proc blRango;
     if blN > 99;
       return *off;
     endif;
-    if o = O_ENT or o = O_REAL;
+    if o = O_ENT or o = O_REAL or o = O_BOOL;
       blN += 1;
-      blP(blN) = nodo(N_CTE : 0 : 0 : 0 : val(i));
+      blP(blN) = nodo(N_CTE : %si(o = O_BOOL : 1 : 0) : 0 : 0 : val(i));
     elseif o = O_LLAVE;
       cie = %int(val(i));
       b2 = 0;
@@ -222,7 +225,7 @@ dcl-proc blRango;
       endif;
       c = blP(blN);
       blN -= 1;
-      if (ndOp(c) < N_LT or ndOp(c) > N_NE) and ndOp(c) <> N_RARO;
+      if (ndOp(c) < N_LT or ndOp(c) > N_NE) and ndOp(c) <> N_RARO and ndOp(c) <> N_CTE;
         return *off;
       endif;
       nA = blN;
@@ -415,6 +418,7 @@ dcl-proc blCodigo;
   dcl-s usa  int(10) dim(MAXNOD);       // ultimo nodo que lo lee
   dcl-s reg  int(10) dim(MAXNOD);
   dcl-s libre int(10) dim(MAXREG);
+  dcl-s logico ind dim(MAXNOD);         // una condicion, true o false; o lo es en una de sus ramas
   dcl-s i    int(10);
   dcl-s j    int(10);
   dcl-s k    int(10);
@@ -426,6 +430,10 @@ dcl-proc blCodigo;
     if ndOp(i) = N_RARO;                // basta con que salga en el cuerpo
       return *off;
     endif;
+    logico(i) = (ndOp(i) >= N_LT and ndOp(i) <= N_NE) or (ndOp(i) = N_CTE and ndA(i) = 1);
+    if ndOp(i) = N_SEL;
+      logico(i) = logico(ndB(i)) or logico(ndC(i));
+    endif;
   endfor;
   base = (s - 1) * MAXCOD;
   if hond > 40;
@@ -434,6 +442,7 @@ dcl-proc blCodigo;
   // que clase de valor es cada hueco
   for k = 1 to hond;
     sgClase((s - 1) * 104 + k) = 2;
+    sgTipo((s - 1) * 104 + k) = %si(logico(blP(k)) : TV_BOOL : TV_REAL);
     if ndOp(blP(k)) = N_ENT and ndA(blP(k)) = k;
       sgClase((s - 1) * 104 + k) = 0;
     else;
