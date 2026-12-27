@@ -3151,12 +3151,36 @@ def graba(objs, nombre):
     return f, os.path.join(SAL, nombre)
 
 
+class SinPagina(Exception):
+    """Una pagina de la que habia que mirar el tiempo no sale: con ese tiempo no se puede comparar nada."""
+
+
+def segundos(f, pre, limite=200):
+    """Lo que dice el lector que tarda en dibujar la primera pagina. Si no sale, SinPagina."""
+    if os.path.exists(pre + "_p1.ppm"):
+        os.remove(pre + "_p1.ppm")
+    try:
+        x = subprocess.run([os.environ.get("EXE", p.EXE), f, "300", pre, "1"], capture_output=True, timeout=limite)
+    except subprocess.TimeoutExpired:
+        raise SinPagina(f"{os.path.basename(f)}: cuelgue") from None
+    sal = x.stdout.decode("latin1")
+    m = re.search(r'"n":1,"s":([\d.]+)', sal)
+    if x.returncode or not m or not os.path.exists(pre + "_p1.ppm"):
+        raise SinPagina(f"{os.path.basename(f)}: rc {x.returncode} {sal[-110:].strip()}")
+    return float(m[1])
+
+
 def tarda(objs, nombre):
-    """Lo que dice el lector que tarda en dibujar la primera pagina, en segundos; 60 si no sale."""
-    f, pre = graba(objs, nombre)
-    x = subprocess.run([os.environ.get("EXE", p.EXE), f, "300", pre, "1"], capture_output=True, timeout=200).stdout.decode("latin1")
-    m = re.search(r'"n":1,"s":([\d.]+)', x)
-    return float(m[1]) if m else 60
+    return segundos(*graba(objs, nombre))
+
+
+def cuantas(prueba, *a):
+    """Lo que devuelve esa prueba de tiempos, o infinito, que siempre es malo, si alguna pagina no sale."""
+    try:
+        return prueba(*a)
+    except SinPagina as e:
+        print("No sale la pagina:", e)
+        return math.inf
 
 
 def gastadora():
@@ -3205,12 +3229,8 @@ MUCHAS = b"BT 5 5 Td " + b"".join(b"/F %.2f Tf (L) Tj " % (5 + i / 20) for i in 
 def gasta(mas=b""):
     """Una letra que montan sus instrucciones, tras una pagina que ha gastado muchisimas: sale como si esa no estuviera. 0 si es asi."""
     f, pre = graba(con_gastadora(MUCHAS + mas, b"BT /F 80 Tf 60 50 Td (L) Tj ET"), "gasta")
-
-    def la2(*ks):
-        subprocess.run([os.environ.get("EXE", p.EXE), f, "400", pre, *ks], capture_output=True, timeout=60)
-        return p.ppm(pre + "_p2.ppm")
-    sola = la2("2")
-    return int(sola.min() == 255 or (la2("1", "2") != sola).any())
+    sola, tras = (p.ultima(os.environ.get("EXE", p.EXE), f, 400, pre, *ks) for ks in ("2", "12"))
+    return int(sola is None or tras is None or sola.min() == 255 or (tras != sola).any())
 
 
 def repetidas():
@@ -3262,11 +3282,7 @@ def huecos_jpx():
         f, pre = graba({1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
                         3: b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 340 170]/Resources<</XObject<</I 5 0 R/J 6 0 R>>>>/Contents 4 0 R>>",
                         4: flujo(b"q 170 0 0 170 0 0 cm /I Do Q q 170 0 0 170 170 0 cm /J Do Q"), 5: z[0], 6: z[1]}, "huecos_jpx")
-        sale = pre + "_p1.ppm"
-        if os.path.exists(sale):
-            os.remove(sale)
-        subprocess.run([os.environ.get("EXE", p.EXE), f, "3400", pre, "1"], capture_output=True, timeout=60)
-        v.append(p.ppm(sale) if os.path.exists(sale) else None)
+        v.append(p.ultima(os.environ.get("EXE", p.EXE), f, 3400, pre, "1"))
     return v[0] is None or v[1] is None or v[1].min() == v[1].max() or bool((v[0] != v[1]).any())
 
 
@@ -3307,11 +3323,7 @@ def tras_otra(nom, pags, veces, cajas=(None, None)):
         g.write(o)
 
     def la2(*ks):
-        f = pre + "_p2.ppm"
-        if os.path.exists(f):
-            os.remove(f)
-        subprocess.run([os.environ.get("EXE", p.EXE), pre + ".pdf", "500", pre, *ks], capture_output=True, timeout=60)
-        return p.ppm(f) if os.path.exists(f) else None
+        return p.ultima(os.environ.get("EXE", p.EXE), pre + ".pdf", 500, pre, *ks)
     sola = la2("2")
     if sola is None:
         return veces
@@ -3332,9 +3344,7 @@ def rendida():
     casos, t = [hace(150), hace(30)], [[], []]
     for _ in range(5):
         for k, (f, pre) in enumerate(casos):
-            x = subprocess.run([os.environ.get("EXE", p.EXE), f, "300", pre, "1"], capture_output=True, timeout=60).stdout.decode("latin1")
-            m = re.search(r'"n":1,"s":([\d.]+)', x)
-            t[k].append(float(m[1]) if m else 60)
+            t[k].append(segundos(f, pre, 60))
     return min(t[0]) / min(t[1])
 
 
@@ -3433,8 +3443,9 @@ def sueltos():
     n = 40
     f = crecen(n)
     q = subprocess.Popen([os.environ.get("EXE", p.EXE), f, "2500", os.path.join(SAL, "sueltos"), *(str(i + 1) for i in range(n))], stdout=subprocess.PIPE)
-    k, v = ctypes.c_ulong(), []
-    for _ in q.stdout:                     # una linea por pagina
+    k, v, hay = ctypes.c_ulong(), [], 0
+    for x in q.stdout:                     # una linea por pagina
+        hay += b'"paso":"pagina"' in x
         if ctypes.windll.kernel32.GetProcessHandleCount(ctypes.c_void_p(int(q._handle)), ctypes.byref(k)) and k.value:
             v.append(k.value)
     q.wait()
@@ -3442,7 +3453,9 @@ def sueltos():
         s = os.path.join(SAL, f"sueltos_p{i + 1}.ppm")
         if os.path.exists(s):
             os.remove(s)
-    return v[-1] - v[4] if len(v) > 4 else 0    # en las primeras se crean los hilos que se quedan
+    if hay != n or q.returncode or len(v) < 5:
+        raise SinPagina(f"crecen.pdf: rc {q.returncode}, {hay} paginas de {n}, contadas {len(v)}")
+    return v[-1] - v[4]                    # en las primeras se crean los hilos que se quedan
 
 
 def motas():
@@ -3546,11 +3559,10 @@ def reservadas():
         f, pre = os.path.join(SAL, "reservada.pdf"), os.path.join(SAL, "reservada")
         with open(f, "wb") as g:
             g.write(z)
-        r = []
-        for ks in (("1", "2"), ("2",)):
-            subprocess.run([os.environ.get("EXE", p.EXE), f, "800", pre, *ks], capture_output=True, timeout=120)
-            r.append(p.ppm(pre + "_p2.ppm").astype(int))
-        if np.abs(r[0] - r[1]).max() > 6 or r[1].min() == 255:
+        r = [p.ultima(os.environ.get("EXE", p.EXE), f, 800, pre, *ks, limite=120) for ks in ("12", "2")]
+        if r[0] is None or r[1] is None:
+            mal.append(f"{nom} (no sale)")
+        elif np.abs(r[0] - r[1]).max() > 6 or r[1].min() == 255:
             mal.append(f"{nom} ({np.abs(r[0] - r[1]).max()})")
     return mal
 
@@ -3989,7 +4001,7 @@ def propios():
     if k:
         print("MAL pagina muy grande con un patron:", k, "de 6 veces")
         mal += 1
-    k = sueltos()
+    k = cuantas(sueltos)
     if k > 20:
         print("MAL hilos sin soltar: quedan", k, "handles")
         mal += 1
@@ -4012,35 +4024,35 @@ def propios():
     if gasta(b"BT /F 80 Tf 60 50 Td (LLL) Tj ET"):
         print("MAL una letra montada por sus instrucciones, tras una pagina en la que ya no se pudo montar")
         mal += 1
-    k = repetidas()
+    k = cuantas(repetidas)
     if k > 2:
         print(f"MAL una letra cara y repetida, en una pagina sin instrucciones que gastar: {k:.1f} veces lo que una sola")
         mal += 1
-    k = teselas_jpx()
+    k = cuantas(teselas_jpx)
     if k > 1.5:
         print(f"MAL muchas teselas de una resolucion y 64 componentes: {k:.1f} veces lo que menos teselas de 33")
         mal += 1
     for lado, cuantos in ((3000, 64), (5000, 3)):
-        k = canales_jpx(lado, cuantos)
+        k = cuantas(canales_jpx, lado, cuantos)
         if k > 1.35:
             print(f"MAL un JPEG 2000 de {cuantos} componentes y una tesela: {k:.1f} veces lo que en teselas de 250")
             mal += 1
     if huecos_jpx():
         print("MAL dos JPEG 2000 grandes y casi vacios")
         mal += 1
-    k = tramos_w()
+    k = cuantas(tramos_w)
     if k > 6:
         print(f"MAL un /W con tramos de punta a punta: {k:.1f} veces lo que con tramos cortos")
         mal += 1
-    k = asoman()
+    k = cuantas(asoman)
     if k > 6:
         print(f"MAL un patron que apenas asoma en muchas cajas: {k:.1f} veces lo que en una")
         mal += 1
-    k = en_circulo()
+    k = cuantas(en_circulo)
     if k > 6:
         print(f"MAL muchos grupos con recursos en circulo: {k:.1f} veces lo que uno")
         mal += 1
-    k = rendida()
+    k = cuantas(rendida)
     if k > 1.35:
         print(f"MAL una funcion que no cabe en una tanda: {k:.2f} veces lo que otra que si")
         mal += 1
