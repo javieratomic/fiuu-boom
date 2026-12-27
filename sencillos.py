@@ -2880,7 +2880,7 @@ def consigo(d, n):
     k = d.k
     for i in range(n):
         d.flujo("/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 200 200]/XStep 200/YStep 200/Resources<</Pattern<</P %d 0 R>>>>" % (k + 1 + (i + 1) % n),
-                "/Pattern cs /P scn 20 100 m 20 210 180 210 180 100 c 180 -10 20 -10 20 100 c h f*")
+                "/Pattern cs /P scn -50 100 m -50 300 250 300 250 100 c 250 -100 -50 -100 -50 100 c h f*")
     return f"0 1 0 rg 0 0 90 90 re f q 40 40 m 60 42 l 50 60 l h W n /Pattern cs /{d.res('Pattern', f'{k + 1} 0 R')} scn 0 0 90 90 re f Q"
 
 
