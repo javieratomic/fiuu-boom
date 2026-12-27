@@ -1417,6 +1417,8 @@ end-proc;
 
 // Donde va a caer un formulario, la pagina sigue en blanco? No basta con que se vea blanco: si el papel se pone al final (liVacio = 0),
 // o si hay un recorte a medias, se dice que no. Lo que espera se pinta o pasa a la cola, y ahi se mira.
+dcl-c PV_MAX 4194304;       // rellenos de la cola que se miran por pagina; a partir de ahi, con capa
+dcl-s pvGasto int(20);
 dcl-proc papelVirgen;
   dcl-pi *n ind;
     xo int(20) value;
@@ -1446,6 +1448,10 @@ dcl-proc papelVirgen;
       return *off;
     endif;
   endfor;
+  if pvGasto + quN > PV_MAX;
+    return *off;
+  endif;
+  pvGasto += quN;
   for i = 1 to quN;                        // como en colaAparta
     n += %si(quXa(i) < x1 : 1 : 0) * %si(quXz(i) > x0 : 1 : 0) * %si(quY0(i) < y1 : 1 : 0) * %si(quY1(i) > y0 : 1 : 0);
   endfor;
@@ -1565,7 +1571,9 @@ dcl-proc formulario;
   endif;
   ko = esVerdad(dato(gr : '/K') : *off);
   solo = esVerdad(dato(gr : '/I') : *off);
-  if g(G_FUSION) = 1;                      // multiplicar por el blanco del papel es lo mismo que Normal, y no hace falta tanta capa
+  // multiplicar por el blanco del papel es lo mismo que Normal, y no hace falta tanta capa. Con un recorte de caja a medio pixel si:
+  // sin ella, cada relleno pasaria por su cuenta por ese borde, y asomaria lo tapado
+  if g(G_FUSION) = 1 and (pRecorte(nivel) = *null or czCaja(nivel * 8 - 7) = 0);
     if papelVirgen(xo) and (solo or ko or g(G_RELL + C_ALFA) < 1 or grupoSinMasc());
       quVeces += 1;                        // si va dentro de otro, ese no se puede repetir (rfGuarda): lo de debajo sera otra cosa
       g(G_FUSION) = 0;
@@ -3169,6 +3177,7 @@ dcl-proc dibujaUna;
   apEstrena();
   capaKo = *off;
   grAlfa = 1;
+  pvGasto = 0;
   sinColor = *off;
   oculto = 0;
   for i = 1 to NE;

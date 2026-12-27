@@ -2895,7 +2895,8 @@ def casos_sin_capa():
         gr = I if que == "aislado" else K if que == "knockout" else G
         c = d.do(d.form(dos, "2.3 3.4 85.6 86.7", gr, {"ExtGState": {"M": por}}))
         c = {"con opacidad": lambda: d.gs("<</BM/Multiply/ca .6>>") + c, "con una mascara suave": lambda: d.gs(suave(d, .4)) + d.gs(por) + c,
-             "con un recorte": lambda: rombo + d.gs(por) + c, "dentro de otro": lambda: d.do(d.form("/M gs " + c, mas=G, rec={**d.rec, "ExtGState": {"M": por}})),
+             "con un recorte": lambda: rombo + d.gs(por) + c,
+             "con un recorte a medio pixel": lambda: "10.13 10.17 60.31 60.39 re W n " + d.gs(por) + d.do(d.form("0 g 0 0 90 90 re f 1 .9 .2 rg 0 0 90 90 re f", mas=gr)), "dentro de otro": lambda: d.do(d.form("/M gs " + c, mas=G, rec={**d.rec, "ExtGState": {"M": por}})),
              "que multiplica por su cuenta": lambda: d.gs(por) + d.do(d.form("/M gs " + dos, mas=G, rec={"ExtGState": {"M": por}}))}.get(que, lambda: d.gs(por) + c)()
         return estricto(d, ("1 g 0 0 90 90 re f " if largo else "") + c)
 
@@ -2974,7 +2975,7 @@ def casos_sin_capa():
 
     par = lambda h, *a: (lambda d: h(d, *a, False), lambda d: h(d, *a, True))
     return [
-        *((f"un grupo que multiplica sobre el papel, {q}", *par(papel, q)) for q in ("no aislado", "aislado", "knockout", "con opacidad", "con una mascara suave", "con un recorte",
+        *((f"un grupo que multiplica sobre el papel, {q}", *par(papel, q)) for q in ("no aislado", "aislado", "knockout", "con opacidad", "con una mascara suave", "con un recorte", "con un recorte a medio pixel",
                                                                                    "dentro de otro", "que multiplica por su cuenta")),
         *((f"un grupo que multiplica sobre {q}", *par(debajo, q)) for q in ("un relleno", "un trazo", "guiones", "una imagen", "un patron", "un grupo que multiplica",
                                                                           "un grupo de una sola cosa", "un recorte a medias")),
