@@ -76,6 +76,7 @@ jobs:
       - run: python pruebas.py roto
       - run: python pruebas.py bucles
       - run: python pruebas.py recortes
+      - run: python pruebas.py largos      # aqui, y no en Mac, se puede fijar un nucleo: contra un solo hilo
       - run: python arbol.py
       - run: python gigantes.py
       - run: python pruebas_grandes.py contenido

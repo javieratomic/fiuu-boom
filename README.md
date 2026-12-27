@@ -19,7 +19,10 @@ RPG IV en formato libre (`dcl-s`, `dcl-proc`, `based`, `/copy`, `extproc`...), y
 el RPG de IBM i:
 
 - la aritmética se hace en el tipo de los operandos, como en C, sin decimal intermedio ni aviso de desbordamiento;
-- `%shl` y `%shr` (desplazar bits) son extensiones, y `/copy` admite cambios (`$X=valor`);
+- hay extensiones: `%shl` y `%shr` (desplazar bits), `%ceros`, `%delante` y `%bits` (ceros por la derecha, por la izquierda y
+  cuántos unos), `%si(condición : a : b)`, `for ... junto` (el bucle entero, en una instrucción de varios carriles), `inline` y
+  `aparte` en un procedimiento y, solo en Mac, el tipo `ocho` (un registro NEON) y `%neon`, que llama a sus instrucciones;
+- `/copy` admite cambios (`$X=valor`), para tener el mismo código con dos tipos de dato, y `$SO`, que es el sistema;
 - no se ha probado en un IBM i (porque como buena empresa española funcionamos en modo ñaas y solo existe el entorno de producción y no es plan de joder la navidad a nadie).
 
 ## Cómo está hecho
@@ -33,8 +36,7 @@ el RPG de IBM i:
 | `rpg/xref.rpgle` | Tablas de referencias comprimidas, que se miran sin volcarlas, y object streams |
 | `rpg/arbol.rpgle` | Búsqueda de una página en el árbol; los muy hondos, entre todos los hilos |
 | `rpg/infla.rpgle`, `rpg/inflahilos.rpgle` | Flate con la memoria de quien llama, reparto entre hilos y streams grandes sin copiarlos |
-| `rpg/flate.rpgle` | Descompresor Flate, con lecturas y escrituras acotadas |
-| `rpg/filtros.rpgle` | LZW, ASCII85, ASCIIHex, RunLength, predictores, object streams y tablas de referencias comprimidas |
+| `rpg/filtros.rpgle` | La cadena de filtros de un stream: LZW, ASCII85, ASCIIHex, RunLength y predictores; y las cadenas de texto |
 | `rpg/brotli.rpgle`, `rpg/brotlidic.rpgle` | Brotli (RFC 7932) y su diccionario (generado), para /BrotliDecode |
 | `rpg/codecs.rpgle`, `rpg/tablas.rpgle` | JPEG (secuencial y progresivo) y CCITT (grupos 3 y 4) |
 | `rpg/jbig2.rpgle` | JBIG2 (T.88): regiones genéricas, refinamiento, símbolos, texto y semitonos, con Huffman, MMR y MQ. No, la plantilla de 12 píxeles adaptativos si además marca filas repetidas |
@@ -51,6 +53,7 @@ el RPG de IBM i:
 | `rpg/tiras.rpgle` | Curvas trazadas en una sola tira, en lugar de una pieza por tramo |
 | `rpg/grupos.rpgle` | Grupos de transparencia repetidos: cada uno se dibuja una vez por tamaño y se coloca con su matriz, con dieciséis muestras por píxel en la página |
 | `rpg/capas.rpgle`, `rpg/reparto.rpgle` | Capas, sombreados y máscaras enteros, por filas entre hilos |
+| `rpg/operadores.rpgle` | Los nombres de los operadores del contenido, empaquetados en un entero |
 | `rpg/grafico.rpgle` | Estado gráfico, caminos, trazos, rasterizador, recortes y modos de fusión |
 | `rpg/lienzo.rpgle` | La capa de la página, que se blanquea según se pinta, y su paso a bytes |
 | `rpg/cola.rpgle` | Rellenos lisos, letras y trazos rectos en espera, que se pintan juntos por bandas y pasan a bytes sin usar la capa de la página; los rellenos y recortes grandes que no esperan, entre todos los hilos; y los formularios que se repiten en cada página |
@@ -59,11 +62,14 @@ el RPG de IBM i:
 | `rpg/recortes.rpgle`, `rpg/tandas.rpgle` | Recortes encadenados, sin repintar, y su lectura entre todos los hilos |
 | `rpg/aplaza.rpgle` | Recortes de forma libre aplazados: si dentro se pinta más de una cosa, se hace sin máscara, por las vías rápidas, y se mezcla una vez al quitarlos |
 | `rpg/camino.rpgle` | Caminos de muchísimos puntos: lectura y aristas entre todos los hilos |
+| `rpg/masa.rpgle` | Millones de trazos y rellenos mínimos del mismo color, como los de un plano: por trozos entre los hilos, y se compone una vez |
+| `rpg/menudo.rpgle` | Contenidos de muchos MB con cosas menudas de cualquier color: cada hilo pinta su tramo en una capa, y se juntan en orden |
 | `rpg/color.rpgle` | Funciones de tipo 0, 2 y 3, y espacios de color |
 | `rpg/icc.rpgle` | Perfiles ICC: grises, matriz con curvas y tablas de 3 o 4 componentes; los que son como sRGB no cuestan nada |
 | `rpg/tintas.rpgle` | CMYK a pantalla y los últimos colores puestos |
 | `rpg/sombra.rpgle` | Sombreados de función, axiales y radiales; los de función PostScript, repartidos entre hilos |
 | `rpg/malla.rpgle` | Mallas de triángulos y de parches (sombreados 4 a 7) |
+| `rpg/mallahilos.rpgle` | Mallas en retícula (tipo 5) grandes: cada hilo pinta un cuadro de la página, de la última pieza a la primera |
 | `rpg/imagen.rpgle` | Imágenes y sus máscaras; las que se amplían poco y ocupan poco, suavizadas |
 | `rpg/imagenes.rpgle` | Rutas rápidas de imagen, la reserva de imágenes ya convertidas, /Matte y máscaras con patrón |
 | `rpg/directa.rpgle` | Imágenes derechas que ocupan un buen trozo de página: las de un bit sin convertir, las filas repetidas una vez, y directas a los bytes |
@@ -82,6 +88,7 @@ el RPG de IBM i:
 | `rpg/trozos.rpgle` | El texto de una función larga y de rondas, leído entre todos los hilos |
 | `rpg/grafica.rpgle`, `rpg/metal_*.rpgle` | Esas rondas, a medias con la gráfica del Mac (Metal), y su respaldo en el procesador |
 | `rpg/bucle.rpgle`, `rpg/orbita.rpgle` | Funciones PostScript con pasos repetidos: bucles, ciclos exactos y mapas cuadráticos |
+| `rpg/ciclos.rpgle`, `rpg/cogira.rpgle`, `rpg/coforma.rpgle` | El mapa cuadrático cuando es todo lo que hace el bucle: muchos píxeles a la par, en 16 o en 8 carriles, con una copia de la rutina por forma |
 | `rpg/base.rpgle`, `rpg/sistema_*.rpgle`, `rpg/mapa_posix.rpgle` | Lo que se pide al sistema: biblioteca de C, hilos POSIX y ficheros mapeados |
 
 Un intérprete general ejecuta cualquier función PostScript por tandas de 1024 píxeles. Además hay una **ruta rápida**:
@@ -100,16 +107,15 @@ Metal se le llama desde el RPG, sin enlazarlo; si no está, falla o tarda, los h
 sh compila.sh fiuuboom              # solo el lector, en un Mac con Apple Silicon (o Linux): Python 3 y las herramientas de Xcode
 sh compila.sh                       # y con sus pruebas: Mac con Apple Silicon y las herramientas de Xcode; o Windows con Zig 0.15.2
 git clone https://github.com/devruso-php-caca/pdf-arena
-python pruebas.py forma             # también: estado, funciones, bucles, semillas, lectura, recortes, patrones, largos, envueltos, roto y jbig2. Necesita numpy
-python pruebas_grandes.py contenido   # también: malla, flate y roto. Las rutas por hilos contra el camino general
+python pruebas.py forma             # también: estado, funciones, bucles, semillas, lectura, recortes, patrones, largos, envueltos, papel, roto y jbig2. Necesita numpy
+python pruebas_grandes.py contenido   # también: malla, flate, tubo y roto. Las rutas por hilos contra el camino general
 python conforme.py                  # las pruebas de conformidad de la arena
 python gigantes.py                  # imágenes enormes y Flate en paralelo
 python semillas.py 9000 10          # los monstruos con semillas nuevas: testigos y, si se da otro lector, cotejo
 python variantes.py --corta         # los monstruos envueltos de otra manera (formulario, máscara suave, fusión, girados...): tiempo y dibujo
 python paginas.py                   # las páginas corrientes de la arena
-python hostiles.py corpus           # los PDF malintencionados de la arena
-python arbol.py                    # árboles de páginas raros, hondos o rotos
-python hostiles.py                  # los PDF malintencionados de la arena; también: propios y mutar --de CARPETA
+python arbol.py                     # árboles de páginas raros, hondos o rotos
+python hostiles.py corpus           # los PDF malintencionados de la arena; también: propios y mutar --de CARPETA
 python sencillos.py 1 8             # PDF pequeños y válidos sorteados, 40 temas, contra PDFium (pide pypdfium2, fontTools, Pillow y cryptography)
 python sencillos.py propios         # un caso por fallo corregido, con la respuesta calculada
 python ajenos.py                    # lo que otros lectores dibujan mal: la misma página escrita de otra forma, o PDFium

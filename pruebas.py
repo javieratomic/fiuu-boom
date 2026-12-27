@@ -1,4 +1,4 @@
-"""Pruebas de Fiuu-Boom: python pruebas.py semillas|funciones|bucles|forma|estado|lectura|recortes|patrones|largos|envueltos|roto|jbig2 [SEMILLA]
+"""Pruebas de Fiuu-Boom: python pruebas.py semillas|funciones|bucles|forma|estado|lectura|recortes|patrones|largos|envueltos|papel|roto|jbig2 [SEMILLA]
 
 Necesitan numpy y un clon de https://github.com/devruso-php-caca/pdf-arena en la carpeta ARENA (variable de entorno;
 por defecto, ./pdf-arena), de donde salen el generador y las respuestas calculadas.
@@ -69,6 +69,31 @@ def dibuja(pdf, lado, exe=EXE, nombre="x", limite=60):
         p.communicate()
         raise
     return p.returncode, sale.decode("latin1"), ppm(pre + "_p1.ppm") if os.path.exists(pre + "_p1.ppm") else None
+
+
+FIJA = os.name == "nt" or hasattr(os, "sched_setaffinity")       # macOS no deja elegir nucleos
+
+
+def en_un_nucleo(orden):
+    """La orden que ejecuta esa en un solo nucleo: sin reparto entre hilos, todo va por los caminos generales."""
+    if os.name != "nt":
+        return ["taskset", "-c", "0", *orden]
+    fija = "import ctypes as c, subprocess, sys; c.windll.kernel32.SetProcessAffinityMask(c.c_void_p(-1), c.c_size_t(1)) or sys.exit(9); "
+    return [sys.executable, "-c", fija + "sys.exit(subprocess.call(sys.argv[1:]))", *orden]
+
+
+def ultima(exe, ruta, lado, pre, *pags, un_hilo=False, limite=60):
+    """Dibuja esas paginas en un proceso y devuelve la ultima, o None si no sale o el lector acaba mal. Borra antes la que hubiera:
+    si el lector se cae, no se puede tomar por buena la de otra orden."""
+    f = f"{pre}_p{pags[-1]}.ppm"
+    if os.path.exists(f):
+        os.remove(f)
+    orden = [exe, ruta, str(lado), pre, *pags]
+    try:
+        rc = subprocess.run(en_un_nucleo(orden) if un_hilo else orden, capture_output=True, timeout=limite).returncode
+    except subprocess.TimeoutExpired:
+        return None
+    return ppm(f) if rc == 0 and os.path.exists(f) else None
 
 
 def pdf(fn, dom=(0, 40, 0, 40), rango="0 1 0 1 0 1", caja="0 0 40 40", extra="", cont="/S sh", color="/DeviceRGB",
@@ -1170,13 +1195,11 @@ def prueba_lectura(sem):
     open(ruta, "wb").write(pdf_objetos(cat[0], b"<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2>>", hoja % 650, hoja % 595, (b"", cosas)))
     ims = []
     for paginas in (("2",), *[("1", "2")] * 6):
-        pre = os.path.join(TMP, "anchos")
-        subprocess.run([EXE, ruta, "400", pre, *paginas], capture_output=True, timeout=60)
-        ims.append(ppm(pre + "_p2.ppm"))
+        ims.append(ultima(EXE, ruta, 400, os.path.join(TMP, "anchos"), *paginas))
     n += 1
-    if any((i != ims[0]).any() for i in ims):
+    if any(i is None or (i != ims[0]).any() for i in ims):
         mal += 1
-        print("MAL, la segunda pagina cambia segun la primera", [int((i != ims[0]).sum()) for i in ims])
+        print("MAL, la segunda pagina cambia segun la primera", [None if i is None or ims[0] is None else int((i != ims[0]).sum()) for i in ims])
     # Brotli, y estropeado contra el binario con comprobaciones
     b = base64.b64decode(BROTLI)
     lado = 40
@@ -1598,16 +1621,11 @@ def cajas_a_medias(sem):
         open(ruta, "wb").write(d + b"trailer<</Size 12/Root 1 0 R>>\n%%EOF")
         ims = []
         for exe, pags in ((EXE, "12"), (UB, "12"), (EXE, "2")):
-            pre = os.path.join(TMP, f"cajasf{sem}")
-            subprocess.run([exe, ruta, "40", pre, *pags], capture_output=True, timeout=60)
-            ims.append(ppm(pre + "_p2.ppm") if os.path.exists(pre + "_p2.ppm") else None)
-            for x in pags:
-                if os.path.exists(f"{pre}_p{x}.ppm"):
-                    os.remove(f"{pre}_p{x}.ppm")
+            ims.append(ultima(exe, ruta, 40, os.path.join(TMP, f"cajasf{sem}"), *pags))
         n += 1
         if any(a is None for a in ims) or max(np.abs(a - ims[2]).max() for a in ims[:2]) > 1 or ims[2].std() < 5:
             mal += 1
-            print("MAL: formulario repetido", sem, i, [a if a is None else np.abs(a - ims[2]).max() for a in ims])
+            print("MAL: formulario repetido", sem, i, [None if a is None or ims[2] is None else np.abs(a - ims[2]).max() for a in ims])
     return n, mal
 
 
@@ -1687,10 +1705,7 @@ def menudos(sem):
                                      5: ("", t[:q]), 6: ("", t[q:]), 7: ("", " ")}, "", rec, caja))):
             open(ruta, "wb").write(d)
             ims.append(dibuja(ruta, L, exe, f"menudos{sem}", 120)[2])
-        if os.path.exists(pre + "_p1.ppm"):
-            os.remove(pre + "_p1.ppm")
-        p = un_hilo([EXE, ruta, str(L), pre, "1"])
-        uno = ims[0] if p is None else ppm(pre + "_p1.ppm") if os.path.exists(pre + "_p1.ppm") else None
+        uno = ultima(EXE, ruta, L, pre, "1", un_hilo=True, limite=300) if FIJA else ims[0]
         n += 1
         if uno is None or any(a is None for a in ims) or max(np.abs(a - ims[0]).max() for a in ims) > 12 or np.abs(ims[0] - uno).mean() > 9:
             mal += 1
@@ -1908,22 +1923,15 @@ def prueba_patrones(sem):
     return casos, mal, 0
 
 
-def un_hilo(orden):
-    """Ejecuta el lector en un solo núcleo: sin reparto entre hilos, todo va por los caminos generales."""
-    if hasattr(os, "sched_setaffinity"):
-        return subprocess.run(["taskset", "-c", "0", *orden], capture_output=True, timeout=300)
-    if os.name != "nt":
-        return None                                  # macOS no deja elegir núcleos
-    return subprocess.run(["cmd", "/c", "start", "/b", "/wait", "/affinity", "1", "", *orden], capture_output=True, timeout=300)
-
-
 def prueba_largos(sem):
     """Caminos y series de recortes de cientos de KB, que se leen por trozos: tienen que salir igual con un hilo. Y miles
     de agujas más finas que un píxel (raFina), contra una cuenta por muestras: las amontonadas (4, 8 y 9),
     casi exactas, y con más margen las que van por raDensa (3, 6 y 7)."""
     n = mal = 0
     L = 200
-    for i in range(9):
+    if not FIJA:
+        print("largos: aqui no se puede fijar un nucleo. Se saltan los 9 caminos y recortes larguisimos, y lo menudo no se compara con un solo hilo")
+    for i in range(9 if FIJA else 0):
         r = random.Random(f"largos:{sem}:{i}")
         num = lambda x: r.choice(("%.4f", "%.3f", "%.1f", "%.0f", "%+.2f", "%012.5f", "%.17f") if r.random() < 0.001 else
                                  ("%.4f", "%.3f", "%.2f")) % x
@@ -1961,15 +1969,11 @@ def prueba_largos(sem):
                                        "50 50 90 0 re S ")))
         ruta = os.path.join(TMP, f"largo{sem}_{i}.pdf")
         open(ruta, "wb").write(pdf("{0 0 0}", caja=f"0 0 {L} {L}", cont="".join(t)))
-        pre = os.path.join(TMP, f"uno{sem}")
-        p = un_hilo([EXE, ruta, str(L), pre, "1"])
-        if p is None:
-            break
-        uno = ppm(pre + "_p1.ppm")
+        uno = ultima(EXE, ruta, L, os.path.join(TMP, f"uno{sem}"), "1", un_hilo=True, limite=300)
         for exe in (EXE, UB):
             n += 1
             rc, sal, a = dibuja(ruta, L, exe, f"largo{sem}")
-            dif = 999 if a is None else np.abs(a - uno).max()
+            dif = 999 if a is None or uno is None else np.abs(a - uno).max()
             if dif > 1:                               # el redondeo del último bit puede cambiar
                 mal += 1
                 print("MAL", sem, i, os.path.basename(exe), dif, hex(rc & 0xffffffff), sal[-90:].strip())

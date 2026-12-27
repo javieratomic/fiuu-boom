@@ -242,3 +242,4 @@ if __name__ == "__main__":
     for s in sys.argv[1:] or ["1"]:
         total += sum(caso(s, k) for k in range(35))
     print("arbol:", 35 * max(1, len(sys.argv) - 1) + 1, "casos,", total, "mal")
+    sys.exit(total > 0)
