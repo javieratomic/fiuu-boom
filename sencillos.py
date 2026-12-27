@@ -2460,6 +2460,54 @@ def jpx_cinco(d, n, jpx):
     return "q 88 0 0 88 1 1 cm %s Q" % d.do(d.flujo(mas + "/Filter/JPXDecode", z, False))
 
 
+def jpx_poc(d, jpx):
+    """JPEG 2000 en dos trozos de tesela, cada uno con su cambio de progresion y otro en la cabecera general: valen los dos de la tesela."""
+    from PIL import Image
+    y, x = np.mgrid[:64, :64]
+    a = ((x * 5 + y * 3) % 256 // 2 + (x // 9 + y // 7) % 2 * 100).astype(np.uint8)
+    z, k = a.tobytes(), ""
+    if jpx:
+        g = io.BytesIO()
+        Image.fromarray(a).save(g, "JPEG2000", no_jp2=True, irreversible=False, num_resolutions=3, plt=True)
+        z, k = g.getvalue(), "/Filter/JPXDecode"
+        i, j = z.index(b"\xff\x90\0\x0a"), z.index(b"\xff\x93")
+        largos, u = [], 0
+        t = z.index(b"\xff\x58", i)                 # PLT: lo que ocupa cada paquete, de siete en siete bits
+        for b in z[t + 5:t + 2 + int.from_bytes(z[t + 2:t + 4], "big")]:
+            u = u << 7 | b & 127
+            if b < 128:
+                largos.append(u)
+                u = 0
+        paq = z[j + 2:-2]
+        assert len(largos) == 3 and sum(largos) == len(paq)
+        poc = lambda r0, r1: b"\xff\x5f" + struct.pack(">HBBHBBB", 9, r0, 0, 1, r1, 1, 0)
+        trozo = lambda n, c, q: b"\xff\x90" + struct.pack(">HHIBB", 10, 0, 14 + len(c) + len(q), n, 2) + c + b"\xff\x93" + q
+        z = z[:i] + poc(0, 3) + trozo(0, poc(0, 1), paq[:largos[0]]) + trozo(1, poc(1, 3), paq[largos[0]:]) + b"\xff\xd9"
+    return "q 88 0 0 88 1 1 cm " + d.do(d.flujo("/Subtype/Image/Width 64/Height 64/BitsPerComponent 8/ColorSpace/DeviceGray" + k, z, False)) + "Q"
+
+
+def fax_bordes(d, fax):
+    """CCITT con carreras que empiezan y acaban en cualquier bit, en filas que no acaban en octeto."""
+    from PIL import Image
+    r = np.random.default_rng(5)
+    a = np.zeros((61, 61), bool)                    # negro
+    for y in range(61):
+        x = 0
+        while x < 61:
+            u, v = r.integers(0, 20, 2)
+            a[y, x + u:x + u + v] = True
+            x += u + v + 1
+    if fax:
+        g = io.BytesIO()
+        Image.fromarray(~a).save(g, "TIFF", compression="group4", tiffinfo={278: 61})
+        t = Image.open(g)
+        z = g.getvalue()[t.tag_v2[273][0]:][:t.tag_v2[279][0]]
+        k = f"/Filter/CCITTFaxDecode/DecodeParms<</K -1/Columns 61/Rows 61{'/BlackIs1 true' if t.tag_v2[262] == 1 else ''}>>"
+    else:
+        z, k = np.packbits(~a, 1).tobytes(), ""
+    return "q 88 0 0 88 1 1 cm " + d.do(d.flujo("/Subtype/Image/Width 61/Height 61/BitsPerComponent 1/ColorSpace/DeviceGray" + k, z, False)) + "Q"
+
+
 def tras_jpx(d, mas):
     """Un JPEG 2000 con opacidad que el PDF no pide, y detras una imagen que ocupa mas de 1 MB."""
     from PIL import Image
@@ -3266,6 +3314,41 @@ def canales_jpx(lado, n):
     return min(a for a, _ in t) / min(b for _, b in t)
 
 
+def jpx_hueco():
+    """JPEG 2000 de 2 x 2 con 64 cambios de progresion de 65535 capas, 33 resoluciones y 64 componentes, sin nada en tres de sus cuatro
+    teselas. Lo que tarda en rendirse."""
+    flujo = lambda z, d=b"": b"<<%s/Length %d>>stream\n%s\nendstream" % (d, len(z), z)
+    z = b"\xff\x4f\xff\x51" + struct.pack(">HH8IH", 38 + 3 * 64, 0, 2, 2, 0, 0, 1, 1, 0, 0, 64) + b"\7\xff\xff" * 64
+    z += b"\xff\x52" + struct.pack(">HBBHB", 12, 0, 0, 65535, 0) + bytes([32, 4, 4, 0, 1]) + b"\xff\x5c" + struct.pack(">HB", 4 + 3 * 32, 64) + b"\x40" * 97
+    z += b"\xff\x5f" + struct.pack(">H", 2 + 7 * 64) + struct.pack(">BBHBBB", 0, 0, 65535, 33, 64, 0) * 64
+    z += b"".join(b"\xff\x90" + struct.pack(">HHIBB", 10, k, 15, 0, 1) + b"\xff\x93\0" for k in range(4)) + b"\xff\xd9"
+    return tarda({1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R]/Count 1>>", 4: flujo(b"300 0 0 300 0 0 cm /I Do"),
+                  3: b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 300]/Resources<</XObject<</I 5 0 R>>>>/Contents 4 0 R>>",
+                  5: flujo(z, b"/Type/XObject/Subtype/Image/Width 2/Height 2/BitsPerComponent 8/ColorSpace/DeviceGray/Filter/JPXDecode")}, "jpx_hueco")
+
+
+def muchas_en_linea():
+    """Un JPEG grande en dos paginas y, encima, muchas imagenes en linea: no lo echan de lo guardado. Veces mas que tarda la segunda
+    pagina con 300 que con 200."""
+    from PIL import Image
+    flujo = lambda z, d=b"": b"<<%s/Length %d>>stream\n%s\nendstream" % (d, len(z), z)
+    y, x = np.mgrid[:2400, :2400]
+    g = io.BytesIO()
+    Image.fromarray(np.dstack([x ^ y, x + y * 3, x * 2 + y]).astype(np.uint8)).save(g, "JPEG", quality=90)
+    pag = b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 300]/Resources<</XObject<</I 5 0 R>>>>/Contents 4 0 R>>"
+
+    def la2(k):
+        c = b"q 300 0 0 300 0 0 cm /I Do Q\n" + b"".join(b"q 4 0 0 4 %d %d cm BI /W 4/H 4/BPC 8/CS/G ID %s EI Q\n" % (i % 60 * 5, i // 60 * 5, bytes([65 + i % 50] * 16))
+                                                        for i in range(k))
+        f, pre = graba({1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R 6 0 R]/Count 2>>", 3: pag, 4: flujo(c), 6: pag,
+                        5: flujo(g.getvalue(), b"/Subtype/Image/Width 2400/Height 2400/BitsPerComponent 8/ColorSpace/DeviceRGB/Filter/DCTDecode")}, "muchas_en_linea")
+        s = subprocess.run([os.environ.get("EXE", p.EXE), f, "1000", pre, "1", "2"], capture_output=True, timeout=60).stdout.decode("latin1")
+        m = re.search(r'"n":2,"s":([\d.]+)', s)
+        return float(m[1]) if m else 60
+    t = [(la2(300), la2(200)) for _ in range(8)]
+    return min(a for a, _ in t) / min(b for _, b in t)
+
+
 def huecos_jpx():
     """Dos JPEG 2000 sin perdida, grandes y casi vacios, uno detras de otro: salen como tal cual, tambien donde no traen nada."""
     from PIL import Image
@@ -4010,6 +4093,8 @@ def propios():
         ("JPEG 2000 muy reducido, con la paleta en el PDF", lambda d: jpx_indices(d, False, True), lambda d: jpx_indices(d, False, False)),
         ("JPEG 2000 muy reducido, con su paleta", lambda d: jpx_indices(d, True, True), lambda d: jpx_indices(d, True, False)),
         *((f"JPEG 2000 de cinco componentes y una paleta que no se usa, en un espacio de {k}", lambda d, k=k: jpx_cinco(d, k, True), lambda d, k=k: jpx_cinco(d, k, False)) for k in (3, 5)),
+        ("JPEG 2000 con cambios de progresion en la cabecera y en dos trozos", lambda d: jpx_poc(d, True), lambda d: jpx_poc(d, False)),
+        ("CCITT con carreras que acaban en cualquier bit", lambda d: fax_bordes(d, True), lambda d: fax_bordes(d, False)),
         ("la opacidad de un JPEG 2000 no pasa a la imagen que sigue", lambda d: tras_jpx(d, "/SMaskInData 1"), lambda d: tras_jpx(d, "")),
         ("formulario repetido con la imagen fuera la primera vez", lambda d: imagen_fuera(d, True), lambda d: imagen_fuera(d, False)),
         ("una caja grande repetida entre cosas menudas", lambda d: d.do(d.form("1.25 w\n" * 200000 + rects, rec=alfas)), lambda d: d.do(d.form(rects, rec=alfas))),
@@ -4096,6 +4181,14 @@ def propios():
         if k > 1.35:
             print(f"MAL un JPEG 2000 de {cuantos} componentes y una tesela: {k:.1f} veces lo que en teselas de 250")
             mal += 1
+    k = cuantas(jpx_hueco)
+    if k > 12:
+        print(f"MAL un JPEG 2000 con millones de vueltas y sin paquetes: {k:.1f} s")
+        mal += 1
+    k = cuantas(muchas_en_linea)
+    if k > 2:
+        print(f"MAL una imagen repetida entre muchas en linea: {k:.1f} veces lo que con menos")
+        mal += 1
     if huecos_jpx():
         print("MAL dos JPEG 2000 grandes y casi vacios")
         mal += 1
@@ -4131,7 +4224,7 @@ def propios():
     if k > 1.35:
         print(f"MAL una funcion que no cabe en una tanda: {k:.2f} veces lo que otra que si")
         mal += 1
-    print(f"propios: {len(casos) + 53} pruebas, {mal} mal")
+    print(f"propios: {len(casos) + 55} pruebas, {mal} mal")
     return mal
 
 

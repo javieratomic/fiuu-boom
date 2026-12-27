@@ -19,7 +19,10 @@ dcl-proc bxMira;                        // los n bits que vienen (ceros si se ac
   dcl-s v uns(20) inz(0);
   dcl-s i int(20);
   dcl-s k int(10);
-  i = %div(bxPos : 8);
+  i = %shr(bxPos : 3);
+  if (i + 8) * 8 <= bxN;
+    return %int(%shr(%shl(grande8(bxP + i) : %bitand(bxPos : 7)) : 64 - n));
+  endif;
   for k = 0 to 4;
     v = v * 256;
     if (i + k) * 8 < bxN;
@@ -287,9 +290,14 @@ dcl-proc faxDescifra;                   // lo mismo con los parametros ya leidos
     endif;
     // pinta la fila: 1 = blanco, salvo con /BlackIs1
     x = fTam;
-    for i = 1 to fila;
-      fPon(255);
-    endfor;
+    if fTam + fila <= fCap;
+      llena(fSal + fTam : 255 : fila);
+      fTam += fila;
+    else;
+      for i = 1 to fila;
+        fPon(255);
+      endfor;
+    endif;
     if fSal = *null;
       leave;
     endif;
@@ -299,15 +307,23 @@ dcl-proc faxDescifra;                   // lo mismo con los parametros ya leidos
         z = act(i + 1);
       endif;
       r = act(i);
-      dow r < z;
-        if %rem(r : 8) = 0 and z - r >= 8;
-          s(x + %div(r : 8) + 1) = 0;
-          r += 8;
+      if r < z;
+        b1 = x + %shr(r : 3) + 1;             // el primer byte y el ultimo, y los bits de cada uno desde donde empieza y donde acaba
+        b2 = x + %shr(z : 3) + 1;
+        v = %shr(255 : %int(%bitand(r : 7)));
+        c = %shr(255 : %int(%bitand(z : 7)));
+        if b1 = b2;
+          s(b1) = %bitand(s(b1) : 255 - v + c);
         else;
-          s(x + %div(r : 8) + 1) = %bitand(s(x + %div(r : 8) + 1) : 255 - %shr(128 : %rem(r : 8)));
-          r += 1;
+          s(b1) = %bitand(s(b1) : 255 - v);
+          for r = b1 + 1 to b2 - 1;
+            s(r) = 0;
+          endfor;
+          if c < 255;                         // si acaba justo, ese byte ya no es de la fila
+            s(b2) = %bitand(s(b2) : c);
+          endif;
         endif;
-      enddo;
+      endif;
     endfor;
     y += 1;
     pTmp = pRef;

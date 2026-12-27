@@ -666,6 +666,8 @@ dcl-proc imLee;
     endif;
     if pImRgb = *null or pT = *null or (nCla > 0 and pImA = *null);
       falla('~no hay memoria para una imagen');
+      libera(datos);
+      libera(pT);
       return *off;
     endif;
     pS = pT + MAXCOMP * BYTESV;
@@ -1224,7 +1226,7 @@ dcl-proc pintaImagen;
     endif;
   endif;
   colaJunta();
-  if pGz = *null;
+  if pGz = *null and (im < nFich or t3Dat <> *null);     // las en linea no se vuelven a encontrar, salvo en un glifo Type3
     imGuarda(im : recursos);
   endif;
   pSuave(nivel) = sua;
