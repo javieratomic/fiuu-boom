@@ -2865,6 +2865,7 @@ dcl-proc preparaTeselas;
   dcl-s i    int(10);
   dcl-s n    int(10);
   dcl-s q    int(10);
+  dcl-s pasos int(10) inz(0);
   dcl-s y0   int(10);
   dcl-s y1   int(10);
   dcl-s tapa ind inz(*off);      // debajo del patron en el que se empieza hay otro
@@ -2928,6 +2929,10 @@ dcl-proc preparaTeselas;
       return *off;
     endif;
     n = pzNodo(q);
+    pasos += 1;
+    if pasos > MAXNODO;            // ha vuelto a pasar por alguno: un patron que se contiene a si mismo
+      return *off;
+    endif;
     pI = %addr(noInv) + (n - 1) * 48;
     z = teX * inv(1) + teY * inv(3) + inv(5);
     teY = teX * inv(2) + teY * inv(4) + inv(6);
