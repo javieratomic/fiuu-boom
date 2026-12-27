@@ -24,6 +24,7 @@ dcl-s tbLista ind;              // la tabla del fichero se leyo bien
 dcl-s pRaiz   int(20) inz(-1);  // valor de /Root
 dcl-s reCola  int(20) inz(-1);  // al rehacer la tabla: el ultimo diccionario con /Encrypt
 dcl-s reGasto int(20);          // bytes de diccionario leidos al buscar la tabla o los objetos: lo que no se cierra se lee hasta el final
+dcl-s reComen int(20);          // y los de comentarios saltados al buscar cabeceras de objetos
 
 // Ultima pieza leida
 dcl-s tkIni   int(20);
@@ -411,6 +412,7 @@ dcl-proc objeto;
   end-pi;
   dcl-s offs int(20) dim(MAXOBJ) based(pOffs);
   dcl-s q    int(20);
+  dcl-s n    int(20);
   dcl-s vez  int(10);
   if num < 0 or num >= MAXOBJ;
     return -1;
@@ -440,6 +442,10 @@ dcl-proc objeto;
             return q;
           endif;
         endif;
+      endif;
+      q = cabezaObj(offs(num + 1) - 1 : n);  // 3.0 0 obj, 3 ++1 obj: pieza() no los lee asi
+      if q >= 0 and n = num;
+        return q;
       endif;
     elseif q < 0 and (rehecho or tbLista and num > topeObj);
       return -1;                             // no existe, y eso no es un error: vale null
@@ -684,8 +690,36 @@ dcl-proc aqui;
   return pos >= 0 and pos + largo <= nPdf and esTexto(pPdf : pos : pos + largo : texto);
 end-proc;
 
-// Hay un «n g obj» en i, que es una cifra? Da la posicion de detras, y el numero en num; si no, -1. Solo mira lo justo: con
-// pieza(), un parentesis suelto detras de un numero se leeria entero
+// Donde acaban los blancos y los comentarios que hay desde i. Pasado un tope, un comentario ya no se salta
+dcl-proc saltaHueco;
+  dcl-pi *n int(20);
+    i int(20) value;
+  end-pi;
+  dcl-s b   uns(3) dim(1) based(pPdf);
+  dcl-s ini int(20);
+  dow i < nPdf and esBlanco(b(i + 1));
+    i += 1;
+  enddo;
+  if i >= nPdf or b(i + 1) <> 37 or reComen > 4 * nPdf + 1000000;
+    return i;
+  endif;
+  ini = i;
+  dow i < nPdf and (b(i + 1) = 37 or esBlanco(b(i + 1)));
+    if b(i + 1) = 37;
+      dow i < nPdf and b(i + 1) <> 10 and b(i + 1) <> 13;
+        i += 1;
+      enddo;
+    else;
+      i += 1;
+    endif;
+  enddo;
+  reComen += i - ini;
+  return i;
+end-proc;
+
+// Hay un «n g obj» en i? Da la posicion de detras, y el numero en num; si no, -1. Solo mira lo justo: con pieza(), un
+// parentesis suelto detras de un numero se leeria entero. Como en los demas lectores, el numero puede llevar delante un +, de
+// lo que lleve detras (3.0, 3-1) no se hace caso, y la generacion es cualquier cosa hecha de cifras, signos y puntos
 dcl-proc cabezaObj;
   dcl-pi *n int(20);
     i   int(20) value;
@@ -693,30 +727,37 @@ dcl-proc cabezaObj;
   end-pi;
   dcl-s b uns(3) dim(1) based(pPdf);
   dcl-s j int(20);
+  dcl-s k int(20);
   dcl-s n int(20) inz(0);
+  dcl-s vez int(10);
   j = i;
-  dow j < nPdf and b(j + 1) >= 48 and b(j + 1) <= 57 and n < MAXOBJ;
+  if j < nPdf and b(j + 1) = 43;
+    j += 1;
+  endif;
+  if j >= nPdf or piTipo(b(j + 1) + 1) <> 3;
+    return -1;
+  endif;
+  dow j < nPdf and piTipo(b(j + 1) + 1) = 3 and n < MAXOBJ;
     n = n * 10 + b(j + 1) - 48;
     j += 1;
   enddo;
-  if n >= MAXOBJ or j >= nPdf or not esBlanco(b(j + 1));
+  if n >= MAXOBJ;
     return -1;
   endif;
-  dow j < nPdf and j < i + 40 and esBlanco(b(j + 1));
-    j += 1;
-  enddo;
-  if j >= nPdf or b(j + 1) < 48 or b(j + 1) > 57;
-    return -1;
-  endif;
-  dow j < nPdf and j < i + 40 and b(j + 1) >= 48 and b(j + 1) <= 57;
-    j += 1;
-  enddo;
-  if j >= i + 40 or j >= nPdf or not esBlanco(b(j + 1));
-    return -1;
-  endif;
-  dow j < nPdf and esBlanco(b(j + 1));
-    j += 1;
-  enddo;
+  for vez = 1 to 2;                    // lo que queda del numero, y la generacion
+    k = j;
+    dow j < nPdf and piTipo(b(j + 1) + 1) >= 3;
+      j += 1;
+    enddo;
+    if vez = 2 and j = k;
+      return -1;
+    endif;
+    k = j;
+    j = saltaHueco(j);
+    if j = k;
+      return -1;
+    endif;
+  endfor;
   if not aqui(j : 'obj' : 3);
     return -1;
   endif;
@@ -726,6 +767,14 @@ dcl-proc cabezaObj;
   endif;
   num = n;
   return j;
+end-proc;
+
+// Puede empezar el numero de un objeto detras de este byte? Un blanco, algo que se cierra o se abre, o el final de endobj
+dcl-proc traeObj;
+  dcl-pi *n ind;
+    c int(10) value;
+  end-pi;
+  return esBlanco(c) or c = 106 or c = 62 or c = 41 or c = 91 or c = 93 or c = 123 or c = 125;
 end-proc;
 
 // Rehace la tabla buscando todos los «n g obj» del fichero
@@ -747,6 +796,7 @@ dcl-proc rehace;
   dcl-s tipo int(20);
   rehecho = *on;
   reGasto = 0;
+  reComen = 0;
   sano = pError = *null;
   if not vaciaTablas();
     falla('no hay memoria');
@@ -755,7 +805,7 @@ dcl-proc rehace;
   i = 0;
   fin = nPdf;
   dow i < fin;
-    if b(i + 1) >= 48 and b(i + 1) <= 57 and (i = 0 or esBlanco(b(%max(i : 1))) or aqui(i - 6 : 'endobj' : 6));    // endobj5 0 obj
+    if (piTipo(b(i + 1) + 1) = 3 or b(i + 1) = 43) and (i = 0 or traeObj(b(%max(i : 1))));    // endobj5 0 obj
       j = cabezaObj(i : q);
       if j >= 0;
         offs(q + 1) = i + 1;
@@ -774,7 +824,8 @@ dcl-proc rehace;
         i = j;
         iter;
       endif;
-      dow i < nPdf and b(i + 1) >= 48 and b(i + 1) <= 57;
+      i += 1;
+      dow i < nPdf and piTipo(b(i + 1) + 1) = 3;
         i += 1;
       enddo;
     else;

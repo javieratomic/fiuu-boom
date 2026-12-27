@@ -150,6 +150,23 @@ end-proc;
 dcl-s svOc int(20) dim(8192);      // lo ya decidido: sitio mas 1, y si se ve
 dcl-s svVe ind dim(8192);
 
+dcl-proc svSitio;                // donde esta en esas tablas, o donde se apunta: de los ocho que le tocan, el primero libre
+  dcl-pi *n int(10);
+    oc int(20) value;
+  end-pi;
+  dcl-s h int(10);
+  dcl-s k int(10);
+  dcl-s i int(10);
+  h = %int(%bitand(%shr(%bitand(oc : 2147483647) * 2654435769 : 19) : 8191));
+  for i = 0 to 7;
+    k = %bitand(h + i : 8191) + 1;
+    if svOc(k) = oc + 1 or svOc(k) = 0;
+      return k;
+    endif;
+  endfor;
+  return h + 1;
+end-proc;
+
 dcl-proc seVe;                   // se ve lo de esa capa, grupo de capas o expresion? No cambia en todo el documento
   dcl-pi *n ind;
     oc int(20) value;
@@ -160,13 +177,14 @@ dcl-proc seVe;                   // se ve lo de esa capa, grupo de capas o expre
   if oc < 0;
     return *on;
   endif;
-  k = %int(%bitand(%shr(%bitand(oc : 2147483647) * 2654435769 : 19) : 8191)) + 1;
+  k = svSitio(oc);
   if svOc(k) = oc + 1;
     return svVe(k);
   endif;
   antes = rehecho;
   ve = seVeDe(oc : 0);
   if rehecho = antes;            // si por el camino se rehace la tabla de objetos, no vale para luego
+    k = svSitio(oc);             // el de antes puede ser ya de una de sus capas
     svVe(k) = ve;
     svOc(k) = oc + 1;
   endif;
@@ -178,11 +196,11 @@ dcl-proc seVeDe;
     oc   int(20) value;
     prof int(10) value;
   end-pi;
-  dcl-s conf  int(20);
   dcl-s lista int(20);
   dcl-s v     int(20);
   dcl-s p     int(20);
   dcl-s i     int(10);
+  dcl-s antes ind;
   dcl-s alguna ind inz(*off);
   dcl-s todas ind inz(*on);
   if prof = 0;
@@ -257,6 +275,28 @@ dcl-proc seVeDe;
     endif;
     return alguna;
   endif;
+  i = svSitio(oc);
+  if svOc(i) = oc + 1;           // una capa que ya se miro en otro grupo
+    return svVe(i);
+  endif;
+  antes = rehecho;
+  alguna = capaVe(oc);
+  if rehecho = antes;
+    svVe(i) = alguna;
+    svOc(i) = oc + 1;
+  endif;
+  return alguna;
+end-proc;
+
+dcl-proc capaVe;                 // se ve esa capa, segun la configuracion del documento?
+  dcl-pi *n ind;
+    oc int(20) value;
+  end-pi;
+  dcl-s conf  int(20);
+  dcl-s lista int(20);
+  dcl-s v     int(20);
+  dcl-s p     int(20);
+  dcl-s i     int(10);
   conf = dato(dato(pRaiz : '/OCProperties') : '/D');
   if not mismoFin(conf : oc);
     return *on;

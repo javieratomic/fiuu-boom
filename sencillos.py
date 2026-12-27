@@ -3130,6 +3130,10 @@ def casos_fichero():
     def junta(*o):                                     # sin tabla
         return b"%PDF-1.5\n" + b"".join(b"%d 0 obj\n" % k + x + b"\nendobj\n" for k, x in o)
 
+    def cabeceras(antes, *cs):                         # sin tabla, y los objetos 1, 2, 3, 4, 5 y 7 con esas cabeceras
+        o = {**pagina(), 5: verde}
+        return b"%PDF-1.5\n" + b"".join(c + o[k] + antes for k, c in zip((1, 2, 3, 4, 5, 7), cs)) + b"\ntrailer<</Root 1 0 R>>"
+
     def con_tabla(o, xstm=b""):                        # el fichero y donde empieza su tabla
         z, en = b"%PDF-1.5\n", {}
         for k, x in o.items():
@@ -3222,7 +3226,17 @@ def casos_fichero():
         # sin tabla hay que buscar los objetos, y estas tiras se leian enteras una y otra vez
         *((f"sin tabla y con una tira de {nom}", basta + q * n) for nom, q, n in (
             ("parentesis", b"1 (\n", 1 << 18), ("parentesis tras dos numeros", b"1 0 (\n", 1 << 18), ("diccionarios", b"1 0 obj<</A<<\n", 1 << 17),
-            ("cadenas sin cerrar", b"1 0 obj<</A(\n", 1 << 17), ("jotas", b"j1", 1 << 21))),
+            ("cadenas sin cerrar", b"1 0 obj<</A(\n", 1 << 17), ("jotas", b"j1", 1 << 21), ("un comentario", b"1 0 %", 1 << 20),
+            ("comentarios", b"%1 0 \n", 1 << 20), ("comentarios y blancos", b"1 %\n 0 %\n" + b" " * 90, 1 << 16))),
+        # las cabeceras que leen los demas
+        ("sin tabla, generaciones con signos y puntos", cabeceras(b"\nendobj\n", b"1 -1 obj\n", b"2 +0 obj\n", b"3 --1 obj\n", b"4 0-1 obj\n", b"5 - obj\n", b"7 +-1.5 obj\n")),
+        ("sin tabla, numeros con signos, puntos y ceros", cabeceras(b"\nendobj\n", b"+1 0 obj\n", b"2.0 0 obj\n", b"3-1 0 obj\n", b"4. 0 obj\n", b"5.7 0 obj\n", b"0" * 40 + b"7 0 obj\n")),
+        ("sin tabla, comentarios en las cabeceras", cabeceras(b"\nendobj\n", b"1 %a\n0 obj", b"2%a\r0 obj%a\n", b"3 0%9 0 obj\nobj", b"4 %\n%\n 0 %\n\n%a\n obj", b"5 0 %" + b"a" * 5000 + b"\nobj",
+                                                              b"7 %(\n0 obj")),
+        ("sin tabla, cabeceras muy separadas", cabeceras(b"\nendobj\n", *(b"%d" % k + b" " * a + b"0" * c + b"\n" * d + b"obj" for k, a, c, d in (
+            (1, 60, 1, 1), (2, 5000, 1, 1), (3, 1, 60, 1), (4, 1, 1, 60), (5, 1, 1, 5000), (7, 60, 60, 60))))),
+        ("sin tabla, cabeceras pegadas a un endobj", cabeceras(b"\nendobj", *(b"%d 0 obj" % k for k in (1, 2, 3, 4, 5, 7)))),
+        ("sin tabla, cabeceras pegadas a un diccionario", cabeceras(b"<<>>", *(b"%d 0 obj" % k for k in (1, 2, 3, 4, 5, 7)))),
         ("sin tabla y con un objeto pegado al de antes", junta(*pagina().items())[:-1] + b"5 0 obj" + verde + b"endobj"),
         # sin tabla manda lo ultimo que se escribio, vaya suelto o en un object stream
         ("sin tabla, cambiado en otro object stream", junta(*pagina().items(), (10, ostm({5: rojo})), (11, ostm({5: verde})))),
@@ -3703,6 +3717,26 @@ def capas_marcadas():
                       + (b" EMC" if marca else b"") for i in range(20000))
         return tarda_a(1000, "capas_marcadas", c, rec, 200, cat, *o)
     return min(t(True) for _ in range(3)) / min(t(False) for _ in range(3))
+
+
+def capas_en_grupos(ve):
+    """Muchos grupos de muchas capas, escondidas todas menos la primera: cada capa se mira una vez. Cuantas veces lo que tarda con
+    pocas en cada grupo, o infinito si se ven otros grupos que los que la llevan. ve: con expresiones."""
+    n = 1500
+    cat = b"/OCProperties<</OCGs[%s]/D<</OFF[%s]>>>>" % ((b" ".join(b"%d 0 R" % (5 + i) for i in range(n)),) * 2)
+    cat = cat.replace(b"/OFF[5 0 R", b"/OFF[")
+    rec = b"/Properties<<%s>>" % b"".join(b"/M%d %d 0 R" % (i, 5 + n + i) for i in range(n))
+    c = b"0 .5 0 rg 0 0 200 200 re f 0 0 1 rg " + b" ".join(b"/OC /M%d BDC %d %d 4 4 re f EMC" % (i, i % 40 * 5, i // 40 * 5) for i in range(n))
+
+    def t(k):
+        gs = [[(7 * j + 13 * i) % n for i in range(k)] for j in range(n)]
+        refs = [b" ".join(b"%d 0 R" % (5 + i) for i in g) for g in gs]
+        s = tarda_a(400, "capas_en_grupos", c, rec, 200, cat, *[b"<</Type/OCG/Name(%d)>>" % i for i in range(n)],
+                    *((b"<</Type/OCMD/VE[/Or %s]>>" if ve else b"<</Type/OCMD/OCGs[%s]>>") % x for x in refs))
+        a = p.ppm(os.path.join(SAL, "capas_en_grupos_p1.ppm"))
+        se_ven = [a[395 - i // 40 * 10, i % 40 * 10 + 4, 2] == 255 for i in range(n)]
+        return s if se_ven == [0 in g for g in gs] else math.inf
+    return t(150) / t(3)
 
 
 def muchos_patrones():
@@ -4430,6 +4464,11 @@ def propios():
     if k > 5:
         print(f"MAL muchas marcas de contenido opcional: {k:.1f} veces lo que sin marcas")
         mal += 1
+    for ve in (False, True):
+        k = cuantas(capas_en_grupos, ve)
+        if k > 3:
+            print(f"MAL muchos grupos de muchas capas{', con /VE' if ve else ''}: {k:.1f} veces lo que con pocas")
+            mal += 1
     k = cuantas(muchos_patrones)
     if k > 5:
         print(f"MAL cien patrones en una pagina: {k:.1f} veces lo que sesenta")
@@ -4451,7 +4490,7 @@ def propios():
         if k > tope:
             print(f"MAL un sombreado, {que}: {k:.2f} veces lo que lo mismo sin el, o sin true")
             mal += 1
-    print(f"propios: {len(casos) + 63} pruebas, {mal} mal")
+    print(f"propios: {len(casos) + 65} pruebas, {mal} mal")
     return mal
 
 
