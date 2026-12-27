@@ -3617,6 +3617,41 @@ def en_circulo():
     return min(con(100) / con(1) for _ in range(3))
 
 
+def sin_cerrar():
+    """Un grupo aislado con muchos nombres que llevan a un objeto que no se cierra, con un mega detras: buscar en cada uno llega hasta el
+    final del fichero, y tiene que contar. Cuantas veces lo que tarda con un nombre."""
+    def con(n):
+        c = b"0 0 1 rg 5 5 20 20 re f"
+        return tarda({1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R]/Count 1>>", 4: b"<</Length 5>>stream\n/F Do\nendstream",
+                      3: b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents 4 0 R/Resources<</XObject<</F 5 0 R>>>>>>",
+                      5: b"<</Type/XObject/Subtype/Form/BBox[0 0 200 200]/Group<</S/Transparency/I true>>/Resources<</XObject<<%s>>>>/Length %d>>stream\n%s\nendstream"
+                         % (b"".join(b"/x%d 6 0 R" % i for i in range(n)), len(c), c),
+                      6: b"<</Type/XObject/A[", 7: b"[" + b"<</A 1/B 2/C(hola)>>\n" * 50000 + b"]"}, "sin_cerrar")
+    return min(con(600) / con(1) for _ in range(3))
+
+
+def tras_tope():
+    """Muchos sombreados que no fallan, con recortes que no son rectangulos, detras de uno que falla y gasta el tope de la pagina: ni
+    cuestan mas ni cambian. Cuantas veces lo que tardan sin el, mas lo que tarda el solo."""
+    r = random.Random(1)
+    n = 400 if re.search(r"_(ub|asan)\b", os.path.basename(os.environ.get("EXE", p.EXE))) else 1500
+    tri = " ".join(f"q {r.random() * 150:.1f} {r.random() * 150:.1f} m 5 5 l 9 3 l h W n /B sh Q" for _ in range(n))
+    fun = lambda z: b"<</FunctionType 4/Domain[0 200 0 200]/Range[0 1 0 1 0 1]/Length %d>>stream\n%s\nendstream" % (len(z), z.encode())
+    som = b"<</ShadingType 1/ColorSpace/DeviceRGB/Domain[0 200 0 200]/Function %d 0 R>>"
+
+    def con(c, nom):
+        f, pre = graba({1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R]/Count 1>>", 4: b"<</Length %d>>stream\n%s\nendstream" % (len(c), c.encode()),
+                        3: b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents 4 0 R/Resources<</Shading<</A 5 0 R/B 6 0 R>>>>>>",
+                        5: som % 7, 6: som % 8,
+                        7: fun("{ add 400 div dup .5 gt { pop } if " + "dup sin exch cos add 360 mul " * 300 + "pop .5 dup dup }"),
+                        8: fun("{ exch pop 200 div dup .5 gt { dup 1 } { .3 1 } ifelse index pop dup pop .5 exch }")}, nom)
+        t = min(segundos(f, pre, 60, 1500) for _ in range(3))
+        with open(pre + "_p1.ppm", "rb") as g:
+            return t, g.read()
+    (a, solo), (b, sin), (c, los_dos) = con("/A sh", "tope_a"), con(tri, "tope_b"), con("/A sh " + tri, "tope_c")
+    return c / (a + b) if los_dos == sin and sin != solo else math.inf
+
+
 def tarda_a(lado, nombre, cont, rec, caja, cat, *mas):
     """Lo que tarda en dibujar, a ese lado, una pagina con ese contenido y esos recursos; mas: los objetos del 5 en adelante."""
     o = {1: b"<</Type/Catalog/Pages 2 0 R%s>>" % cat, 2: b"<</Type/Pages/Kids[3 0 R]/Count 1>>", 4: b"<</Length %d>>stream\n%s\nendstream" % (len(cont), cont),
@@ -4348,6 +4383,14 @@ def propios():
     if k > 6:
         print(f"MAL muchos grupos con recursos en circulo: {k:.1f} veces lo que uno")
         mal += 1
+    k = cuantas(sin_cerrar)
+    if k > 40:
+        print(f"MAL un grupo con muchos nombres de un objeto sin cerrar: {k:.1f} veces lo que con uno")
+        mal += 1
+    k = cuantas(tras_tope)
+    if k > 2:
+        print(f"MAL muchos sombreados que no fallan, detras de uno que gasta el tope: {k:.1f} veces lo que por separado")
+        mal += 1
     k = cuantas(rayado)
     if k > 20:
         print(f"MAL un rayado fino con otro patron en sus recursos: {k:.1f} veces lo que sin el")
@@ -4373,7 +4416,7 @@ def propios():
         if k > tope:
             print(f"MAL un sombreado, {que}: {k:.2f} veces lo que lo mismo sin el, o sin true")
             mal += 1
-    print(f"propios: {len(casos) + 59} pruebas, {mal} mal")
+    print(f"propios: {len(casos) + 61} pruebas, {mal} mal")
     return mal
 
 

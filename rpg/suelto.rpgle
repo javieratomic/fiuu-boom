@@ -416,8 +416,8 @@ end-proc;
 // Los pasos desde ini hasta el final, para los puntos vivos de pMal: nIn entradas del tipo que se dice, en los sitios de pIn
 // que dice pIdx, y los nSal valores de arriba en pSal, que es otro sitio, por bloques de TANDA. Al volver, en pMal hay un 0
 // donde hay color y un 1 donde no. Devuelve lo que ha costado, en pasos por tanda (ver psPesa), con lo de quien llama.
-// sigue: quien llama ya la ha hecho una vez y psEjecuta se ha rendido con puntos vivos; pMal, como lo haya dejado. Repetir la
-// tanda acabaria igual, y puede costar tanto como lo demas: se va derecho punto a punto.
+// sigue: quien llama ya la ha hecho una vez y psEjecuta se ha rendido con puntos vivos, o han salido muy pocos (psPocos); pMal,
+// como lo haya dejado. Repetir la tanda acabaria igual, y puede costar tanto como lo demas: se va derecho punto a punto.
 // falla1: ya ha fallado alguno. Con uno, y si no vale entonces ninguno o se pasa de lo que queda, no se sigue.
 dcl-c SU_VUELTAS 6;                     // y si quedan, punto a punto
 
@@ -506,9 +506,11 @@ dcl-proc psTodos;
     else;
       falla1 = *on;
     endif;
+    bien = psPocos(%addr(mio));
     for i = 1 to psN;                   // los que quedan para la siguiente
       mio(i) = %si(mio(i) = 2 or (sueltos and mio(i) = 0) : 0 : 1);
     endfor;
+    sueltos = sueltos or bien;
     if falla1 and (soBasta or gasto > soResto);
       dejaBloque(pW);
       return gasto;

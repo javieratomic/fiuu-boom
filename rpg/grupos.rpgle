@@ -1540,9 +1540,8 @@ dcl-proc ufCuesta;                       // un diccionario enorme cuenta por muc
   dcl-s q int(20);
   q = d;
   if d >= 0;
-    if saltaValor(q);
-      ufN += %div(q - d : 32);
-    endif;
+    saltaValor(q);                       // si no se cierra tambien: ha llegado hasta el final del fichero
+    ufN += %div(%max(0 : q - d) : 32);
   endif;
 end-proc;
 

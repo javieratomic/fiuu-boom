@@ -467,15 +467,8 @@ dcl-proc puntosTanda;
       si = %bitand(si : %bitand(%bitand(cx >= g(G_REC + 1) : cx < g(G_REC + 3)) : %bitand(j <= cuantos : malY = 0)));
       dentro(j) = si;
       hay += si;
-      if soForzado and psPronto;        // los de fuera, en el borde, como en sombraPuntos
-        u = %min(%max(u : shDom(1)) : shDom(2));
-        v = %min(%max(v : shDom(3)) : shDom(4));
-        x(j) = u;
-        y(j) = v;
-      else;
-        x(j) = %si(si = 1 : u : shDom(1));
-        y(j) = %si(si = 1 : v : shDom(3));
-      endif;
+      x(j) = %si(si = 1 : u : shDom(1));
+      y(j) = %si(si = 1 : v : shDom(3));
     endfor;
     i += soAnc - col;
   enddo;
@@ -1256,7 +1249,7 @@ dcl-proc pintor;
           leave;
         endif;
         coste = sueltaTanda(bases(t + 1) : cuan(t + 1) : pV : %addr(idx) + t * 512 : t * MAXPILA : %addr(mal) + t * TANDA
-                            : not sana(t + 1) : muere);
+                            : not sana(t + 1) or psPocos(%addr(mal) + t * TANDA) : muere);
         nPila(t + 1) = shComp;
       endif;
       if not soSana;
@@ -1360,7 +1353,7 @@ dcl-proc sombraHilos;
     endif;
   endif;
   if bien and pRecorte(nivel) <> *null;   // mirarla en cada punto sale mas caro que quitarla, si el programa es largo
-    bien = nRondas >= 8 or nOps >= 200 or soForzado;
+    bien = nRondas >= 8 or nOps >= 200;
     soCorto = not bien;
     if bien;
       bien = apAplaza();
@@ -1565,7 +1558,6 @@ dcl-c SO_POCO 16384;                    // con menos pixeles, no compensa
 dcl-s soCrudo ind;                      // las componentes, como salen de la funcion
 dcl-c SO_FALLA -1;                      // y entonces, la primera de un punto en que falla
 dcl-s soNada  ind;                      // no se ha pintado (ver SO_TOPE)
-dcl-s soForzado ind inz(*off);          // tambien los pequenos y los sencillos (ver sombraEntera)
 dcl-s soCorto ind;                      // sombraHilos no lo ha querido por ser sencillo y llevar mascara
 
 // El sombreado activo, si es de los que sabe hacer sombraHilos salvo por como se compone (opacidad, fusion, mascara suave,
@@ -1581,8 +1573,7 @@ dcl-proc sombraCapa;
   dcl-s fondo ind;
   dcl-s fn    int(20);
   dcl-s bien  ind inz(*off);
-  if apuntando or oculto > 0 or shTipo <> 1
-     or (not soForzado and (g(G_REC + 3) - g(G_REC + 1)) * (g(G_REC + 4) - g(G_REC + 2)) < SO_POCO);
+  if apuntando or oculto > 0 or shTipo <> 1 or (g(G_REC + 3) - g(G_REC + 1)) * (g(G_REC + 4) - g(G_REC + 2)) < SO_POCO;
     return *null;
   endif;
   fn = shFn;
@@ -1686,16 +1677,13 @@ end-proc;
 // Lo mismo, y compuesto donde toca, para el operador sh. *off si no es el caso.
 dcl-proc sombraAparte;
   dcl-pi *n ind;
-    forzado ind value;
   end-pi;
   dcl-s capa pointer;
   dcl-s caja ind;
-  if soCorto and not forzado;           // una capa entera cuesta mas que mirar la mascara
+  if soCorto;                           // una capa entera cuesta mas que mirar la mascara
     return *off;
   endif;
-  soForzado = forzado;
   capa = sombraCapa();
-  soForzado = *off;
   if capa = *null;
     return *off;
   endif;

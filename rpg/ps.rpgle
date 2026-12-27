@@ -1503,6 +1503,15 @@ dcl-proc psQuedan;                      // hay alguno para otra vuelta?
   return n > 0;
 end-proc;
 
+// Han salido tan pocos de la tanda que dar otra no compensa? Si punto a punto es mucho mas caro, vale la pena probar siempre: los que
+// quedan pueden salir todos en ella
+dcl-proc psPocos;
+  dcl-pi *n ind;
+    pMal pointer value;
+  end-pi;
+  return psPunto < 3 * psPeso and psVivos(pMal) < TANDA / 16;
+end-proc;
+
 dcl-proc psMueren;                      // fallan todos los que quedaban
   dcl-pi *n ind;
     pMal pointer value;

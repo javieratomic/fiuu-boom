@@ -168,7 +168,7 @@ dcl-proc fnPostScript;
     endif;
   endif;
   gasto = psPeso;
-  sigue = not bien and psVivos(pMal) > 0;
+  sigue = (not bien and psVivos(pMal) > 0) or (psQuedan(pMal) and psPocos(pMal));
   muere = vivos > 0 and psMuere(pMal : %addr(eran));
   if (sigue or psQuedan(pMal)) and not (muere and (soBasta or psPronto));
     for i = 1 to MAXPILA;
