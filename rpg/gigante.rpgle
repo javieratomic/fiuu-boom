@@ -1090,6 +1090,9 @@ dcl-proc gzCarga;
   // que pixeles de la pagina toca; si la imagen no va derecha, una copia mas pequena
   derecha = imInv(2) = 0 and imInv(3) = 0;
   if derecha;
+    if gzW * gzH <= MAXPIX and (gzW < 2 * imPxW or gzH < 2 * imPxH);
+      return *off;               // apenas se reduce: entera se tarda menos
+    endif;
     u = -imInv(5) / imInv(1);
     v = (1 - imInv(5)) / imInv(1);
     gzX0 = %int(entre(cSuelo(%min(u : v)) : g(G_REC + 1) : g(G_REC + 3)));

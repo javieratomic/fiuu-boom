@@ -147,7 +147,33 @@ dcl-proc mismoNombre;            // el nombre de pos, igual byte a byte que el d
   return compara(pPdf + tkIni : pPdf + ini : fin - ini) = 0;
 end-proc;
 
-dcl-proc seVe;
+dcl-s svOc int(20) dim(8192);      // lo ya decidido: sitio mas 1, y si se ve
+dcl-s svVe ind dim(8192);
+
+dcl-proc seVe;                   // se ve lo de esa capa, grupo de capas o expresion? No cambia en todo el documento
+  dcl-pi *n ind;
+    oc int(20) value;
+  end-pi;
+  dcl-s k     int(10);
+  dcl-s antes ind;
+  dcl-s ve    ind;
+  if oc < 0;
+    return *on;
+  endif;
+  k = %int(%bitand(%shr(%bitand(oc : 2147483647) * 2654435769 : 19) : 8191)) + 1;
+  if svOc(k) = oc + 1;
+    return svVe(k);
+  endif;
+  antes = rehecho;
+  ve = seVeDe(oc : 0);
+  if rehecho = antes;            // si por el camino se rehace la tabla de objetos, no vale para luego
+    svVe(k) = ve;
+    svOc(k) = oc + 1;
+  endif;
+  return ve;
+end-proc;
+
+dcl-proc seVeDe;
   dcl-pi *n ind;
     oc   int(20) value;
     prof int(10) value;
@@ -169,11 +195,11 @@ dcl-proc seVe;
   if esLista(oc);                // expresion /VE
     v = elemento(oc : 1);
     if esNombre(v : '/Not');
-      return not seVe(elemento(oc : 2) : prof + 1);
+      return not seVeDe(elemento(oc : 2) : prof + 1);
     endif;
     i = 2;
     dow elemento(oc : i) >= 0;
-      if seVe(elemento(oc : i) : prof + 1);
+      if seVeDe(elemento(oc : i) : prof + 1);
         alguna = *on;
       else;
         todas = *off;
@@ -187,7 +213,7 @@ dcl-proc seVe;
   endif;
   if esNombre(dato(oc : '/Type') : '/OCMD');
     if dato(oc : '/VE') >= 0;
-      return seVe(dato(oc : '/VE') : prof + 1);
+      return seVeDe(dato(oc : '/VE') : prof + 1);
     endif;
     lista = dato(oc : '/OCGs');
     if lista < 0;
@@ -195,7 +221,7 @@ dcl-proc seVe;
     endif;
     p = dato(oc : '/P');
     if not esLista(lista);
-      alguna = seVe(lista : prof + 1);
+      alguna = seVeDe(lista : prof + 1);
       todas = alguna;
     else;
       i = 0;
@@ -208,7 +234,7 @@ dcl-proc seVe;
         v = valor(lista);
         if v >= 0 and not esNulo(v);       // las que son null no cuentan
           i += 1;
-          if seVe(v : prof + 1);
+          if seVeDe(v : prof + 1);
             alguna = *on;
           else;
             todas = *off;
@@ -1407,7 +1433,7 @@ dcl-proc formulario;
   dcl-s fonG  pointer;
   dcl-s propio ind;
   dcl-s simple ind;                      // se pone entero sobre lo que hay, sin mas
-  if oculto > 0 or not seVe(dato(xo : '/OC') : 0);
+  if oculto > 0 or not seVe(dato(xo : '/OC'));
     return;
   endif;
   gr = dato(xo : '/Group');
@@ -1446,6 +1472,7 @@ dcl-proc formulario;
   gcVuelca();
   capa = capaDeGrupo();
   if capa = *null;
+    guardando = gAnt;
     return;
   endif;
   antes = pCapa;
@@ -2242,7 +2269,7 @@ dcl-proc contenido;
         nNum = 0;                // solo para imprimir en PostScript
       elseif not esNombre(dato(v : '/Subtype') : '/Image');
         falla('~XObject no soportado');
-      elseif oculto = 0 and seVe(dato(v : '/OC') : 0);
+      elseif oculto = 0 and seVe(dato(v : '/OC'));
         tapa = *off;
         if not papelTapa;
           tapa = papelImagen(v);
@@ -2267,7 +2294,7 @@ dcl-proc contenido;
         marca(nMarca) = 0;
       endif;
       if cl = c_BmayDmayCmay and esTexto(pBuf : prIni : prFin : '/OC') and nMarca <= 1024;
-        if not seVe(recurso(recursos : '/Properties' : pBuf : nomIni : nomFin) : 0);
+        if not seVe(recurso(recursos : '/Properties' : pBuf : nomIni : nomFin));
           marca(nMarca) = 1;
           oculto += 1;
         endif;
@@ -2450,7 +2477,7 @@ dcl-proc anotaciones;
     endif;
     marcas = %int(aInt(numero(dato(an : '/F') : 0)));
     if %bitand(marcas : 34) <> 0 or esNombre(dato(an : '/Subtype') : '/Popup')
-       or not seVe(dato(an : '/OC') : 0);
+       or not seVe(dato(an : '/OC'));
       iter;                      // oculta, o no se ve en pantalla
     endif;
     ap = dato(dato(an : '/AP') : '/N');
