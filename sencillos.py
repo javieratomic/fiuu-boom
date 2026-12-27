@@ -3300,9 +3300,7 @@ def pequenas(que):
     casos, t = [hace(1), hace(0)], [[], []]
     for _ in range(7):
         for k, (f, pre) in enumerate(casos):
-            x = subprocess.run([os.environ.get("EXE", p.EXE), f, "1000", pre, "1"], capture_output=True, timeout=60).stdout.decode("latin1")
-            m = re.search(r'"n":1,"s":([\d.]+)', x)
-            t[k].append(float(m[1]) if m else 60)
+            t[k].append(segundos(f, pre, 60, 1000))
     return min(t[0]) / min(t[1])
 
 
@@ -3464,9 +3462,7 @@ def muchas_en_linea():
                                                         for i in range(k))
         f, pre = graba({1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R 6 0 R]/Count 2>>", 3: pag, 4: flujo(c), 6: pag,
                         5: flujo(g.getvalue(), b"/Subtype/Image/Width 2400/Height 2400/BitsPerComponent 8/ColorSpace/DeviceRGB/Filter/DCTDecode")}, "muchas_en_linea")
-        s = subprocess.run([os.environ.get("EXE", p.EXE), f, "1000", pre, "1", "2"], capture_output=True, timeout=60).stdout.decode("latin1")
-        m = re.search(r'"n":2,"s":([\d.]+)', s)
-        return float(m[1]) if m else 60
+        return segundos(f, pre, 60, 1000, "12")
     t = [(la2(300), la2(200)) for _ in range(8)]
     return min(a for a, _ in t) / min(b for _, b in t)
 
@@ -3901,10 +3897,14 @@ def agotan():
     caja = lambda: f"{r.random() * 190:.1f} {r.random() * 190:.1f} 9 9 re"
     eje = "<</ShadingType 2/ColorSpace/DeviceRGB/Coords[0 %.2f 200 9]/Function 5 0 R>>"
     uno = "<</ShadingType 1/ColorSpace/DeviceRGB/Domain[0 200 0 200]/Function 5 0 R>>"
-    casos = [("a lo largo de un eje", 200, "{ " + cara, "0 1", [eje % (i / 20) for i in range(2500)], [f"/S{i} sh" for i in range(2500)]),
-             ("de la pagina entera", 1500, "{ add 400 div " + cara, "0 200 0 200", [uno], ["q 1 0 0 1 9 9 cm /S0 sh Q"] * 300),
-             ("pequenos", 1500, "{ add 400 div " + media, "0 200 0 200", [uno], [f"q {caja()} W n /S0 sh Q" for _ in range(3000)]),
-             ("de patron en cajas", 1500, "{ add 400 div " + media, "0 200 0 200", [uno], ["/Pattern cs"] + [f"/P scn {caja()} f" for _ in range(800)])]
+    # los de comprobar (_ub y _asan) van varias veces mas despacio y a ratos no llegaban a tiempo: ahi, la cuarta parte de cada cosa. Si el
+    # tope de lo que se gasta funciona se mira con el normal; con estos, que no haya errores y que se vea el que no falla
+    exe = os.environ.get("EXE", p.EXE)
+    n = 4 if re.search(r"_(ub|asan)\b", os.path.basename(exe)) else 1
+    casos = [("a lo largo de un eje", 200, "{ " + cara, "0 1", [eje % (i / 20) for i in range(2500 // n)], [f"/S{i} sh" for i in range(2500 // n)]),
+             ("de la pagina entera", 1500, "{ add 400 div " + cara, "0 200 0 200", [uno], ["q 1 0 0 1 9 9 cm /S0 sh Q"] * (300 // n)),
+             ("pequenos", 1500, "{ add 400 div " + media, "0 200 0 200", [uno], [f"q {caja()} W n /S0 sh Q" for _ in range(3000 // n)]),
+             ("de patron en cajas", 1500, "{ add 400 div " + media, "0 200 0 200", [uno], ["/Pattern cs"] + [f"/P scn {caja()} f" for _ in range(800 // n)])]
     mal = 0
     for nom, lado, prog, dom, ss, cont in casos:
         cont = " ".join(cont) + " q 80 80 40 40 re W n /V sh Q"
@@ -3918,7 +3918,7 @@ def agotan():
         objs.update({9 + i: x.encode() for i, x in enumerate(ss)})
         f, _ = graba(objs, "agotan")
         try:
-            _, sal, a = p.dibuja(f, lado, os.environ.get("EXE", p.EXE), "agotan", 60)
+            _, sal, a = p.dibuja(f, lado, exe, "agotan", 60)
         except subprocess.TimeoutExpired:
             a, sal = None, "cuelgue"
         m = f"la pagina no sale: {sal[-90:].strip()}" if a is None else "" if tuple(a[lado // 2, lado // 2]) == (0, 255, 0) else "no se ve el que no falla"
