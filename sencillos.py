@@ -2772,6 +2772,42 @@ def casos_grupos():
             x = d.form("/X Do q .3 0 0 .3 60 60 cm /X Do /X Do Q", "0 0 85 85", G, {"XObject": {"X": x}})
         return d.do(x)
 
+    def girado(d, que, veces):
+        """Un grupo girado que repite mucho, o el mismo sin repetir: cada nivel pone el de dentro varias veces en el mismo sitio, y como
+        tapa no se nota. Las cajas, holgadas: recortar por el mismo borde muchas veces lo come."""
+        caja = "-30 -30 120 120"
+        gs = {"M": "<</BM/Multiply/ca .8>>", "S": "<</BM/Screen/ca .5>>"}
+        x = d.form(".97 .93 .95 rg 0 0 90 90 re f .92 .95 .9 rg 20 25 50 40 re f", caja, G)
+        for i in range(6):
+            x = d.form("/X Do " * veces + f"q /{'MS'[i % 2]} gs .4 .1 -.1 .4 {45 - 6 * i} 40 cm /X Do Q", caja, G, rec={"XObject": {"X": x}, "ExtGState": gs})
+        gira, mas, antes, rec = "q .77 .5 -.5 .77 32 -10 cm ", G, "/X Do ", {"XObject": {"X": x}, "ExtGState": gs}
+        if que == "su /Matrix":
+            gira, mas = "q ", G + "/Matrix[.77 .5 -.5 .77 32 -10]"
+        elif que == "algo pintado":
+            antes += ".9 .95 1 RG 6 w 10 5 m 80 85 l S .9 .95 .88 rg 50 10 30 20 re f "
+        elif que == "una imagen debajo":
+            rec["XObject"]["I"] = d.flujo("/Type/XObject/Subtype/Image/Width 1/Height 1/BitsPerComponent 8/ColorSpace/DeviceRGB", bytes((225, 240, 230)))
+            antes = "q 60 0 0 60 -20 60 cm /I Do Q " + antes
+        elif que == "varios grupos distintos":
+            for i, c in enumerate((".95 .97 .9", ".9 .97 .95", ".95 .9 .97")):
+                rec["XObject"][f"Y{i}"] = d.form(f"{c} rg 0 0 {40 + 9 * i} 90 re f", caja, G)
+                antes += f"q /M gs .3 0 0 .3 {10 + 20 * i} 50 cm /Y{i} Do Q "
+        elif que == "uno no aislado dentro":
+            rec["XObject"]["Y"] = d.form("/M gs .95 1 .9 rg 0 0 60 40 re f", caja, "/Group<</S/Transparency>>", rec={"ExtGState": gs})
+            antes += "/Y Do "
+        elif que == "/K":
+            mas = "/Group<</S/Transparency/I true/K true>>"
+            antes += "q /M gs .5 0 0 .5 40 5 cm /X Do Q "
+        elif que == "un recorte dentro":
+            antes += "q /M gs 45 5 m 85 45 l 45 85 l 5 45 l h W n .9 0 0 .9 0 0 cm /X Do Q "
+        elif que == "una mascara dentro":
+            m = d.form("/A sh", mas="/Group<</S/Transparency/CS/DeviceGray>>", rec={"Shading": {"A": "<</ShadingType 2/ColorSpace/DeviceGray/Coords[0 0 90 0]/Extend[true true]/Function<</FunctionType 2/N 1/Domain[0 1]/C0[1]/C1[0]>>>>"}})
+            rec["ExtGState"]["L"] = f"<</BM/Difference/ca .2/SMask<</S/Luminosity/G {m}>>>>"
+            antes += "q /L gs .5 0 0 .5 40 5 cm /X Do Q "
+        y = d.do(d.form(antes, caja, mas, rec))
+        fuera = {"una fusion y opacidad": ".9 .95 .97 rg 0 0 90 90 re f " + d.gs("<</BM/Multiply/ca .6>>"), "un recorte": "45 3 m 90 45 l 45 88 l 0 45 l h W n "}.get(que, "")
+        return "q 0 0 90 90 re W n " + fuera + gira + y + "Q " + (gira + ".3 0 0 .3 5 60 cm " + y + "Q " if que == "otra vez en la pagina" else "") + "Q "
+
     def fondo(d, que):
         """Un grupo aislado y con un recorte de forma libre, sin capa y con ella: la pide una fusion que no se usa"""
         dentro = "1 0 0 rg 0 0 60 60 re f 0 .5 0 rg 30 30 60 60 re f .3 w 0 0 1 RG 0 0 m 90 90 l S"
@@ -2803,6 +2839,9 @@ def casos_grupos():
         ("un grupo con un formulario sin datos dentro", sin_datos, (255, 0, 0)),
         *((f"un patron con {q} dentro de una hoja", lambda d, q=q: repetidos(d, q, False), lambda d, q=q: repetidos(d, q, True)) for q in ("un formulario", "un grupo", "miles de formularios")),
         ("un grupo aislado con un recorte", lambda d: fondo(d, True), lambda d: fondo(d, False)),
+        *((f"un grupo girado que repite mucho, con {q}", lambda d, q=q: girado(d, q, 3), lambda d, q=q: girado(d, q, 1)) for q in (
+            "otros grupos y nada mas", "su /Matrix", "algo pintado", "una imagen debajo", "varios grupos distintos", "uno no aislado dentro", "/K", "un recorte dentro",
+            "una mascara dentro", "una fusion y opacidad", "un recorte", "otra vez en la pagina")),
     ]
 
 
