@@ -780,7 +780,7 @@ dcl-proc abreCifrado;        // *off si pide contrasena o no se entiende
 end-proc;
 
 // Descifra en su sitio los n bytes que cuelgan del objeto que contiene pos; devuelve el tamano nuevo
-dcl-s cdObj    int(20);             // el ultimo «obj» encontrado, y hasta donde se sabe que no hay otro
+dcl-s cdObj    int(20);             // el ultimo obj encontrado, y hasta donde se sabe que no hay otro
 dcl-s cdHasta1 int(20) inz(-1);
 
 dcl-proc descifraDe;
