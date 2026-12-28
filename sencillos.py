@@ -3727,9 +3727,9 @@ def casos_sombras():
 def casos_ovalos():
     """Las curvas grandes de un camino con cientos de miles de puntos salen igual de redondas que solas."""
     def zigzag(n, x):                       # sin superficie: no pinta nada
-        return f"{x} 2 m " + "".join(f"{x} {2 + i % 7 * .1:.1f} l " for i in range(n)) + "h "
+        return f"{x} 2 m " + f"{x} 2.5 l {x} 2.125 l " * n + "h "
     ovalos = "".join(f"{4 + k * 9} 45 m {4 + k * 9} {88 - k * 9} {86 - k * 9} {88 - k * 9} {86 - k * 9} 45 c {86 - k * 9} {8 + k * 9} {4 + k * 9} {8 + k * 9} {4 + k * 9} 45 c h " for k in range(3))
-    return [("ovalos en un camino larguisimo", lambda d: "1 0 0 rg " + zigzag(60000, 2) + ovalos + zigzag(600000, 80) + "f*",
+    return [("ovalos en un camino larguisimo", lambda d: "1 0 0 rg " + zigzag(200000, 2) + ovalos + zigzag(1500000, 80) + "f*",
              lambda d: "1 0 0 rg " + zigzag(50, 2) + ovalos + zigzag(50, 80) + "f*")]
 
 
