@@ -610,7 +610,7 @@ end-proc;
 
 // ------------------------------------------------------------------ CMaps y Type0
 // Cada tramo del CMap son 5 numeros: 1 espacio de codigos o 2 cidrange, bytes, desde, hasta, cid
-dcl-c MAXTRAMOS 100000;
+dcl-c MAXTRAMOS 500000;
 
 dcl-proc tramo5;
   dcl-pi *n;
