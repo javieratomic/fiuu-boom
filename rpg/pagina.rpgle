@@ -1545,6 +1545,22 @@ dcl-s fmPila int(20) dim(MAXFMP);   // los formularios que se estan dibujando
 dcl-s fmN    int(10);
 dcl-s fmDeMas int(10);
 
+dcl-proc fmMuyHondo;             // apunta n en esa cuenta, si se esta tan adentro. *on si ya son demasiados
+  dcl-pi *n ind;
+    prof int(10) value;
+    n    int(20) value;
+  end-pi;
+  if prof <= MUYHONDO and fmN < MAXFMP;
+    return *off;
+  endif;
+  fmDeMas += n;
+  if fmDeMas > MAXMUYH;
+    falla('formularios demasiado anidados');
+    return *on;
+  endif;
+  return *off;
+end-proc;
+
 // Matriz, caja y contenido de un formulario, sobre la capa activa
 dcl-proc interpretaForm;
   dcl-pi *n;
@@ -1559,17 +1575,12 @@ dcl-proc interpretaForm;
   dcl-s tam   int(20);
   dcl-s i     int(10);
   dcl-s conCaja ind;
-  if prof > MUYHONDO or fmN >= MAXFMP;
-    fmDeMas += %si(prof > MAXHONDO or fmN >= MAXFMP : 10 : 1);
-    if fmDeMas > MAXMUYH;
-      falla('formularios demasiado anidados');
-      return;
-    endif;
-    if prof > MAXHONDO or fmN >= MAXFMP;   // ese no se dibuja, y lo demas si
-      cortes += 1;
-      falla('~formularios demasiado anidados');
-      return;
-    endif;
+  if fmMuyHondo(prof : %si(prof > MAXHONDO or fmN >= MAXFMP : 10 : 1));
+    return;
+  elseif prof > MAXHONDO or fmN >= MAXFMP;   // ese no se dibuja, y lo demas si
+    cortes += 1;
+    falla('~formularios demasiado anidados');
+    return;
   endif;
   for i = 1 to fmN;
     if fmPila(i) = xo;

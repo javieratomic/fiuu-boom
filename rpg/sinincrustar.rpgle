@@ -22,9 +22,8 @@ dcl-s foCm    int(20) dim(MAXFU);
 dcl-s foTab   pointer dim(MAXFU);     // uns(5): CID de cada codigo de 2 bytes, y detras los de 1
 dcl-s foEsp   int(10) dim(MAXFU);     // cuantos espacios de codigos tiene el CMap
 dcl-s foEspL  int(10) dim(MAXFU);     // y cuantos de tres o cuatro bytes
-dcl-s foOrdL  ind dim(MAXFU);         // sus tramos de cid de tres y cuatro bytes van seguidos y en orden,
-dcl-s foIniL  int(10) dim(MAXFU);     // desde este hasta antes de este otro
-dcl-s foFinL  int(10) dim(MAXFU);
+dcl-s foLar   pointer dim(16384);     // dos por fuente: sus tramos de espacio y de cid de tres y cuatro bytes, en orden (cmLargos)
+dcl-s foLarN  int(10) dim(16384);     // y cuantos son; -1, no se han apuntado
 dcl-s foEnc   int(20) dim(MAXFU);     // donde esta su /Encoding, mas uno, si ya se leyo; 0 = no
 
 // ------------------------------------------------------------------ CMaps predefinidos
@@ -217,33 +216,72 @@ dcl-proc cmPredefinido;               // carga en la fuente activa el que se lla
   return *off;
 end-proc;
 
-// Con muchos tramos, el CID de cada codigo de 1 y 2 bytes se apunta en una tabla
-dcl-proc cmOrden;                      // los tramos de cid de tres y cuatro bytes, van seguidos y en orden, sin pisarse?
+// Los tramos de ese tipo de tres y cuatro bytes, aparte y en orden, para buscarlos por mitades (tramoLargo): del mismo largo, por
+// donde empiezan. Si alguno se pisa con otro manda el ultimo escrito, y se quedan sin apuntar
+dcl-proc cmLargos;
+  dcl-pi *n;
+    tipo int(10) value;
+  end-pi;
   dcl-s p  pointer;
   dcl-s r  int(20) dim(1) based(p);
-  dcl-s i  int(10);
-  dcl-s ini int(10) inz(-1);
-  dcl-s fin int(10) inz(-1);
+  dcl-s pL pointer;
+  dcl-s l  int(20) dim(1) based(pL);
+  dcl-s t  int(20) dim(5);
+  dcl-s i  int(20);
+  dcl-s j  int(20);
+  dcl-s h  int(20) inz(1);
+  dcl-s n  int(20) inz(0);
+  dcl-s k  int(10);
   p = foCmap(fA);
-  foOrdL(fA) = *off;
+  k = (fA - 1) * 2 + tipo;
+  foLarN(k) = -1;
   for i = 0 to foCmapN(fA) - 1;
-    if r(i * 5 + 1) = 2 and r(i * 5 + 2) > 2;
-      if ini < 0;
-        ini = i;
-      elseif fin <> i or r(i * 5 + 2) < r(i * 5 - 3) or (r(i * 5 + 2) = r(i * 5 - 3) and r(i * 5 + 3) <= r(i * 5 - 1));
-        return;
-      endif;
-      fin = i + 1;
-      if r(i * 5 + 4) < r(i * 5 + 3);
-        return;
-      endif;
+    n += %si(r(i * 5 + 1) = tipo and r(i * 5 + 2) > 2 : 1 : 0);
+  endfor;
+  if n = 0;
+    foLarN(k) = 0;
+    return;
+  endif;
+  pL = reserva(n * 40);
+  if pL = *null;
+    return;
+  endif;
+  j = 0;
+  for i = 0 to foCmapN(fA) - 1;
+    if r(i * 5 + 1) = tipo and r(i * 5 + 2) > 2;
+      copia(pL + j * 40 : p + i * 40 : 40);
+      l(j * 5 + 1) = r(i * 5 + 2) * 4294967296 + r(i * 5 + 3);     // delante, el largo y el principio: por eso se ordena
+      j += 1;
     endif;
   endfor;
-  foIniL(fA) = ini;
-  foFinL(fA) = fin;
-  foOrdL(fA) = *on;                    // si no hay ninguno, por mitades tampoco sale
+  dow h < n / 9;
+    h = h * 3 + 1;
+  enddo;
+  dow h > 0;                             // Shell
+    for i = h to n - 1;
+      if l(i * 5 + 1) < l((i - h) * 5 + 1);
+        copia(%addr(t) : pL + i * 40 : 40);
+        j = i;
+        dow j >= h and l(%max(j - h : 0) * 5 + 1) > t(1);
+          copia(pL + j * 40 : pL + (j - h) * 40 : 40);
+          j -= h;
+        enddo;
+        copia(pL + j * 40 : %addr(t) : 40);
+      endif;
+    endfor;
+    h = %div(h : 3);
+  enddo;
+  for i = 0 to n - 1;
+    if l(i * 5 + 4) < l(i * 5 + 3) or i > 0 and l(%max(i - 1 : 0) * 5 + 2) = l(i * 5 + 2) and l(%max(i - 1 : 0) * 5 + 4) >= l(i * 5 + 3);
+      libera(pL);
+      return;
+    endif;
+  endfor;
+  foLar(k) = pL;
+  foLarN(k) = %int(n);
 end-proc;
 
+// Con muchos tramos, el CID de cada codigo de 1 y 2 bytes se apunta en una tabla
 dcl-proc cmTabla;
   dcl-s p  pointer;
   dcl-s r  int(20) dim(1) based(p);
@@ -260,7 +298,8 @@ dcl-proc cmTabla;
   if foCmapN(fA) < 32;
     return;
   endif;
-  cmOrden();
+  cmLargos(1);
+  cmLargos(2);
   pT = reservaCeros(65792 : 3);
   if pT = *null;
     return;
