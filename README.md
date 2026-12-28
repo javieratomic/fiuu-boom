@@ -4,9 +4,9 @@ Lector de PDF escrito en **RPG IV**, el lenguaje de los AS/400, para [PDF Arena]
 
 **Estado: en construcción.**
 
-- **Conformidad: 99 de 99.** **Estabilidad: 142 de 142**, también con un detector de accesos fuera de sitio.
+- **Conformidad: 101 de 101.** **Estabilidad: 199 de 199**, también con un detector de accesos fuera de sitio.
 - **PDF reales: 798 de 816** de los que juzga la arena, comparando solo con PDFium (la arena usa cuatro jueces).
-- **Monstruos: los 13**, y las páginas sueltas del infinito y de babel. Todos pasan los testigos de la arena que tienen.
+- **Monstruos: los 16**, en sus cuatro formas de estar escritos. Todos pasan los testigos de la arena que tienen.
 - Lo que no sabe dibujar, o está mal escrito (una imagen, una fuente, un sombreado...), se queda sin dibujar y la salida de esa
   página lleva un `"aviso"` que lo dice; lo demás se dibuja. Da error si no hay nada que dibujar (un PDF que pide contraseña,
   una página que no existe), si falta memoria o si el PDF pide un trabajo desmedido.
@@ -67,7 +67,7 @@ el RPG de IBM i:
 | `rpg/color.rpgle` | Funciones de tipo 0, 2 y 3, y espacios de color |
 | `rpg/icc.rpgle` | Perfiles ICC: grises, matriz con curvas y tablas de 3 o 4 componentes; los que son como sRGB no cuestan nada |
 | `rpg/tintas.rpgle` | CMYK a pantalla y los últimos colores puestos |
-| `rpg/sombra.rpgle` | Sombreados de función, axiales y radiales; los de función PostScript, repartidos entre hilos |
+| `rpg/sombra.rpgle` | Sombreados de función, axiales y radiales; los de función PostScript, repartidos entre hilos. Si no hay otra matriz por medio, el punto de cada píxel se calcula, a propósito, en el mismo orden que la respuesta de la arena: en una función caótica, como la del oráculo, el último bit cambia el color |
 | `rpg/malla.rpgle` | Mallas de triángulos y de parches (sombreados 4 a 7) |
 | `rpg/mallahilos.rpgle` | Mallas en retícula (tipo 5) grandes: cada hilo pinta un cuadro de la página, de la última pieza a la primera |
 | `rpg/imagen.rpgle` | Imágenes y sus máscaras; las que se amplían poco y ocupan poco, suavizadas |
