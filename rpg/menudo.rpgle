@@ -444,11 +444,11 @@ dcl-proc meApunta;           // anade [a, z) a los cambios de estado del trozo k
   dcl-s p pointer;
   dcl-s l int(20) dim(1) based(p);
   p = meLis(k);
-  if %rem(meNLis(k) : 1024) = 0;
+  if meNLis(k) = 0 or meNLis(k) >= 1024 and %bitand(meNLis(k) : meNLis(k) - 1) = 0;    // al doble: de mil en mil, copiarla era lo caro
     if meNLis(k) >= 1048576;
       return *off;
     endif;
-    p = amplia(p : (meNLis(k) + 1024) * 16);
+    p = amplia(p : %max(meNLis(k) * 2 : 1024) * 16);
     if p = *null;
       return *off;
     endif;
