@@ -1,5 +1,5 @@
 **FREE
-// Fiuu-Boom: donde acaban los datos de una imagen en linea con filtros (ISO 32000-2, 8.9.7). Entre ellos puede haber un « EI »
+// Fiuu-Boom: donde acaban los datos de una imagen en linea con filtros (ISO 32000-2, 8.9.7). Entre ellos puede haber un EI
 // que no es el suyo. Manda el primer filtro, que es el de lo que esta escrito: se recorre hasta su final, sin guardar lo que sale.
 
 dcl-c EI_TOPE 67108864;       // lo que se recorre en balde entre todas las imagenes. De ahi en adelante, al primer EI
