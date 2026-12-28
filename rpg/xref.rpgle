@@ -12,6 +12,8 @@ dcl-c MAXTAB  64;             // tablas guardadas
 dcl-c TABGRANDE 20000;        // desde cuantos objetos se guarda en vez de volcarla
 
 dcl-s nTab    int(10);
+dcl-c TB_TOPE 536870912;      // y con estos bytes guardados, tampoco se guardan mas
+dcl-s tbPesan int(20);
 dcl-s tbDat   pointer dim(MAXTAB);
 dcl-s tbIni   int(20) dim(MAXTAB);     // primer objeto y cuantos
 dcl-s tbNum   int(20) dim(MAXTAB);
@@ -260,7 +262,7 @@ dcl-proc abreStm;
   if ini < 0 or prim < 0 or prim > tam;
     return *null;
   endif;
-  n = %max(0 : %min(n : %div(prim : 2) + 1));
+  n = %max(0 : %min(n : %min(%div(prim : 2) + 1 : MAXOBJ)));    // con mas, se repiten
   p = reserva((2 * n + 2) * 8);
   if p = *null;
     return *null;
@@ -392,6 +394,7 @@ dcl-proc vaciaTablas;
   libera(pStms);
   pOffs = p;
   nTab = 0;
+  tbPesan = 0;
   nStms = 0;
   tbClasica = *off;
   nVolc = 0;
@@ -473,8 +476,17 @@ dcl-proc leeXrefStream;
     endif;
     cuantos = %min(cuantos : %div(tam - p : wi(1) + wi(2) + wi(3)));
     topeObj = %max(topeObj : num + cuantos - 1);
-    if cuantos >= TABGRANDE and nTab < MAXTAB;
+    for j = 1 to nTab;                     // lo que ya dice una tabla mas nueva, ni se mira
+      if tbTapa(j) and num >= tbIni(j) and num < tbIni(j) + tbNum(j) and cuantos >= TABGRANDE;
+        k = %min(cuantos : tbIni(j) + tbNum(j) - num);
+        num += k;
+        cuantos -= k;
+        p += k * (wi(1) + wi(2) + wi(3));
+      endif;
+    endfor;
+    if cuantos >= TABGRANDE and nTab < MAXTAB and tbPesan <= TB_TOPE;
       nTab += 1;
+      tbPesan += (cuantos - 8) * (wi(1) + wi(2) + wi(3));
       tbDat(nTab) = datos + p;
       tbIni(nTab) = num;
       tbNum(nTab) = cuantos - 8;           // los ultimos se vuelcan: entradaTabla lee hasta 8 bytes de mas
