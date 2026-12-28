@@ -356,6 +356,36 @@ def prueba_funciones(sem):
                 mal += 1
                 print(f"MAL semilla {sem} caso {i} {os.path.basename(exe)}: {peor} píxeles, rc {rc}", sal[-120:].strip())
                 open(os.path.join(AQUI, "salida", f"mal_{sem}_{i}.pdf"), "wb").write(open(ruta, "rb").read())
+    # una función que dobla el error en cada vuelta: el punto tiene que ser el mismo hasta el último bit
+    for i in range(8):
+        giro, L = i % 4 * 90, r.choice((40, 124, 126))
+        x0, y0, w, h = r.randint(-90, 90) / 4, r.randint(-90, 90) / 4, *r.choice(((40, 40), (300, 210), (595, 842)))
+        m = [round(r.uniform(-3, 3) * w, 10) for _ in range(4)]
+        e, f = round(r.uniform(-9, 9) * w, 10), round(r.uniform(-9, 9) * w, 10)
+        cruz = r.random() < 0.5             # derecha o echada, que se invierte sin sumas
+        mat = (0, m[0], m[1], 0, e, f) if cruz else (m[0], 0, 0, m[1], e, f)
+        prog = ["add", "sin", "abs"] + ["dup", 1, "exch", "sub", "mul", 3.99, "mul"] * 70 + ["dup", "dup"]
+        ruta = os.path.join(TMP, f"f{sem}.pdf")
+        open(ruta, "wb").write(pdf(texto(prog), (-1000, 1000, -1000, 1000), caja=f"{x0} {y0} {x0 + w} {y0 + h}", extra=f"/Rotate {giro}",
+                                   sh="/Matrix[%s]" % " ".join(f"{v:.10f}" for v in mat)))
+        for exe in (EXE, UB):
+            rc, sal, img = dibuja(ruta, L, exe, f"f{sem}")
+            casos += 1
+            if img is None:
+                mal += 1
+                print(f"MAL semilla {sem} punto {i}: rc {rc}", sal[-120:].strip())
+                continue
+            v, u = (np.arange(n) + .5 for n in img.shape[:2])
+            a, b = np.meshgrid(u * max(w, h) / L, v * max(w, h) / L)
+            x, y = {0: (x0 + a, y0 + h - b), 90: (x0 + b, y0 + a), 180: (x0 + w - a, y0 + b), 270: (x0 + w - b, y0 + h - a)}[giro]
+            x, y = (1 / m[0] * (y - f), 1 / m[1] * (x - e)) if cruz else (1 / m[0] * (x - e), 1 / m[1] * (y - f))
+            z = np.abs(np.sin(np.radians(x + y)))
+            for _ in range(70):
+                z = z * (1 - z) * 3.99
+            peor = (np.abs(img - z[..., None] * 255) > 0.51).any(axis=2).sum()
+            if peor > img[..., 0].size // 10:       # el seno de cada biblioteca no siempre redondea igual
+                mal += 1
+                print(f"MAL semilla {sem} punto {i} {os.path.basename(exe)}: giro {giro}, {peor} píxeles de {img[..., 0].size}")
     return casos, mal, saltadas
 
 
@@ -795,6 +825,16 @@ def prueba_forma(_):
         if area is None or abs(area / (np.pi * radio * radio) - 1) > 0.02 / radio:
             mal += 1
             print("MAL: el área de un círculo de radio", radio, area)
+    # un dominio echado cuyo borde pasa justo por centros de píxeles: son todos de dentro
+    ruta = os.path.join(TMP, "forma_borde.pdf")
+    open(ruta, "wb").write(pdf("{ pop pop 0 0 0 }", (0, 1, 0, 1), caja="0 0 612 792", sh="/Matrix[85 85 -85 85 515 382]"))
+    img = dibuja(ruta, 1008, nombre="forma")[2]
+    x, y = np.meshgrid((np.arange(779) * 2 + 1) * 11 - 515 * 28, 792 * 28 - (np.arange(1008) * 2 + 1) * 11 - 382 * 28)      # a 28 por punto
+    u, v = x + y, y - x
+    n += 1
+    if img is None or ((img[..., 0] == 0) != ((u >= 0) & (u <= 170 * 28) & (v >= 0) & (v <= 170 * 28))).any():
+        mal += 1
+        print("MAL: el borde de un dominio por centros de píxeles")
     # trazos de un tramo, guardados y pintados juntos, contra los mismos partidos en dos, que van por el camino general
     for k in range(12):
         uno, dos = [], []
