@@ -2779,7 +2779,7 @@ def casos_grupos():
         gs = {"M": "<</BM/Multiply/ca .8>>", "S": "<</BM/Screen/ca .5>>"}
         x = d.form(".97 .93 .95 rg 0 0 90 90 re f .92 .95 .9 rg 20 25 50 40 re f", caja, G)
         for i in range(6):
-            x = d.form("/X Do " * veces + f"q /{'MS'[i % 2]} gs .46 .12 -.12 .46 {45 - 6 * i} 40 cm /X Do Q", caja, G, rec={"XObject": {"X": x}, "ExtGState": gs})
+            x = d.form("/X Do " * veces + f"q /{'MS'[i % 2]} gs .4 .1 -.1 .4 {45 - 6 * i} 40 cm /X Do Q", caja, G, rec={"XObject": {"X": x}, "ExtGState": gs})
         gira, mas, antes, rec = "q .77 .5 -.5 .77 32 -10 cm ", G, "/X Do ", {"XObject": {"X": x}, "ExtGState": gs}
         if que == "su /Matrix":
             gira, mas = "q ", G + "/Matrix[.77 .5 -.5 .77 32 -10]"
