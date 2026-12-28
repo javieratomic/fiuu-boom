@@ -7,6 +7,7 @@ permissions:
   contents: read
 env:
   ARENA: ${{ github.workspace }}/pdf-arena
+  ARENA_COMMIT: 25ceda654f51408d2b8de94dc4777489d88f5828
 jobs:
   mirar:
     strategy:
@@ -21,7 +22,7 @@ jobs:
         with: { python-version: '3.13' }
       - run: pip install -q numpy
       - run: sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize; sw_vers
-      - run: git clone -q https://github.com/devruso-php-caca/pdf-arena "$ARENA"
+      - run: git clone -q https://github.com/devruso-php-caca/pdf-arena "$ARENA" && git -C "$ARENA" checkout -q "$ARENA_COMMIT"
       - run: sh compila.sh
       - run: python grafica.py 12 4000
       - run: python grafica.py 1 100000

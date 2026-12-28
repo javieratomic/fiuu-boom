@@ -3364,6 +3364,14 @@ def casos_fichero():
         o[8] = ostm({5: verde})
         return con_tabla(o, xstm(9, {5: (2, 8, 0)}, 25000 if q == "grande" else 6))[0]
 
+    def rota(q, buena=False):                          # las anotaciones, en un object stream que no se lee; con otra sana detras, que tapa lo rojo
+        o = pagina(b"/XObject<</F %d 0 R>>" % (6 if buena else 7), mas=b"/Annots[20 0 R 5 0 R]" if buena else b"/Annots 21 0 R" if q[0] == "l" else b"/Annots[20 0 R]")
+        o[5] = b"<</Type/Annot/Subtype/Square/Rect[0 0 200 200]/F 4/AP<</N 7 0 R>>>>"
+        cab, dic = b"20 0 21 4 ", b"/Type/ObjStm/N 2/First 10"
+        o[8] = {"sin zlib": st(dic + b"/Filter/FlateDecode", cab + b"null[20 0 R]"), "con un filtro que no existe": st(dic + b"/Filter/Nada", cab + b"null[20 0 R]"),
+                "sin diccionario": st(dic, cab + b"null[20 0 R]").replace(b"<<", b"<\x1c", 1), "nulo": b"null"}[q.split(", ")[1]]
+        return con_tabla(o, xstm(9, {20: (2, 8, 0), 21: (2, 8, 1)}, 22))[0]
+
     def no_existe():                                   # detras hay otro 7, que ninguna tabla nombra
         z, x = con_tabla(pagina(b"/ExtGState<</G 900 0 R>>/XObject<</F 7 0 R>>", b"/G gs /F Do"))
         i = z.rindex(b"startxref")
@@ -3457,6 +3465,8 @@ def casos_fichero():
         *((f"anotacion borrada, {q}", borrada(q)) for q in ("tabla clasica", "tabla en stream", "tabla en stream grande")),
         *((f"tabla mixta, {q}", mixta(q)) for q in ("chica", "grande")),
         ("se pide un objeto que no existe", no_existe()),
+        *((f"anotaciones ilegibles, {q}", rota(q)) for q in (f"{x}, {y}" for x in ("la lista", "una suelta") for y in ("sin zlib", "con un filtro que no existe", "sin diccionario", "nulo"))),
+        ("una anotacion ilegible y otra sana", rota("una suelta, sin zlib", True)),
         # pero si lo que falta es la pagina, o algo por el camino, se busca una vez
         *((f"no esta en la tabla {q}", perdida(q)) for q in (
             "la pagina", "la pagina, sin /Count", "la pagina, tabla en stream grande", "un nodo", "un nodo vacio delante")),

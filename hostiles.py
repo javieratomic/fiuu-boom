@@ -160,6 +160,16 @@ def propios(out):
     o = h.pagina_simple(b"")
     o[4] = h.flujo(zlib.compress(b"[1 1] 0 d 0.1 w 1 J 1 j " + tr + b"S"), fl)
     guarda("curvas_a_guiones", o)
+    # JPEG de un punado de bloques con cientos de MB detras: el sitio tiene que ir con la imagen, no con lo que sobra
+    for nombre, comps, cola in (("jpeg_cola_gris", 1, b"\0" * (1 << 20)), ("jpeg_cola_color", 3, b"\x5a" * (1 << 20))):
+        j = h._JPEG_TABLAS + h._marco_jpeg(0xC0, 64, 64, [0x11] * comps) + h._seg_jpeg(
+            0xDA, bytes([comps]) + b"".join(bytes([i + 1, 0]) for i in range(comps)) + b"\0\x3f\0")
+        c = zlib.compressobj(9)
+        z = c.compress(j) + b"".join(c.compress(cola) for _ in range(600)) + c.flush()
+        o = h.pagina_simple(b"q 400 0 0 400 50 50 cm /I Do Q", b"/XObject << /I 5 0 R >>")
+        o[5] = h.flujo(z, b"/Type /XObject /Subtype /Image /Width 64 /Height 64 /BitsPerComponent 8 /ColorSpace /Device%s /Filter [/FlateDecode /DCTDecode] "
+                       % (b"Gray" if comps == 1 else b"RGB"))
+        guarda(nombre, o)
     propios_topes(h, guarda, bomba, fl, out)
 
 
