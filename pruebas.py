@@ -8,6 +8,7 @@ import base64
 import math
 import glob
 import hashlib
+import json
 import os
 import re
 import random
@@ -594,8 +595,21 @@ def prueba_bucles(sem):
     return casos, mal, saltadas
 
 
-def prueba_semillas(_):
+def cajas_de(t):
+    """Donde caen las figuras sueltas de esa semilla. Colocarlas lleva segundos: se guardan al lado del Enigma."""
     import figuras
+    s, ruta = t
+    fijo = ruta[:-4] + ".json"
+    if not os.path.exists(fijo):
+        cajas = [[float(v) for v in f.caja()[:3]] for f in figuras.todas(s, "enigma", 1, None, 1008)] if figuras.con_figuras(s) else []
+        with open(fijo + str(os.getpid()), "w") as f:
+            json.dump(cajas, f)
+        os.replace(fijo + str(os.getpid()), fijo)
+    with open(fijo) as f:
+        return json.load(f)
+
+
+def prueba_semillas(_):
     import generar as g
     import referencia as ref
     mal = n = 0
@@ -605,6 +619,7 @@ def prueba_semillas(_):
         rutas = ex.map(lambda t: genera(*t), trabajos)
         filas = list(pr.map(ref.enigma_filas, [(y, y + 40, rr, s, 1008) for s, rr in trabajos for y in (0, 968)]))
         rutas = list(rutas)
+        cajas = list(pr.map(cajas_de, [(s, ruta) for (s, _), ruta in zip(trabajos, rutas)]))
     vistos = set()
     for i, (s, rr) in enumerate(trabajos):
         ruta = rutas[i]
@@ -615,8 +630,8 @@ def prueba_semillas(_):
         n += 1
         if img is not None:                      # sin las figuras sueltas, que esta respuesta no lleva
             dif = np.abs(np.concatenate([img[:40], img[968:]]) - esp * 255)
-            for fig in figuras.todas(s, "enigma", 1, None, 1008) if figuras.con_figuras(s) else ():
-                x, y, q = (max(0, int(v)) for v in (fig.caja()[0], fig.caja()[1], fig.caja()[2]))
+            for caja in cajas[i]:
+                x, y, q = (max(0, int(v)) for v in caja)
                 for f0, f1, de in ((0, 40, 0), (968, 1008, 40)):
                     a, b = max(f0, y), min(f1, y + q)
                     if a < b:
