@@ -148,6 +148,10 @@ dcl-proc sustituta;
   return *off;
 end-proc;
 
+dcl-s foProg   int(20) dim(MAXFU);     // de que stream salio su programa, mas uno; 0 = no se sabe
+dcl-s foProgVa ind dim(MAXFU);         // y si se entiende
+dcl-s foMapaS  int(20) dim(MAXFU);     // y lo mismo su /CIDToGIDMap
+
 // Programa incrustado de un descriptor. *off si no hay o no se entiende.
 dcl-proc incrustada;
   dcl-pi *n ind;
@@ -156,7 +160,7 @@ dcl-proc incrustada;
   dcl-s s    int(20);
   dcl-s tam  int(20);
   dcl-s p    pointer;
-  dcl-s mag  int(20);
+  dcl-s i    int(10);
   s = dato(des : '/FontFile2');
   if s < 0;
     s = dato(des : '/FontFile3');
@@ -167,11 +171,60 @@ dcl-proc incrustada;
   if s < 0;
     return *off;
   endif;
+  for i = 1 to nFu;                    // el mismo programa en otra fuente: no se lee ni se guarda dos veces
+    if foProg(i) = s + 1 and i <> fA;
+      foProg(fA) = s + 1;
+      foProgVa(fA) = foProgVa(i);
+      foDat(fA) = foDat(i);
+      foTam(fA) = foTam(i);
+      foTipo(fA) = foTipo(i);
+      foNG(fA) = foNG(i);
+      foHmtx(fA) = foHmtx(i);
+      copia(%addr(foMat) + (fA - 1) * 48 : %addr(foMat) + (i - 1) * 48 : 48);
+      copia(%addr(foT) + (fA - 1) * 128 : %addr(foT) + (i - 1) * 128 : 128);
+      foT1g(fA) = foT1g(i);
+      foT1s(fA) = foT1s(i);
+      foT1e(fA) = foT1e(i);
+      elige(fA);
+      if foDatN(i) = pFt;
+        foNom(fA) = foNom(i);
+        foDatN(fA) = pFt;
+      endif;
+      return foProgVa(fA);
+    endif;
+  endfor;
   p = leeStream(s : tam);
   if p = *null;
     pError = *null;
     return *off;
   endif;
+  foProgVa(fA) = abreProg(p : tam);
+  foProg(fA) = s + 1;
+  return foProgVa(fA);
+end-proc;
+
+dcl-proc sueltaProg;                   // el de la fuente activa no vale: va a llevar una del sistema
+  dcl-s i int(10);
+  for i = 1 to nFu;
+    if i <> fA and foProg(i) = foProg(fA);
+      foProg(fA) = 0;
+      return;                          // es tambien de otra
+    endif;
+  endfor;
+  foProg(fA) = 0;
+  libera(foNom(fA));
+  foNom(fA) = *null;
+  foDatN(fA) = *null;
+  libera(foDat(fA));
+  foDat(fA) = *null;
+end-proc;
+
+dcl-proc abreProg;
+  dcl-pi *n ind;
+    p   pointer value;
+    tam int(20) value;
+  end-pi;
+  dcl-s mag  int(20);
   foDat(fA) = p;
   foTam(fA) = tam;
   elige(fA);
@@ -475,6 +528,7 @@ dcl-proc cargaSimple;
       endfor;
       if q = 0;                          // sin manera de llegar a ningun glifo: como si no viniera
         dentro = *off;
+        sueltaProg();
         if not sustituta(dic);
           falla('~fuente no soportada');
           return;
@@ -951,8 +1005,22 @@ dcl-proc cargaCid;
   endif;
   w = dato(des : '/CIDToGIDMap');
   if w >= 0 and not esNombre(w : '/Identity');
+    for a = 1 to nFu;
+      if foMapaS(a) = w + 1;               // el de otra fuente
+        foMapa(fA) = foMapa(a);
+        foMapaN(fA) = foMapaN(a);
+        return;
+      endif;
+    endfor;
     foMapa(fA) = leeStream(w : tam);
+    if foMapa(fA) <> *null and tam > 131072;
+      foMapa(fA) = sueltaSobra(foMapa(fA) : 131072);      // no hay mas CID
+      tam = 131072;
+    endif;
     foMapaN(fA) = %div(tam : 2);
+    if foMapa(fA) <> *null;
+      foMapaS(fA) = w + 1;
+    endif;
   endif;
 end-proc;
 
@@ -1207,7 +1275,7 @@ dcl-proc fuenteDe;
     endif;
   endfor;
   if nFu >= MAXFU;
-    falla('demasiadas fuentes');
+    falla('~demasiadas fuentes');
     return 0;
   endif;
   nombresListos();

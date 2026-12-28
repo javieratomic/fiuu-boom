@@ -87,8 +87,7 @@ dcl-proc nombresDe;
   if foDatN(fA) = pFt;
     return foNom(fA);
   endif;
-  libera(foNom(fA));
-  foNom(fA) = *null;
+  foNom(fA) = *null;                    // sin soltarla: la de antes puede ser tambien de otra fuente
   foDatN(fA) = pFt;
   if foTipo(fA) = FU_CFF;
     foNom(fA) = nombresCff();
