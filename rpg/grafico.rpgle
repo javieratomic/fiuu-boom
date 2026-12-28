@@ -164,7 +164,8 @@ dcl-s caViva   pointer dim(MAXVIVA);   // las que se estan usando
 dcl-c MAXMAS   256;
 dcl-s caMas    pointer dim(MAXMAS);    // y las que no caben ahi: grupos unos dentro de otros
 dcl-s nCaMas   int(10);
-dcl-c CA_HONDAS 40;                    // tantas se admiten siempre; mas, si entre todas no pasan de estos bytes
+dcl-c CA_HONDAS 40;                    // tantas se admiten siempre; mas, si entre todas no pasan de estos bytes, contando
+                                       // que cada una puede llevar ademas su fondo
 dcl-c CA_TODAS 2147483648;
 dcl-s nCaViva  int(10);
 
@@ -175,7 +176,7 @@ dcl-proc capaDeGrupo;
   dcl-s p pointer;
   dcl-s libre ind;
   if nCaViva >= MAXVIVA;
-    if nCaMas >= MAXMAS or MAXVIVA + nCaMas >= CA_HONDAS and aEnt64(MAXVIVA + nCaMas) * ancho * alto * 16 > CA_TODAS;
+    if nCaMas >= MAXMAS or MAXVIVA + nCaMas >= CA_HONDAS and aEnt64(MAXVIVA + nCaMas) * ancho * alto * 32 > CA_TODAS;
       cortes += 1;
       falla('~demasiados grupos anidados');
       return *null;
