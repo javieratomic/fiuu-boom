@@ -7,7 +7,7 @@
 //   - Donde la imagen tapa del todo, la fila va directa a los bytes de la pagina (liOpaca), sin pasar por la capa.
 // Da lo mismo que imagenFila y pintaNormal.
 
-dcl-c DI_MINIMO 20000;                 // pixeles de pagina desde los que compensa
+dcl-c DI_MINIMO 20000;                 // pixeles de pagina desde los que compensa; en las sueltas, muestras de la imagen
 dcl-c DI_CABEZA 512;                   // bytes de lo que se recuerda de la fila anterior
 dcl-s diQuiere ind;                    // la imagen que se va a leer ira por aqui
 dcl-s diBitsSi ind;                    // y puede quedarse en bits
@@ -19,6 +19,7 @@ dcl-s diNx     int(10);                // muestras por pixel
 dcl-s diNy     int(10);
 dcl-s diGirada ind;
 dcl-s diSuelta ind;                    // ni derecha ni girada 90 grados: de una en una (imagenSuelta)
+dcl-s diArea   float(8);               // pixeles de pagina de su caja
 dcl-s diAbre   uns(20) dim(256);       // los 8 bits de un byte, uno en cada byte de la palabra
 
 // Antes de leer la imagen: sirve este camino?
@@ -44,7 +45,8 @@ dcl-proc diVale;
   x1 = entre(x1 : g(G_REC + 1) : g(G_REC + 3));
   y0 = entre(y0 : g(G_REC + 2) : g(G_REC + 4));
   y1 = entre(y1 : g(G_REC + 2) : g(G_REC + 4));
-  return (x1 - x0) * (y1 - y0) >= DI_MINIMO;
+  diArea = (x1 - x0) * (y1 - y0);
+  return diArea >= DI_MINIMO or (diSuelta and diArea * 256 >= DI_MINIMO);      // cuantas muestras, se sabe con la imagen leida
 end-proc;
 
 // Se queda con los datos de una imagen de un bit tal cual. pTab: 4 bytes por valor, como en imIndices
@@ -122,6 +124,9 @@ dcl-proc diEmpieza;
   diNx = %int(entre(cTecho(%max(%abs(imInv(1)) * w : %abs(imInv(2)) * h)) : 1 : 16));
   diNy = %int(entre(cTecho(%max(%abs(imInv(3)) * w : %abs(imInv(4)) * h)) : 1 : 16));
   if diSuelta;
+    if diArea * diNx * diNy < DI_MINIMO;
+      return;
+    endif;
     diVa = *on;
     empiezaFilas();
     if pFaCob = *null;

@@ -13,6 +13,7 @@ dcl-c FI_INDICE 8;           // imagen de un componente por su tabla de colores 
 dcl-c FI_LINEAL 9;           // y de tres, cada uno por la suya
 dcl-c FI_MATRIZ 10;          // imagen de 8 bits con un perfil de matriz y curvas (icc.rpgle)
 dcl-c FI_MATTE  11;          // quitar /Matte de una imagen (imagenes.rpgle)
+dcl-c FI_LAB    12;          // imagen Lab de 8 bits (imagenes.rpgle)
 dcl-c FI_HILOS  8;
 
 dcl-s fiCual   int(10);
@@ -85,6 +86,10 @@ dcl-proc fiObrero;
     elseif fiCual = FI_LINEAL;
       for y = y0 to y1 - 1;
         imLineal(fiDatos + y * fiFila : fiA : fiB + y * fiAncho * 3 : fiAncho);
+      endfor;
+    elseif fiCual = FI_LAB;
+      for y = y0 to y1 - 1;
+        imLabFila(fiDatos + y * fiFila : fiA : fiB + y * fiAncho * 3 : fiAncho);
       endfor;
     elseif fiCual = FI_MATRIZ;
       for y = y0 to y1 - 1;

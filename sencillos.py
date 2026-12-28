@@ -3724,6 +3724,72 @@ def casos_sombras():
     ]
 
 
+def casos_repetidos():
+    """La tinta /None donde no hay camino, los patrones sin elegir, y lo que se hace una vez y vale para las demas."""
+    V, lisa = (0, 255, 0), "<</FunctionType 2/Domain[0 1]/C0[1 1 1]/C1[1 0 0]/N 1>>"
+    verde, todo, sello = "0 1 0 rg 0 0 90 90 re f ", "0 0 90 90 re f ", "q 90 0 0 90 0 0 cm {}Q "
+    nada = f"[/Separation/None/DeviceRGB {lisa}]"
+
+    def imagen_nada(d, cs, n_):
+        return verde + sello.format(d.do(d.flujo(f"/Type/XObject/Subtype/Image/Width 4/Height 4/BitsPerComponent 8/ColorSpace {cs}", b"\xff" * 16 * n_)))
+
+    def tesela(d, tipo):
+        return d.res("Pattern", d.flujo(f"/PatternType 1/PaintType {tipo}/TilingType 1/BBox[0 0 9 9]/XStep 9/YStep 9/Resources<<>>", ("" if tipo == 2 else "0 0 1 rg ") + "0 0 9 9 re f"))
+
+    def patron(d, debajo, cont, tipo=2):
+        return verde + "1 0 0 rg " + f"/{d.res('ColorSpace', f'[/Pattern {debajo}]')} cs " + cont.replace("@", "/" + tesela(d, tipo))
+
+    def suave(d, alto, mas=""):
+        x = d.form(f"1 g 0 0 90 {alto} re f", mas="/Group<</S/Transparency/CS/DeviceGray>>")
+        return d.gs(f"<</SMask<</S/Luminosity/G {x}{mas}>>>>")
+
+    def alterna(d, veces):
+        a, b_ = suave(d, 30), suave(d, 60)
+        return (f"q {a}Q q {b_}Q " * veces + f"{a}{b_}" * veces + f"{b_}1 0 0 rg {todo}{a}{a}0 0 1 rg {todo}q 1 0 0 1 0 30 cm {a}0 1 0 rg 0 -30 90 90 re f Q "
+                f"q 0 0 45 90 re W n {b_}0 g {todo}Q ")
+
+    def muchos(d, k):                        # k estados que no hacen nada, y entre ellos dos con el mismo nombre: vale el primero
+        x = "".join(f"/Z{i} <</LW 1>>" for i in range(k))
+        r_ = f"<</ExtGState<<{x}/Me#64io <</ca .5>>/Medio <</ca .1>>/Nulo null{x}>>>>"
+        c = "0 0 1 rg " + "".join(f"/Z{i} gs " for i in range(0, k, 7)) + "/Nulo gs /Falta gs /Medio gs 0 0 45 90 re f /Me#64#69o gs 45 0 45 90 re f"
+        return d.do(d.flujo(f"/Type/XObject/Subtype/Form/BBox[0 0 90 90]/Resources{r_}", c))
+
+    def mallas(d, juntas):                   # la misma, pequena, en nueve sitios; o las nueve en una
+        def tri(x, y):
+            return b"".join(b"\0" + struct.pack(">HH", round((x + i) * 700), round((y + j) * 700)) + bytes(c_)
+                            for i, j, c_ in ((0, 0, (255, 0, 0)), (20, 2, (0, 0, 255)), (5, 22, (0, 200, 0))))
+        sitios = [(3 + 29 * i, 3 + 29 * j) for i in range(3) for j in range(3)]
+        def sh(z):
+            return d.res("Shading", d.flujo("/ShadingType 4/ColorSpace/DeviceRGB/BitsPerFlag 8/BitsPerCoordinate 16/BitsPerComponent 8"
+                                            f"/Decode[0 {ns(65535 / 700)} 0 {ns(65535 / 700)} 0 1 0 1 0 1]", z))
+        medio = d.gs("<</ca .5>>")
+        if juntas:
+            return medio + f"/{sh(b''.join(tri(*q) for q in sitios))} sh "
+        return medio + "".join(f"q 1 0 0 1 {x} {y} cm /{sh(tri(0, 0))} sh Q " for x, y in sitios)
+
+    def lab(d, bits):                        # a 16 bits va por el camino de los colores sueltos
+        d.holgura = 24                       # los bordes de los cuadros no caen igual en las dos celdas
+        z = np.stack([np.tile(np.arange(0, 256, 17), (16, 1)), np.repeat(np.arange(0, 256, 17), 16).reshape(16, 16), np.full((16, 16), 90)], 2)
+        z = z.astype(np.uint8).tobytes() if bits == 8 else (z * 257).astype(">u2").tobytes()
+        return sello.format(d.do(d.flujo("/Type/XObject/Subtype/Image/Width 16/Height 16/ColorSpace[/Lab<</WhitePoint[.95 1 1.09]/Range[-90 90 -60 70]>>]"
+                                         f"/BitsPerComponent {bits}", z)))
+    eje = "<</ShadingType 2/ColorSpace %s/Coords[0 0 90 0]/Extend[true true]/Function<</FunctionType 2/Domain[0 1]/C0[1]/C1[1]/N 1>>>>" % nada
+    return [
+        ("/None, imagen", lambda d: imagen_nada(d, nada, 1), V),
+        ("/None, imagen de dos tintas", lambda d: imagen_nada(d, f"[/DeviceN[/None/None]/DeviceRGB {d.flujo('/FunctionType 4/Domain[0 1 0 1]/Range[0 1 0 1 0 1]', '{0}')}]", 2), V),
+        ("/None, sombreado", lambda d: verde + f"/{d.res('Shading', eje)} sh", V),
+        ("/None, patron de sombreado", lambda d: verde + f"/Pattern cs /{d.res('Pattern', f'<</PatternType 2/Shading {eje}>>')} scn {todo}", V),
+        ("/None, patron sin color", lambda d: patron(d, nada, f"1 @ scn {todo}1 @ scn {todo}"), V),
+        ("/None debajo de un patron con color", lambda d: patron(d, nada, f"1 @ scn {todo}", 1), (0, 0, 255)),
+        ("patron sin color, sin elegirlo", lambda d: patron(d, "/DeviceRGB", todo), V),
+        ("patron sin color, tras uno que no esta", lambda d: patron(d, "/DeviceRGB", f"1 0 0 /Falta scn {todo}0 0 1 @ scn {todo}"), (0, 0, 255)),
+        ("mascaras que vuelven", lambda d: alterna(d, 9), lambda d: alterna(d, 0)),
+        ("muchos recursos", lambda d: muchos(d, 700), lambda d: muchos(d, 5)),
+        ("mallas pequenas", lambda d: mallas(d, False), lambda d: mallas(d, True)),
+        ("Lab de 8 bits", lambda d: lab(d, 8), lambda d: lab(d, 16)),
+    ]
+
+
 def pequenas(que):
     """Cuantas veces mas se tarda en rellenar muchas formas menudas con un sombreado que con un color, o, con «bucle», una pagina con una
     funcion que lleva un true delante de sus bucles que con la misma sin el."""
@@ -4804,7 +4870,7 @@ def propios():
         *((f"de un recorte {q} no se sale nada", lambda d, x=x: f"0 0 1 rg 0 0 90 90 re f q {x} W n 1 0 0 rg -5 -5 100 100 re f Q", lambda d, x=x: f"0 0 1 rg 0 0 90 90 re f 1 0 0 rg {x} f") for q, x in (
             ("curvo", "45 0 m 105 0 105 90 45 90 c -15 90 -15 0 45 0 c h"), ("triangular", "0 0 m 90 0 l 45 90 l h"))),
     ] + casos_web() + casos_grupos() + casos_letras() + casos_halo() + casos_cortos() + casos_ei() + casos_fichero() + casos_cruces() + casos_sin_capa() + casos_knockout()
-    casos += casos_sombras()
+    casos += casos_sombras() + casos_repetidos()
     os.makedirs(SAL, exist_ok=True)
     mal = 0
     for i, (nom, x, y) in enumerate(casos):

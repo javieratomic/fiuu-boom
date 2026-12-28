@@ -1177,6 +1177,9 @@ dcl-proc pintaImagen;
   if not invierte(%addr(g) : %addr(imInv));
     return;                  // aplastada: no se ve
   endif;
+  if sinMarca(clave2(im : '/ColorSpace' : '/CS') : recursos) and not esVerdad(clave2(im : '/ImageMask' : '/IM') : *off);
+    return;                  // la tinta /None no deja marca
+  endif;
   sua = pSuave(nivel);
   if imMascaraDe(im : '/SMask') >= 0 or (numero(dato(im : '/SMaskInData') : 0) >= 1 and esJpx(im));
     pSuave(nivel) = *null;   // la mascara de la imagen sustituye a la del estado grafico (ISO 32000-2, tabla 87)
