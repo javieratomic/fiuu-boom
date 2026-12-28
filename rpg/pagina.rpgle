@@ -1921,6 +1921,11 @@ end-proc;
 // ------------------------------------------------------------------ interprete de contenido
 
 // Imagen en linea: se reescribe como un XObject al final del buffer del fichero
+dcl-s biBuf    pointer;        // el ultimo contenido con imagenes en linea: desde donde no hay ningun EI suelto,
+dcl-s biTam    int(20);
+dcl-s biSuelto int(20);
+dcl-s biNada   int(20);        // ni pegado a los datos. Sin esto, cada una lo buscaria hasta el final
+
 dcl-proc enLinea;
   dcl-pi *n;
     pBuf     pointer value;
@@ -1960,7 +1965,7 @@ dcl-proc enLinea;
   fin = tkIni;
   pos += 1;                      // el blanco que sigue a ID
   // primero solo el diccionario, para saber cuanto ocupan los datos sin filtro
-  pT = reserva(tam - ini + 64);
+  pT = reserva(fin - ini + 64);
   if pT = *null;
     return;
   endif;
@@ -1975,6 +1980,15 @@ dcl-proc enLinea;
            * %int(entre(numero(clave2(dic : '/Height' : '/H') : 0) : 0 : 100000));
   endif;
   i = pos + min1;
+  if biBuf <> pBuf or biTam <> tam;
+    biBuf = pBuf;
+    biTam = tam;
+    biSuelto = tam;
+    biNada = tam;
+  endif;
+  if i >= biNada or min1 = 0 and i >= biSuelto;      // ya se ha mirado, y de ahi en adelante no hay
+    i = tam;
+  endif;
   dow i + 2 <= tam;
     if b(i + 1) = 69 and b(i + 2) = 73 and (i = pos or esBlanco(b(%max(i : 1))) or min1 > 0)
        and (i + 2 = tam or esBlanco(b(%min(i + 3 : tam))));
@@ -1983,7 +1997,10 @@ dcl-proc enLinea;
     i += 1;
   enddo;
   if i + 2 > tam;                // hay quien pega EI a los datos
-    i = pos + min1;
+    if min1 = 0;
+      biSuelto = %min(biSuelto : pos);
+    endif;
+    i = %si(pos + min1 >= biNada : tam : pos + min1);
     dow i + 2 <= tam;
       if b(i + 1) = 69 and b(i + 2) = 73 and (i + 2 = tam or esBlanco(b(%min(i + 3 : tam))));
         leave;
@@ -1992,6 +2009,7 @@ dcl-proc enLinea;
     enddo;
   endif;
   if i + 2 > tam;
+    biNada = %min(biNada : pos + min1);
     falla('~imagen en linea sin EI');
     libera(pT);
     return;
@@ -1999,6 +2017,12 @@ dcl-proc enLinea;
   if i - pos + fin - ini > 2000000000;       // los largos de aqui abajo son de 32 bits
     falla('~imagen en linea demasiado grande');
     libera(pT);
+    return;
+  endif;
+  libera(pT);
+  pT = reserva(i - pos + fin - ini + 96);
+  if pT = *null;
+    falla('~no hay memoria para una imagen');
     return;
   endif;
   // con el diccionario y los datos juntos ya es un stream normal (con los nombres cortos)
@@ -2381,6 +2405,7 @@ dcl-proc contenido;
   suelo = nivel;
   ocIni = oculto;
   msNoBuf = *null;                    // la memoria de otro contenido puede ser la de este
+  biBuf = *null;
   nCam = 0;
   cuTope = CU_TOPE;
   taSigue = 0;
@@ -2875,6 +2900,7 @@ dcl-proc contenido;
   oculto = ocIni;
   nCam = 0;
   cuTope = CU_TOPE;
+  biBuf = *null;
 end-proc;
 
 // ------------------------------------------------------------------ anotaciones
