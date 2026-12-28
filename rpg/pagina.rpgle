@@ -1540,7 +1540,7 @@ end-proc;
 dcl-c MAXFMP 128;
 dcl-c MAXHONDO 100;                 // formularios, mosaicos y mascaras, unos dentro de otros
 dcl-c MUYHONDO 40;                  // los de mas adentro se cuentan: si son muchisimos, es una bomba y se para la pagina
-dcl-c MAXMUYH  100000;
+dcl-c MAXMUYH  10000;
 dcl-s fmPila int(20) dim(MAXFMP);   // los formularios que se estan dibujando
 dcl-s fmN    int(10);
 dcl-s fmDeMas int(10);
@@ -1560,7 +1560,7 @@ dcl-proc interpretaForm;
   dcl-s i     int(10);
   dcl-s conCaja ind;
   if prof > MUYHONDO or fmN >= MAXFMP;
-    fmDeMas += %si(prof > MAXHONDO or fmN >= MAXFMP : 100 : 1);
+    fmDeMas += %si(prof > MAXHONDO or fmN >= MAXFMP : 10 : 1);
     if fmDeMas > MAXMUYH;
       falla('formularios demasiado anidados');
       return;

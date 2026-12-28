@@ -890,7 +890,7 @@ dcl-proc aristasRelleno;
     p = *null;
     if nCam + n <= MAXARI;
       i = nCam + n + 2;
-      i = %max(4096 : %si(tira : i : %min(%max(i : capAri * 2) : i * 2)));
+      i = %max(4096 : %si(tira : i : %min(%min(%max(i : capAri * 2) : i * 2) : MAXARI + 2)));
       p = amplia(pAri : i * 40);
     endif;
     if p = *null;
