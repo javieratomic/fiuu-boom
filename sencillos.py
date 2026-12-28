@@ -4314,16 +4314,23 @@ def propios():
     for nc, cs in ((3, "/DeviceRGB"), (4, "/DeviceCMYK")):
         casos.append((f"/Matte de {nc}", lambda d, x=(nc, cs): matte(d, *x, False), lambda d, x=(nc, cs): matte(d, *x, True)))
 
-    def cid(d, mas="", v=False):
+    def cid(d, mas="", v=False, largos=0):
         o, w, nom = datos()
         t = truetype(((3, 1, None),))
         g = [o.index(nom[c]) for c in "HOLA"]
         cm = "begincmap\n%s1 begincodespacerange\n<00> <FF>\nendcodespacerange\n4 begincidchar\n" % ("/WMode 1 def\n" if v else "")
         cm += "".join(f"<{c}> {k}\n" for c, k in zip(("20", "41", "42", "43"), g)) + "endcidchar\nendcmap\n"
+        if largos:                                          # tantos codigos de tres octetos, cada uno con su espacio, revueltos
+            t3 = random.Random(largos).sample(range(largos), largos)
+            cm = "".join(f"1 begincodespacerange <81{k:04X}> <81{k:04X}> endcodespacerange\n" for k in t3)
+            cm += f"{largos} begincidchar\n" + "".join(f"<81{k:04X}> {g[k % 4]}\n" for k in t3) + "endcidchar\n"
         fd = descriptor(d, 4, "FontFile2", t, f"/Length1 {len(t)}")
         h = d.obj(f"<</Type/Font/Subtype/CIDFontType2/BaseFont/X/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>/FontDescriptor {fd}/DW 600{mas}/CIDToGIDMap/Identity>>")
         return d.res("Font", d.obj(f"<</Type/Font/Subtype/Type0/BaseFont/X/Encoding {d.flujo('/Type/CMap/CMapName/X', cm)}/DescendantFonts[{h}]>>")), g
     casos.append(("Tw con codigos de un octeto", lambda d: f"BT /{cid(d)[0]} 30 Tf 15 Tw 2 30 Td <20414243> Tj ET", lambda d: f"BT /{cid(d)[0]} 30 Tf 2 30 Td [<20> -500 <414243>] TJ ET"))
+
+    casos.append(("CMap de miles de codigos largos", lambda d: f"BT /{cid(d, largos=5000)[0]} 30 Tf 2 30 Td <810005811002811387> Tj ET",
+                  lambda d: f"BT /{cid(d)[0]} 30 Tf 2 30 Td <414243> Tj ET"))
 
     def w2(d, lista):
         k = datos()
