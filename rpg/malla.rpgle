@@ -1,11 +1,13 @@
 **FREE
 // Fiuu-Boom: sombreados de malla. Tipos 4 y 5 (triangulos de Gouraud) y 6 y 7 (parches de Coons
-// y tensoriales). Se dibujan en una capa del tamano de la pagina, que luego se compone.
+// y tensoriales). Se dibujan en una capa del tamano de la pagina, que luego se compone: solo lo tocado, que puede haber miles de
+// mallas pequenas. Las de tipo 5 se guardan enteras (mallahilos.rpgle).
 
 dcl-s mP      pointer;       // datos
 dcl-s mN      int(20);       // en bits
 dcl-s mPos    int(20);
 dcl-s mCapa   pointer;
+dcl-s mToca   pointer;       // lo tocado de cada fila de la capa (como en capaMarca), o *null si no se apunta
 dcl-s mMat    float(8) dim(6);
 dcl-s mX0     int(10);       // donde se pinta: lo demas de la capa no se va a ver
 dcl-s mY0     int(10);
@@ -140,6 +142,7 @@ dcl-proc triangulo;
   dcl-s nk  int(10) inz(3);
   dcl-s q   float(8);
   dcl-s i   int(10);
+  dcl-s to  int(10) dim(1) based(mToca);
   det = (b(1) - a(1)) * (c(2) - a(2)) - (c(1) - a(1)) * (b(2) - a(2));
   if not (%abs(det) > 1e-12);
     return;
@@ -162,6 +165,15 @@ dcl-proc triangulo;
     mCorte(pC : pA : cy : l : r);
     x0 = %int(entre(cTecho(l - 0.5) : mX0 : mX1));
     x1 = %int(entre(cTecho(r - 0.5) : mX0 : mX1));
+    if mToca <> *null and x1 > x0;
+      if to(2 * y + 2) <= to(2 * y + 1);
+        to(2 * y + 1) = x0;
+        to(2 * y + 2) = x1;
+      else;
+        to(2 * y + 1) = %min(to(2 * y + 1) : x0);
+        to(2 * y + 2) = %max(to(2 * y + 2) : x1);
+      endif;
+    endif;
     for x = x0 to x1 - 1;
       for k = 1 to nk;
         v(k) = %min(%max(a(2 + k) + gx(k) * (x + 0.5 - a(1)) + gy(k) * (cy - a(2)) : 0) : 1);
@@ -443,6 +455,8 @@ dcl-proc mallaCaja;
   dcl-s v   float(8);
   dcl-s x   int(10);
   dcl-s y   int(10);
+  dcl-s a   int(10);
+  dcl-s z   int(10);
   dcl-s p   pointer;
   if not invierte(%addr(mMat) : %addr(inv));
     return;                      // aplastada: no hay nada pintado
@@ -452,8 +466,11 @@ dcl-proc mallaCaja;
   v0 = %min(c(2) : c(4));
   v1 = %max(c(2) : c(4));
   for y = mY0 to mY1 - 1;
-    p = mCapa + (aEnt64(y) * ancho + mX0) * 16;
-    for x = mX0 to mX1 - 1;
+    a = mX0;
+    z = mX1;
+    capaAcota(mCapa : y : a : z);
+    p = mCapa + (aEnt64(y) * ancho + a) * 16;
+    for x = a to z - 1;
       u = inv(1) * (x + 0.5) + inv(3) * (y + 0.5) + inv(5);
       v = inv(2) * (x + 0.5) + inv(4) * (y + 0.5) + inv(6);
       if not (u >= u0 and u <= u1 and v >= v0 and v <= v1);
@@ -515,7 +532,13 @@ dcl-proc mallaCapa;
     endif;                       // si no dice cuantos bits lleva cada cosa, o entre que valores va, no tiene ningun vertice
     return *null;
   endif;
-  mCapa = nuevaCapa();
+  mToca = *null;
+  if tipo = 5 or nCaViva >= MAXVIVA;
+    mCapa = nuevaCapa();
+  else;
+    mCapa = capaDeGrupo();
+    mToca = mCapa + aEnt64(ancho) * alto * 16;
+  endif;
   if mCapa = *null;
     return *null;
   endif;
@@ -541,6 +564,7 @@ dcl-proc mallaCapa;
       endfor;
       fo(4) = 1;
       for y = mY0 to mY1 - 1;
+        capaMarca(mCapa : y : mX0 : mX1);
         for i = aEnt64(y) * ancho + mX0 to aEnt64(y) * ancho + mX1 - 1;
           pD = mCapa + i * 16;
           d(1) = fo(1);
@@ -558,14 +582,14 @@ dcl-proc mallaCapa;
     n = fnColor(dato(sh : '/Function') : pLote : pLote + BYTESV);
     if n < mComp or not aRgb(mEsp : pLote + BYTESV : pTabla : 0);
       falla('~funcion de malla no soportada');
-      libera(mCapa);
+      capaSuelta(mCapa);
       return *null;
     endif;
     mComp = 1;
   endif;
   datos = leeStream(sh : tam);
   if datos = *null;
-    libera(mCapa);
+    capaSuelta(mCapa);
     return *null;
   endif;
   mP = datos;
