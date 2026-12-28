@@ -3774,6 +3774,15 @@ def muchas_en_linea():
     return min(a for a, _ in t) / min(b for _, b in t)
 
 
+def sin_ei(ei, dic=b"/F/RL"):
+    """Miles de imagenes en linea sin su EI, o con el pegado a los datos: no se busca con cada una hasta el final. Veces lo que tardan bien."""
+    def con(ei):
+        c = b"\n".join(b"q 2 0 0 2 %d %d cm BI /W 4/H 4/BPC 8/CS/G%s ID %s%s Q" % (i % 150 * 2, i // 150 * 2, dic, b"\0\x99" * 8, ei) for i in range(10000))
+        return tarda({1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R]/Count 1>>", 4: b"<</Length %d>>stream\n%s\nendstream" % (len(c), c),
+                      3: b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 300]/Resources<<>>/Contents 4 0 R>>"}, "sin_ei")
+    return min(con(ei) / con(b" EI") for _ in range(2))
+
+
 def huecos_jpx():
     """Dos JPEG 2000 sin perdida, grandes y casi vacios, uno detras de otro: salen como tal cual, tambien donde no traen nada."""
     from PIL import Image
@@ -4734,6 +4743,11 @@ def propios():
     if k > 2:
         print(f"MAL una imagen repetida entre muchas en linea: {k:.1f} veces lo que con menos")
         mal += 1
+    for que, x in (("sin EI", (b"",)), ("sin filtro y sin EI", (b"", b"")), ("con el EI pegado", (b"EI",))):
+        k = cuantas(sin_ei, *x)
+        if k > 4:
+            print(f"MAL miles de imagenes en linea {que}: {k:.1f} veces lo que bien escritas")
+            mal += 1
     if huecos_jpx():
         print("MAL dos JPEG 2000 grandes y casi vacios")
         mal += 1
@@ -4803,7 +4817,7 @@ def propios():
         if k > tope:
             print(f"MAL un sombreado, {que}: {k:.2f} veces lo que lo mismo sin el, o sin true")
             mal += 1
-    print(f"propios: {len(casos) + 66} pruebas, {mal} mal")
+    print(f"propios: {len(casos) + 69} pruebas, {mal} mal")
     return mal
 
 
