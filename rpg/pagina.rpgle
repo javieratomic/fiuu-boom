@@ -572,6 +572,9 @@ dcl-proc mascaraSuave;
   dcl-s motivo pointer;
   dcl-s pT    pointer;
   dcl-s t     float(8) dim(1) based(pT);
+  if prEstado = PR_MIRA;
+    return;
+  endif;
   perdona();                     // lo que deje la /Font del mismo gs no es cosa de la mascara
   capa = *null;
   form = dato(sm : '/G');
@@ -1657,12 +1660,21 @@ dcl-proc formulario;
   dcl-s fonG  pointer;
   dcl-s propio ind;
   dcl-s simple ind;                      // se pone entero sobre lo que hay, sin mas
+  gr = dato(xo : '/Group');
+  if prEstado <> PR_NADA;                  // en el de grupoPrimero solo valen grupos aislados
+    prGrupos += 1;
+    if not esNombre(dato(gr : '/S') : '/Transparency') or not esVerdad(dato(gr : '/I') : *off) or esVerdad(dato(gr : '/K') : *off);
+      prEstado = PR_NO;
+    endif;
+    if prEstado <> PR_APUNTA;
+      return;
+    endif;
+  endif;
   if oculto > 0 or not seVe(dato(xo : '/OC'));
     return;
   endif;
-  gr = dato(xo : '/Group');
   if not esNombre(dato(gr : '/S') : '/Transparency');
-    if grupoRepetido(xo : recursos : prof : *on);
+    if grupoRepetido(xo : recursos : prof : *on : *off);
       return;
     endif;
     gcVuelca();
@@ -1700,16 +1712,28 @@ dcl-proc formulario;
   endif;
   gAnt = guardando;
   if solo and not ko;
-    if grupoRepetido(xo : recursos : prof : *off);
+    if grupoRepetido(xo : recursos : prof : *off : *off);
       return;
     endif;
-    guardando = guardando or peso(xo : recursos : 0) > MINPESO;
+    if not guardando and peso(xo : recursos : 0) > MINPESO;
+      if not papelPesado();
+        return;
+      endif;
+      if grupoPrimero(xo : recursos : prof);
+        return;
+      endif;
+      guardando = *on;
+    endif;
     if simple and not guardando;           // aislado, pero si dentro nada se funde da igual lo que haya debajo
       if usaFusion(%si(dato(xo : '/Resources') >= 0 : dato(xo : '/Resources') : recursos) : 0) = UF_NO and grupoSinMasc();
         grupoAqui(xo : recursos : prof);
         return;
       endif;
     endif;
+  endif;
+  if prEstado <> PR_NADA;                  // en el de grupoPrimero, uno que no se puede colocar
+    prEstado = PR_NO;
+    return;
   endif;
   gcVuelca();
   capa = capaDeGrupo();
@@ -2377,7 +2401,11 @@ dcl-proc contenido;
     if frN > 0 and not franjaSigue(cl);
       franjasVuelca();
     endif;
-    if (gcN > 0 or gcVirgen <> *null) and cl <> c_q and cl <> c_Qmay and cl <> c_cm and cl <> c_gs and cl <> c_Dmayo;
+    if (gcN > 0 or gcVirgen <> *null or prEstado <> PR_NADA) and cl <> c_q and cl <> c_Qmay and cl <> c_cm and cl <> c_gs and cl <> c_Dmayo;
+      if prEstado <> PR_NADA;
+        prEstado = PR_NO;        // pinta algo, y el de grupoPrimero solo puede colocar
+        leave;
+      endif;
       gcVuelca();                // grupos ya dibujados que esperan (grupos.rpgle): van debajo
     endif;
 
@@ -2592,6 +2620,10 @@ dcl-proc contenido;
     elseif cl = c_Dmayo;
       v = recurso(recursos : '/XObject' : pBuf : nomIni : nomFin);
       if not esNombre(dato(v : '/Subtype') : '/Form');
+        if prEstado <> PR_NADA;
+          prEstado = PR_NO;
+          leave;
+        endif;
         gcVuelca();
       endif;
       if v < 0;
@@ -2726,7 +2758,7 @@ dcl-proc contenido;
         lim = TUB_SIN;
       endif;
     endif;
-    if pos >= vez and nCam = 0 and corte = 0 and not enTex and reEstado = 0 and not apuntando and not hoja;
+    if pos >= vez and nCam = 0 and corte = 0 and not enTex and reEstado = 0 and not apuntando and not hoja and prEstado = PR_NADA;
       vez = menudo(pBuf : tam : pos : recursos : suelo);
       marcasMas(nMarca : %addr(marca));
     endif;
@@ -3216,6 +3248,20 @@ dcl-proc cuatroTapan;
     endif;
   endfor;
   return *on;
+end-proc;
+
+// Antes de un grupo que cuesta: si luego puede fundirse algo con el papel, mejor pasar ya a la capa transparente que dibujarlo
+// dos veces. *off si hay que volver a empezar.
+dcl-proc papelPesado;
+  dcl-pi *n ind;
+  end-pi;
+  if pCapa <> liCapa or papelAparte or papelTapa;
+    return *on;
+  endif;
+  if usaFusion(pgRecursos : 0) = UF_SI;
+    papelQuita();
+  endif;
+  return pError = *null;
 end-proc;
 
 // Una imagen en la pagina, antes de pintarla: tapara la pagina, y el papel no se vera? Si no, y es enorme y luego puede
