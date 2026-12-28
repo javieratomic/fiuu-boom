@@ -577,7 +577,9 @@ end-proc;
 // ------------------------------------------------------------------ camino, en unidades de usuario
 dcl-c CU_TOPE 400;           // trozos de una curva, como mucho (curva)
 dcl-c CU_POCOS 16;
+dcl-c CU_MUCHOS 16777216;    // puntos de curvas de mas trozos que esos que se admiten en un camino antes de recortarlas
 dcl-s cuTope  int(10) inz(CU_TOPE);
+dcl-s cuGasta int(20);       // los que lleva
 dcl-c MAXCAMINO 200000000;   // puntos
 dcl-s pCx     pointer;
 dcl-s pCy     pointer;
@@ -698,10 +700,11 @@ dcl-proc curva;
   endif;
   x0 = camX;
   y0 = camY;
-  if nCam > 8388608;
+  if cuGasta > CU_MUCHOS and cuTope = CU_TOPE;
     cuTope = CU_POCOS;             // hasta que se acabe este camino: ver contenido()
   endif;
-  n = curvaPuntos(x0 : y0 : x1 : y1 : x2 : y2 : x3 : y3 : %addr(cu));
+  n = curvaPuntos(x0 : y0 : x1 : y1 : x2 : y2 : x3 : y3 : %addr(cu) : cuTope);
+  cuGasta += %si(n > CU_POCOS : n : 0);
   if nCam + n > capCam;
     for i = 1 to n;
       punto(cu(i * 2 - 1) : cu(i * 2) : 2);
@@ -730,6 +733,7 @@ dcl-proc curvaPuntos;
     x3 float(8) value;
     y3 float(8) value;
     p  pointer value;
+    tope int(10) value;
   end-pi;
   dcl-s c  float(8) dim(1) based(p);
   dcl-s d  float(8);
@@ -745,7 +749,7 @@ dcl-proc curvaPuntos;
   dy = %abs(y0 - 2 * y1 + y2) + %abs(y1 - 2 * y2 + y3);
   d = dx * (%abs(g(1)) + %abs(g(2))) + dy * (%abs(g(3)) + %abs(g(4)));
   // (una textura de un grupo repetido lleva varios texeles por pixel)
-  n = %int(entre(%sqrt(entre(d : 0 : 1e9) * %si(enTextura : 2 : 8)) : 0 : cuTope)) + 1;
+  n = %int(entre(%sqrt(entre(d : 0 : 1e9) * %si(enTextura : 2 : 8)) : 0 : tope)) + 1;
   if n > 1;                      // si los puntos de control caen en la cuerda, es una recta
     if enCuerda(x3 - x0 : y3 - y0 : x1 - x0 : y1 - y0) and enCuerda(x3 - x0 : y3 - y0 : x2 - x0 : y2 - y0);
       n = 1;

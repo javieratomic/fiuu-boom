@@ -459,10 +459,10 @@ dcl-proc objeto;
             enddo;
             if n = q + 8 or n < nPdf and b(%min(n + 1 : nPdf)) = 37;
               pieza(pPdf : nPdf : n);
-              q = tkIni;
-            endif;
-            if q - offs(num + 1) > DL_LARGO;
-              offs(num + 1) = -(q + 1);      // con miles de blancos o de comentarios por medio: que no se lean cada vez
+              if tkIni - q > DL_LARGO and ciStm = CI_NADA and ciStr = CI_NADA;   // descifraDe busca la cabecera de aqui atras
+                q = tkIni;
+                offs(num + 1) = -(q + 1);    // con miles de blancos o de comentarios por medio: que no se lean cada vez
+              endif;
             endif;
             return q;
           endif;

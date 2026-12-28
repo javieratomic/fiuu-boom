@@ -660,6 +660,9 @@ dcl-proc mascaraSuave;
     endif;
   endif;
   cortAnt = cortes;
+  if fmMuyHondo(prof : fmPeso());
+    return;
+  endif;
   pM = suavePide(n * 4);
   copia(%addr(era) : %addr(suAntes) : 16);
   if pM = *null or prof > MAXHONDO;
@@ -1623,10 +1626,16 @@ end-proc;
 dcl-c MAXFMP 128;
 dcl-c MAXHONDO 100;                 // formularios, mosaicos y mascaras, unos dentro de otros
 dcl-c MUYHONDO 40;                  // los de mas adentro se cuentan: si son muchisimos, es una bomba y se para la pagina
-dcl-c MAXMUYH  10000;
+dcl-c MAXMUYH  10000;               // un grupo o una mascara valen por varios, segun los pixeles
 dcl-s fmPila int(20) dim(MAXFMP);   // los formularios que se estan dibujando
 dcl-s fmN    int(10);
 dcl-s fmDeMas int(10);
+
+dcl-proc fmPeso;
+  dcl-pi *n int(20);
+  end-pi;
+  return %min(%div(aEnt64(ancho) * alto : 20000) : 100);
+end-proc;
 
 dcl-proc fmMuyHondo;             // apunta n en esa cuenta, si se esta tan adentro. *on si ya son demasiados
   dcl-pi *n ind;
@@ -1933,6 +1942,10 @@ dcl-proc formulario;
     return;
   endif;
   gcVuelca();
+  if fmMuyHondo(prof : fmPeso());
+    guardando = gAnt;
+    return;
+  endif;
   capa = capaDeGrupo();
   if capa = *null;
     guardando = gAnt;
@@ -2524,6 +2537,7 @@ dcl-proc contenido;
   eiNoBuf = *null;
   nCam = 0;
   cuTope = CU_TOPE;
+  cuGasta = 0;
   taSigue = 0;
   if prof = 0 and fpVivo and pBuf = fpTodo;
     lim = -1;
@@ -2712,6 +2726,7 @@ dcl-proc contenido;
       nCam = 0;
       largo = CA_MIN;
       cuTope = CU_TOPE;
+      cuGasta = 0;
 
     // --- estado
     elseif cl = c_q;
@@ -3024,6 +3039,7 @@ dcl-proc contenido;
   oculto = ocIni;
   nCam = 0;
   cuTope = CU_TOPE;
+  cuGasta = 0;
   eiNoBuf = eiBuf;
   eiNoTam = eiAnt(1);
   eiNoPos = eiAnt(2);

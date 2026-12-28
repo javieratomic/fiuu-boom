@@ -3724,6 +3724,15 @@ def casos_sombras():
     ]
 
 
+def casos_ovalos():
+    """Las curvas grandes de un camino con cientos de miles de puntos salen igual de redondas que solas."""
+    def zigzag(n, x):                       # sin superficie: no pinta nada
+        return f"{x} 2 m " + "".join(f"{x} {2 + i % 7 * .1:.1f} l " for i in range(n)) + "h "
+    ovalos = "".join(f"{4 + k * 9} 45 m {4 + k * 9} {88 - k * 9} {86 - k * 9} {88 - k * 9} {86 - k * 9} 45 c {86 - k * 9} {8 + k * 9} {4 + k * 9} {8 + k * 9} {4 + k * 9} 45 c h " for k in range(3))
+    return [("ovalos en un camino larguisimo", lambda d: "1 0 0 rg " + zigzag(60000, 2) + ovalos + zigzag(600000, 80) + "f*",
+             lambda d: "1 0 0 rg " + zigzag(50, 2) + ovalos + zigzag(50, 80) + "f*")]
+
+
 def casos_repetidos():
     """La tinta /None donde no hay camino, los patrones sin elegir, y lo que se hace una vez y vale para las demas."""
     V, lisa = (0, 255, 0), "<</FunctionType 2/Domain[0 1]/C0[1 1 1]/C1[1 0 0]/N 1>>"
@@ -4899,7 +4908,7 @@ def propios():
         *((f"de un recorte {q} no se sale nada", lambda d, x=x: f"0 0 1 rg 0 0 90 90 re f q {x} W n 1 0 0 rg -5 -5 100 100 re f Q", lambda d, x=x: f"0 0 1 rg 0 0 90 90 re f 1 0 0 rg {x} f") for q, x in (
             ("curvo", "45 0 m 105 0 105 90 45 90 c -15 90 -15 0 45 0 c h"), ("triangular", "0 0 m 90 0 l 45 90 l h"))),
     ] + casos_web() + casos_grupos() + casos_letras() + casos_halo() + casos_cortos() + casos_ei() + casos_fichero() + casos_cruces() + casos_sin_capa() + casos_knockout()
-    casos += casos_sombras() + casos_repetidos()
+    casos += casos_sombras() + casos_repetidos() + casos_ovalos()
     os.makedirs(SAL, exist_ok=True)
     mal = 0
     for i, (nom, x, y) in enumerate(casos):

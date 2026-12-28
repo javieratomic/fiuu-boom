@@ -20,6 +20,9 @@ dcl-s caIni   int(20) dim(65);   // cada trozo: donde empieza, y donde se ha par
 dcl-s caFin   int(20) dim(65);
 dcl-s caBien  ind dim(65);       // ha llegado al final
 dcl-s caPt    pointer dim(65);   // puntos: x, y y marca, en float(8)
+dcl-s caGas   int(20) dim(65);   // de ellos, los de curvas de muchos trozos
+dcl-s caPoco  int(10);           // trozos de una curva, si entre todas pasan de caGasto en el trozo
+dcl-s caGasto int(20);
 dcl-s caN     int(20) dim(65);
 dcl-s caPri   int(20) dim(65);   // donde van sus puntos en el camino
 dcl-s caX     float(8) dim(65);  // el lapiz al empezar
@@ -213,6 +216,7 @@ dcl-proc caHilo;
   dcl-s cerr ind;
   dcl-s fin  int(20);            // hasta donde vale lo leido, y sus puntos
   dcl-s hay  int(20);
+  dcl-s gasta int(20);           // puntos de curvas de muchos trozos
   dcl-s tope int(20);            // puntos que se admiten: de sobra, salvo que sea todo curvas de cientos cada una
   dow *on;
     k = %int(otraTarea()) + 1;
@@ -225,6 +229,7 @@ dcl-proc caHilo;
     caFin(k) = i;
     caBien(k) = *off;
     caN(k) = 0;
+    caGas(k) = 0;
     n = 0;
     fin = i;
     hay = 0;
@@ -241,6 +246,7 @@ dcl-proc caHilo;
     mi = %si(caSabe(k) : 0 : CA_INI);
     cerr = caCerr(k);
     nNum = 0;
+    gasta = 0;
     dow *on;
       op = caPieza(i : z : x1);
       if op = CA_NUM and nNum < 40;
@@ -288,13 +294,15 @@ dcl-proc caHilo;
         else;
           x1 = num(nNum - 3);
           y1 = num(nNum - 2);
+          c = %si(gasta > caGasto : caPoco : CU_TOPE);
           if op = c_c;
-            c = curvaPuntos(x : y : num(nNum - 5) : num(nNum - 4) : x1 : y1 : num(nNum - 1) : num(nNum) : %addr(cu));
+            c = curvaPuntos(x : y : num(nNum - 5) : num(nNum - 4) : x1 : y1 : num(nNum - 1) : num(nNum) : %addr(cu) : c);
           elseif op = c_v;
-            c = curvaPuntos(x : y : x : y : x1 : y1 : num(nNum - 1) : num(nNum) : %addr(cu));
+            c = curvaPuntos(x : y : x : y : x1 : y1 : num(nNum - 1) : num(nNum) : %addr(cu) : c);
           else;
-            c = curvaPuntos(x : y : x1 : y1 : num(nNum - 1) : num(nNum) : num(nNum - 1) : num(nNum) : %addr(cu));
+            c = curvaPuntos(x : y : x1 : y1 : num(nNum - 1) : num(nNum) : num(nNum - 1) : num(nNum) : %addr(cu) : c);
           endif;
+          gasta += %si(c > CU_POCOS : c : 0);
           for j = 1 to c;
             n = caPunto(p : n : cu(j * 2 - 1) : cu(j * 2) : 2);
           endfor;
@@ -329,6 +337,7 @@ dcl-proc caHilo;
     enddo;
     caFin(k) = fin;              // al final: varios hilos escribiendo aqui a la vez se estorban
     caN(k) = hay;
+    caGas(k) = gasta;
     caIx(k) = ix;
     caIy(k) = iy;
     caSabe(k) = mi = 0;
@@ -416,13 +425,14 @@ dcl-proc caLee;
   if nT < 2;
     return nCam * 2;
   endif;
-  n = %int(%min(400000000.0 / (tam - pos) : 400));      // que en lo que se va a leer no salgan muchos mas de veinte millones
-  cuTope = %int(%max(%si(nCam < 8388608 : n : CU_POCOS) : CU_POCOS));
+  // las curvas, enteras, hasta que las de muchos trozos sumen demasiado: entonces, que en lo que se va a leer no salgan muchos mas
+  // de veinte millones de puntos
+  caPoco = %int(%max(%min(400000000.0 / (tam - pos) : CU_TOPE) : CU_POCOS));
+  caGasto = %si(cuGasta > CU_MUCHOS : 0 : %div(CU_MUCHOS : nT));
   reparte(%paddr(caHilo) : nT);
   if reSig < reTope;
     caHilo(*null);
   endif;
-  cuTope = CU_TOPE;
   n = nCam;
   nV = 0;
   todo = *on;
@@ -430,6 +440,7 @@ dcl-proc caLee;
     nV += 1;
     caPri(nV) = n;
     n += caN(nV);
+    cuGasta += caGas(nV);
     todo = caBien(nV);
     caX(nV) = iniX;              // donde empezo el subcamino con el que se encuentra el trozo
     caY(nV) = iniY;
