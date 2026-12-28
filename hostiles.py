@@ -380,6 +380,11 @@ def propios_repetidos(h, guarda, bomba, fl):
     o[4] = h.flujo(b"1 0 0 1 .01 0 cm /I Do " * 20000)
     o[5] = h.flujo(b"0 0 9 9 re f", b"/Subtype /Form /Basura (" + b"a" * 1000000 + b") /BBox [0 0 500 500] ")
     guarda("repite_diccionario", o)
+    n = 20001                                # cada nombre, tres veces y de tres maneras: vale la primera
+    noms = [(b"/A#62c%d", b"/Abc%d", b"/#41bc%d")[i % 3] % (i // 3) for i in range(n)]
+    o = h.pagina_simple(b"", b"/ExtGState << " + b"".join(x + b" << /ca .5 >> " for x in noms) + b" >>")
+    o[4] = h.flujo(b"".join(x + b" gs 0 0 9 9 re f " for x in noms))
+    guarda("repite_nombres", o)
 
 
 REPETIDOS = 3000

@@ -565,6 +565,7 @@ dcl-s dlHay   int(20);
 dcl-s dlPasos int(20);          // huecos ocupados con los que se ha topado
 dcl-s dlDeMas int(20);          // los de apuntar: con claves hechas para chocar son muchisimos, y ya no se apunta nada
 dcl-s dlLlena ind;
+dcl-s dlSal   uns(20);          // distinta cada vez, para que nadie pueda preparar claves que choquen. Lo que se encuentra es lo mismo
 dcl-s dlFiltro ind dim(4096);   // de que diccionarios puede haber algo
 
 dcl-proc dlClave;               // un numero para esos bytes. Nunca 0; -1 si llevan un cero, que no casa con nada
@@ -577,7 +578,8 @@ dcl-proc dlClave;               // un numero para esos bytes. Nunca 0; -1 si lle
   dcl-s b uns(3) dim(1) based(pBuf);
   dcl-s i int(20);
   dcl-s c int(10);
-  dcl-s h uns(20) inz(7);
+  dcl-s h uns(20);
+  h = dlSal;
   i = ini;
   dow i < fin;
     c = b(i + 1);
@@ -598,6 +600,40 @@ dcl-proc dlClave;               // un numero para esos bytes. Nunca 0; -1 si lle
   return i + 1;
 end-proc;
 
+dcl-proc dlIgual;               // dos nombres del fichero, son el mismo?
+  dcl-pi *n ind;
+    i  int(20) value;
+    iF int(20) value;
+    j  int(20) value;
+    jF int(20) value;
+  end-pi;
+  dcl-s b uns(3) dim(1) based(pPdf);
+  dcl-s c int(10);
+  dcl-s d int(10);
+  dow i < iF and j < jF;
+    c = b(i + 1);
+    d = b(j + 1);
+    if c = 35 and i + 2 < iF;
+      if hexa(b(i + 2)) >= 0 and hexa(b(i + 3)) >= 0;
+        c = hexa(b(i + 2)) * 16 + hexa(b(i + 3));
+        i += 2;
+      endif;
+    endif;
+    if d = 35 and j + 2 < jF;
+      if hexa(b(j + 2)) >= 0 and hexa(b(j + 3)) >= 0;
+        d = hexa(b(j + 2)) * 16 + hexa(b(j + 3));
+        j += 2;
+      endif;
+    endif;
+    if c <> d;
+      return *off;
+    endif;
+    i += 1;
+    j += 1;
+  enddo;
+  return i = iF and j = jF;
+end-proc;
+
 dcl-proc dlSitio;               // donde esta ese apunte, o el hueco donde iria: en base 0
   dcl-pi *n int(20);
     dic   int(20) value;
@@ -606,7 +642,7 @@ dcl-proc dlSitio;               // donde esta ese apunte, o el hueco donde iria:
   dcl-s t int(20) dim(1) based(pDl);
   dcl-s h uns(20);
   dcl-s i int(20);
-  h = (dic * 31 + clave) * 11400714819323;
+  h = %bitxor(dic * 31 + clave : dlSal) * 11400714819323;
   i = %bitand(%bitxor(h : %shr(h : 31)) : dlCabe - 1);
   dow t(3 * i + 1) <> 0 and (t(3 * i + 1) <> dic + 1 or t(3 * i + 2) <> clave);
     i = %bitand(i + 1 : dlCabe - 1);
@@ -693,12 +729,15 @@ end-proc;
 
 dcl-proc dlOlvida;              // al rehacer las tablas: las listas de capas apuntan a objetos
   dcl-s i int(10);
+  dcl-s ahora int(20) dim(2);
   libera(pDl);
   pDl = *null;
   dlCabe = 0;
   dlHay = 0;
   dlDeMas = 0;
   dlLlena = *off;
+  reloj(0 : %addr(ahora));
+  dlSal = ahora(1) * 1000003 + ahora(2);
   for i = 1 to 4096;
     dlFiltro(i) = *off;
   endfor;
@@ -769,10 +808,7 @@ dcl-proc dlApunta;              // se han mirado n bytes de dic: a la segunda se
         q2 = ap(3 * i + 3);
         if q2 <> ini;                    // repetida: vale la primera, si es la misma
           pieza(pPdf : nPdf : q2);
-          cabe = tkFin - tkIni = fin - ini;
-          if cabe;
-            cabe = compara(pPdf + tkIni : pPdf + ini : fin - ini) = 0;
-          endif;
+          cabe = dlIgual(tkIni : tkFin : ini : fin);
         endif;
       endif;
     endif;

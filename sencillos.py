@@ -3748,6 +3748,26 @@ def casos_repetidos():
         return (f"q {a}Q q {b_}Q " * veces + f"{a}{b_}" * veces + f"{b_}1 0 0 rg {todo}{a}{a}0 0 1 rg {todo}q 1 0 0 1 0 30 cm {a}0 1 0 rg 0 -30 90 90 re f Q "
                 f"q 0 0 45 90 re W n {b_}0 g {todo}Q ")
 
+    def ciclo(d, mismos):                    # una mascara con un formulario que la lleva: cortada dentro de el, no vale para fuera
+        def par():
+            m = f"{d.k + 3} 0 R"
+            fo = d.flujo(f"/Type/XObject/Subtype/Form/BBox[0 0 90 90]/Resources<</ExtGState<</A<</SMask {m}>>>>>>", f"/A gs 1 0 0 rg {todo}")
+            g = d.form(f".4 g {todo}/F Do 1 g 60 0 9 90 re f", mas="/Group<</S/Transparency/CS/DeviceGray>>", rec={"XObject": {"F": fo}})
+            return fo, d.obj(f"<</S/Luminosity/G {g}>>")
+        c, uno_ = "", par()
+        for k in range(6):
+            fo, m = uno_ if mismos else par()
+            c += f"q {d.gs(f'<</SMask {m}>>')}0 0 1 rg 0 {15 * k} 90 15 re f Q " if k % 2 else f"q 0 {15 * k} 90 15 re W n {d.do(fo)}Q "
+        return c
+
+    def honda(d, k):                         # una expresion de capas de k niveles
+        no = d.obj("<</Type/OCG/Name(no)>>")
+        d.cat += f"/OCProperties<</OCGs[{no}]/D<</OFF[{no}]>>>>"
+        v = no
+        for i in range(k):
+            v = f"[/Not {v}]" if i % 2 else f"[/Or [/Not {v}] {no}]"
+        return verde + f"/OC /{d.res('Properties', d.obj(f'<</Type/OCMD/VE {v}>>'))} BDC 1 0 0 rg {todo}EMC "
+
     def muchos(d, k):                        # k estados que no hacen nada, y entre ellos dos con el mismo nombre: vale el primero
         x = "".join(f"/Z{i} <</LW 1>>" for i in range(k))
         r_ = f"<</ExtGState<<{x}/Me#64io <</ca .5>>/Medio <</ca .1>>/Nulo null{x}>>>>"
@@ -3784,6 +3804,8 @@ def casos_repetidos():
         ("patron sin color, sin elegirlo", lambda d: patron(d, "/DeviceRGB", todo), V),
         ("patron sin color, tras uno que no esta", lambda d: patron(d, "/DeviceRGB", f"1 0 0 /Falta scn {todo}0 0 1 @ scn {todo}"), (0, 0, 255)),
         ("mascaras que vuelven", lambda d: alterna(d, 9), lambda d: alterna(d, 0)),
+        ("una mascara con un ciclo, que vuelve", lambda d: ciclo(d, True), lambda d: ciclo(d, False)),
+        ("capas, una expresion de 92 niveles", lambda d: honda(d, 92), V),
         ("muchos recursos", lambda d: muchos(d, 700), lambda d: muchos(d, 5)),
         ("mallas pequenas", lambda d: mallas(d, False), lambda d: mallas(d, True)),
         ("Lab de 8 bits", lambda d: lab(d, 8), lambda d: lab(d, 16)),
