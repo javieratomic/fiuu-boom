@@ -851,7 +851,9 @@ def prueba_forma(_):
             dos.append(f"{x:.5f} {y:.5f} m {(x + u) / 2:.5f} {(y + v) / 2:.5f} l {u:.5f} {v:.5f} l S")
         ims = [parecida("\n".join(o)) for o in (uno, dos)]
         n += 1
-        tope = 90 if any("W n" in o for o in uno) else 24      # la máscara se aplaza en unos y en otros no: el borde cambia
+        # la máscara se aplaza en unos y en otros no (depende de cuánto hay ya pintado): sin aplazar, cada trazo pasa por ella y en
+        # el borde queda (1 - m)^n de lo de debajo en vez de 1 - m, que con tres trazos son 98 niveles
+        tope = 120 if any("W n" in o for o in uno) else 24
         if ims[0] is None or ims[1] is None or np.abs(ims[0] - ims[1]).max() > tope or np.abs(ims[0] - ims[1]).mean() > 1:
             mal += 1
             print("MAL: trazos juntos y sueltos", k)

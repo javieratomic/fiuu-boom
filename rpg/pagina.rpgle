@@ -2912,6 +2912,7 @@ dcl-proc anotaciones;
       r(6) = y - x * r(2) - y * r(4);
       multiplica(%addr(m) : %addr(r) : %addr(m));
     endif;
+    perdona();                   // algo suyo que no se lee (/F, /OC...) no quita que se dibuje
     if apila();
       multiplica(%addr(m) : %addr(g) : %addr(g));
       if inventa;

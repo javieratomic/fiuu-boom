@@ -35,6 +35,8 @@ dcl-s prGrupos  int(10);     // los que coloca
 dcl-s prAncho   float(8);    // lo que mide
 dcl-s prAlto    float(8);
 dcl-s prDentro  ind;         // se esta dibujando el, o alguno de los que lleva
+dcl-s prTirada  int(20);     // el ultimo que hizo una textura enorme y se tiro, y el que la conserva
+dcl-s prQueda   int(20);
 dcl-s prMedias  int(20);     // texeles de las que estan a medias: en txTotal solo cuentan las acabadas
 dcl-s prRinde   ind;         // ha faltado sitio o memoria: se deja a medias, con un error que solo ve grupoPrimero
 
@@ -218,6 +220,8 @@ dcl-proc vaciaTexturas;      // entre paginas
     txMip(i) = *null;
   endfor;
   nTex = 0;
+  prTirada = 0;
+  prQueda = 0;
   txTotal = 0;
   hayPesos = 0;
   nHoNo = 0;
@@ -1416,7 +1420,7 @@ dcl-proc grupoRepetido;
   x = texeles;
   if not enTextura;
     x = muestrasLado();
-    if txTotal > MAXTEXTOT / 2;
+    if txTotal > MAXTEXTOT / 2 and not (primero and prQueda = xo);
       x = 2;                     // que quepan las que falten
     endif;
     texeles = %si(x >= 4 : 1 : TEXELS);
@@ -1494,7 +1498,7 @@ dcl-proc grupoPrimero;
   dcl-s antes int(10);
   dcl-s habia int(10);
   dcl-s malas int(10);
-  if pesoHondo < PR_NIVELES or enTextura or prEstado <> PR_NADA or muestrasLado() < MUESTRASG or txTotal > MAXTEXTOT / 2
+  if pesoHondo < PR_NIVELES or enTextura or prEstado <> PR_NADA or muestrasLado() < MUESTRASG or (txTotal > MAXTEXTOT / 2 and prQueda <> xo)
      or not medidasForm(xo : %addr(caja) : %addr(mf) : %addr(m));
     return *off;
   endif;
@@ -1547,7 +1551,12 @@ dcl-proc grupoPrimero;
   if hecho and pError = *null;
     gcVuelca();
     if txXo(nTex) = xo and aEnt64(txAncho(nTex)) * txAlto(nTex) > MAXTEXTOT / 16;
-      texturaFuera();            // tan grande no se queda: quitaria el sitio a otras
+      if prTirada = xo;          // pero si el mismo vuelve, hacerla cada vez cuesta mucho mas
+        prQueda = xo;
+      else;
+        prTirada = xo;
+        texturaFuera();          // tan grande no se queda: quitaria el sitio a otras
+      endif;
     endif;
   elseif not hecho and txTotal > MAXTEXTOT / 2;
     dow nTex > habia;            // para nada: que no quiten calidad a las que vienen

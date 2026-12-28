@@ -27,7 +27,7 @@ dcl-c JP_ACABA 18;           // el bit en el que acaba lo leido
 dcl-c JP_APU   5;            // bit en el que empieza y lo que suman las DC de cada componente
 dcl-c JP_TOPE  16777216;     // lo que se guarda para la siguiente, como mucho
 dcl-c JP_BLOQUE 256;         // lo mas que ocupa un bloque: 64 codigos de 16 bits, con otros 16 cada uno
-dcl-c JP_LISTAS 4294967296;  // y lo mas que se aparta para apuntar MCU
+dcl-c JP_LISTAS 4294967296;  // y lo mas que se aparta para apuntar MCU, entre todos los trozos
 
 dcl-s jpD     pointer;       // los datos sin los ceros de relleno ni las marcas
 dcl-s jpCap   int(20);
@@ -640,11 +640,7 @@ dcl-proc jpBarrido;
     q = %div(jpN : s);
     // una MCU con menos de 4 bits por bloque es casi lisa: si todas son asi, no caben
     m = %min(%div(q * 2 + 64 : bloques1) + 4 : jpTot + 1024);  // ni caben mas que las de la imagen, salvo leyendo a destiempo
-    if s * m * JP_APU * 8 > JP_LISTAS;
-      s = 1;
-      q = jpN;
-      jpNs = 1;
-    endif;
+    m = %min(m : %div(JP_LISTAS : s * JP_APU * 8));            // si a un trozo no le llega, se lee desde el final del anterior
     for i = 0 to %int(s) - 1;
       z(i * JP_NUM + JP_INI) = i * q;
       z(i * JP_NUM + JP_FIN) = %si(i = s - 1 : jpN : (i + 1) * q);
