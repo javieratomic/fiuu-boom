@@ -6,17 +6,20 @@ dcl-c MAXHILOS 64;
 
 dcl-s shTipo   int(10);
 dcl-s shInv    float(8) dim(6);  // de pixeles al espacio del sombreado
-dcl-s shInvD   float(8) dim(6);  // y a su dominio (tipo 1), desde donde diga sdPagina: 5 y 6, donde cae el origen, que se resta antes
-dcl-s sdPagina ind;              // en puntos de la pagina; si no, en pixeles
+dcl-s shInvD   float(8) dim(4);  // y a su dominio (tipo 1), desde donde diga alDominio: lo que da la columna del pixel y lo que da la fila
+dcl-s sdEsq    float(8) dim(2);  // para cada una, lo que vale en la esquina de arriba a la izquierda,
+dcl-s sdHacia  float(8) dim(2);  // hacia donde crece, 1 o -1,
+dcl-s sdOri    float(8) dim(2);  // y donde cae el origen del dominio, que se resta antes
+dcl-s sdPuntos float(8);         // cuanto miden sdPix pixeles
+dcl-s sdPix    float(8);
 dcl-s pgBase   float(8) dim(6);  // de la pagina a sus pixeles, sin nada mas
-dcl-s pgCruza  ind;              // la pagina esta echada: su x va con las filas
-dcl-s pgOx     float(8);         // lo que vale en la pagina la esquina de arriba a la izquierda
-dcl-s pgOy     float(8);
-dcl-s pgSx     float(8);         // 1 o -1: hacia donde crecen
-dcl-s pgSy     float(8);
+dcl-s pgCruza  ind;              // esta echada: su x va con las filas
+dcl-s pgEsq    float(8) dim(2);  // x e y de su esquina de arriba a la izquierda, tal como se ve
+dcl-s pgHacia  float(8) dim(2);  // 1 o -1: hacia donde crecen desde ahi
 dcl-s pgPuntos float(8);         // el lado mayor, en puntos y en pixeles
 dcl-s pgPix    float(8);
 dcl-s shDom    float(8) dim(4);
+dcl-s shBorde  float(8) dim(4);  // lo mismo con una holgura: un pixel justo en el borde es de dentro, lo deje donde lo deje el redondeo
 dcl-s shRango  float(8) dim(8);
 dcl-s shComp   int(10);
 dcl-s shEsp    int(20);
@@ -61,22 +64,8 @@ dcl-proc enDominio inline;
   dcl-s b float(8);
   dcl-s x float(8);
   dcl-s y float(8);
-  x = cx;
-  y = cy;
-  if sdPagina;
-    a = cx * pgPuntos;
-    a = a / pgPix;
-    b = cy * pgPuntos;
-    b = b / pgPix;
-    x = %si(pgCruza : b : a);
-    y = %si(pgCruza : a : b);
-    x = x * pgSx;
-    y = y * pgSy;
-    x = pgOx + x;
-    y = pgOy + y;
-  endif;
-  x = x - shInvD(5);
-  y = y - shInvD(6);
+  x = desdeOrigen(cx : sdPuntos : sdPix : sdHacia(1) : sdEsq(1) : sdOri(1));
+  y = desdeOrigen(cy : sdPuntos : sdPix : sdHacia(2) : sdEsq(2) : sdOri(2));
   a = shInvD(1) * x;
   b = shInvD(3) * y;
   u = a + b;
@@ -85,7 +74,23 @@ dcl-proc enDominio inline;
   v = a + b;
 end-proc;
 
-// shInvD y sdPagina, con la matriz pM que lleva del dominio al espacio del sombreado y pE, la de ese espacio a pixeles
+dcl-proc desdeOrigen inline;
+  dcl-pi *n float(8);
+    c      float(8) value;
+    puntos float(8) value;
+    pix    float(8) value;
+    hacia  float(8) value;
+    esq    float(8) value;
+    ori    float(8) value;
+  end-pi;
+  c = c * puntos;
+  c = c / pix;
+  c = c * hacia;
+  c = esq + c;
+  return c - ori;
+end-proc;
+
+// shInvD y lo que le sigue, con la matriz pM que lleva del dominio al espacio del sombreado y pE, la de ese espacio a pixeles
 dcl-proc alDominio;
   dcl-pi *n ind;
     pM pointer value;
@@ -103,15 +108,20 @@ dcl-proc alDominio;
   dcl-s u float(8);
   dcl-s p float(8);
   dcl-s i int(10);
+  dcl-s k int(10);
   dcl-s cambia ind;
-  sdPagina = *on;
+  dcl-s directo ind inz(*on);           // no hay nada entre el sombreado y la pagina
   for i = 1 to 6;
-    sdPagina = sdPagina and e(i) = pgBase(i);
+    directo = directo and e(i) = pgBase(i);
   endfor;
-  if sdPagina;
+  if directo;
     copia(%addr(m) : pM : 48);
+    sdPuntos = pgPuntos;
+    sdPix = pgPix;
   else;
     multiplica(pM : pE : %addr(m));
+    sdPuntos = 1;
+    sdPix = 1;
   endif;
   // la inversa, por eliminacion y con el pivote mayor
   cambia = %abs(m(2)) > %abs(m(1));
@@ -138,11 +148,13 @@ dcl-proc alDominio;
     y = y * u;
     p = c * y;
     x = x - p;
-    shInvD(2 * i - 1) = x * a;
-    shInvD(2 * i) = y;
+    k = %si(directo and pgCruza : 3 - i : i);          // con la pagina echada, su x va con las filas
+    shInvD(2 * k - 1) = x * a;
+    shInvD(2 * k) = y;
+    sdOri(k) = m(4 + i);
+    sdEsq(k) = %si(directo : pgEsq(i) : 0);
+    sdHacia(k) = %si(directo : pgHacia(i) : 1);
   endfor;
-  shInvD(5) = m(5);
-  shInvD(6) = m(6);
   return *on;
 end-proc;
 
@@ -219,6 +231,10 @@ dcl-proc sombraPrepara;
         return *off;
       endif;
     endif;
+    for i = 0 to 1;
+      shBorde(2 * i + 1) = shDom(2 * i + 1) - 1e-12 * %abs(shDom(2 * i + 2) - shDom(2 * i + 1));
+      shBorde(2 * i + 2) = shDom(2 * i + 2) + 1e-12 * %abs(shDom(2 * i + 2) - shDom(2 * i + 1));
+    endfor;
     multiplica(%addr(m) : pM : %addr(c));
     return invierte(%addr(c) : %addr(shInvD)) and alDominio(%addr(m) : pM);
   endif;
@@ -418,7 +434,7 @@ dcl-proc sombraRara;                    // con caja o fondo, y los de tipo 1
     for i = 1 to TANDA;
       cx = x0 + i - 0.5;
       enDominio(cx : cy : u : v);
-      hay(i) = u >= shDom(1) and u <= shDom(2) and v >= shDom(3) and v <= shDom(4) and i <= n;
+      hay(i) = u >= shBorde(1) and u <= shBorde(2) and v >= shBorde(3) and v <= shBorde(4) and i <= n;
       t(i) = entre(u : shDom(1) : shDom(2));
       t(TANDA + i) = entre(v : shDom(3) : shDom(4));
       mal(i) = %si(hay(i) <> 0 : 0 : 1);
@@ -551,21 +567,68 @@ dcl-proc puntosTanda;
   dcl-s cy     float(8);
   dcl-s u      float(8);
   dcl-s v      float(8);
+  dcl-s a      float(8);
+  dcl-s b      float(8);
   dcl-s malY   int(20);
+  dcl-s puntos float(8);                // aqui al lado, que las del modulo se vuelven a leer en cada pixel
+  dcl-s pix    float(8);
+  dcl-s hacia  float(8);
+  dcl-s esq    float(8);
+  dcl-s ori    float(8);
+  dcl-s mu     float(8);
+  dcl-s mv     float(8);
+  dcl-s u0     float(8);
+  dcl-s u1     float(8);
+  dcl-s v0     float(8);
+  dcl-s v1     float(8);
+  dcl-s x0     float(8);
+  dcl-s x1     float(8);
+  dcl-s b0     float(8);
+  dcl-s b1     float(8);
+  dcl-s b2     float(8);
+  dcl-s b3     float(8);
+  puntos = sdPuntos;
+  pix = sdPix;
+  hacia = sdHacia(1);
+  esq = sdEsq(1);
+  ori = sdOri(1);
+  mu = shInvD(1);
+  mv = shInvD(2);
+  u0 = shDom(1);
+  u1 = shDom(2);
+  v0 = shDom(3);
+  v1 = shDom(4);
+  b0 = shBorde(1);
+  b1 = shBorde(2);
+  b2 = shBorde(3);
+  b3 = shBorde(4);
+  x0 = g(G_REC + 1);
+  x1 = g(G_REC + 3);
   i = 1;
   dow i <= TANDA;                       // por trozos de fila
     col = %rem(base + i - 1 : soAnc);
     cy = soY0 + %div(base + i - 1 : soAnc) + 0.5;
     malY = %si(cy >= g(G_REC + 2) and cy < g(G_REC + 4) : 0 : 1);
+    cy = desdeOrigen(cy : puntos : pix : sdHacia(2) : sdEsq(2) : sdOri(2));
+    a = shInvD(3) * cy;
+    b = shInvD(4) * cy;
     for j = i to %min(TANDA : i + soAnc - col - 1);
       cx = soX0 + col + (j - i) + 0.5;
-      enDominio(cx : cy : u : v);
-      si = %bitand(%bitand(u >= shDom(1) : u <= shDom(2)) : %bitand(v >= shDom(3) : v <= shDom(4)));
-      si = %bitand(si : %bitand(%bitand(cx >= g(G_REC + 1) : cx < g(G_REC + 3)) : %bitand(j <= cuantos : malY = 0)));
+      si = %bitand(%bitand(cx >= x0 : cx < x1) : %bitand(j <= cuantos : malY = 0));
+      cx = desdeOrigen(cx : puntos : pix : hacia : esq : ori);
+      u = mu * cx;
+      v = mv * cx;
+      u = u + a;
+      v = v + b;
+      si = %bitand(si : %bitand(%bitand(u >= b0 : u <= b1) : %bitand(v >= b2 : v <= b3)));
       dentro(j) = si;
       hay += si;
-      x(j) = %si(si = 1 : u : shDom(1));
-      y(j) = %si(si = 1 : v : shDom(3));
+      u = %si(u > u0 : u : u0);
+      v = %si(v > v0 : v : v0);
+      u = %si(u < u1 : u : u1);
+      v = %si(v < v1 : v : v1);
+      x(j) = %si(si = 1 : u : u0);
+      y(j) = %si(si = 1 : v : v0);
     endfor;
     i += soAnc - col;
   enddo;

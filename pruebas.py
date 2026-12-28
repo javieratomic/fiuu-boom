@@ -797,6 +797,16 @@ def prueba_forma(_):
         if area is None or abs(area / (np.pi * radio * radio) - 1) > 0.02 / radio:
             mal += 1
             print("MAL: el área de un círculo de radio", radio, area)
+    # un dominio echado cuyo borde pasa justo por centros de píxeles: son todos de dentro
+    ruta = os.path.join(TMP, "forma_borde.pdf")
+    open(ruta, "wb").write(pdf("{ pop pop 0 0 0 }", (0, 1, 0, 1), caja="0 0 612 792", sh="/Matrix[85 85 -85 85 515 382]"))
+    img = dibuja(ruta, 1008, nombre="forma")[2]
+    x, y = np.meshgrid((np.arange(779) * 2 + 1) * 11 - 515 * 28, 792 * 28 - (np.arange(1008) * 2 + 1) * 11 - 382 * 28)      # a 28 por punto
+    u, v = x + y, y - x
+    n += 1
+    if img is None or ((img[..., 0] == 0) != ((u >= 0) & (u <= 170 * 28) & (v >= 0) & (v <= 170 * 28))).any():
+        mal += 1
+        print("MAL: el borde de un dominio por centros de píxeles")
     # trazos de un tramo, guardados y pintados juntos, contra los mismos partidos en dos, que van por el camino general
     for k in range(12):
         uno, dos = [], []

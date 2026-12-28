@@ -774,7 +774,7 @@ dcl-proc sombraPuntos;
       y(i) = y(1);
     endfor;
     for i = 1 to TANDA;
-      hay(i) = %si(x(i) >= shDom(1) and x(i) <= shDom(2) and y(i) >= shDom(3) and y(i) <= shDom(4) : 1 : 0);
+      hay(i) = %si(x(i) >= shBorde(1) and x(i) <= shBorde(2) and y(i) >= shBorde(3) and y(i) <= shBorde(4) : 1 : 0);
       mal(i) = %si(hay(i) > 0 and i <= n : 0 : 1);
       x(i) = %min(%max(x(i) : shDom(1)) : shDom(2));
       y(i) = %min(%max(y(i) : shDom(3)) : shDom(4));
