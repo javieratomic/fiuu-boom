@@ -5,6 +5,11 @@
 dcl-s siBuf pointer;             // el contenido que se va escribiendo
 dcl-s siN   int(20);
 dcl-s siCap int(20);
+dcl-c SI_TOPE  134217728;        // bytes de una apariencia, como mucho,
+dcl-c SI_TODAS 402653184;        // y desde cuantos, entre todas las de una pagina, ya no se escriben mas
+dcl-c SI_LEIDO 536870912 ;       // letras que se leen de los textos, que se pueden citar tambien muchas veces
+dcl-s siHechas int(20);
+dcl-s siLeidas int(20);
 dcl-s siX0  float(8);            // la /BBox
 dcl-s siY0  float(8);
 dcl-s siX1  float(8);
@@ -15,6 +20,10 @@ dcl-proc siSitio;                // que quepan n bytes mas
     n int(20) value;
   end-pi;
   dcl-s p pointer;
+  if siN + n > SI_TOPE;                  // listas de puntos o de opciones que se citan miles de veces
+    falla('~anotacion demasiado grande');
+    return *off;
+  endif;
   if siN + n + 64 > siCap;
     p = amplia(siBuf : (siN + n) * 2 + 4096);
     if p = *null;
@@ -572,6 +581,9 @@ dcl-proc siTexto;
   if pos < 0;
     return *null;
   endif;
+  if siLeidas > SI_LEIDO;
+    return *null;
+  endif;
   i = pos;
   k = pieza(pPdf : nPdf : i);
   if k = T_CADENA;
@@ -594,6 +606,7 @@ dcl-proc siTexto;
     tam = 0;
     return *null;
   endif;
+  siLeidas += tam;
   i = 0;
   if tam >= 2;
     if b(1) = 254 and b(2) = 255;
@@ -1339,6 +1352,10 @@ dcl-proc siInventa;
   dcl-s q    int(20);
   dcl-s hay  ind inz(*on);
   dcl-s p    pointer;
+  if siHechas > SI_TODAS;
+    avisa('demasiadas anotaciones sin apariencia');
+    return -1;
+  endif;
   s = dato(an : '/Subtype');
   siForm = dato(pRaiz : '/AcroForm');
   siRec = -1;
@@ -1464,6 +1481,7 @@ dcl-proc siInventa;
     copia(siBuf + siN : cont : n);
     siN += n;
     siN += compon(siBuf + siN : '%cendstream' : 10);
+    siHechas += siN;
     q = anexa(siBuf : siN);
   endif;
   libera(cont);
@@ -1473,6 +1491,9 @@ dcl-proc siInventa;
   r(4) = siY1;
   return q;
 end-proc;
+
+dcl-s siFaAp int(20) inz(-1);    // la ultima apariencia mirada, y lo que se vio
+dcl-s siFaEs ind;
 
 // Un campo con texto y una apariencia sin el, en un formulario que pide hacerlas (/NeedAppearances): quien lo relleno no la toco
 dcl-proc siLeFalta;
@@ -1497,6 +1518,11 @@ dcl-proc siLeFalta;
   if p = *null or tam < 1 or dato(ap : '/BBox') < 0;
     return *off;
   endif;
+  if ap = siFaAp;                        // la misma en muchos campos
+    return siFaEs;
+  endif;
+  siFaAp = ap;
+  siFaEs = *on;
   p = leeStream(ap : tam);
   if p = *null;
     pError = *null;
@@ -1510,6 +1536,7 @@ dcl-proc siLeFalta;
     elseif t = T_PALABRA;
       if esTexto(p : tkIni : tkFin : 'Tj') or esTexto(p : tkIni : tkFin : 'TJ') or esTexto(p : tkIni : tkFin : 'Do')
          or esTexto(p : tkIni : tkFin : 'BI');
+        siFaEs = *off;
         libera(p);
         return *off;
       endif;

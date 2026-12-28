@@ -2851,6 +2851,8 @@ dcl-proc anotaciones;
     return;
   endif;
   sig = lista;
+  siHechas = 0;
+  siLeidas = 0;
   pieza(pPdf : nPdf : sig);
   dow i < 1000000;
     perdona();                   // una que no se lee no se lleva a las demas
