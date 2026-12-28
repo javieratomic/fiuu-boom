@@ -6,10 +6,15 @@
 // Un formulario corriente (una hoja) que se repite dentro de esas texturas no es un grupo: lo que pinta se funde pieza a
 // pieza. Si son pocas y sencillas, cada una se guarda en una textura propia, y al repetirlo se colocan una tras otra, con
 // la opacidad y el modo de fusion de cada vez.
-// El primer grupo, y todo lo demas, se dibuja como siempre, en la pagina.
+// El primer grupo, y todo lo demas, se dibuja como siempre, en la pagina. Salvo si va girado y no lleva mas que grupos de
+// grupos, cada uno la mitad que el que lo lleva: ver grupoPrimero.
+// Las medidas (lados en potencias de dos, cuatro muestras por lado, copias interpoladas) son las mismas con que la arena calcula su
+// respuesta, y a proposito: con tantas fusiones una encima de otra, el color medio depende de ellas. No se mira que documento es.
 
 dcl-c MINPESO   1000;        // formularios que tiene que abarcar un grupo para guardar los de dentro
 dcl-c MINTEX    128;
+dcl-c MINHONDO  64;          // si lo mas hondo no llega a un pixel: ver ladoMinimo
+dcl-c MINSOMBRA 512;         // de una hoja con sombreados, que se calculan en un punto por texel: luego se reduce
 dcl-c MAXTEX    4096;
 dcl-c TEXELS    1.25;         // por texel de la textura en que se coloca, si la pagina lleva pocas muestras: con uno justo, borroso
 dcl-c MAXTEXTOT 40000000;    // texeles en total
@@ -17,7 +22,21 @@ dcl-c TOPETEX      256;
 dcl-c NMIP      13;
 
 dcl-s guardando ind;         // dentro de un grupo que repite mucho
+dcl-s ladoMin   float(8) inz(MINTEX);   // de una textura, en lo que se esta dibujando
 dcl-s texeles   float(8) inz(1);   // por texel, en esta pagina: 1 o TEXELS (ver muestrasLado)
+dcl-c PR_NADA   0;
+dcl-c PR_MIRA   1;           // que lleva? No se dibuja
+dcl-c PR_APUNTA 2;           // se apunta lo que coloca
+dcl-c PR_NO     3;           // no vale
+dcl-c PR_VECES  8;
+dcl-c PR_NIVELES 4;          // grupos dentro de grupos que tiene que llevar
+dcl-s prEstado  int(10);     // si lo que se interpreta es el contenido del de grupoPrimero
+dcl-s prGrupos  int(10);     // los que coloca
+dcl-s prAncho   float(8);    // lo que mide
+dcl-s prAlto    float(8);
+dcl-s prDentro  ind;         // se esta dibujando el, o alguno de los que lleva
+dcl-s prMedias  int(20);     // texeles de las que estan a medias: en txTotal solo cuentan las acabadas
+dcl-s prRinde   ind;         // ha faltado sitio o memoria: se deja a medias, con un error que solo ve grupoPrimero
 
 // ------------------------------------------------------------------ contenidos ya descomprimidos
 // Los primeros formularios pequenos de la pagina se guardan, por si se repiten.
@@ -69,6 +88,8 @@ dcl-c TOPEPESO 512;
 dcl-s hayPesos   int(10);
 dcl-s pesoXo   int(20) dim(TOPEPESO);
 dcl-s pesoVal  float(8) dim(TOPEPESO);
+dcl-s pesoNiv  int(10) dim(TOPEPESO);    // cuantos grupos aislados lleva, uno dentro de otro
+dcl-s pesoHondo int(10);                 // los del ultimo que se ha pesado
 
 // Formularios que se dibujan al dibujar xo, el incluido. Es una estimacion: solo sirve para elegir.
 dcl-proc peso;
@@ -87,8 +108,15 @@ dcl-proc peso;
   dcl-s fin   int(20);
   dcl-s v     int(20);
   dcl-s total float(8) inz(1);
+  dcl-s niv   int(10) inz(0);
+  dcl-s suyo  int(10) inz(0);
+  if esVerdad(dato(dato(xo : '/Group') : '/I') : *off);
+    suyo = 1;
+  endif;
+  pesoHondo = suyo;
   for i = 1 to hayPesos;
     if pesoXo(i) = xo;
+      pesoHondo = pesoNiv(i);
       return pesoVal(i);
     endif;
   endfor;
@@ -101,6 +129,7 @@ dcl-proc peso;
   hayPesos += 1;
   mio = hayPesos;
   pesoXo(mio) = xo;
+  pesoNiv(mio) = suyo;
   pesoVal(mio) = 1;              // si se llama a si mismo, no se sigue
   datos = leeForm(xo : tam);
   if datos = *null;
@@ -137,12 +166,15 @@ dcl-proc peso;
       v = recurso(recursos : '/XObject' : datos : ini - 1 : fin);
       if v >= 0 and esNombre(dato(v : '/Subtype') : '/Form');
         total += peso(v : recursos : prof + 1);
+        niv = %int(%max(niv : pesoHondo));
       endif;
     endif;
   endfor;
   sueltaForm(datos);
   total = %min(total : 1e30);
   pesoVal(mio) = total;
+  pesoHondo = niv + suyo;
+  pesoNiv(mio) = pesoHondo;
   return total;
 end-proc;
 
@@ -192,6 +224,9 @@ dcl-proc vaciaTexturas;      // entre paginas
   hoToca = *off;
   hoDentro = *off;
   guardando = *off;
+  prEstado = PR_NADA;
+  prDentro = *off;
+  prMedias = 0;
   enTextura = *off;
   gcN = 0;
   gcVirgen = *null;
@@ -312,6 +347,7 @@ dcl-proc texturaDe;
     pCaja    pointer value;
     pMf      pointer value;      // su /Matrix
     hoja     ind value;          // no es un grupo
+    primero  ind value;          // el de grupoPrimero
   end-pi;
   dcl-s caja  float(8) dim(4) based(pCaja);
   dcl-s capa  pointer;
@@ -324,6 +360,7 @@ dcl-proc texturaDe;
   dcl-s koAn  ind;
   dcl-s enAn  ind;
   dcl-s viAn  pointer;
+  dcl-s prAn  int(10);
   dcl-s bAn   float(8) dim(6);
   dcl-s m     float(8) dim(6);
   dcl-s t     float(8) dim(6);
@@ -348,7 +385,14 @@ dcl-proc texturaDe;
   colaVuelca();                  // y los rellenos de la pagina, antes de cambiar de medidas
   n = w;
   n = (n + 2) * (h + 2);
-  if nTex >= TOPETEX or txTotal + n > MAXTEXTOT or not invierte(pMf : %addr(m));
+  if nTex >= TOPETEX or txTotal + n > MAXTEXTOT or (prDentro and not hoja and txTotal + prMedias + n > MAXTEXTOT);
+    if prDentro and not hoja;
+      prRinde = *on;             // directo, en una capa de su tamano, costaria mas que todo en la pagina
+      falla('no cabe un grupo');
+    endif;
+    return 0;
+  endif;
+  if not invierte(pMf : %addr(m));
     return 0;
   endif;
   // de la caja (con y hacia arriba) a la textura (con y hacia abajo)
@@ -365,6 +409,8 @@ dcl-proc texturaDe;
   koAn = capaKo;
   enAn = enTextura;
   viAn = gcVirgen;
+  prAn = prEstado;
+  prMedias += n;
   copia(%addr(bAn) : %addr(matBase) : 48);
   ancho = w + 2;                 // con el borde
   alto = h + 2;
@@ -388,8 +434,10 @@ dcl-proc texturaDe;
   capaKo = *off;
   enTextura = *on;
   if pCob = *null or pFila = *null or capa = *null or tex = *null;
+    prRinde = prDentro;
     falla('no hay memoria para un grupo');
   elseif apilaLimpio(*on);
+    prEstado = %si(primero : PR_APUNTA : PR_NADA);
     g(G_REC + 1) = 1;
     g(G_REC + 2) = 1;
     g(G_REC + 3) = w + 1;
@@ -402,7 +450,11 @@ dcl-proc texturaDe;
     if hoja;
       hoMal = hoMal or hoToca or hoN = 0;
       hoToca = *off;
-    elseif gcVirgen = capa and gcN > 0 and gcCapa = capa;
+    elseif primero and (prEstado = PR_NO or gcN = 0 or gcCapa <> capa);
+      prEstado = PR_NO;
+      gcVuelca();                // se olvida lo apuntado
+    elseif primero or (gcVirgen = capa and gcN > 0 and gcCapa = capa);
+      prEstado = PR_NADA;
       gcTex = tex;
       gcVuelca();
       gcTex = *null;
@@ -413,6 +465,9 @@ dcl-proc texturaDe;
       endfor;
     endif;
   endif;
+  primero = primero and prEstado = PR_NO;        // a partir de aqui, si no vale
+  prEstado = prAn;
+  prMedias -= n;
   libera(capa);
   libera(pCob);
   libera(pFila);
@@ -429,11 +484,7 @@ dcl-proc texturaDe;
     hoDentro = *off;
     if hoMal or pError <> *null;
       dow nTex >= hoPrim;                    // lo que se llego a hacer no sirve
-        libera(txMip((nTex - 1) * NMIP + 1));
-        txMip((nTex - 1) * NMIP + 1) = *null;
-        libera(txEstado(nTex));
-        txTotal -= n;
-        nTex -= 1;
+        texturaFuera();
       enddo;
       if nHoNo < TOPETEX;
         nHoNo += 1;
@@ -443,7 +494,7 @@ dcl-proc texturaDe;
     endif;
     return hoPrim;
   endif;
-  if pError <> *null;
+  if pError <> *null or primero;
     libera(tex);
     return 0;
   endif;
@@ -698,6 +749,11 @@ dcl-proc gcVuelca;
   if gcN = 0;
     return;
   endif;
+  if prEstado <> PR_NADA;        // hay que dejarlas ya en su sitio, y el de grupoPrimero solo las lleva a su textura
+    prEstado = PR_NO;
+    gcOlvida();
+    return;
+  endif;
   gcX0 = gcCaja(1);
   y0 = gcCaja(2);
   gcX1 = gcCaja(3);
@@ -718,6 +774,11 @@ dcl-proc gcVuelca;
     colocador(*null);
     esperaObreros();
   endif;
+  gcOlvida();
+end-proc;
+
+dcl-proc gcOlvida;                       // las colocaciones apuntadas, y las mascaras que solo ellas usaban
+  dcl-s i int(10);
   gcN = 0;
   for i = 1 to gcNSuelta;
     if gcTam(i) > 0;
@@ -1266,18 +1327,56 @@ end-proc;
 
 // ------------------------------------------------------------------ entrada
 
-dcl-proc ladoTextura;          // el menor de 4, 5, 6 o 7 por una potencia de dos que no se queda corto
+// El menor de 4, 5, 6 o 7 por una potencia de dos que no se queda corto. La del de grupoPrimero, una potencia de dos: lo de dentro
+// mide la mitad, la cuarta parte..., y tambien le sale una, justo del tamano en que se va a ver.
+dcl-proc ladoTextura;
   dcl-pi *n float(8);
-    x float(8) value;
+    x       float(8) value;
+    primero ind value;
   end-pi;
-  dcl-s p float(8) inz(MINTEX);
+  dcl-s p float(8);
+  p = ladoMin;
   dow p * 2 <= x * 0.999 and p <= MAXTEX;
     p *= 2;
   enddo;
   if p < x * 0.999;
-    p = p * (1 + cTecho((x * 0.999 / p - 1) * 4) / 4);
+    p = p * %si(primero : 2 : 1 + cTecho((x * 0.999 / p - 1) * 4) / 4);
   endif;
   return p;
+end-proc;
+
+// La caja de un formulario, su /Matrix y la que lo lleva de su espacio a los pixeles. *off si no se puede guardar en una textura.
+dcl-proc medidasForm;
+  dcl-pi *n ind;
+    xo    int(20) value;
+    pCaja pointer value;
+    pMf   pointer value;
+    pM    pointer value;
+  end-pi;
+  dcl-s caja float(8) dim(4) based(pCaja);
+  dcl-s mf   float(8) dim(6) based(pMf);
+  dcl-s x    float(8);
+  dcl-s i    int(10);
+  if numeros(dato(xo : '/BBox') : pCaja : 4) <> 4;
+    return *off;
+  endif;
+  for i = 1 to 2;
+    if caja(i) > caja(i + 2);
+      x = caja(i);
+      caja(i) = caja(i + 2);
+      caja(i + 2) = x;
+    endif;
+  endfor;
+  llena(pMf : 0 : 48);
+  mf(1) = 1;
+  mf(4) = 1;
+  if dato(xo : '/Matrix') >= 0;
+    if numeros(dato(xo : '/Matrix') : pMf : 6) <> 6;
+      return *off;
+    endif;
+  endif;
+  multiplica(pMf : %addr(g) : pM);
+  return caja(3) - caja(1) > 1e-6 and caja(4) - caja(2) > 1e-6;
 end-proc;
 
 // Dibuja el grupo aislado xo, o la hoja, desde sus texturas. *off si hay que dibujarlo como siempre.
@@ -1287,6 +1386,7 @@ dcl-proc grupoRepetido;
     recursos int(20) value;
     prof     int(10) value;
     hoja     ind value;
+    primero  ind value;
   end-pi;
   dcl-s caja float(8) dim(4);
   dcl-s mf   float(8) dim(6);
@@ -1297,12 +1397,11 @@ dcl-proc grupoRepetido;
   dcl-s h    float(8);
   dcl-s i    int(10);
   dcl-s k    int(10);
-  if not guardando or capaKo or hoDentro or apuntando or (enTipo3 > 0 and sinColor) or (fondoPara = pCapa and pFondo <> *null)
-     or numeros(dato(xo : '/BBox') : %addr(caja) : 4) <> 4;
+  if not guardando or capaKo or hoDentro or apuntando or (enTipo3 > 0 and sinColor) or (fondoPara = pCapa and pFondo <> *null);
     return *off;
   endif;
   if hoja;
-    if not enTextura;
+    if not enTextura or prEstado <> PR_NADA;
       return *off;               // en la pagina se dibuja con todo su detalle
     endif;
     for i = 1 to nHoNo;
@@ -1311,22 +1410,7 @@ dcl-proc grupoRepetido;
       endif;
     endfor;
   endif;
-  for i = 1 to 2;
-    if caja(i) > caja(i + 2);
-      x = caja(i);
-      caja(i) = caja(i + 2);
-      caja(i + 2) = x;
-    endif;
-  endfor;
-  mf(1) = 1;
-  mf(4) = 1;
-  if dato(xo : '/Matrix') >= 0;
-    if numeros(dato(xo : '/Matrix') : %addr(mf) : 6) <> 6;
-      return *off;
-    endif;
-  endif;
-  multiplica(%addr(mf) : %addr(g) : %addr(m));
-  if not (caja(3) - caja(1) > 1e-6 and caja(4) - caja(2) > 1e-6);
+  if not medidasForm(xo : %addr(caja) : %addr(mf) : %addr(m));
     return *off;
   endif;
   x = texeles;
@@ -1338,8 +1422,8 @@ dcl-proc grupoRepetido;
     texeles = %si(x >= 4 : 1 : TEXELS);
   endif;
   dow *on;
-    w = ladoTextura(%sqrt(m(1) * m(1) + m(2) * m(2)) * (caja(3) - caja(1)) * x);
-    h = ladoTextura(%sqrt(m(3) * m(3) + m(4) * m(4)) * (caja(4) - caja(2)) * x);
+    w = ladoTextura(%sqrt(m(1) * m(1) + m(2) * m(2)) * (caja(3) - caja(1)) * x : primero);
+    h = ladoTextura(%sqrt(m(3) * m(3) + m(4) * m(4)) * (caja(4) - caja(2)) * x : primero);
     if w <= MAXTEX and h <= MAXTEX;
       leave;
     endif;
@@ -1349,7 +1433,13 @@ dcl-proc grupoRepetido;
     x = 2;
     texeles = TEXELS;
   enddo;
-  i = texturaDe(xo : recursos : prof : %int(w) : %int(h) : %addr(caja) : %addr(mf) : hoja);
+  if hoja and txTotal <= MAXTEXTOT / 4 and nHoNo < TOPETEX and hoSombra(xo : recursos);
+    dow w < MINSOMBRA and h < MINSOMBRA;
+      w = w * 2;
+      h = h * 2;
+    enddo;
+  endif;
+  i = texturaDe(xo : recursos : prof : %int(w) : %int(h) : %addr(caja) : %addr(mf) : hoja : primero);
   if pError <> *null;
     return *on;
   elseif i = 0;
@@ -1370,6 +1460,163 @@ dcl-proc grupoRepetido;
     endif;
   endfor;
   return *on;
+end-proc;
+
+dcl-proc hoSombra;                       // puede llevar sombreados? Los de sus patrones cuentan
+  dcl-pi *n ind;
+    xo       int(20) value;
+    recursos int(20) value;
+  end-pi;
+  if dato(xo : '/Resources') >= 0;
+    recursos = dato(xo : '/Resources');
+  endif;
+  return dato(recursos : '/Shading') >= 0 or dato(recursos : '/Pattern') >= 0;
+end-proc;
+
+// El primer grupo que repite mucho, dibujado en su propia textura, como los que lleva dentro, y colocado entero. Solo si va
+// girado: derecho, los de dentro ya se funden sobre su rejilla, que es la de la pagina. Y solo si no hace mas que colocar grupos
+// aislados: lo que pinte el mismo, con todo su detalle. Colocarlo entero lo remuestrea una vez mas, y solo se gana si a cambio
+// casan los de dentro: con varios grupos uno dentro de otro (PR_NIVELES), y copias de la mitad de lado, la cuarta parte...
+// *off si hay que dibujarlo como siempre.
+dcl-proc grupoPrimero;
+  dcl-pi *n ind;
+    xo       int(20) value;
+    recursos int(20) value;
+    prof     int(10) value;
+  end-pi;
+  dcl-s caja  float(8) dim(4);
+  dcl-s mf    float(8) dim(6);
+  dcl-s m     float(8) dim(6);
+  dcl-s w     float(8);
+  dcl-s h     float(8);
+  dcl-s hecho ind inz(*off);
+  dcl-s i     int(10);
+  dcl-s antes int(10);
+  dcl-s habia int(10);
+  dcl-s malas int(10);
+  if pesoHondo < PR_NIVELES or enTextura or prEstado <> PR_NADA or muestrasLado() < MUESTRASG or txTotal > MAXTEXTOT / 2
+     or not medidasForm(xo : %addr(caja) : %addr(mf) : %addr(m));
+    return *off;
+  endif;
+  w = (caja(3) - caja(1)) * MUESTRASG;               // en muestras
+  h = (caja(4) - caja(2)) * MUESTRASG;
+  if %min(%abs(m(1)) : %abs(m(2))) * w < 1 and %min(%abs(m(3)) : %abs(m(4))) * h < 1;
+    return *off;                                     // de lado a lado no se desvia ni una
+  endif;
+  texeles = 1;
+  if ladoTextura(%sqrt(m(1) * m(1) + m(2) * m(2)) * w : *on) > MAXTEX or ladoTextura(%sqrt(m(3) * m(3) + m(4) * m(4)) * h : *on) > MAXTEX;
+    return *off;
+  endif;
+  gcVuelca();
+  prEstado = PR_MIRA;
+  prGrupos = 0;
+  prAncho = %sqrt(m(1) * m(1) + m(2) * m(2)) * (caja(3) - caja(1));
+  prAlto = %sqrt(m(3) * m(3) + m(4) * m(4)) * (caja(4) - caja(2));
+  oculto += 1;
+  if apilaLimpio(*on);
+    interpretaForm(xo : recursos : prof);
+    desapila();
+  endif;
+  oculto -= 1;
+  hecho = prEstado = PR_MIRA and prGrupos > 0 and prGrupos <= TOPECO and pError = *null;
+  prEstado = PR_NADA;
+  if not hecho;
+    return pError <> *null;
+  endif;
+  guardando = *on;
+  prDentro = *on;
+  prRinde = *off;
+  habia = nTex;
+  malas = nHoNo;
+  for i = 1 to PR_VECES;         // si se ha parado al hacer la de uno de dentro, a la siguiente ya la encuentra
+    antes = nTex;
+    hecho = grupoRepetido(xo : recursos : prof : *off : *on);
+    if prRinde;
+      pError = *null;
+      hecho = *off;
+      nHoNo = malas;
+      gcVirgen = *null;
+      gcOlvida();
+      leave;
+    elseif hecho or nTex = antes;
+      leave;
+    endif;
+  endfor;
+  prDentro = *off;
+  guardando = *off;
+  if hecho and pError = *null;
+    gcVuelca();
+    if txXo(nTex) = xo and aEnt64(txAncho(nTex)) * txAlto(nTex) > MAXTEXTOT / 16;
+      texturaFuera();            // tan grande no se queda: quitaria el sitio a otras
+    endif;
+  elseif not hecho and txTotal > MAXTEXTOT / 2;
+    dow nTex > habia;            // para nada: que no quiten calidad a las que vienen
+      texturaFuera();
+    enddo;
+  endif;
+  return hecho;
+end-proc;
+
+// El formulario xo, dentro del de grupoPrimero: mide la mitad, la cuarta parte... o algo menos, y casa con su textura?
+dcl-proc prCasa;
+  dcl-pi *n ind;
+    xo int(20) value;
+  end-pi;
+  dcl-s caja float(8) dim(4);
+  dcl-s mf   float(8) dim(6);
+  dcl-s m    float(8) dim(6);
+  return medidasForm(xo : %addr(caja) : %addr(mf) : %addr(m))
+         and prMitad(%sqrt(m(1) * m(1) + m(2) * m(2)) * (caja(3) - caja(1)) / prAncho)
+         and prMitad(%sqrt(m(3) * m(3) + m(4) * m(4)) * (caja(4) - caja(2)) / prAlto);
+end-proc;
+
+// Al empezar con el grupo xo, que repite mucho y ya se ha pesado. Una textura mayor de lo que hace falta le saca mas detalle a lo
+// pequeno; si lo que hay al final de tantos grupos, cada uno la mitad que el que lo lleva, no llega a un pixel, sobra.
+dcl-proc ladoMinimo;
+  dcl-pi *n;
+    xo int(20) value;
+  end-pi;
+  dcl-s caja float(8) dim(4);
+  dcl-s mf   float(8) dim(6);
+  dcl-s m    float(8) dim(6);
+  dcl-s x    float(8);
+  dcl-s i    int(10);
+  ladoMin = MINTEX;
+  if not medidasForm(xo : %addr(caja) : %addr(mf) : %addr(m));
+    return;
+  endif;
+  x = %max(%sqrt(m(1) * m(1) + m(2) * m(2)) * (caja(3) - caja(1)) : %sqrt(m(3) * m(3) + m(4) * m(4)) * (caja(4) - caja(2)));
+  for i = 1 to pesoHondo;
+    x = x / 2;
+  endfor;
+  if x < 1;
+    ladoMin = MINHONDO;
+  endif;
+end-proc;
+
+dcl-proc prMitad;
+  dcl-pi *n ind;
+    x float(8) value;
+  end-pi;
+  dcl-s i int(10);
+  for i = 1 to 12;
+    if x > 0.5005;               // como en ladoTextura
+      leave;
+    endif;
+    x *= 2;
+  endfor;
+  return x > 0.876 and x < 1.001;
+end-proc;
+
+dcl-proc texturaFuera;           // la ultima
+  dcl-s k int(10);
+  for k = (nTex - 1) * NMIP + 1 to nTex * NMIP;
+    libera(txMip(k));
+    txMip(k) = *null;
+  endfor;
+  libera(txEstado(nTex));
+  txTotal -= aEnt64(txAncho(nTex) + 2) * (txAlto(nTex) + 2);
+  nTex -= 1;
 end-proc;
 
 // ------------------------------------------------------------------ grupos no aislados

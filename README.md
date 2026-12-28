@@ -51,7 +51,7 @@ el RPG de IBM i:
 | `rpg/guiones.rpgle` | Guiones: patrones largos, los más finos que el muestreo y los de fuera de la página; trazos rectos, juntos y por área exacta |
 | `rpg/celdilla.rpgle` | Mosaicos de celdas de pocos píxeles o de menos de uno: se dibuja ampliado el trozo que se repite y cada píxel es la media de lo que cubre |
 | `rpg/tiras.rpgle` | Curvas trazadas en una sola tira, en lugar de una pieza por tramo |
-| `rpg/grupos.rpgle` | Grupos de transparencia repetidos: cada uno se dibuja una vez por tamaño y se coloca con su matriz, con dieciséis muestras por píxel en la página |
+| `rpg/grupos.rpgle` | Grupos de transparencia repetidos: cada uno se dibuja una vez por tamaño y se coloca con su matriz, con dieciséis muestras por píxel en la página. Las medidas de esas texturas son, a propósito, las que usa la arena para calcular su respuesta; vale para cualquier PDF con grupos así, sin mirar cuál es |
 | `rpg/capas.rpgle`, `rpg/reparto.rpgle` | Capas, sombreados y máscaras enteros, por filas entre hilos |
 | `rpg/operadores.rpgle` | Los nombres de los operadores del contenido, empaquetados en un entero |
 | `rpg/grafico.rpgle` | Estado gráfico, caminos, trazos, rasterizador, recortes y modos de fusión |
