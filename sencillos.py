@@ -3386,6 +3386,84 @@ def casos_cortos():
     return casos
 
 
+def casos_ei():
+    """Imagenes en linea con un « EI » entre sus datos, o con el suyo pegado, y otras con los datos cortados: acaban donde acaba su filtro."""
+    import base64
+    from PIL import Image
+    r = random.Random(5)
+    ruido = lambda k: bytes(r.randrange(128, 256) for _ in range(k))
+    trampa = b" EI Q 1 0 0 rg 0 0 90 90 re f q "              # lo que veria quien cortara ahi
+    dentro = {"": ruido(20) + b" EI " + ruido(168), " y operadores detras": ruido(20) + trampa + ruido(172 - len(trampa))}
+    sello = b"q 88 0 0 88 1 1 cm "
+
+    def linea(z, k, tras=b"\nEI", w=8, h=8, cs=b"RGB"):
+        # detras, una franja verde y otra imagen: quien se pase de largo se las come
+        return (sello + b"BI /W %d/H %d/BPC 8/CS/%s%s ID " % (w, h, cs, k) + z + tras + b" Q 0 1 0 rg 0 0 90 9 re f\n"
+                b"q 20 0 0 20 60 60 cm BI /W 1/H 1/BPC 8/CS/G ID \x80 EI Q")
+
+    def fuera(d, z, w=8, h=8, cs="RGB", k=""):
+        x = d.flujo(f"/Type/XObject/Subtype/Image/Width {w}/Height {h}/BitsPerComponent 8/ColorSpace/Device{cs}{k}", z, False)
+        return sello + b(d.do(x)) + b"Q 0 1 0 rg 0 0 90 9 re f .50196 g 60 60 20 20 re f"
+
+    def guardado(z, antes=b""):                                 # Flate sin comprimir, tras un bloque comprimido con antes
+        o = zlib.compressobj(9)
+        s = o.compress(antes) + o.flush(zlib.Z_FULL_FLUSH) if antes else b"\x78\x01"
+        return s + b"\1" + struct.pack("<HH", len(z), 65535 - len(z)) + z + struct.pack(">I", zlib.adler32(antes + z))
+
+    def partido85(z):                                          # con un EI de los suyos entre blancos
+        s = base64.a85encode(z)
+        k = s.index(b"EI")
+        return s[:k] + b"\nEI " + s[k + 2:] + b"~>"
+
+    def literales(z):                                          # LZW sin mas codigos que los de un byte, con « EI » en medio
+        s = "".join(f"{x:09b}" for x in z)
+        return int("100000000" + s + "100000001" + "0" * (-(len(s) + 18) % 8), 2).to_bytes((len(s) + 25) // 8, "big")
+    ei = f"{int.from_bytes(b' EI ', 'big'):032b}"
+    p = next(p for p in range(9) if "1" not in ei[p::9])        # los bits de esos cuatro bytes, repartidos en codigos menores de 256
+    cods = "0" * ((9 - p) % 9) + ei
+    cods += "0" * (-len(cods) % 9)
+    medio = bytes(int(cods[i:i + 9], 2) for i in range(0, len(cods), 9))
+    for k in range(8, 40):                                      # y que caigan en un byte entero
+        dl = ruido(k) + medio + ruido(192 - k - len(medio))
+        if b" EI " in literales(dl):
+            break
+    assert b" EI " in literales(dl)
+    da, df = (next(z for z in (ruido(192) for _ in range(9999)) if b"EI" in base64.a85encode(filtro(z))[8:-8]) for filtro in (bytes, zlib.compress))
+    casos = []
+
+    def pon(nom, z, k, sale, tras=b"\nEI"):
+        casos.append((f"imagen en linea {nom}", lambda d: linea(z, k, tras), lambda d: fuera(d, sale)))
+    for q, z in dentro.items():
+        rl = b"\x7f" + z[:128] + b"\x3f" + z[128:]
+        pon("sin filtro, con un EI dentro" + q, z, b"", z)
+        pon("RunLength, con un EI dentro" + q, rl + b"\x80", b"/F/RL", z)
+        pon("RunLength sin su marca y con /L, con un EI dentro" + q, rl, b"/F/RL/L %d" % len(rl), z)
+        pon("Flate sin comprimir, con un EI dentro" + q, guardado(z), b"/F/Fl", z)
+        pon("Flate sin comprimir y sin su suma, con un EI dentro" + q, guardado(z)[:-4], b"/F/Fl", z)
+    z = dentro[""]
+    pon("Flate a medias comprimida, con un EI dentro", guardado(z[12:], z[:12]), b"/F/Fl", z)
+    pon("LZW, con un EI dentro", literales(dl), b"/F/LZW", dl)
+    pon("ASCII85, con un EI dentro", partido85(da), b"/F/A85", da)
+    pon("ASCII85 y Flate, con un EI dentro", partido85(zlib.compress(df)), b"/F[/A85/Fl]", df)
+    for nom, k, s in (("RunLength", b"/F/RL", rle(z)), ("hexadecimal", b"/F/AHx", binascii.hexlify(z) + b">"), ("ASCII85", b"/F/A85", base64.a85encode(z) + b"~>"),
+                      ("Flate", b"/F/Fl", zlib.compress(z)), ("LZW", b"/F/LZW", lzw(z)), ("sin filtro", b"", z)):
+        pon(f"{nom}, con el EI pegado", s, k, z, b"EI")
+    pon("RunLength sin su marca", rle(z)[:-1], b"/F/RL", z)
+    pon("ASCII85 sin su marca", base64.a85encode(z), b"/F/A85", z)
+    pon("hexadecimal sin su marca", binascii.hexlify(z), b"/F/AHx", z)
+    pon("Flate sin su suma", zlib.compress(z)[:-4], b"/F/Fl", z)
+    pon("LZW sin su marca", lzw(z)[:-1], b"/F/LZW", z)
+    pon("con un /L que no es", zlib.compress(z), b"/F/Fl/L 7", z)
+    g = io.BytesIO()
+    Image.fromarray(np.arange(0, 256, 4, np.uint8).reshape(8, 8)).save(g, "JPEG", quality=95)
+    g = g.getvalue()
+    com = b"\xff\xfe" + struct.pack(">H", len(trampa) + 2) + trampa
+    for nom, s, tras in (("con un EI en un comentario", g[:2] + com + g[2:], b"\nEI"), ("con el EI pegado", g, b"EI"), ("sin su marca", g[:-2], b"\nEI")):
+        casos.append((f"JPEG en linea, {nom}", lambda d, s=s, t=tras: linea(s, b"/F/DCT", t, cs=b"G"), lambda d: fuera(d, g, cs="Gray", k="/Filter/DCTDecode")))
+    casos.append(("texto con bytes altos detras de una imagen en linea", lambda d: linea(zlib.compress(z), b"/F/Fl", b" EI Q\nBT (\200\201\376) Tj ET q"), lambda d: fuera(d, z)))
+    return casos
+
+
 def casos_fichero():
     """Ficheros mal hechos o guardados por partes, escritos enteros aqui: la pagina tiene que salir verde."""
     V = (0, 255, 0)
@@ -4660,7 +4738,7 @@ def propios():
         *((f"un mosaico {q} dentro de un recorte pequeno", lambda d, k=k: consigo(d, k), (0, 255, 0)) for q, k in (("que se rellena consigo mismo", 1), ("que se rellena con otro, y ese con el", 2))),
         *((f"de un recorte {q} no se sale nada", lambda d, x=x: f"0 0 1 rg 0 0 90 90 re f q {x} W n 1 0 0 rg -5 -5 100 100 re f Q", lambda d, x=x: f"0 0 1 rg 0 0 90 90 re f 1 0 0 rg {x} f") for q, x in (
             ("curvo", "45 0 m 105 0 105 90 45 90 c -15 90 -15 0 45 0 c h"), ("triangular", "0 0 m 90 0 l 45 90 l h"))),
-    ] + casos_web() + casos_grupos() + casos_letras() + casos_halo() + casos_cortos() + casos_fichero() + casos_cruces() + casos_sin_capa()
+    ] + casos_web() + casos_grupos() + casos_letras() + casos_halo() + casos_cortos() + casos_ei() + casos_fichero() + casos_cruces() + casos_sin_capa()
     casos += casos_sombras()
     os.makedirs(SAL, exist_ok=True)
     mal = 0

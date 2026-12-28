@@ -1857,11 +1857,6 @@ end-proc;
 // ------------------------------------------------------------------ interprete de contenido
 
 // Imagen en linea: se reescribe como un XObject al final del buffer del fichero
-dcl-s eiNoBuf pointer;       // en ese contenido, desde donde no hay ningun EI: no se busca otra vez con cada BI
-dcl-s eiNoTam int(20);
-dcl-s eiNoPos int(20);
-dcl-s eiPegado int(20);      // y desde donde no lo hay con un blanco delante
-
 dcl-proc enLinea;
   dcl-pi *n;
     pBuf     pointer value;
@@ -1869,7 +1864,6 @@ dcl-proc enLinea;
     pos      int(20);
     recursos int(20) value;
   end-pi;
-  dcl-s b     uns(3) dim(1) based(pBuf);
   dcl-s ini   int(20);
   dcl-s fin   int(20);
   dcl-s dic   int(20);
@@ -1911,45 +1905,16 @@ dcl-proc enLinea;
   dic = anexa(pT : fin - ini + 4);
   libera(pT);
   if clave2(dic : '/Filter' : '/F') < 0;
-    i = %max(1 : espComp(espacioImagen(dic : recursos)));
-    i = i * %int(entre(numero(clave2(dic : '/BitsPerComponent' : '/BPC') : 1) : 1 : 16));
-    min1 = %div(%int(entre(numero(clave2(dic : '/Width' : '/W') : 0) : 0 : 1000000)) * i + 7 : 8)
-           * %int(entre(numero(clave2(dic : '/Height' : '/H') : 0) : 0 : 100000));
+    min1 = ocupaImagen(dic : recursos);
   endif;
-  if pBuf <> eiNoBuf or tam <> eiNoTam;
-    eiNoBuf = pBuf;
-    eiNoTam = tam;
-    eiNoPos = tam;
-    eiPegado = tam;
-  endif;
-  i = pos + min1;
-  if i >= eiNoPos;
+  i = primerEi(pBuf : tam : pos + min1 : pos);
+  if i < 0;
     falla('~imagen en linea sin EI');
     return;
-  elseif i >= eiPegado;
-    i = tam;
   endif;
-  dow i + 2 <= tam;
-    if b(i + 1) = 69 and b(i + 2) = 73 and (i = pos or esBlanco(b(%max(i : 1))) or min1 > 0)
-       and (i + 2 = tam or esBlanco(b(%min(i + 3 : tam))));
-      leave;
-    endif;
-    i += 1;
-  enddo;
-  if i + 2 > tam;                // hay quien pega EI a los datos
-    i = pos + min1;
-    eiPegado = %min(eiPegado : i);
-    dow i + 2 <= tam;
-      if b(i + 1) = 69 and b(i + 2) = 73 and (i + 2 = tam or esBlanco(b(%min(i + 3 : tam))));
-        leave;
-      endif;
-      i += 1;
-    enddo;
-  endif;
-  if i + 2 > tam;
-    falla('~imagen en linea sin EI');
-    eiNoPos = %min(eiNoPos : pos + min1);
-    return;
+  if min1 = 0;
+    min1 = finEnLinea(pBuf + pos : tam - pos : dic : i - pos : recursos);
+    i = %si(min1 < 0 : i : pos + min1);
   endif;
   if i - pos + fin - ini > 2000000000;       // los largos de aqui abajo son de 32 bits
     falla('~imagen en linea demasiado grande');
