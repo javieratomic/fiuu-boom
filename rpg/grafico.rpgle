@@ -203,12 +203,64 @@ end-proc;
 
 // Las mascaras suaves que se sueltan, igual: valen para otra de las mismas medidas. Delante de sus numeros llevan sus bytes, la caja
 // fuera de la cual todo es cero, que es lo que hay que limpiar la vez siguiente (suaveFila), y el ancho y el alto: con los mismos
-// bytes, una pagina de pie y otra apaisada no tienen las filas en el mismo sitio.
-dcl-c SU_CABE 64;
+// bytes, una pagina de pie y otra apaisada no tienen las filas en el mismo sitio. Y a los 64 bytes, de que ha salido (suLlave, o cero):
+// si se vuelve a pedir lo mismo, que es lo que hace quien pone el mismo gs en cada q ... Q, ya esta hecha.
+dcl-c SU_CABE 192;
+dcl-c SU_LLAVES 11;
 dcl-c SU_TOPE 134217728;     // bytes de las guardadas
-dcl-s suLibre pointer dim(2);
+dcl-c SU_MAX  4;
+dcl-s suLibre pointer dim(4);       // la mas vieja, primero
 dcl-s suN     int(10);
 dcl-s suAntes int(10) dim(4);      // la caja de la ultima que se ha pedido: nada, si es nueva
+dcl-s suLlave int(20) dim(11);     // SU_LLAVES: el /SMask, los recursos, lo hondo que va, la caja del recorte y la matriz
+dcl-s suHecha ind;                 // la que da suavePide ya tiene dentro lo que dice suLlave
+
+// Dentro de la celda de un patron no se guarda: un patron que se lleva a si mismo no pinta igual dentro que fuera
+dcl-proc suaveLlave;
+  dcl-pi *n;
+    sm       int(20) value;
+    recursos int(20) value;
+    prof     int(10) value;
+  end-pi;
+  dcl-s vis int(10) dim(4);
+  dcl-s k   int(10);
+  suLlave(1) = %si(moHay = 0 and not apuntando : sm : 0);
+  suLlave(2) = recursos;
+  suLlave(3) = prof;
+  for k = 1 to 4;
+    vis(k) = %int(g(G_REC + k));
+  endfor;
+  copia(%addr(suLlave) + 24 : %addr(vis) : 16);
+  copia(%addr(suLlave) + 40 : %addr(g) : 48);
+end-proc;
+
+dcl-proc suaveEsa;           // la mascara de cabecera p es la de suLlave
+  dcl-pi *n ind;
+    p pointer value;
+  end-pi;
+  dcl-s t int(20) dim(1) based(p);
+  dcl-s k int(10);
+  if suLlave(1) <= 0 or t(1) <> aEnt64(ancho) * alto * 4;
+    return *off;
+  endif;
+  for k = 1 to SU_LLAVES;
+    if t(8 + k) <> suLlave(k);
+      return *off;
+    endif;
+  endfor;
+  return *on;
+end-proc;
+
+dcl-proc suaveQuita;         // la k de las sueltas
+  dcl-pi *n;
+    k int(10) value;
+  end-pi;
+  dcl-s i int(10);
+  suN -= 1;
+  for i = k to suN;
+    suLibre(i) = suLibre(i + 1);
+  endfor;
+end-proc;
 
 dcl-proc suavePide;
   dcl-pi *n pointer;
@@ -217,10 +269,34 @@ dcl-proc suavePide;
   dcl-s p pointer;
   dcl-s t int(20) dim(1) based(p);
   dcl-s c int(10) dim(8) based(p);
+  dcl-s k int(10);
+  suHecha = *off;
+  for k = 1 to suN;
+    p = suLibre(k);
+    if c(7) = ancho and c(8) = alto and suaveEsa(p);
+      suaveQuita(k);
+      suHecha = *on;
+      return p + SU_CABE;
+    endif;
+  endfor;
+  // se aprovecha una que no se sabe de que es; las otras, solo si ya no caben mas: quien alterna dos las pide una y otra vez
   dow suN > 0;
-    p = suLibre(suN);
-    suN -= 1;
+    for k = 1 to suN;
+      p = suLibre(k);
+      if t(9) = 0 or t(1) <> n;
+        leave;
+      endif;
+    endfor;
+    if k > suN;
+      if suN < SU_MAX and (suN + 1) * n <= SU_TOPE;
+        leave;
+      endif;
+      k = 1;
+      p = suLibre(1);
+    endif;
+    suaveQuita(k);
     if t(1) = n and c(7) = ancho and c(8) = alto;
+      t(9) = 0;
       copia(%addr(suAntes) : p + 8 : 16);
       return p + SU_CABE;
     endif;
@@ -246,7 +322,7 @@ dcl-proc suaveSuelta;
     return;
   endif;
   p -= SU_CABE;
-  if suN < 2 and (suN + 1) * t(1) <= SU_TOPE;
+  if suN < SU_MAX and (suN + 1) * t(1) <= SU_TOPE;
     suN += 1;
     suLibre(suN) = p;
     return;
