@@ -237,7 +237,7 @@ dcl-proc vaciaTexturas;      // entre paginas
   gcSobre = *null;
   gcTex = *null;
   for i = 1 to 16;
-    gzVez(i) = 0;
+    gzPix(i) = 0;
   endfor;
 end-proc;
 

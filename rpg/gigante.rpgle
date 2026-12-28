@@ -1101,22 +1101,24 @@ end-proc;
 
 // ------------------------------------------------------------------ de la imagen del PDF a la pagina
 
-// Reduce la imagen, si es de las que valen. *off si hay que ir por el camino general.
-dcl-c GZ_VECES 24;
-dcl-s gzVez int(10) dim(16);               // las que se han descomprimido enteras en la pagina para ponerlas derechas, y cuantas veces
-dcl-s gzVezIm int(20) dim(16);
+// Ponerla derecha es descomprimirla entera cada vez, y sale lo mejor posible. La que en una pagina pasa de tantos pixeles, entre todas
+// las veces, se queda en una copia reducida, como si fuera girada: sale casi igual, y si no, la pagina no se acababa
+dcl-c GZ_HARTA 4000000000;
+dcl-s gzPix   int(20) dim(16);
+dcl-s gzPixIm int(20) dim(16);             // de que imagen, mas uno
 
-dcl-proc gzVuelve;
+dcl-proc gzVuelve;                         // otros n pixeles de esa
   dcl-pi *n;
     im int(20) value;
+    n  int(20) value;
   end-pi;
   dcl-s i int(10);
   i = %int(%rem(im : 16)) + 1;
-  if gzVezIm(i) <> im + 1;
-    gzVezIm(i) = im + 1;
-    gzVez(i) = 0;
+  if gzPixIm(i) <> im + 1;
+    gzPixIm(i) = im + 1;
+    gzPix(i) = 0;
   endif;
-  gzVez(i) = %min(gzVez(i) + 1 : 1000);
+  gzPix(i) = %min(gzPix(i) + n : 4 * GZ_HARTA);
 end-proc;
 
 dcl-proc gzMuchas;
@@ -1125,9 +1127,10 @@ dcl-proc gzMuchas;
   end-pi;
   dcl-s i int(10);
   i = %int(%rem(im : 16)) + 1;
-  return gzVezIm(i) = im + 1 and gzVez(i) > GZ_VECES;
+  return gzPixIm(i) = im + 1 and gzPix(i) > GZ_HARTA;
 end-proc;
 
+// Reduce la imagen, si es de las que valen. *off si hay que ir por el camino general.
 dcl-proc gzCarga;
   dcl-pi *n ind;
     im       int(20) value;
@@ -1222,10 +1225,8 @@ dcl-proc gzCarga;
   // que pixeles de la pagina toca; si la imagen no va derecha, una copia mas pequena
   derecha = imInv(2) = 0 and imInv(3) = 0;
   if derecha;
-    gzVuelve(im);
-    if gzMuchas(im);
-      derecha = *off;                      // tantas veces, sale a cuenta guardar la copia
-    endif;
+    derecha = not gzMuchas(im);
+    gzVuelve(im : gzW * gzH);
   endif;
   if derecha;
     // apenas se reduce: entera se tarda menos. Con un lado mucho mas reducido que el otro, no: sale menos fiel
