@@ -118,6 +118,7 @@ python arbol.py                     # árboles de páginas raros, hondos o rotos
 python hostiles.py corpus           # los PDF malintencionados de la arena; también: propios y mutar --de CARPETA
 python sencillos.py 1 8             # PDF pequeños y válidos sorteados, 40 temas, contra PDFium (pide pypdfium2, fontTools, Pillow y cryptography)
 python sencillos.py propios         # un caso por fallo corregido, con la respuesta calculada
+python norma.py 1 300               # grupos de transparencia sorteados, contra las fórmulas de la norma (ISO 32000-2, 11.4.8)
 python ajenos.py                    # lo que otros lectores dibujan mal: la misma página escrita de otra forma, o PDFium
 python reales.py                    # los PDF reales de pdf.js, contra PDFium (pide pypdfium2)
 python grafica.py                   # el Enigma a medias con la gráfica, contra el procesador solo, y con averías
