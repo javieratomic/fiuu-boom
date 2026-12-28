@@ -1103,7 +1103,7 @@ end-proc;
 
 // Ponerla derecha es descomprimirla entera cada vez, y sale lo mejor posible. La que en una pagina pasa de tantos pixeles, entre todas
 // las veces, se queda en una copia reducida, como si fuera girada: sale casi igual, y si no, la pagina no se acababa
-dcl-c GZ_HARTA 4000000000;
+dcl-c GZ_HARTA 8000000000;
 dcl-s gzPix   int(20) dim(16);
 dcl-s gzPixIm int(20) dim(16);             // de que imagen, mas uno
 
