@@ -73,6 +73,7 @@ ctl-opt main(main);
 /copy teselas.rpgle
 /copy menudo.rpgle
 /copy sinap.rpgle
+/copy enlinea.rpgle
 /copy pagina.rpgle
 
 dcl-s linea char(1) dim(4096);

@@ -3344,6 +3344,126 @@ def casos_letras():
 
 
 # ------------------------------------------------------------------ casos propios, sin PDFium
+def casos_cortos():
+    """Los nombres cortos (/G, /RGB, /CMYK) solo son de dispositivo en las imagenes en linea; en lo demas, antes los de los recursos."""
+    V = (0, 255, 0)
+    mio = "[/Separation/T/DeviceRGB<</FunctionType 2/Domain[0 1]/C0[1 0 0]/C1[0 1 0]/N 1>>]"
+    caja = " 0 0 90 90 re "
+    largo = {"G": "Gray", "RGB": "RGB", "CMYK": "CMYK"}
+    lejos = "".join(f"0 g {100 + k % 7} {100 + k // 7 % 9} 1 1 re f\n" for k in range(40000))     # fuera de la celda, y da para los hilos
+
+    def con(d, c, mas=None, k=("G", "RGB", "CMYK"), v=mio):
+        return d.do(d.form(c, rec={"ColorSpace": {q: v for q in k}, **(mas or {})}))
+
+    def imagen(d, cs, z=b"\xff"):
+        return d.flujo(f"/Type/XObject/Subtype/Image/Width 1/Height 1/BitsPerComponent 8/ColorSpace {cs}", z, False)
+    en_linea = "90 0 0 90 0 0 cm BI /W 1/H 1/BPC 8/CS %s/F/AHx ID %s> EI"
+
+    def dos(d, v):                                     # la misma imagen, con unos recursos y con otros
+        im = {"XObject": {"I": imagen(d, "/RGB", b"\0\xff\0")}}
+        c = "90 0 0 90 0 0 cm /I Do"
+        return con(d, c, im, v="/DeviceGray") + con(d, c, im, ()) if v else con(d, c, im, ()) + con(d, c, {"XObject": {"I": imagen(d, "/RGB")}})
+    casos = []
+    for q in ("G", "RGB", "CMYK"):
+        casos += [(f"/{q} cs con otro en los recursos", lambda d, q=q: con(d, f"/{q} cs 1 scn{caja}f"), V),
+                  (f"/{q} CS con otro en los recursos", lambda d, q=q: con(d, f"/{q} CS 1 SCN 90 w 0 45 m 90 45 l S"), V),
+                  (f"/{q} cs entre mucho dibujo menudo", lambda d, q=q: con(d, f"{lejos}/{q} cs 1 scn{caja}f {lejos}"), V),
+                  (f"imagen en /{q}, con otro en los recursos", lambda d, q=q: con(d, "90 0 0 90 0 0 cm /I Do", {"XObject": {"I": imagen(d, "/" + q)}}), V),
+                  (f"sombreado en /{q}, con otro en los recursos", lambda d, q=q: con(d, "/S sh", {"Shading": {
+                      "S": f"<</ShadingType 2/ColorSpace/{q}/Coords[0 0 90 0]/Function<</FunctionType 2/Domain[0 1]/C0[1]/C1[1]/N 1>>>>"}}), V)]
+    for q, x, z in (("G", ".5", "80"), ("RGB", "0 1 0", "00ff00"), ("CMYK", "0 0 1 0", "0000ff00")):
+        casos += [(f"/{q} cs sin nada en los recursos", lambda d, q=q, x=x: con(d, f"/{q} cs {x} scn{caja}f", None, ()),
+                   lambda d, q=q, x=x: con(d, f"/Device{largo[q]} cs {x} scn{caja}f", None, ())),
+                  (f"/{q} cs que en los recursos no se entiende", lambda d, q=q, x=x: con(d, f"/{q} cs {x} scn{caja}f", v="[/ICCBased 99999 0 R]"),
+                   lambda d, q=q, x=x: con(d, f"/Device{largo[q]} cs {x} scn{caja}f", None, ())),
+                  (f"imagen en linea en /{q}, con otro en los recursos", lambda d, q=q, z=z: con(d, en_linea % ("/" + q, z)),
+                   lambda d, q=q, z=z: con(d, en_linea % (f"/Device{largo[q]}", z), None, ())),
+                  (f"imagen en linea de indices en /{q}, con otro en los recursos", lambda d, q=q, z=z: con(d, en_linea % (f"[/I/{q} 0<{z}>]", "00")),
+                   lambda d, q=q, z=z: con(d, en_linea % (f"/Device{largo[q]}", z), None, ()))]
+    casos += [("imagen en linea en un espacio de los recursos", lambda d: con(d, en_linea % ("/Mio", "ff"), None, ("Mio",)), V),
+              ("la misma imagen en /RGB, con y sin otro en los recursos", lambda d: dos(d, True), V),
+              ("dos imagenes en /RGB, y solo la segunda con otro en los recursos", lambda d: dos(d, False), V)]
+    return casos
+
+
+def casos_ei():
+    """Imagenes en linea con un « EI » entre sus datos, o con el suyo pegado, y otras con los datos cortados: acaban donde acaba su filtro."""
+    import base64
+    from PIL import Image
+    r = random.Random(5)
+    ruido = lambda k: bytes(r.randrange(128, 256) for _ in range(k))
+    trampa = b" EI Q 1 0 0 rg 0 0 90 90 re f q "              # lo que veria quien cortara ahi
+    dentro = {"": ruido(20) + b" EI " + ruido(168), " y operadores detras": ruido(20) + trampa + ruido(172 - len(trampa))}
+    sello = b"q 88 0 0 88 1 1 cm "
+
+    def linea(z, k, tras=b"\nEI", w=8, h=8, cs=b"RGB"):
+        # detras, una franja verde y otra imagen: quien se pase de largo se las come
+        return (sello + b"BI /W %d/H %d/BPC 8/CS/%s%s ID " % (w, h, cs, k) + z + tras + b" Q 0 1 0 rg 0 0 90 9 re f\n"
+                b"q 20 0 0 20 60 60 cm BI /W 1/H 1/BPC 8/CS/G ID \x80 EI Q")
+
+    def fuera(d, z, w=8, h=8, cs="RGB", k=""):
+        x = d.flujo(f"/Type/XObject/Subtype/Image/Width {w}/Height {h}/BitsPerComponent 8/ColorSpace/Device{cs}{k}", z, False)
+        return sello + b(d.do(x)) + b"Q 0 1 0 rg 0 0 90 9 re f .50196 g 60 60 20 20 re f"
+
+    def guardado(z, antes=b""):                                 # Flate sin comprimir, tras un bloque comprimido con antes
+        o = zlib.compressobj(9)
+        s = o.compress(antes) + o.flush(zlib.Z_FULL_FLUSH) if antes else b"\x78\x01"
+        return s + b"\1" + struct.pack("<HH", len(z), 65535 - len(z)) + z + struct.pack(">I", zlib.adler32(antes + z))
+
+    def partido85(z):                                          # con un EI de los suyos entre blancos
+        s = base64.a85encode(z)
+        k = s.index(b"EI")
+        return s[:k] + b"\nEI " + s[k + 2:] + b"~>"
+
+    def literales(z):                                          # LZW sin mas codigos que los de un byte, con « EI » en medio
+        s = "".join(f"{x:09b}" for x in z)
+        return int("100000000" + s + "100000001" + "0" * (-(len(s) + 18) % 8), 2).to_bytes((len(s) + 25) // 8, "big")
+    ei = f"{int.from_bytes(b' EI ', 'big'):032b}"
+    p = next(p for p in range(9) if "1" not in ei[p::9])        # los bits de esos cuatro bytes, repartidos en codigos menores de 256
+    cods = "0" * ((9 - p) % 9) + ei
+    cods += "0" * (-len(cods) % 9)
+    medio = bytes(int(cods[i:i + 9], 2) for i in range(0, len(cods), 9))
+    for k in range(8, 40):                                      # y que caigan en un byte entero
+        dl = ruido(k) + medio + ruido(192 - k - len(medio))
+        if b" EI " in literales(dl):
+            break
+    assert b" EI " in literales(dl)
+    da, df = (next(z for z in (ruido(192) for _ in range(9999)) if b"EI" in base64.a85encode(filtro(z))[8:-8]) for filtro in (bytes, zlib.compress))
+    casos = []
+
+    def pon(nom, z, k, sale, tras=b"\nEI"):
+        casos.append((f"imagen en linea {nom}", lambda d: linea(z, k, tras), lambda d: fuera(d, sale)))
+    for q, z in dentro.items():
+        rl = b"\x7f" + z[:128] + b"\x3f" + z[128:]
+        pon("sin filtro, con un EI dentro" + q, z, b"", z)
+        pon("RunLength, con un EI dentro" + q, rl + b"\x80", b"/F/RL", z)
+        pon("RunLength sin su marca y con /L, con un EI dentro" + q, rl, b"/F/RL/L %d" % len(rl), z)
+        pon("Flate sin comprimir, con un EI dentro" + q, guardado(z), b"/F/Fl", z)
+        pon("Flate sin comprimir y sin su suma, con un EI dentro" + q, guardado(z)[:-4], b"/F/Fl", z)
+    z = dentro[""]
+    pon("Flate a medias comprimida, con un EI dentro", guardado(z[12:], z[:12]), b"/F/Fl", z)
+    pon("LZW, con un EI dentro", literales(dl), b"/F/LZW", dl)
+    pon("ASCII85, con un EI dentro", partido85(da), b"/F/A85", da)
+    pon("ASCII85 y Flate, con un EI dentro", partido85(zlib.compress(df)), b"/F[/A85/Fl]", df)
+    for nom, k, s in (("RunLength", b"/F/RL", rle(z)), ("hexadecimal", b"/F/AHx", binascii.hexlify(z) + b">"), ("ASCII85", b"/F/A85", base64.a85encode(z) + b"~>"),
+                      ("Flate", b"/F/Fl", zlib.compress(z)), ("LZW", b"/F/LZW", lzw(z)), ("sin filtro", b"", z)):
+        pon(f"{nom}, con el EI pegado", s, k, z, b"EI")
+    pon("RunLength sin su marca", rle(z)[:-1], b"/F/RL", z)
+    pon("ASCII85 sin su marca", base64.a85encode(z), b"/F/A85", z)
+    pon("hexadecimal sin su marca", binascii.hexlify(z), b"/F/AHx", z)
+    pon("Flate sin su suma", zlib.compress(z)[:-4], b"/F/Fl", z)
+    pon("LZW sin su marca", lzw(z)[:-1], b"/F/LZW", z)
+    pon("con un /L que no es", zlib.compress(z), b"/F/Fl/L 7", z)
+    g = io.BytesIO()
+    Image.fromarray(np.arange(0, 256, 4, np.uint8).reshape(8, 8)).save(g, "JPEG", quality=95)
+    g = g.getvalue()
+    com = b"\xff\xfe" + struct.pack(">H", len(trampa) + 2) + trampa
+    for nom, s, tras in (("con un EI en un comentario", g[:2] + com + g[2:], b"\nEI"), ("con el EI pegado", g, b"EI"), ("sin su marca", g[:-2], b"\nEI")):
+        casos.append((f"JPEG en linea, {nom}", lambda d, s=s, t=tras: linea(s, b"/F/DCT", t, cs=b"G"), lambda d: fuera(d, g, cs="Gray", k="/Filter/DCTDecode")))
+    casos.append(("texto con bytes altos detras de una imagen en linea", lambda d: linea(zlib.compress(z), b"/F/Fl", b" EI Q\nBT (\200\201\376) Tj ET q"), lambda d: fuera(d, z)))
+    return casos
+
+
 def casos_fichero():
     """Ficheros mal hechos o guardados por partes, escritos enteros aqui: la pagina tiene que salir verde."""
     V = (0, 255, 0)
@@ -3730,6 +3850,15 @@ def muchas_en_linea():
         return segundos(f, pre, 60, 1000, "12")
     t = [(la2(300), la2(200)) for _ in range(8)]
     return min(a for a, _ in t) / min(b for _, b in t)
+
+
+def sin_ei(ei, dic=b"/F/RL"):
+    """Miles de imagenes en linea sin su EI, o con el pegado a los datos: no se busca con cada una hasta el final. Veces lo que tardan bien."""
+    def con(ei):
+        c = b"\n".join(b"q 2 0 0 2 %d %d cm BI /W 4/H 4/BPC 8/CS/G%s ID %s%s Q" % (i % 150 * 2, i // 150 * 2, dic, b"\0\x99" * 8, ei) for i in range(10000))
+        return tarda({1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R]/Count 1>>", 4: b"<</Length %d>>stream\n%s\nendstream" % (len(c), c),
+                      3: b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 300]/Resources<<>>/Contents 4 0 R>>"}, "sin_ei")
+    return min(con(ei) / con(b" EI") for _ in range(2))
 
 
 def huecos_jpx():
@@ -4609,7 +4738,7 @@ def propios():
         *((f"un mosaico {q} dentro de un recorte pequeno", lambda d, k=k: consigo(d, k), (0, 255, 0)) for q, k in (("que se rellena consigo mismo", 1), ("que se rellena con otro, y ese con el", 2))),
         *((f"de un recorte {q} no se sale nada", lambda d, x=x: f"0 0 1 rg 0 0 90 90 re f q {x} W n 1 0 0 rg -5 -5 100 100 re f Q", lambda d, x=x: f"0 0 1 rg 0 0 90 90 re f 1 0 0 rg {x} f") for q, x in (
             ("curvo", "45 0 m 105 0 105 90 45 90 c -15 90 -15 0 45 0 c h"), ("triangular", "0 0 m 90 0 l 45 90 l h"))),
-    ] + casos_web() + casos_grupos() + casos_letras() + casos_halo() + casos_fichero() + casos_cruces() + casos_sin_capa()
+    ] + casos_web() + casos_grupos() + casos_letras() + casos_halo() + casos_cortos() + casos_ei() + casos_fichero() + casos_cruces() + casos_sin_capa()
     casos += casos_sombras()
     os.makedirs(SAL, exist_ok=True)
     mal = 0
@@ -4692,6 +4821,11 @@ def propios():
     if k > 2:
         print(f"MAL una imagen repetida entre muchas en linea: {k:.1f} veces lo que con menos")
         mal += 1
+    for que, x in (("sin EI", (b"",)), ("sin filtro y sin EI", (b"", b"")), ("con el EI pegado", (b"EI",))):
+        k = cuantas(sin_ei, *x)
+        if k > 4:
+            print(f"MAL miles de imagenes en linea {que}: {k:.1f} veces lo que bien escritas")
+            mal += 1
     if huecos_jpx():
         print("MAL dos JPEG 2000 grandes y casi vacios")
         mal += 1
@@ -4761,7 +4895,7 @@ def propios():
         if k > tope:
             print(f"MAL un sombreado, {que}: {k:.2f} veces lo que lo mismo sin el, o sin true")
             mal += 1
-    print(f"propios: {len(casos) + 66} pruebas, {mal} mal")
+    print(f"propios: {len(casos) + 69} pruebas, {mal} mal")
     return mal
 
 

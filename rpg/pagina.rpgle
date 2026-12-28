@@ -1864,7 +1864,6 @@ dcl-proc enLinea;
     pos      int(20);
     recursos int(20) value;
   end-pi;
-  dcl-s b     uns(3) dim(1) based(pBuf);
   dcl-s ini   int(20);
   dcl-s fin   int(20);
   dcl-s dic   int(20);
@@ -1896,7 +1895,7 @@ dcl-proc enLinea;
   fin = tkIni;
   pos += 1;                      // el blanco que sigue a ID
   // primero solo el diccionario, para saber cuanto ocupan los datos sin filtro
-  pT = reserva(tam - ini + 64);
+  pT = reserva(fin - ini + 64);
   if pT = *null;
     return;
   endif;
@@ -1904,37 +1903,25 @@ dcl-proc enLinea;
   copia(pT + 2 : pBuf + ini : fin - ini);
   compon(pT + 2 + fin - ini : '>>');
   dic = anexa(pT : fin - ini + 4);
+  libera(pT);
   if clave2(dic : '/Filter' : '/F') < 0;
-    i = %max(1 : espComp(espacio(clave2(dic : '/ColorSpace' : '/CS') : recursos)));
-    i = i * %int(entre(numero(clave2(dic : '/BitsPerComponent' : '/BPC') : 1) : 1 : 16));
-    min1 = %div(%int(entre(numero(clave2(dic : '/Width' : '/W') : 0) : 0 : 1000000)) * i + 7 : 8)
-           * %int(entre(numero(clave2(dic : '/Height' : '/H') : 0) : 0 : 100000));
+    min1 = ocupaImagen(dic : recursos);
   endif;
-  i = pos + min1;
-  dow i + 2 <= tam;
-    if b(i + 1) = 69 and b(i + 2) = 73 and (i = pos or esBlanco(b(%max(i : 1))) or min1 > 0)
-       and (i + 2 = tam or esBlanco(b(%min(i + 3 : tam))));
-      leave;
-    endif;
-    i += 1;
-  enddo;
-  if i + 2 > tam;                // hay quien pega EI a los datos
-    i = pos + min1;
-    dow i + 2 <= tam;
-      if b(i + 1) = 69 and b(i + 2) = 73 and (i + 2 = tam or esBlanco(b(%min(i + 3 : tam))));
-        leave;
-      endif;
-      i += 1;
-    enddo;
-  endif;
-  if i + 2 > tam;
+  i = primerEi(pBuf : tam : pos + min1 : pos);
+  if i < 0;
     falla('~imagen en linea sin EI');
-    libera(pT);
     return;
+  endif;
+  if min1 = 0;
+    min1 = finEnLinea(pBuf + pos : tam - pos : dic : i - pos : recursos);
+    i = %si(min1 < 0 : i : pos + min1);
   endif;
   if i - pos + fin - ini > 2000000000;       // los largos de aqui abajo son de 32 bits
     falla('~imagen en linea demasiado grande');
-    libera(pT);
+    return;
+  endif;
+  pT = reserva(i - pos + fin - ini + 128);
+  if pT = *null;
     return;
   endif;
   // con el diccionario y los datos juntos ya es un stream normal (con los nombres cortos)
@@ -2316,6 +2303,7 @@ dcl-proc contenido;
   suelo = nivel;
   ocIni = oculto;
   msNoBuf = *null;                    // la memoria de otro contenido puede ser la de este
+  eiNoBuf = *null;
   nCam = 0;
   taSigue = 0;
   if prof = 0 and fpVivo and pBuf = fpTodo;
@@ -2568,6 +2556,9 @@ dcl-proc contenido;
         if v = E_NADA;
           deEsp = recurso(recursos : '/ColorSpace' : pBuf : nomIni : nomFin);
           v = espacio(deEsp : -1);
+          if v = E_NADA;
+            v = espacioCorto(pBuf : nomIni : nomFin);
+          endif;
         endif;
         if v = E_NADA;                // PDFium se queda con el que hubiera
           avisa('un espacio de color que no esta o mal escrito');
