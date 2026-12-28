@@ -2795,7 +2795,11 @@ dcl-proc anotaciones;
   endif;
   sig = lista;
   pieza(pPdf : nPdf : sig);
-  dow pError = *null and i < 1000000;
+  dow i < 1000000;
+    perdona();                   // una que no se lee no se lleva a las demas
+    if pError <> *null;
+      leave;
+    endif;
     i += 1;
     q = sig;
     if pieza(pPdf : nPdf : q) = T_CIERRAL;
@@ -3482,6 +3486,7 @@ dcl-proc dibujaUna;
   if pError = *null;
     anotaciones(dato(pgPos : '/Annots'));
   endif;
+  perdona();                           // sin esto, lo ya pintado no pasaba a bytes y salia lo que hubiera en la memoria
   biRecoge();
   if pError = *null;
     if not colaAcaba();
