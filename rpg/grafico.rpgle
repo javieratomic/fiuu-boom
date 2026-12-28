@@ -203,12 +203,54 @@ end-proc;
 
 // Las mascaras suaves que se sueltan, igual: valen para otra de las mismas medidas. Delante de sus numeros llevan sus bytes, la caja
 // fuera de la cual todo es cero, que es lo que hay que limpiar la vez siguiente (suaveFila), y el ancho y el alto: con los mismos
-// bytes, una pagina de pie y otra apaisada no tienen las filas en el mismo sitio.
-dcl-c SU_CABE 64;
+// bytes, una pagina de pie y otra apaisada no tienen las filas en el mismo sitio. Y detras, de que salio (SU_CLAVE): mientras su
+// sitio no haga falta sigue hecha, y la misma mascara puesta miles de veces no se vuelve a dibujar.
+dcl-c SU_CABE 192;
+dcl-c SU_CLAVE 64;           // donde va eso: SU_NUM numeros, y si el primero es 0, no se sabe
+dcl-c SU_NUM 14;
 dcl-c SU_TOPE 134217728;     // bytes de las guardadas
-dcl-s suLibre pointer dim(2);
+dcl-c SU_MAX  16;            // y cuantas, si alguna se repite. Si no, dos
+dcl-s suLibre pointer dim(SU_MAX);          // delante, la que hace mas que se solto
 dcl-s suN     int(10);
+dcl-s suVuelve ind;                // alguna se ha dibujado dos veces
+dcl-s suVistas int(20) dim(256);   // resumen de las claves de las ultimas dibujadas
 dcl-s suAntes int(10) dim(4);      // la caja de la ultima que se ha pedido: nada, si es nueva
+dcl-s cortes  int(20);             // lo que se ha dejado sin dibujar por ir dentro de si mismo o demasiado hondo: en otro sitio puede salir
+
+dcl-proc suaveTope;                // cuantas se guardan de n bytes
+  dcl-pi *n int(10);
+    n int(20) value;
+  end-pi;
+  return %int(%min(%si(suVuelve : SU_MAX : 2) : %div(SU_TOPE : n)));
+end-proc;
+
+dcl-proc suaveSaca;                // quita la i de las guardadas
+  dcl-pi *n pointer;
+    i int(10) value;
+  end-pi;
+  dcl-s p pointer;
+  p = suLibre(i);
+  for i = i to suN - 1;
+    suLibre(i) = suLibre(i + 1);
+  endfor;
+  suN -= 1;
+  return p;
+end-proc;
+
+dcl-proc suaveVieja;               // la que menos falta hace: una que no se sabe de que es, o la mas vieja
+  dcl-pi *n int(10);
+  end-pi;
+  dcl-s i int(10);
+  dcl-s p pointer;
+  dcl-s cla float(8) dim(1) based(p);
+  for i = 1 to suN;
+    p = suLibre(i) + SU_CLAVE;
+    if cla(1) = 0;
+      return i;
+    endif;
+  endfor;
+  return 1;
+end-proc;
 
 dcl-proc suavePide;
   dcl-pi *n pointer;
@@ -217,15 +259,19 @@ dcl-proc suavePide;
   dcl-s p pointer;
   dcl-s t int(20) dim(1) based(p);
   dcl-s c int(10) dim(8) based(p);
-  dow suN > 0;
-    p = suLibre(suN);
-    suN -= 1;
-    if t(1) = n and c(7) = ancho and c(8) = alto;
-      copia(%addr(suAntes) : p + 8 : 16);
-      return p + SU_CABE;
+  dcl-s i int(10);
+  for i = suN downto 1;
+    p = suLibre(i);
+    if t(1) <> n or c(7) <> ancho or c(8) <> alto;
+      libera(suaveSaca(i));
     endif;
-    libera(p);
-  enddo;
+  endfor;
+  if suN > 0 and suN >= suaveTope(n);
+    p = suaveSaca(suaveVieja());
+    copia(%addr(suAntes) : p + 8 : 16);
+    llena(p + SU_CLAVE : 0 : SU_NUM * 8);
+    return p + SU_CABE;
+  endif;
   llena(%addr(suAntes) : 0 : 16);
   p = reservaCeros(n + SU_CABE : 1);
   if p = *null;
@@ -246,12 +292,36 @@ dcl-proc suaveSuelta;
     return;
   endif;
   p -= SU_CABE;
-  if suN < 2 and (suN + 1) * t(1) <= SU_TOPE;
-    suN += 1;
-    suLibre(suN) = p;
+  if suaveTope(t(1)) < 1;
+    libera(p);
     return;
   endif;
-  libera(p);
+  dow suN >= suaveTope(t(1));
+    libera(suaveSaca(suaveVieja()));
+  enddo;
+  suN += 1;
+  suLibre(suN) = p;
+end-proc;
+
+dcl-proc suaveBusca;               // una de las guardadas que salio de esa clave, o *null
+  dcl-pi *n pointer;
+    pC pointer value;
+  end-pi;
+  dcl-s i int(10);
+  dcl-s h int(20);
+  dcl-s p pointer;
+  dcl-s c int(10) dim(8) based(p);
+  for i = suN downto 1;
+    p = suLibre(i);
+    if c(7) = ancho and c(8) = alto and compara(p + SU_CLAVE : pC : SU_NUM * 8) = 0;
+      return suaveSaca(i) + SU_CABE;
+    endif;
+  endfor;
+  h = resumen(pC : SU_NUM * 8);
+  i = %int(%bitand(h : 255)) + 1;
+  suVuelve = suVuelve or suVistas(i) = h;
+  suVistas(i) = h;
+  return *null;
 end-proc;
 
 dcl-proc capaTocado;         // pixeles tocados
@@ -1493,6 +1563,7 @@ dcl-proc recorteSuyo;        // que el nivel tenga una mascara suya, sin nada au
   n = ancho;
   n = n * alto;
   if nMias >= MAXMASC;
+    cortes += 1;
     falla('~demasiados recortes anidados');
     return *off;
   endif;

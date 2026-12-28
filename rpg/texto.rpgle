@@ -1444,6 +1444,7 @@ dcl-proc glifoTipo3;
   dcl-s baA   float(8) dim(6);
   pN = foT1e(fA);
   if nom(c + 1) = *null or enTipo3 > 4;
+    cortes += %si(enTipo3 > 4 : 1 : 0);
     return;
   endif;
   tdAnt = t3Dat;

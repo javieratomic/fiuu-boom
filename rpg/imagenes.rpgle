@@ -1058,6 +1058,7 @@ dcl-proc estampaPatron;
     recursos int(20) value;
   end-pi;
   if esHondo > 3;
+    cortes += 1;
     falla('mascaras con patron demasiado anidadas');
     return;
   endif;
