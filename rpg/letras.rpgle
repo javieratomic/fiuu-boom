@@ -87,8 +87,7 @@ dcl-proc nombresDe;
   if foDatN(fA) = pFt;
     return foNom(fA);
   endif;
-  libera(foNom(fA));
-  foNom(fA) = *null;
+  foNom(fA) = *null;                    // sin soltarla: la de antes puede ser tambien de otra fuente
   foDatN(fA) = pFt;
   if foTipo(fA) = FU_CFF;
     foNom(fA) = nombresCff();
@@ -353,8 +352,12 @@ dcl-proc t3Programa;
     endif;
     num(4 * c + 1) = tam;
     t3Total += tam;
-    if t3Total > MAXT3;
-      falla('programas de glifo demasiado grandes');
+    if t3Total > MAXT3;                // los que no caben no se dibujan, y lo demas si
+      t3Total -= tam;
+      libera(pro(c + 1));
+      pro(c + 1) = *null;
+      num(4 * c + 1) = -1;
+      falla('~programas de glifo demasiado grandes');
       return *null;
     endif;
   endif;

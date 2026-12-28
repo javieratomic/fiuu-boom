@@ -2175,6 +2175,18 @@ dcl-proc t1Abre;
   enddo;
   foNG(fA) = nG;
   ponFt(X_T1S : nS);
+  nue = reserva(aEnt64(nG + 1) * 32);  // solo lo que hace falta: hay documentos con miles de fuentes
+  if nue <> *null;
+    copia(nue : pG1 : aEnt64(nG + 1) * 32);
+    libera(pG1);
+    foT1g(fA) = nue;
+  endif;
+  nue = reserva(aEnt64(nS + 1) * 16);
+  if nue <> *null;
+    copia(nue : pS1 : aEnt64(nS + 1) * 16);
+    libera(pS1);
+    foT1s(fA) = nue;
+  endif;
   return nG > 0;
 end-proc;
 

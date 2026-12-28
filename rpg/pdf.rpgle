@@ -392,9 +392,18 @@ dcl-proc referencia;
   dcl-pi *n int(20);
     pos int(20);
   end-pi;
+  dcl-s b   uns(3) dim(1) based(pPdf);
   dcl-s q   int(20);
   dcl-s num int(20);
   q = pos;
+  dow q < nPdf and q < pos + 8 and piTipo(b(q + 1) + 1) = 1;
+    q += 1;
+  enddo;
+  if q < nPdf and q < pos + 8;           // lo que no empieza por una cifra no lo es: que una cadena de megas no se lea para eso
+    if piTipo(b(q + 1) + 1) <> 3 and piTipo(b(q + 1) + 1) <> 4 and b(q + 1) <> 37;
+      return -1;
+    endif;
+  endif;
   if pieza(pPdf : nPdf : q) <> T_NUMERO or not tkEnt or tkNum < 0 or tkNum >= MAXOBJ;
     return -1;
   endif;
@@ -415,6 +424,7 @@ dcl-proc objeto;
     num int(20) value;
   end-pi;
   dcl-s offs int(20) dim(MAXOBJ) based(pOffs);
+  dcl-s b    uns(3) dim(1) based(pPdf);
   dcl-s q    int(20);
   dcl-s n    int(20);
   dcl-s vez  int(10);
@@ -443,6 +453,17 @@ dcl-proc objeto;
       if pieza(pPdf : nPdf : q) = T_NUMERO and tkNum = num;
         if pieza(pPdf : nPdf : q) = T_NUMERO;
           if pieza(pPdf : nPdf : q) = T_PALABRA and esTexto(pPdf : tkIni : tkFin : 'obj');
+            n = q;
+            dow n < q + 8 and n < nPdf and esBlanco(b(n + 1));
+              n += 1;
+            enddo;
+            if n = q + 8 or n < nPdf and b(%min(n + 1 : nPdf)) = 37;
+              pieza(pPdf : nPdf : n);
+              q = tkIni;
+            endif;
+            if q - offs(num + 1) > DL_LARGO;
+              offs(num + 1) = -(q + 1);      // con miles de blancos o de comentarios por medio: que no se lean cada vez
+            endif;
             return q;
           endif;
         endif;
@@ -531,9 +552,240 @@ dcl-proc esNulo;             // hay un null en pos?
   return pieza(pPdf : nPdf : pos) = T_PALABRA and esTexto(pPdf : tkIni : tkFin : 'null');
 end-proc;
 
-// Valor (ya resuelto) de una clave de un diccionario, o -1
-dcl-s daClaves int(10);          // las que ha habido que mirar
+// Diccionarios largos: buscar en uno es leerlo, y hay paginas que preguntan cien mil veces por lo suyo. La segunda vez que en uno se
+// miran mas de DL_LARGO bytes se apuntan todas sus claves en una tabla, y ya no se vuelve a leer. Cada apunte son tres numeros: el
+// diccionario mas 1, la clave (dlClave) y donde esta. Con clave 0, el diccionario mismo: 1 visto una vez, 2 apuntado, 3 no se puede
+// (no cabe, o dos nombres distintos dan lo mismo) y se lee cada vez. Son sitios del fichero, que no se mueven aunque crezca
+dcl-c DL_LARGO 2048;
+dcl-c DL_ENORME 1048576;        // estos, a la primera
+dcl-c DL_TOPE  8388608;         // huecos de la tabla, como mucho (potencia de 2)
+dcl-s pDl     pointer;
+dcl-s dlCabe  int(20);
+dcl-s dlHay   int(20);
+dcl-s dlPasos int(20);          // huecos ocupados con los que se ha topado
+dcl-s dlDeMas int(20);          // los de apuntar: con claves hechas para chocar son muchisimos, y ya no se apunta nada
+dcl-s dlLlena ind;
+dcl-s dlFiltro ind dim(4096);   // de que diccionarios puede haber algo
 
+dcl-proc dlClave;               // un numero para esos bytes. Nunca 0; -1 si llevan un cero, que no casa con nada
+  dcl-pi *n int(20);
+    pBuf pointer value;
+    ini  int(20) value;
+    fin  int(20) value;
+    cruda ind value;            // con sus #xx sin resolver
+  end-pi;
+  dcl-s b uns(3) dim(1) based(pBuf);
+  dcl-s i int(20);
+  dcl-s c int(10);
+  dcl-s h uns(20) inz(7);
+  i = ini;
+  dow i < fin;
+    c = b(i + 1);
+    if cruda and c = 35 and i + 2 < fin;
+      if hexa(b(i + 2)) >= 0 and hexa(b(i + 3)) >= 0;
+        c = hexa(b(i + 2)) * 16 + hexa(b(i + 3));
+        i += 2;
+      endif;
+    endif;
+    if c = 0;
+      return -1;
+    endif;
+    h = %bitxor(h : c) * 1099511628211;
+    h = %bitxor(h : %shr(h : 29));
+    i += 1;
+  enddo;
+  i = %shr(h : 2);
+  return i + 1;
+end-proc;
+
+dcl-proc dlSitio;               // donde esta ese apunte, o el hueco donde iria: en base 0
+  dcl-pi *n int(20);
+    dic   int(20) value;
+    clave int(20) value;
+  end-pi;
+  dcl-s t int(20) dim(1) based(pDl);
+  dcl-s h uns(20);
+  dcl-s i int(20);
+  h = (dic * 31 + clave) * 11400714819323;
+  i = %bitand(%bitxor(h : %shr(h : 31)) : dlCabe - 1);
+  dow t(3 * i + 1) <> 0 and (t(3 * i + 1) <> dic + 1 or t(3 * i + 2) <> clave);
+    i = %bitand(i + 1 : dlCabe - 1);
+    dlPasos += 1;
+  enddo;
+  return i;
+end-proc;
+
+dcl-proc dlCrece;               // el sitio al cuadruple. *off si no se puede, y se queda como esta
+  dcl-pi *n ind;
+  end-pi;
+  dcl-s pV pointer;
+  dcl-s a  int(20) dim(1) based(pV);
+  dcl-s p  pointer inz(*null);
+  dcl-s i  int(20);
+  dcl-s k  int(20);
+  dcl-s n  int(20);
+  n = %max(4096 : dlCabe * 4);
+  if n <= DL_TOPE;
+    p = reservaCeros(n : 24);
+  endif;
+  if p = *null;
+    dlLlena = *on;
+    return *off;
+  endif;
+  pV = pDl;
+  k = dlCabe;
+  pDl = p;
+  dlCabe = n;
+  dlPasos = 0;
+  for n = 0 to k - 1;
+    if a(3 * n + 1) <> 0;
+      i = dlSitio(a(3 * n + 1) - 1 : a(3 * n + 2));
+      copia(pDl + 24 * i : pV + 24 * n : 24);
+      if dlPasos > 8 * dlHay + 100000;
+        libera(pDl);
+        pDl = pV;
+        dlCabe = k;
+        dlLlena = *on;
+        return *off;
+      endif;
+    endif;
+  endfor;
+  libera(pV);
+  return *on;
+end-proc;
+
+dcl-proc dlPon;                 // si ya estaba, manda la primera. *off si no cabe
+  dcl-pi *n ind;
+    dic   int(20) value;
+    clave int(20) value;
+    v     int(20) value;
+  end-pi;
+  dcl-s t int(20) dim(1) based(pDl);
+  dcl-s i int(20);
+  dcl-s n int(20);
+  n = dlPasos;
+  if dlCabe > 0;
+    i = dlSitio(dic : clave);
+    if t(3 * i + 1) <> 0;
+      if clave = 0;
+        t(3 * i + 3) = v;
+      endif;
+      return *on;
+    endif;
+  endif;
+  dlDeMas += dlPasos - n;
+  dlLlena = dlLlena or dlDeMas > 8 * dlHay + 100000;
+  if dlLlena;
+    return *off;
+  endif;
+  if 2 * dlHay >= dlCabe;
+    if not dlCrece();
+      return *off;
+    endif;
+    i = dlSitio(dic : clave);
+  endif;
+  t(3 * i + 1) = dic + 1;
+  t(3 * i + 2) = clave;
+  t(3 * i + 3) = v;
+  dlHay += 1;
+  return *on;
+end-proc;
+
+dcl-proc dlOlvida;              // al rehacer las tablas: las listas de capas apuntan a objetos
+  dcl-s i int(10);
+  libera(pDl);
+  pDl = *null;
+  dlCabe = 0;
+  dlHay = 0;
+  dlDeMas = 0;
+  dlLlena = *off;
+  for i = 1 to 4096;
+    dlFiltro(i) = *off;
+  endfor;
+end-proc;
+
+dcl-proc dlMira;                // en que estado esta ese diccionario: 0 si no se sabe nada
+  dcl-pi *n int(20);
+    dic int(20) value;
+  end-pi;
+  dcl-s t int(20) dim(1) based(pDl);
+  dcl-s i int(20);
+  if not dlFiltro(%int(%bitand(dic : 4095)) + 1);
+    return 0;
+  endif;
+  i = dlSitio(dic : 0);
+  return %si(t(3 * i + 1) = 0 : 0 : t(3 * i + 3));
+end-proc;
+
+dcl-proc dlApunta;              // se han mirado n bytes de dic: a la segunda se apunta entero, leido igual que en dato()
+  dcl-pi *n;
+    dic int(20) value;
+    n   int(20) value;
+  end-pi;
+  dcl-s ap  int(20) dim(1) based(pDl);
+  dcl-s q   int(20);
+  dcl-s q2  int(20);
+  dcl-s i   int(20);
+  dcl-s ini int(20);
+  dcl-s fin int(20);
+  dcl-s t   int(10);
+  dcl-s cla int(20);
+  dcl-s sueltas int(10) inz(0);
+  dcl-s cabe ind inz(*on);
+  t = %int(dlMira(dic));
+  if t > 1;
+    return;
+  elseif t = 0;
+    cabe = dlPon(dic : 0 : 1);
+    dlFiltro(%int(%bitand(dic : 4095)) + 1) = cabe or dlFiltro(%int(%bitand(dic : 4095)) + 1);
+    if not cabe or n < DL_ENORME;
+      return;
+    endif;
+  endif;
+  q = dic;
+  pieza(pPdf : nPdf : q);
+  dow cabe;
+    t = pieza(pPdf : nPdf : q);
+    if t <> T_NOMBRE;
+      if t <> T_PALABRA and t <> T_NUMERO and t <> T_CADENA;
+        leave;
+      endif;
+      if esTexto(pPdf : tkIni : tkFin : 'endobj') or esTexto(pPdf : tkIni : tkFin : 'stream');
+        leave;
+      endif;
+      sueltas += 1;
+      if sueltas > DL_SUELTAS;
+        leave;
+      endif;
+      iter;
+    endif;
+    cla = dlClave(pPdf : tkIni : tkFin : *on);
+    if cla > 0;
+      ini = tkIni;
+      fin = tkFin;
+      cabe = dlPon(dic : cla : ini);
+      if cabe;
+        i = dlSitio(dic : cla);
+        q2 = ap(3 * i + 3);
+        if q2 <> ini;                    // repetida: vale la primera, si es la misma
+          pieza(pPdf : nPdf : q2);
+          cabe = tkFin - tkIni = fin - ini;
+          if cabe;
+            cabe = compara(pPdf + tkIni : pPdf + ini : fin - ini) = 0;
+          endif;
+        endif;
+      endif;
+    endif;
+    if not saltaValor(q);
+      leave;
+    endif;
+  enddo;
+  dlPon(dic : 0 : %si(cabe : 2 : 3));
+end-proc;
+
+dcl-c DL_SUELTAS 200;
+
+// Valor (ya resuelto) de una clave de un diccionario, o -1
 dcl-proc dato;
   dcl-pi *n int(20);
     dic   int(20) value;
@@ -542,11 +794,23 @@ dcl-proc dato;
   dcl-s q   int(20);
   dcl-s t   int(10);
   dcl-s sueltas int(10) inz(0);
-  dcl-s n       int(10) inz(0);
-  dcl-c MAXSUELTAS 200;
-  daClaves = 0;
+  dcl-s ap  int(20) dim(1) based(pDl);
   if dic < 0;
     return -1;
+  endif;
+  if dlFiltro(%int(%bitand(dic : 4095)) + 1);
+    if dlMira(dic) = 2;
+      q = dlSitio(dic : dlClave(clave : 0 : largoC(clave) : *off));
+      if ap(3 * q + 1) = 0;
+        return -1;
+      endif;
+      q = ap(3 * q + 3);
+      pieza(pPdf : nPdf : q);
+      if esTexto(pPdf : tkIni : tkFin : clave);
+        q = valor(q);
+        return %si(esNulo(q) : -1 : q);
+      endif;                             // otro que da lo mismo: a leerlo
+    endif;
   endif;
   q = dic;
   if pieza(pPdf : nPdf : q) <> T_ABRED;
@@ -555,23 +819,26 @@ dcl-proc dato;
   dow *on;
     t = pieza(pPdf : nPdf : q);
     if t <> T_NOMBRE;
-      daClaves = n;
       if t <> T_PALABRA and t <> T_NUMERO and t <> T_CADENA;
+        if q - dic > DL_LARGO;
+          dlApunta(dic : q - dic);
+        endif;
         return -1;
       endif;
       if esTexto(pPdf : tkIni : tkFin : 'endobj') or esTexto(pPdf : tkIni : tkFin : 'stream');
         return -1;
       endif;
       sueltas += 1;
-      if sueltas > MAXSUELTAS;         // no se cierra: es otra cosa
+      if sueltas > DL_SUELTAS;         // no se cierra: es otra cosa
         return -1;
       endif;
       iter;                            // una pieza suelta donde iba una clave: un nombre con espacios, por ejemplo
     endif;
-    n += 1;
     if esTexto(pPdf : tkIni : tkFin : clave);
+      if q - dic > DL_LARGO;
+        dlApunta(dic : q - dic);
+      endif;
       q = valor(q);
-      daClaves = n;
       if esNulo(q);
         return -1;                     // vale lo mismo que no ponerla
       endif;
@@ -582,226 +849,6 @@ dcl-proc dato;
     endif;
   enddo;
   return -1;
-end-proc;
-
-// Los recursos de un plano pueden ser miles, y se piden por su nombre uno detras de otro. De los ultimos diccionarios largos se
-// apunta donde esta cada clave: una tabla de sitios (mas 1; 0, libre) por el resumen del nombre, donde la primera de las repetidas
-// sale antes, como en dato(). El valor se resuelve cada vez.
-dcl-c IX_CLAVES 48;              // a partir de las que se apuntan
-dcl-c IX_MAX    8;
-dcl-s ixDic  int(20) dim(8);     // el diccionario, mas 1
-dcl-s ixTam  int(20) dim(8);     // sitios de su tabla: 0, sin hacer; -1, no se puede
-dcl-s ixTab  pointer dim(8);
-dcl-s ixToca int(10);
-
-dcl-proc ixResumen;              // de un nombre del fichero, con sus #xx; o de uno acabado en cero, si fin = 0
-  dcl-pi *n int(20);
-    pBuf pointer value;
-    ini  int(20) value;
-    fin  int(20) value;
-  end-pi;
-  dcl-s b uns(3) dim(1) based(pBuf);
-  dcl-s i int(20);
-  dcl-s c int(10);
-  dcl-s h int(20) inz(5381);
-  i = ini;
-  dow *on;
-    if fin > 0 and i >= fin;
-      leave;
-    endif;
-    c = b(i + 1);
-    if fin = 0 and c = 0;
-      leave;
-    endif;
-    if fin > 0 and c = 35 and i + 2 < fin;
-      if hexa(b(i + 2)) >= 0 and hexa(b(i + 3)) >= 0;
-        c = hexa(b(i + 2)) * 16 + hexa(b(i + 3));
-        i += 2;
-      endif;
-    endif;
-    h = %bitand(h * 33 + c : 1099511627775);
-    i += 1;
-  enddo;
-  return %bitand(h + %shr(h : 17) : 1099511627775);
-end-proc;
-
-dcl-proc ixHace;                 // lo recorre dos veces, igual que dato(): para contar y para apuntar
-  dcl-pi *n;
-    k int(10) value;
-  end-pi;
-  dcl-s tab int(20) dim(1) based(pTab);
-  dcl-s pTab pointer;
-  dcl-s vez int(10);
-  dcl-s q   int(20);
-  dcl-s ini int(20);
-  dcl-s h   int(20);
-  dcl-s n   int(20);
-  dcl-s t   int(10);
-  dcl-s sueltas int(10);
-  dcl-s da  int(20) inz(0);        // vueltas de mas
-  dcl-s q2  int(20);
-  dcl-s a1  int(20);
-  dcl-s a2  int(20);
-  dcl-s esta ind;
-  dcl-s pB  pointer;
-  dcl-s b   uns(3) dim(1) based(pB);
-  dcl-s j   int(20);
-  pB = pPdf;
-  ixTam(k) = -1;
-  for vez = 1 to 2;
-    q = ixDic(k) - 1;
-    if pieza(pPdf : nPdf : q) <> T_ABRED;
-      return;
-    endif;
-    n = 0;
-    sueltas = 0;
-    dow *on;
-      ini = q;
-      t = pieza(pPdf : nPdf : q);
-      if t <> T_NOMBRE;
-        sueltas += 1;
-        if (t <> T_PALABRA and t <> T_NUMERO and t <> T_CADENA) or sueltas > 200;
-          leave;
-        endif;
-        if esTexto(pPdf : tkIni : tkFin : 'endobj') or esTexto(pPdf : tkIni : tkFin : 'stream');
-          leave;
-        endif;
-        iter;
-      endif;
-      n += 1;
-      if vez = 2;
-        h = %bitand(ixResumen(pPdf : tkIni : tkFin) : ixTam(k) - 1);
-        a1 = tkIni;
-        a2 = tkFin;
-        esta = *off;
-        dow tab(h + 1) <> 0 and not esta;
-          q2 = tab(h + 1) - 1;
-          pieza(pPdf : nPdf : q2);
-          esta = tkFin - tkIni = a2 - a1;
-          for j = 1 to %si(esta : a2 - a1 : 0);
-            if b(tkIni + j) <> b(a1 + j);
-              esta = *off;
-              leave;
-            endif;
-          endfor;
-          if not esta;
-            h = %bitand(h + 1 : ixTam(k) - 1);
-          endif;
-          da += 1;
-          if da > 8 * n + 100000;        // nombres hechos para chocar: como antes, de uno en uno
-            libera(ixTab(k));
-            ixTab(k) = *null;
-            ixTam(k) = -1;
-            return;
-          endif;
-        enddo;
-        if not esta;
-          tab(h + 1) = ini + 1;
-        endif;
-      endif;
-      if not saltaValor(q);
-        leave;
-      endif;
-    enddo;
-    if vez = 1;
-      if n > 1000000;                  // 16 MB por tabla
-        return;
-      endif;
-      h = 64;
-      dow h < 2 * n;
-        h *= 2;
-      enddo;
-      pTab = reservaCeros(h * 8 : 1);
-      if pTab = *null;
-        return;
-      endif;
-      ixTab(k) = pTab;
-      ixTam(k) = h;
-    endif;
-  endfor;
-end-proc;
-
-dcl-proc datoLargo;              // dato(), con la clave acabada en cero y la tabla si la hay
-  dcl-pi *n int(20);
-    dic    int(20) value;
-    nombre pointer value;
-  end-pi;
-  dcl-s tab int(20) dim(1) based(pTab);
-  dcl-s pTab pointer;
-  dcl-s k int(10);
-  dcl-s h int(20);
-  dcl-s q int(20);
-  if dic < 0;
-    return -1;
-  endif;
-  for k = 1 to IX_MAX;
-    if ixDic(k) = dic + 1;
-      if ixTam(k) = 0;
-        ixHace(k);
-      endif;
-      if ixTam(k) < 0;
-        return dato(dic : nombre);
-      endif;
-      pTab = ixTab(k);
-      h = %bitand(ixResumen(nombre : 0 : 0) : ixTam(k) - 1);
-      dow tab(h + 1) <> 0;
-        q = tab(h + 1) - 1;
-        pieza(pPdf : nPdf : q);
-        if esTexto(pPdf : tkIni : tkFin : nombre);
-          q = valor(q);
-          if esNulo(q);
-            return -1;
-          endif;
-          return q;
-        endif;
-        h = %bitand(h + 1 : ixTam(k) - 1);
-      enddo;
-      return -1;
-    endif;
-  endfor;
-  q = dato(dic : nombre);
-  if daClaves > IX_CLAVES;       // la tabla se hace si se vuelve a pedir algo de el
-    ixToca = %rem(ixToca : IX_MAX) + 1;
-    libera(ixTab(ixToca));
-    ixTab(ixToca) = *null;
-    ixTam(ixToca) = 0;
-    ixDic(ixToca) = dic + 1;
-  endif;
-  return q;
-end-proc;
-
-// El diccionario de una clase de recursos: los ultimos que se han buscado, que delante puede haber otros muy largos
-dcl-s rcRec  int(20) dim(8);     // los recursos, mas 1
-dcl-s rcCla  int(10) dim(8);     // tres letras de la clase
-dcl-s rcReh  ind dim(8);         // y si ya se habia rehecho la tabla de objetos
-dcl-s rcDic  int(20) dim(8);
-dcl-s rcToca int(10);
-
-dcl-proc claseDe;
-  dcl-pi *n int(20);
-    recursos int(20) value;
-    clase    pointer value;
-  end-pi;
-  dcl-s c uns(3) dim(4) based(clase);
-  dcl-s k int(10);
-  dcl-s l int(10);
-  dcl-s q int(20);
-  if recursos < 0;
-    return -1;
-  endif;
-  l = (c(2) * 256 + c(3)) * 256 + c(4);      // /ExtGState, /XObject, /Font, /Pattern, /Shading, /ColorSpace, /Properties, /CF
-  for k = 1 to 8;
-    if rcRec(k) = recursos + 1 and rcCla(k) = l and rcReh(k) = rehecho;
-      return rcDic(k);
-    endif;
-  endfor;
-  q = dato(recursos : clase);
-  rcToca = %rem(rcToca : 8) + 1;
-  rcRec(rcToca) = recursos + 1;
-  rcCla(rcToca) = l;
-  rcReh(rcToca) = rehecho;
-  rcDic(rcToca) = q;
-  return q;
 end-proc;
 
 // dato(), con la clave en otro buffer (los nombres del contenido)
@@ -833,7 +880,7 @@ dcl-proc recurso;
     i += 1;
   enddo;
   nombre(j + 1) = 0;
-  return datoLargo(claseDe(recursos : clase) : %addr(nombre));
+  return dato(dato(recursos : clase) : %addr(nombre));
 end-proc;
 
 dcl-proc esNombre;

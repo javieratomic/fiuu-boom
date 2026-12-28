@@ -161,6 +161,11 @@ dcl-s nCaSue   int(10);
 dcl-s caAncho  int(10);      // todas miden esto
 dcl-s caAlto   int(10);
 dcl-s caViva   pointer dim(MAXVIVA);   // las que se estan usando
+dcl-c MAXMAS   256;
+dcl-s caMas    pointer dim(MAXMAS);    // y las que no caben ahi: grupos unos dentro de otros
+dcl-s nCaMas   int(10);
+dcl-c CA_HONDAS 40;                    // tantas se admiten siempre; mas, si entre todas no pasan de estos bytes
+dcl-c CA_TODAS 2147483648;
 dcl-s nCaViva  int(10);
 
 dcl-proc capaDeGrupo;
@@ -170,7 +175,17 @@ dcl-proc capaDeGrupo;
   dcl-s p pointer;
   dcl-s libre ind;
   if nCaViva >= MAXVIVA;
-    return nuevaCapa();
+    if nCaMas >= MAXMAS or MAXVIVA + nCaMas >= CA_HONDAS and aEnt64(MAXVIVA + nCaMas) * ancho * alto * 16 > CA_TODAS;
+      cortes += 1;
+      falla('~demasiados grupos anidados');
+      return *null;
+    endif;
+    p = nuevaCapa();
+    if p <> *null;
+      nCaMas += 1;
+      caMas(nCaMas) = p;
+    endif;
+    return p;
   endif;
   capasFuera(0);
   if nCaSue > 0;
@@ -208,63 +223,73 @@ end-proc;
 
 // Las mascaras suaves que se sueltan, igual: valen para otra de las mismas medidas. Delante de sus numeros llevan sus bytes, la caja
 // fuera de la cual todo es cero, que es lo que hay que limpiar la vez siguiente (suaveFila), y el ancho y el alto: con los mismos
-// bytes, una pagina de pie y otra apaisada no tienen las filas en el mismo sitio. Y a los 64 bytes, de que ha salido (suLlave, o cero):
-// si se vuelve a pedir lo mismo, que es lo que hace quien pone el mismo gs en cada q ... Q, ya esta hecha.
+// bytes, una pagina de pie y otra apaisada no tienen las filas en el mismo sitio. Y detras, de que salio (SU_CLAVE): mientras su
+// sitio no haga falta sigue hecha, y la misma mascara puesta miles de veces no se vuelve a dibujar.
 dcl-c SU_CABE 192;
-dcl-c SU_LLAVES 11;
+dcl-c SU_CLAVE 64;           // donde va eso: SU_NUM numeros, y si el primero es 0, no se sabe
+dcl-c SU_NUM 14;
 dcl-c SU_TOPE 134217728;     // bytes de las guardadas
-dcl-c SU_MAX  4;
-dcl-s suLibre pointer dim(4);       // la mas vieja, primero
+dcl-c SU_MAX  16;            // y cuantas, si alguna se repite. Si no, dos
+dcl-s suLibre pointer dim(SU_MAX);          // delante, la que hace mas que se solto
 dcl-s suN     int(10);
+dcl-s suVuelve ind;                // alguna se ha dibujado dos veces
+dcl-s suVistas int(20) dim(256);   // resumen de las claves de las ultimas dibujadas
 dcl-s suAntes int(10) dim(4);      // la caja de la ultima que se ha pedido: nada, si es nueva
-dcl-s suLlave int(20) dim(11);     // SU_LLAVES: el /SMask, los recursos, lo hondo que va, la caja del recorte y la matriz
-dcl-s suHecha ind;                 // la que da suavePide ya tiene dentro lo que dice suLlave
+dcl-s cortes  int(20);             // lo que se ha dejado sin dibujar por ir dentro de si mismo o demasiado hondo: en otro sitio puede salir
 
-// Dentro de la celda de un patron no se guarda: un patron que se lleva a si mismo no pinta igual dentro que fuera
-dcl-proc suaveLlave;
+dcl-proc suaveClave;               // todo lo que decide una mascara. Lo hondo que va no: si por eso le falta algo, no se guarda (cortes)
   dcl-pi *n;
     sm       int(20) value;
     recursos int(20) value;
-    prof     int(10) value;
+    pC       pointer value;
   end-pi;
-  dcl-s vis int(10) dim(4);
+  dcl-s cla float(8) dim(SU_NUM) based(pC);
   dcl-s k   int(10);
-  suLlave(1) = %si(moHay = 0 and not apuntando : sm : 0);
-  suLlave(2) = recursos;
-  suLlave(3) = prof * 2 + %si(rehecho : 1 : 0);
+  cla(1) = sm + 1;
+  cla(2) = recursos;
+  for k = 1 to 6;
+    cla(2 + k) = g(k);
+  endfor;
   for k = 1 to 4;
-    vis(k) = %int(g(G_REC + k));
+    cla(8 + k) = g(G_REC + k);
   endfor;
-  copia(%addr(suLlave) + 24 : %addr(vis) : 16);
-  copia(%addr(suLlave) + 40 : %addr(g) : 48);
+  cla(13) = grAlfa;
+  cla(14) = %si(enTextura : 1 : 0) + %si(rehecho : 2 : 0);
 end-proc;
 
-dcl-proc suaveEsa;           // la mascara de cabecera p es la de suLlave
-  dcl-pi *n ind;
-    p pointer value;
+dcl-proc suaveTope;                // cuantas se guardan de n bytes
+  dcl-pi *n int(10);
+    n int(20) value;
   end-pi;
-  dcl-s t int(20) dim(1) based(p);
-  dcl-s k int(10);
-  if suLlave(1) <= 0 or t(1) <> aEnt64(ancho) * alto * 4;
-    return *off;
-  endif;
-  for k = 1 to SU_LLAVES;
-    if t(8 + k) <> suLlave(k);
-      return *off;
-    endif;
-  endfor;
-  return *on;
+  return %int(%min(%si(suVuelve : SU_MAX : 2) : %div(SU_TOPE : n)));
 end-proc;
 
-dcl-proc suaveQuita;         // la k de las sueltas
-  dcl-pi *n;
-    k int(10) value;
+dcl-proc suaveSaca;                // quita la i de las guardadas
+  dcl-pi *n pointer;
+    i int(10) value;
   end-pi;
-  dcl-s i int(10);
-  suN -= 1;
-  for i = k to suN;
+  dcl-s p pointer;
+  p = suLibre(i);
+  for i = i to suN - 1;
     suLibre(i) = suLibre(i + 1);
   endfor;
+  suN -= 1;
+  return p;
+end-proc;
+
+dcl-proc suaveVieja;               // la que menos falta hace: una que no se sabe de que es, o la mas vieja
+  dcl-pi *n int(10);
+  end-pi;
+  dcl-s i int(10);
+  dcl-s p pointer;
+  dcl-s cla float(8) dim(1) based(p);
+  for i = 1 to suN;
+    p = suLibre(i) + SU_CLAVE;
+    if cla(1) = 0;
+      return i;
+    endif;
+  endfor;
+  return 1;
 end-proc;
 
 dcl-proc suavePide;
@@ -274,39 +299,23 @@ dcl-proc suavePide;
   dcl-s p pointer;
   dcl-s t int(20) dim(1) based(p);
   dcl-s c int(10) dim(8) based(p);
-  dcl-s k int(10);
-  suHecha = *off;
-  for k = 1 to suN;
-    p = suLibre(k);
-    if c(7) = ancho and c(8) = alto and suaveEsa(p);
-      suaveQuita(k);
-      suHecha = *on;
-      return p + SU_CABE;
+  dcl-s i int(10);
+  for i = suN downto 1;
+    p = suLibre(i);
+    if t(1) <> n or c(7) <> ancho or c(8) <> alto;
+      libera(suaveSaca(i));
     endif;
   endfor;
-  // se aprovecha una que no se sabe de que es; las otras, solo si ya no caben mas: quien alterna dos las pide una y otra vez
-  dow suN > 0;
-    for k = 1 to suN;
-      p = suLibre(k);
-      if t(9) = 0 or t(1) <> n;
-        leave;
-      endif;
-    endfor;
-    if k > suN;
-      if suN < SU_MAX and (suN + 1) * n <= SU_TOPE;
-        leave;
-      endif;
-      k = 1;
-      p = suLibre(1);
-    endif;
-    suaveQuita(k);
-    if t(1) = n and c(7) = ancho and c(8) = alto;
-      t(9) = 0;
+  if suN > 0;
+    i = suaveVieja();
+    p = suLibre(i);
+    if t(9) = 0 or suN >= suaveTope(n);        // en t(9), su clave: antes de pedir memoria, la que no se sabe de que es
+      suaveSaca(i);
       copia(%addr(suAntes) : p + 8 : 16);
+      llena(p + SU_CLAVE : 0 : SU_NUM * 8);
       return p + SU_CABE;
     endif;
-    libera(p);
-  enddo;
+  endif;
   llena(%addr(suAntes) : 0 : 16);
   p = reservaCeros(n + SU_CABE : 1);
   if p = *null;
@@ -327,12 +336,36 @@ dcl-proc suaveSuelta;
     return;
   endif;
   p -= SU_CABE;
-  if suN < SU_MAX and (suN + 1) * t(1) <= SU_TOPE;
-    suN += 1;
-    suLibre(suN) = p;
+  if suaveTope(t(1)) < 1;
+    libera(p);
     return;
   endif;
-  libera(p);
+  dow suN >= suaveTope(t(1));
+    libera(suaveSaca(suaveVieja()));
+  enddo;
+  suN += 1;
+  suLibre(suN) = p;
+end-proc;
+
+dcl-proc suaveBusca;               // una de las guardadas que salio de esa clave, o *null
+  dcl-pi *n pointer;
+    pC pointer value;
+  end-pi;
+  dcl-s i int(10);
+  dcl-s h int(20);
+  dcl-s p pointer;
+  dcl-s c int(10) dim(8) based(p);
+  for i = suN downto 1;
+    p = suLibre(i);
+    if c(7) = ancho and c(8) = alto and compara(p + SU_CLAVE : pC : SU_NUM * 8) = 0;
+      return suaveSaca(i) + SU_CABE;
+    endif;
+  endfor;
+  h = resumen(pC : SU_NUM * 8);
+  i = %int(%bitand(h : 255)) + 1;
+  suVuelve = suVuelve or suVistas(i) = h;
+  suVistas(i) = h;
+  return *null;
 end-proc;
 
 dcl-proc capaTocado;         // pixeles tocados
@@ -382,6 +415,13 @@ dcl-proc capaSuelta;         // la que salio de capaDeGrupo ya no hace falta
         caAlto = alto;
         return;
       endif;
+      leave;
+    endif;
+  endfor;
+  for i = nCaMas downto 1;
+    if caMas(i) = p;
+      caMas(i) = caMas(nCaMas);
+      nCaMas -= 1;
       leave;
     endif;
   endfor;
@@ -535,7 +575,10 @@ dcl-proc entre;
 end-proc;
 
 // ------------------------------------------------------------------ camino, en unidades de usuario
-dcl-c MAXCAMINO 200000000;   // puntos: con mas, aristasRelleno no lo rellena, y un trazo tampoco cabe
+dcl-c CU_TOPE 400;           // trozos de una curva, como mucho (curva)
+dcl-c CU_POCOS 16;
+dcl-s cuTope  int(10) inz(CU_TOPE);
+dcl-c MAXCAMINO 200000000;   // puntos
 dcl-s pCx     pointer;
 dcl-s pCy     pointer;
 dcl-s pCm     pointer;       // 1: empieza subcamino; 2: sigue; 3: sigue y lo cierra
@@ -560,11 +603,15 @@ dcl-proc punto;
   dcl-s c  pointer;
   if nCam >= capCam;
     if capCam >= MAXCAMINO;
-      falla('camino con demasiados puntos');
+      falla('~camino con demasiados puntos');
       capCam = 0;
       nCam = 0;
+      cuTope = 0;
     endif;
-    capCam = %max(1024 : capCam * 2);
+    if cuTope = 0;                 // el resto de uno que no ha cabido
+      return;
+    endif;
+    capCam = %max(1024 : %min(capCam * 2 : MAXCAMINO));
     a = amplia(pCx : capCam * 8);
     pCx = %si(a = *null : pCx : a);
     b = amplia(pCy : capCam * 8);
@@ -626,6 +673,8 @@ dcl-proc enCuerda;
   return %abs(dx * y - dy * x) <= 1e-12 * l and p >= 0 and p <= l;
 end-proc;
 
+// Trozos de una curva, como mucho cuTope. En un camino de millones de curvas que se salen de la pagina serian cientos de puntos por
+// cada una, y no se notan: ahi, menos (caLee, en camino.rpgle). Con 0, el camino no cabe: lo que falta de el se tira
 dcl-proc curva;
   dcl-pi *n;
     x1 float(8) value;
@@ -649,6 +698,9 @@ dcl-proc curva;
   endif;
   x0 = camX;
   y0 = camY;
+  if nCam > 8388608;
+    cuTope = CU_POCOS;             // hasta que se acabe este camino: ver contenido()
+  endif;
   n = curvaPuntos(x0 : y0 : x1 : y1 : x2 : y2 : x3 : y3 : %addr(cu));
   if nCam + n > capCam;
     for i = 1 to n;
@@ -693,7 +745,7 @@ dcl-proc curvaPuntos;
   dy = %abs(y0 - 2 * y1 + y2) + %abs(y1 - 2 * y2 + y3);
   d = dx * (%abs(g(1)) + %abs(g(2))) + dy * (%abs(g(3)) + %abs(g(4)));
   // (una textura de un grupo repetido lleva varios texeles por pixel)
-  n = %int(entre(%sqrt(entre(d : 0 : 1e9) * %si(enTextura : 2 : 8)) : 0 : 400)) + 1;
+  n = %int(entre(%sqrt(entre(d : 0 : 1e9) * %si(enTextura : 2 : 8)) : 0 : cuTope)) + 1;
   if n > 1;                      // si los puntos de control caen en la cuerda, es una recta
     if enCuerda(x3 - x0 : y3 - y0 : x1 - x0 : y1 - y0) and enCuerda(x3 - x0 : y3 - y0 : x2 - x0 : y2 - y0);
       n = 1;
@@ -733,7 +785,8 @@ end-proc;
 dcl-s pAri   pointer;        // x0 y0 x1 y1 (y0 < y1) y sentido: 5 numeros por arista
 dcl-s nAri   int(20);
 dcl-s capAri int(20);
-dcl-c MAXARI 100000000;
+dcl-c MAXARI  100000000;     // rasteriza no puede con mas: los indices de su tabla son de 32 bits
+dcl-c AR_SALTO 33554432;     // con tantas, al crecer se piden todas: mientras se copian estan dos veces, y asi es una sola
 dcl-s ariX0  float(8);
 dcl-s ariX1  float(8);
 dcl-s ariY0  float(8);
@@ -775,14 +828,14 @@ dcl-proc arista;
     return;
   endif;
   if nAri >= capAri;
-    capAri = %max(4096 : %min(capAri * 2 : MAXARI + 1));
+    capAri = %max(4096 : %si(capAri >= AR_SALTO : MAXARI + 1 : capAri * 2));
     p = *null;
-    if nAri <= MAXARI;               // rasteriza no puede con mas
+    if nAri <= MAXARI;
       p = amplia(pAri : capAri * 40);
     endif;
     if p = *null;
       capAri = nAri;                 // para que la siguiente tampoco se escriba
-      falla('no hay memoria para las aristas');
+      falla('~demasiadas aristas en un camino');
       return;
     endif;
     pAri = p;
@@ -801,6 +854,16 @@ dcl-proc arista;
     a(nAri * 5 + 5) = -1;
   endif;
   nAri += 1;
+end-proc;
+
+dcl-c AR_MUCHAS 33554432;
+
+dcl-proc ariVe inline;       // 1 si una arista entre esas alturas toca alguna fila de la pagina
+  dcl-pi *n int(10);
+    ya float(8) value;
+    yb float(8) value;
+  end-pi;
+  return %si(%max(ya : yb) > -2 and %min(ya : yb) < alto + 2 : 1 : 0);
 end-proc;
 
 dcl-proc aristasRelleno;
@@ -830,24 +893,10 @@ dcl-proc aristasRelleno;
   dcl-s sy0 float(8);
   dcl-s sx1 float(8);
   dcl-s sy1 float(8);
+  dcl-s tira ind;
   ariEmpieza();
   if nCam < 2;
     return;
-  endif;
-  for i = 1 to nCam;
-    n += %si(cm(i) = 1 : 1 : 0);
-  endfor;
-  if nCam + n + 1 > capAri;
-    p = *null;
-    if nCam + n <= MAXCAMINO;
-      p = amplia(pAri : %max(%max(4096 : capAri * 2) : nCam + n + 1) * 40);
-    endif;
-    if p = *null;
-      falla('no hay memoria para las aristas');
-      return;
-    endif;
-    pAri = p;
-    capAri = %max(%max(4096 : capAri * 2) : nCam + n + 1);
   endif;
   m1 = g(1);
   m2 = g(2);
@@ -855,6 +904,40 @@ dcl-proc aristasRelleno;
   m4 = g(4);
   m5 = g(5);
   m6 = g(6);
+  for i = 1 to nCam;
+    n += %si(cm(i) = 1 : 1 : 0);
+  endfor;
+  tira = nCam > AR_MUCHAS and not apuntando;
+  if tira;                       // millones: solo se guardan las que tocan alguna fila de la pagina, y primero se cuentan
+    n = 0;
+    py1 = entre(cx(1) * m2 + cy(1) * m4 + m6 : -1e9 : 1e9);
+    iy = py1;
+    for i = 1 to nCam;
+      y = entre(cx(i) * m2 + cy(i) * m4 + m6 : -1e9 : 1e9);
+      if cm(i) = 1;
+        n += ariVe(py1 : iy);
+        iy = y;
+      else;
+        n += ariVe(py1 : y);
+      endif;
+      py1 = y;
+    endfor;
+    n -= nCam;                   // abajo se suma
+  endif;
+  if nCam + n + 1 > capAri;
+    p = *null;
+    if nCam + n <= MAXARI;
+      i = nCam + n + 2;
+      i = %max(4096 : %si(tira : i : %min(%min(%max(i : capAri * 2) : i * 2) : MAXARI + 2)));
+      p = amplia(pAri : i * 40);
+    endif;
+    if p = *null;
+      falla('~demasiadas aristas en un camino');
+      return;
+    endif;
+    pAri = p;
+    capAri = i;
+  endif;
   n = 0;
   px1 = entre(cx(1) * m1 + cy(1) * m3 + m5 : -1e9 : 1e9);
   py1 = entre(cx(1) * m2 + cy(1) * m4 + m6 : -1e9 : 1e9);
@@ -868,7 +951,9 @@ dcl-proc aristasRelleno;
     x = entre(cx(i) * m1 + cy(i) * m3 + m5 : -1e9 : 1e9);
     y = entre(cx(i) * m2 + cy(i) * m4 + m6 : -1e9 : 1e9);
     if cm(i) = 1;                // se cierra el que habia
-      n += ariPon(pAri + n * 40 : px1 : py1 : ix : iy);
+      if not tira or ariVe(py1 : iy) > 0;
+        n += ariPon(pAri + n * 40 : px1 : py1 : ix : iy);
+      endif;
       ariRaya = ariRaya or esRaya(sx0 : sy0 : sx1 : sy1);
       ix = x;
       iy = y;
@@ -885,7 +970,9 @@ dcl-proc aristasRelleno;
       sx1 = %max(sx1 : x);
       sy0 = %min(sy0 : y);
       sy1 = %max(sy1 : y);
-      n += ariPon(pAri + n * 40 : px1 : py1 : x : y);
+      if not tira or ariVe(py1 : y) > 0;
+        n += ariPon(pAri + n * 40 : px1 : py1 : x : y);
+      endif;
     endif;
     px1 = x;
     py1 = y;
@@ -1357,7 +1444,10 @@ dcl-proc aristasTrazo;
       if ant = 0 or ini - ant <> i - ini or not mismoSub(ant : ini : i - ini);
         trazaSub(ini : i - 1);
         if pError <> *null;
-          leave;                     // no cabe: lo que falta da igual
+          if nAri >= capAri;
+            ariEmpieza();            // no cabe: ni lo que hay
+          endif;
+          leave;
         endif;
       endif;
       ant = ini;
@@ -1574,6 +1664,7 @@ dcl-proc recorteSuyo;        // que el nivel tenga una mascara suya, sin nada au
   n = ancho;
   n = n * alto;
   if nMias >= MAXMASC;
+    cortes += 1;
     falla('~demasiados recortes anidados');
     return *off;
   endif;

@@ -9,6 +9,7 @@
 dcl-c CA_MIN   8192;             // puntos que ha de llevar el camino
 dcl-c CA_TROZO 65536;            // bytes de cada trozo, como poco
 dcl-c CA_MAXT  64;               // trozos
+dcl-c CA_TANDA 67108864;         // y bytes de todos, como mucho: los puntos estan un momento dos veces
 dcl-c CA_PUNTOS 32768;           // puntos de cada trozo, al sacar las aristas
 dcl-c CA_CERCA 4096;             // hasta donde se busca el principio de un trozo
 dcl-c CA_NUM   -2;               // caPieza: un numero
@@ -386,7 +387,7 @@ dcl-proc caLee;
   dcl-s nV int(10);
   dcl-s todo ind;
   // unas cuatro veces lo ya leido, por si el camino se acaba enseguida
-  n = %min(tam - pos : nCam * 96);
+  n = %min(%min(tam - pos : nCam * 96) : CA_TANDA);
   if n < 4 * CA_TROZO or numHilos < 2 or nCam = 0 or reAndando;
     return %max(nCam : CA_MIN) * 2;
   endif;
@@ -415,10 +416,13 @@ dcl-proc caLee;
   if nT < 2;
     return nCam * 2;
   endif;
+  n = %int(%min(400000000.0 / (tam - pos) : 400));      // que en lo que se va a leer no salgan muchos mas de veinte millones
+  cuTope = %int(%max(%si(nCam < 8388608 : n : CU_POCOS) : CU_POCOS));
   reparte(%paddr(caHilo) : nT);
   if reSig < reTope;
     caHilo(*null);
   endif;
+  cuTope = CU_TOPE;
   n = nCam;
   nV = 0;
   todo = *on;
@@ -439,15 +443,18 @@ dcl-proc caLee;
     caPt(k) = *null;
   endfor;
   if n > MAXCAMINO;
-    falla('camino con demasiados puntos');
+    falla('~camino con demasiados puntos');
     for k = 1 to nV;
       libera(caPt(k));
       caPt(k) = *null;
     endfor;
+    nCam = 0;                    // se tira, como en punto()
+    capCam = 0;
+    cuTope = 0;
     return CA_MIN;
   endif;
   if n > capCam;
-    capCam = n + %div(n : 2);
+    capCam = %min(n + %div(n : 2) : MAXCAMINO);
     a = amplia(pCx : capCam * 8);
     pCx = %si(a = *null : pCx : a);
     b = amplia(pCy : capCam * 8);
@@ -635,7 +642,7 @@ dcl-proc caAristas;
   dcl-s y0  float(8) inz(1e30);
   dcl-s x1  float(8) inz(-1e30);
   dcl-s y1  float(8) inz(-1e30);
-  if nCam < 2 * CA_PUNTOS or numHilos < 2;
+  if nCam < 2 * CA_PUNTOS or numHilos < 2 or nCam > AR_MUCHAS;     // con tantos, aristasRelleno solo guarda las que se ven
     return *off;
   endif;
   nT = %div(nCam + CA_PUNTOS : CA_PUNTOS);     // el punto nCam + 1 es el cierre

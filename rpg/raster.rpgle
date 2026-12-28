@@ -1326,8 +1326,8 @@ dcl-proc rasteriza;
   if y1 <= y0 or g(G_REC + 3) <= g(G_REC + 1);
     return;
   endif;
-  if nAri > 100000000;            // los indices de la tabla son de 32 bits
-    falla('demasiadas aristas en un camino');
+  if nAri > MAXARI;
+    falla('~demasiadas aristas en un camino');
     return;
   endif;
   if nAri >= 256;

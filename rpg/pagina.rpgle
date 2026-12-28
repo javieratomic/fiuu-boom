@@ -42,32 +42,42 @@ dcl-proc baseApunta;             // el numero de matBase; la apunta si no es de 
 end-proc;
 
 // ------------------------------------------------------------------ contenido opcional
-dcl-s enL int(20) dim(1024);       // lo ya mirado: lista, objeto y respuesta
-dcl-s enP int(20) dim(1024);
-dcl-s enR ind dim(1024);
-
 dcl-proc enLista;                // esta ese objeto en la lista?
   dcl-pi *n ind;
     lista int(20) value;
     pos   int(20) value;
   end-pi;
-  dcl-s i int(10) inz(1);
-  dcl-s v int(20) inz(0);
-  dcl-s k int(10);
+  dcl-s t int(20) dim(1) based(pDl);
+  dcl-s i int(10);
+  dcl-s v int(20);
+  dcl-s cabe ind inz(*on);
+  dcl-s antes ind;
   if lista < 0 or pos < 0;
     return *off;
   endif;
-  k = %int(%bitand(pos : 1023)) + 1;
-  if enL(k) <> lista or enP(k) <> pos;
-    dow i < 100000 and v >= 0 and v <> pos;
+  antes = rehecho;
+  if dlMira(lista) = 0;              // la primera vez se apuntan todos: hay planos con miles de capas (dlPon, en pdf.rpgle)
+    for i = 1 to 1000000;
       v = elemento(lista : i);
-      i += 1;
-    enddo;
-    enL(k) = lista;
-    enP(k) = pos;
-    enR(k) = v = pos;
+      if v < 0 or not cabe;
+        leave;
+      endif;
+      cabe = dlPon(lista : v + 1 : 1);
+    endfor;
+    if rehecho = antes and dlPon(lista : 0 : %si(cabe : 2 : 3));     // si por el camino se rehacen las tablas, no estan todos
+      dlFiltro(%int(%bitand(lista : 4095)) + 1) = *on;
+    endif;
   endif;
-  return enR(k);
+  if dlMira(lista) = 2;
+    return t(3 * dlSitio(lista : pos + 1) + 1) <> 0;
+  endif;
+  v = 0;
+  i = 1;
+  dow i < 100000 and v >= 0 and v <> pos;
+    v = elemento(lista : i);
+    i += 1;
+  enddo;
+  return v = pos;
 end-proc;
 
 dcl-c MAXOC 20000;               // grupos y expresiones que se miran, como mucho, para decidir si algo se ve
@@ -191,7 +201,43 @@ dcl-proc seVe;                   // se ve lo de esa capa, grupo de capas o expre
   return ve;
 end-proc;
 
+// Una parte de una expresion o un grupo. Lo que se cita muchas veces se decide una, salvo que se haya cortado a medias
+dcl-s ocCorte ind;
 dcl-proc seVeDe;
+  dcl-pi *n ind;
+    oc   int(20) value;
+    prof int(10) value;
+  end-pi;
+  dcl-s k     int(10);
+  dcl-s antes ind;
+  dcl-s ve    ind;
+  if prof = 0;
+    ocMirados = 0;
+    ocCorte = *off;
+  endif;
+  if oc < 0;
+    return *on;
+  endif;
+  k = svSitio(oc);
+  if svOc(k) = oc + 1;
+    return svVe(k);
+  endif;
+  ocMirados += 1;
+  if prof > 100 or ocMirados > MAXOC;              // con ciclos, se llega a lo mismo por muchisimos caminos
+    ocCorte = *on;
+    return *on;
+  endif;
+  antes = rehecho;
+  ve = seVeMira(oc : prof);
+  if rehecho = antes and not ocCorte;
+    k = svSitio(oc);
+    svVe(k) = ve;
+    svOc(k) = oc + 1;
+  endif;
+  return ve;
+end-proc;
+
+dcl-proc seVeMira;
   dcl-pi *n ind;
     oc   int(20) value;
     prof int(10) value;
@@ -203,26 +249,26 @@ dcl-proc seVeDe;
   dcl-s antes ind;
   dcl-s alguna ind inz(*off);
   dcl-s todas ind inz(*on);
-  if prof = 0;
-    ocMirados = 0;
-  endif;
-  ocMirados += 1;
-  if oc < 0 or prof > 100 or ocMirados > MAXOC;     // con ciclos, se llega a lo mismo por muchisimos caminos
-    return *on;
-  endif;
   if esLista(oc);                // expresion /VE
     v = elemento(oc : 1);
     if esNombre(v : '/Not');
       return not seVeDe(elemento(oc : 2) : prof + 1);
     endif;
-    i = 2;
-    dow elemento(oc : i) >= 0;
-      if seVeDe(elemento(oc : i) : prof + 1);
+    pieza(pPdf : nPdf : oc);         // se anda por la lista: elemento() perderia el sitio al mirar lo de dentro
+    dow saltaValor(oc) and ocMirados <= MAXOC;
+      p = oc;
+      if pieza(pPdf : nPdf : p) = T_CIERRAL;
+        leave;
+      endif;
+      p = valor(oc);
+      if p < 0;
+        leave;
+      endif;
+      if seVeDe(p : prof + 1);
         alguna = *on;
       else;
         todas = *off;
       endif;
-      i += 1;
     enddo;
     if esNombre(v : '/And');
       return todas;
@@ -303,10 +349,15 @@ dcl-proc capaVe;                 // se ve esa capa, segun la configuracion del d
   endif;
   // /AS: al abrir para ver, manda el /ViewState de las capas que nombra
   lista = dato(conf : '/AS');
-  if lista >= 0 and dato(oc : '/Usage') >= 0;
-    for i = 1 to 100;
-      v = elemento(lista : i);
-      if v < 0;
+  if esLista(lista) and dato(oc : '/Usage') >= 0;
+    pieza(pPdf : nPdf : lista);
+    for i = 1 to 100;                    // sin elemento(), que con lo de dentro perderia el sitio
+      p = lista;
+      if pieza(pPdf : nPdf : p) = T_CIERRAL;
+        leave;
+      endif;
+      v = valor(lista);
+      if v < 0 or not saltaValor(lista);
         leave;
       endif;
       if esNombre(dato(v : '/Event') : '/View') and enLista(dato(v : '/OCGs') : oc);
@@ -485,6 +536,7 @@ dcl-proc aplicaGs;
   end-pi;
   dcl-s v int(20);
   dcl-s i int(10);
+  dcl-s cla float(8) dim(SU_NUM);
   if gs < 0;
     return;                      // no esta en el PDF: no cambia nada
   endif;
@@ -511,8 +563,8 @@ dcl-proc aplicaGs;
   endif;
   v = dato(gs : '/SMask');
   if v >= 0 and pSuave(nivel) <> *null and prEstado <> PR_MIRA;
-    suaveLlave(v : recursos : prof);
-    if suaveEsa(pSuave(nivel) - SU_CABE);
+    suaveClave(v : recursos : %addr(cla));
+    if compara(pSuave(nivel) - SU_CABE + SU_CLAVE : %addr(cla) : SU_NUM * 8) = 0;
       return;                    // es la que hay puesta
     endif;
   endif;
@@ -581,6 +633,8 @@ dcl-proc mascaraSuave;
   dcl-s motivo pointer;
   dcl-s pT    pointer;
   dcl-s t     float(8) dim(1) based(pT);
+  dcl-s cla   float(8) dim(SU_NUM);
+  dcl-s cortAnt int(20);
   if prEstado = PR_MIRA;
     return;
   endif;
@@ -591,19 +645,25 @@ dcl-proc mascaraSuave;
   n = ancho;
   n = n * alto;
   if nMias >= MAXMASC;
+    cortes += 1;
     falla('~demasiadas mascaras anidadas');
     return;
   endif;
-  suaveLlave(sm : recursos : prof);
-  pM = suavePide(n * 4);
-  if suHecha;
-    pSuave(nivel) = pM;
-    suaveMio(nivel) = *on;
-    nMias += 1;
-    return;
+  if not apuntando;              // si es otra vez la misma, ya esta hecha
+    suaveClave(sm : recursos : %addr(cla));
+    pM = suaveBusca(%addr(cla));
+    if pM <> *null;
+      pSuave(nivel) = pM;
+      suaveMio(nivel) = *on;
+      nMias += 1;
+      return;
+    endif;
   endif;
+  cortAnt = cortes;
+  pM = suavePide(n * 4);
   copia(%addr(era) : %addr(suAntes) : 16);
   if pM = *null or prof > MAXHONDO;
+    cortes += 1;
     suaveSuelta(pM);
     falla('~mascara suave no soportada');
     return;
@@ -750,9 +810,8 @@ dcl-proc mascaraSuave;
     den(4) = alto;
   endif;
   copia(pM - SU_CABE + 8 : %si(suLf <> 0 and not hecha : %addr(vis) : %addr(den)) : 16);
-  if pError = *null;
-    suaveLlave(sm : recursos : prof);    // otra vez: las de dentro la han cambiado
-    copia(pM - SU_CABE + 64 : %addr(suLlave) : SU_LLAVES * 8);
+  if pError = *null and cortes = cortAnt;
+    copia(pM - SU_CABE + SU_CLAVE : %addr(cla) : SU_NUM * 8);
   endif;
   pSuave(nivel) = pM;
   suaveMio(nivel) = *on;
@@ -827,6 +886,7 @@ dcl-proc mosaico;
   dcl-s conForma ind;
   for i = 1 to moHay;
     if moPat(i) = pat;
+      cortes += 1;
       return *null;
     endif;
   endfor;
@@ -847,6 +907,7 @@ dcl-proc mosaico;
     return *null;                  // aplastado: no se ve
   endif;
   if prof > MAXHONDO or moHay >= MAXMOSAICO;
+    cortes += 1;
     falla('~patron de mosaico no soportado');
     return *null;
   endif;
@@ -1246,6 +1307,7 @@ dcl-proc patronSolo;
   endif;
   for i = 1 to moHay;
     if moPat(i) = pat;
+      cortes += 1;
       return *off;
     endif;
   endfor;
@@ -1558,10 +1620,29 @@ end-proc;
 
 // ------------------------------------------------------------------ formularios y grupos
 
-dcl-c MAXFMP 64;
-dcl-c MAXHONDO 40;                  // formularios, mosaicos y mascaras, unos dentro de otros
+dcl-c MAXFMP 128;
+dcl-c MAXHONDO 100;                 // formularios, mosaicos y mascaras, unos dentro de otros
+dcl-c MUYHONDO 40;                  // los de mas adentro se cuentan: si son muchisimos, es una bomba y se para la pagina
+dcl-c MAXMUYH  10000;
 dcl-s fmPila int(20) dim(MAXFMP);   // los formularios que se estan dibujando
 dcl-s fmN    int(10);
+dcl-s fmDeMas int(10);
+
+dcl-proc fmMuyHondo;             // apunta n en esa cuenta, si se esta tan adentro. *on si ya son demasiados
+  dcl-pi *n ind;
+    prof int(10) value;
+    n    int(20) value;
+  end-pi;
+  if prof <= MUYHONDO and fmN < MAXFMP;
+    return *off;
+  endif;
+  fmDeMas += n;
+  if fmDeMas > MAXMUYH;
+    falla('formularios demasiado anidados');
+    return *on;
+  endif;
+  return *off;
+end-proc;
 
 // Matriz, caja y contenido de un formulario, sobre la capa activa
 dcl-proc interpretaForm;
@@ -1577,12 +1658,16 @@ dcl-proc interpretaForm;
   dcl-s tam   int(20);
   dcl-s i     int(10);
   dcl-s conCaja ind;
-  if prof > MAXHONDO or fmN >= MAXFMP;
-    falla('formularios demasiado anidados');
+  if fmMuyHondo(prof : %si(prof > MAXHONDO or fmN >= MAXFMP : 10 : 1));
+    return;
+  elseif prof > MAXHONDO or fmN >= MAXFMP;   // ese no se dibuja, y lo demas si
+    cortes += 1;
+    falla('~formularios demasiado anidados');
     return;
   endif;
   for i = 1 to fmN;
     if fmPila(i) = xo;
+      cortes += 1;
       return;                      // se llama a si mismo: no hay nada que pueda acabar de dibujarse
     endif;
   endfor;
@@ -2047,6 +2132,7 @@ dcl-proc enLinea;
   endif;
   pT = reserva(i - pos + fin - ini + 128);
   if pT = *null;
+    falla('~no hay memoria para una imagen');
     return;
   endif;
   // con el diccionario y los datos juntos ya es un stream normal (con los nombres cortos)
@@ -2408,6 +2494,7 @@ dcl-proc contenido;
   dcl-s haAnt  ind;
   dcl-s eiAnt  int(20) dim(3);
   dcl-s eiBuf  pointer;
+  dcl-s qDeMas int(20) inz(0);
   // lo de dentro (la celda de un patron, una mascara suave puesta entre BT y ET) lleva su propio texto
   copia(%addr(teAnt) : %addr(mTm) : 48);
   copia(%addr(teAnt) + 48 : %addr(mTlm) : 48);
@@ -2436,6 +2523,7 @@ dcl-proc contenido;
   eiAnt(3) = eiPegado;
   eiNoBuf = *null;
   nCam = 0;
+  cuTope = CU_TOPE;
   taSigue = 0;
   if prof = 0 and fpVivo and pBuf = fpTodo;
     lim = -1;
@@ -2623,12 +2711,20 @@ dcl-proc contenido;
       endif;
       nCam = 0;
       largo = CA_MIN;
+      cuTope = CU_TOPE;
 
     // --- estado
     elseif cl = c_q;
-      apila();
+      if nivel < MAXESTADO - 512;
+        apila();
+      else;
+        qDeMas += 1;                 // no caben: se cuentan, para que cuadren sus Q
+        avisa('demasiados q anidados');
+      endif;
     elseif cl = c_Qmay;
-      if nivel > suelo;
+      if qDeMas > 0;
+        qDeMas -= 1;
+      elseif nivel > suelo;
         desapila();
       endif;
     elseif cl = c_cm and nNum >= 6;
@@ -2927,6 +3023,7 @@ dcl-proc contenido;
   endif;
   oculto = ocIni;
   nCam = 0;
+  cuTope = CU_TOPE;
   eiNoBuf = eiBuf;
   eiNoTam = eiAnt(1);
   eiNoPos = eiAnt(2);
@@ -2960,6 +3057,8 @@ dcl-proc anotaciones;
     return;
   endif;
   sig = lista;
+  siHechas = 0;
+  siLeidas = 0;
   pieza(pPdf : nPdf : sig);
   dow i < 1000000;
     perdona();                   // una que no se lee no se lleva a las demas
@@ -3550,6 +3649,7 @@ dcl-proc dibujaUna;
   capaKo = *off;
   grAlfa = 1;
   pvGasto = 0;
+  fmDeMas = 0;
   sinColor = *off;
   oculto = 0;
   for i = 1 to NE;

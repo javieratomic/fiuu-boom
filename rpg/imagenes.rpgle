@@ -25,6 +25,9 @@ dcl-s giBits  ind dim(MAXIM);          // esta en bits (directa.rpgle)
 dcl-s giGris  ind dim(MAXIM);
 dcl-s giTono  int(10) dim(1536);       // 6 por imagen
 
+dcl-c GI_GORDA 1342177280;
+dcl-s giGorda int(20) dim(16);         // las ultimas que no cabian
+
 dcl-proc imOcupa;
   dcl-pi *n int(20);
     i int(10) value;
@@ -106,7 +109,7 @@ dcl-proc imEspera;
     recursos int(20) value;
   end-pi;
   dcl-s i int(10);
-  if imInv(2) = 0 and imInv(3) = 0;
+  if imInv(2) = 0 and imInv(3) = 0 and not gzMuchas(im);
     return *off;
   endif;
   recursos = imRecursos(im : recursos);
@@ -127,6 +130,8 @@ dcl-proc imGuarda;
   dcl-s i     int(10);
   dcl-s s     int(10);
   dcl-s total int(20) inz(0);
+  dcl-s propia int(10);
+  dcl-s queda ind inz(*off);
   if pError <> *null or (pImRgb = *null and pImA = *null);
     return;
   endif;
@@ -163,6 +168,14 @@ dcl-proc imGuarda;
       total += imOcupa(i);
     endif;
   endfor;
+  propia = s;
+  if imOcupa(s) > MAXIMTAM and im < nFich;      // no cabe ni sola: la segunda vez que se lee, se queda hasta que venga otra
+    i = %int(%rem(im : 16)) + 1;
+    if giGorda(i) = im + 1 and imOcupa(s) <= GI_GORDA;
+      queda = *on;
+    endif;
+    giGorda(i) = im + 1;
+  endif;
   dow total > MAXIMTAM;                // primero las mas viejas; puede que la propia
     s = 0;
     for i = 1 to MAXIM;
@@ -172,7 +185,7 @@ dcl-proc imGuarda;
         endif;
       endif;
     endfor;
-    if s = 0;
+    if s = 0 or s = propia and queda;
       return;
     endif;
     total -= imOcupa(s);
@@ -1133,7 +1146,8 @@ dcl-proc estampaPatron;
     recursos int(20) value;
   end-pi;
   if esHondo > 3;
-    falla('mascaras con patron demasiado anidadas');
+    cortes += 1;
+    falla('~mascaras con patron demasiado anidadas');
     return;
   endif;
   // el patron puede llevar imagenes dentro: esta se guarda mientras tanto y se vuelve a coger

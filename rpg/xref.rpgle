@@ -12,6 +12,8 @@ dcl-c MAXTAB  64;             // tablas guardadas
 dcl-c TABGRANDE 20000;        // desde cuantos objetos se guarda en vez de volcarla
 
 dcl-s nTab    int(10);
+dcl-c TB_TOPE 536870912;      // y con estos bytes guardados, tampoco se guardan mas
+dcl-s tbPesan int(20);
 dcl-s tbDat   pointer dim(MAXTAB);
 dcl-s tbIni   int(20) dim(MAXTAB);     // primer objeto y cuantos
 dcl-s tbNum   int(20) dim(MAXTAB);
@@ -234,7 +236,7 @@ dcl-proc abreStm;
   if q = 0;
     q = entradaTabla(num);
   endif;
-  if q <= 0 or q >= EN_STM;             // un object stream no puede ir dentro de otro
+  if q = 0 or q >= EN_STM or q < -nFich;   // un object stream no puede ir dentro de otro. Negativo y del fichero: lo apunto objeto()
     return *null;
   endif;
   dic = objeto(num);
@@ -260,7 +262,7 @@ dcl-proc abreStm;
   if ini < 0 or prim < 0 or prim > tam;
     return *null;
   endif;
-  n = %max(0 : %min(n : %div(prim : 2) + 1));
+  n = %max(0 : %min(n : %min(%div(prim : 2) + 1 : MAXOBJ)));    // con mas, se repiten
   p = reserva((2 * n + 2) * 8);
   if p = *null;
     return *null;
@@ -292,6 +294,8 @@ dcl-proc abreStm;
 end-proc;
 
 // Busca el objeto num en el object stream que dice e (EN_STM + ...); devuelve lo que va en pOffs, o 0
+dcl-s ssHecho int(20) dim(64);         // object streams con sus sitios mal, ya repasados: su numero mas 1
+
 dcl-proc sacaDeStm;
   dcl-pi *n int(20);
     num int(20) value;
@@ -300,6 +304,10 @@ dcl-proc sacaDeStm;
   dcl-s p   pointer;
   dcl-s idx int(20) dim(1) based(p);
   dcl-s i   int(20);
+  dcl-s offs int(20) dim(MAXOBJ) based(pOffs);
+  dcl-s stm int(20);
+  dcl-s o   int(20);
+  dcl-s q   int(20);
   i = %div(e - EN_STM : MAXOBJ) + 1;
   p = indiceStm(%rem(e - EN_STM : MAXOBJ) : i : num);
   if p <> *null;
@@ -313,7 +321,28 @@ dcl-proc sacaDeStm;
   if p = *null;
     return 0;
   endif;
-  if i > idx(2) or idx(2 * %min(i : idx(2)) + 1) <> num;     // el sitio no cuadra: se busca
+  if i > idx(2) or idx(2 * %min(i : idx(2)) + 1) <> num;     // el sitio no cuadra: se busca, y ya se apuntan todos los suyos
+    stm = %rem(e - EN_STM : MAXOBJ);
+    if ssHecho(%rem(stm : 64) + 1) <> stm + 1;
+      ssHecho(%rem(stm : 64) + 1) = stm + 1;
+      for i = 1 to idx(2);               // manda el primero: el siguiente ya lo encuentra puesto
+        o = idx(2 * i + 1);
+        if o >= 0;
+          q = offs(o + 1);
+          if q = 0 and nTab > 0;
+            q = entradaTabla(o);
+          endif;
+          if q >= EN_STM;
+            if %rem(q - EN_STM : MAXOBJ) = stm;
+              offs(o + 1) = -(idx(1) + idx(2 * i + 2) + 1);
+            endif;
+          endif;
+        endif;
+      endfor;
+      if offs(num + 1) < 0;
+        return offs(num + 1);
+      endif;
+    endif;
     i = 1;
     dow i <= idx(2) and idx(2 * i + 1) <> num;
       i += 1;
@@ -365,12 +394,17 @@ dcl-proc vaciaTablas;
   libera(pStms);
   pOffs = p;
   nTab = 0;
+  tbPesan = 0;
   nStms = 0;
   tbClasica = *off;
   nVolc = 0;
   arListo = *off;                      // los apuntes del arbol de paginas miden lo que la tabla de antes (arbol.rpgle)
   topeObj = -1;
   pStms = *null;
+  dlOlvida();
+  for i = 1 to 64;
+    ssHecho(i) = 0;
+  endfor;
   for i = 1 to 8192;                   // y lo que se ve de cada capa (seVe) puede cambiar
     svOc(i) = 0;
   endfor;
@@ -442,8 +476,17 @@ dcl-proc leeXrefStream;
     endif;
     cuantos = %min(cuantos : %div(tam - p : wi(1) + wi(2) + wi(3)));
     topeObj = %max(topeObj : num + cuantos - 1);
-    if cuantos >= TABGRANDE and nTab < MAXTAB;
+    for j = 1 to nTab;                     // lo que ya dice una tabla mas nueva, ni se mira
+      if tbTapa(j) and num >= tbIni(j) and num < tbIni(j) + tbNum(j) and cuantos >= TABGRANDE;
+        k = %min(cuantos : tbIni(j) + tbNum(j) - num);
+        num += k;
+        cuantos -= k;
+        p += k * (wi(1) + wi(2) + wi(3));
+      endif;
+    endfor;
+    if cuantos >= TABGRANDE and nTab < MAXTAB and tbPesan <= TB_TOPE;
       nTab += 1;
+      tbPesan += (cuantos - 8) * (wi(1) + wi(2) + wi(3));
       tbDat(nTab) = datos + p;
       tbIni(nTab) = num;
       tbNum(nTab) = cuantos - 8;           // los ultimos se vuelcan: entradaTabla lee hasta 8 bytes de mas

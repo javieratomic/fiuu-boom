@@ -236,6 +236,9 @@ dcl-proc vaciaTexturas;      // entre paginas
   gcVirgen = *null;
   gcSobre = *null;
   gcTex = *null;
+  for i = 1 to 16;
+    gzPix(i) = 0;
+  endfor;
 end-proc;
 
 // Estados iguales, sin contar la matriz, el recorte, lo que se aplica al grupo entero ni de donde viene un patron heredado

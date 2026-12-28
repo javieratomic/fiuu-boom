@@ -395,7 +395,7 @@ dcl-proc fnEvalua;
   dcl-s a     float(8);
   dcl-s pM    pointer;
   if prof > 8;
-    falla('funciones demasiado anidadas');
+    falla('~funciones demasiado anidadas');
     return 0;
   endif;
   tipo = entero(dato(fn : '/FunctionType') : -1);

@@ -2602,8 +2602,8 @@ dcl-proc jxCorriente;
   jxQuita = %max(0 : %min(jxSobra : niv));
   jxPaso = 1;
   igual = jxSimple;
-  // cada muestra son cinco bytes, y luego uno por pixel y canal: con las medidas ya reducidas, seis canales del tope
-  if %shr((jxX1 - jxX0) * (jxY1 - jxY0) : 2 * jxQuita) * jxNC > 6 * aEnt64(MAXPIX);
+  // cada muestra son cinco bytes, y luego uno por pixel y canal: con las medidas ya reducidas, cuatro canales del tope
+  if %shr((jxX1 - jxX0) * (jxY1 - jxY0) : 2 * jxQuita) * jxNC > 4 * aEnt64(MAXPIX);
     bien = *off;
   endif;
   for c = 1 to jxNC;
@@ -3046,10 +3046,14 @@ dcl-proc fJpx;
           endfor;
         endif;
         for y = 0 to h - 1;
-          pI = jxPlano(c) + %min(%div(y * jxPH(c) : h) : jxPH(c) - 1) * jxPW(c);
-          if jxPW(c) < 1 or jxPH(c) < 1;
-            leave;
+          if jxPW(c) < 1 or jxPH(c) < 1;   // un componente vacio vale cero
+            for x = 0 to w - 1;
+              o(x * paso + 1) = 0;
+            endfor;
+            pO += w * paso;
+            iter;
           endif;
+          pI = jxPlano(c) + %min(%div(y * jxPH(c) : h) : jxPH(c) - 1) * jxPW(c);
           if j >= 0;
             for x = 0 to w - 1;
               o(x * paso + 1) = tab(s(%div(x * jxPW(c) : w) + 1) + 1);
