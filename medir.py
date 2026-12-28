@@ -4,6 +4,7 @@
 
 Cada orden es la línea que va antes de «PDF LADO PREFIJO 1». Las pasadas van alternadas y en serie, y cada imagen se
 compara con la respuesta que calcula la arena sin ningún lector. ARENA, como en pruebas.py; LIMITE, segundos por pasada.
+El primero de la lista es el que se juzga: si falla o dibuja mal, acaba con un 1, con la tabla ya escrita.
 """
 import json
 import os
@@ -59,9 +60,11 @@ if __name__ == "__main__":
         if os.path.exists(orden[0]):
             orden[0] = os.path.abspath(orden[0])
     pdf = p.genera(semilla, RONDAS)
+    import arena
     import referencia as ref
     ref.N = LADO
-    esperada = np.floor(ref.ref_enigma(RONDAS, semilla) * 255 + 0.5).astype(int)
+    esperada = ref.con_sueltas(ref.ref_enigma(RONDAS, semilla), semilla, "enigma", 1)      # con las figuras sueltas
+    esperada = np.floor(np.clip(esperada, 0, 1) * 255 + 0.5).astype(int)
     datos = {n: [] for n in lectores}
     for i in range(pasadas):
         nombres = list(lectores)
@@ -76,3 +79,8 @@ if __name__ == "__main__":
         s = [v[0] for v in r if v[0] is not None]
         print(f"| {n} | {st.median(s):.2f} | {min(s):.2f} | {max(s):.2f} | {len(s)} | {r[0][1]} |" if s
               else f"| {n} | - | - | - | {len(r)} | {r[0][1]} |")
+    nuestro = next(iter(lectores))
+    malos = [d for s, d in datos[nuestro] if s is None or d == "otro tamaño" or float(d) > arena.UMBRAL_REF]
+    if malos:
+        print(f"\nMAL {nuestro} en enigma: {malos[0]}")
+    sys.exit(bool(malos))

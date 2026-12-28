@@ -7,6 +7,8 @@ que falla o no llega a tiempo no se repite. El tiempo es el que da cada lector, 
 proceso entero, que nadie declara. Cada imagen se compara con la respuesta de la arena y pasa por su testigo.
 ARENA, como en pruebas.py; MONSTRUOS, carpeta de los PDF; LIMITE, segundos por proceso (90); MEMORIA, GB por proceso (12; solo se vigila en Linux);
 SIN_REF=1, sin calcular la respuesta, que en algunos tarda minutos.
+
+El primero de la lista es el que se juzga: si falla o dibuja mal, acaba con un 1, con la tabla ya escrita.
 """
 import json
 import os
@@ -61,7 +63,10 @@ def pasada(orden, pdf, lado, pag, pre):
         if os.name == "nt":
             subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
         else:
-            os.killpg(proc.pid, signal.SIGKILL)
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):  # macOS, si ya se estaba cerrando
+                proc.kill()
         proc.communicate()
         return None, motivo, None
     t = time.perf_counter() - t
@@ -95,7 +100,7 @@ def main():
     import generar
     lado = mo.LADO = generar.lado_de(semilla)
     pdf = os.path.join(mo.MON, f"singularidad_{m}.pdf")
-    tabla = []
+    tabla, malos = [], []
     for pag in PAGINAS.get(m, [1]):
         datos, img = {n: [] for n in lectores}, {}
         for i in range(pasadas):
@@ -112,6 +117,8 @@ def main():
             s = [x[0] for x in r if x[0] is not None]
             if len(s) < len(r):
                 motivo = next(x[1] for x in r if x[0] is None)
+                if n == next(iter(lectores)):
+                    malos.append(f"p{pag}: {motivo}")
                 tabla.append((pag, 1e9, f"| {m} p{pag} | {n} | - | - | - | - | {motivo} |"))
                 continue
             a, dif, tes = img[n], "-", "-"
@@ -123,12 +130,19 @@ def main():
                     tes = "MAL: " + malo if malo else "bien"
                 except Exception as e:
                     tes = f"sin comprobar ({type(e).__name__}: {e})"
+            if n == next(iter(lectores)):
+                lejos = m in arena.CON_UMBRAL_REF and dif[0].isdigit() and float(dif) > arena.UMBRALES_REF.get(m, arena.UMBRAL_REF)
+                if lejos or dif == "otro tamaño" or tes not in ("-", "bien"):
+                    malos.append(f"p{pag}: diferencia {dif}, testigo {tes}")
             tabla.append((pag, st.median(s), f"| {m} p{pag} | {n} | {st.median(s):.3f} | {min(s):.3f}-{max(s):.3f} | "
                           f"{st.median(x[1] for x in r):.2f} | {dif} | {tes} |"))
     print(f"\n### {m}: {lado} px, semilla {semilla}, {os.cpu_count()} núcleos, {pasadas} pasadas\n")
     print("| Página | Lector | Mediana (s) | Mín.-máx. | Proceso (s) | Diferencia (0-255) | Testigo |\n|---|---|---|---|---|---|---|")
     for x in sorted(tabla, key=lambda x: x[:2]):
         print(x[2])
+    if malos:
+        print(f"\nMAL {next(iter(lectores))} en {m}, " + "; ".join(malos))
+    sys.exit(bool(malos))
 
 
 if __name__ == "__main__":

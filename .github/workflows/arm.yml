@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   ARENA: ${{ github.workspace }}/pdf-arena
-  ARENA_COMMIT: 144ff9271360c80a01212ed57055670a018f2534
+  ARENA_COMMIT: 91fcc8b8bf45e38457a3c86e4832d34fa95b0905
 jobs:
   # Como lo hara la arena: clonar y "sh compila.sh RUTA" en un Mac. Basta con que un Mac tenga hueco.
   pruebas:
@@ -116,7 +116,8 @@ jobs:
       - name: goPDF
         continue-on-error: true
         run: |
-          git clone -q --depth 1 -b v0.1.2 https://github.com/antooro/goPDF.git rivales/gopdf
+          v=$(sed -n "s/^GOPDF_TAG = '\(.*\)'/\1/p" "$ARENA/medir/arena.py")    # v0.1.8
+          git clone -q --depth 1 -b "$v" https://github.com/antooro/goPDF.git rivales/gopdf
           cd rivales/gopdf && CGO_ENABLED=0 go build -trimpath -o gopdf ./cmd/gopdf
       - name: PHP para Churro
         continue-on-error: true
@@ -130,6 +131,7 @@ jobs:
           [ -x rivales/zigzagpdf/zigzagpdf ] && set -- "$@" "ZigZagPdf=rivales/zigzagpdf/zigzagpdf"
           [ -x rivales/gopdf/gopdf ] && set -- "$@" "goPDF=rivales/gopdf/gopdf"
           command -v php && set -- "$@" "Churro=php -d memory_limit=-1 -d opcache.enable_cli=1 -d opcache.jit=tracing -d opcache.jit_buffer_size=128M $ARENA/medir/adaptadores/churro/churro.php"
-          python medir.py 5 $((RANDOM * 1000 + RANDOM)) "$@" | tee medida.txt
+          python medir.py 5 $((RANDOM * 1000 + RANDOM)) "$@" | tee medida.txt || mal=1    # si falla Fiuu-Boom, en rojo, pero con la tabla
           sed -n '/^Enigma/,$p' medida.txt >> "$GITHUB_STEP_SUMMARY"
+          exit ${mal:-0}
         shell: bash

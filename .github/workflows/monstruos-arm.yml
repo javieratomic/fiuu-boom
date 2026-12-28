@@ -21,7 +21,7 @@ permissions:
   actions: read
 env:
   ARENA: ${{ github.workspace }}/pdf-arena
-  ARENA_COMMIT: 144ff9271360c80a01212ed57055670a018f2534
+  ARENA_COMMIT: 91fcc8b8bf45e38457a3c86e4832d34fa95b0905
 jobs:
   rivales:
     runs-on: ubuntu-24.04-arm
@@ -106,9 +106,9 @@ jobs:
             [ -x "$f" ] && set -- "$@" "$r=$f"
           done
           set -- "$@" "Churro=env XDEBUG_MODE=off php -d memory_limit=-1 -d opcache.enable_cli=1 -d opcache.jit=tracing -d opcache.jit_buffer_size=128M $ARENA/medir/adaptadores/churro/churro.php"
-          python comparar.py ${{ matrix.monstruo }} ${{ needs.rivales.outputs.semilla }} ${{ inputs.pasadas }} "$@" | tee medida.txt
-          test "${PIPESTATUS[0]}" = 0
-          sed -n '/^### /,$p' medida.txt | tee -a "$GITHUB_STEP_SUMMARY" > tabla.md
+          python comparar.py ${{ matrix.monstruo }} ${{ needs.rivales.outputs.semilla }} ${{ inputs.pasadas }} "$@" | tee medida.txt || mal=1    # si falla Fiuu-Boom, en rojo, pero con la tabla
+          sed -n '/^### /,$p' medida.txt >> "$GITHUB_STEP_SUMMARY"
+          exit ${mal:-0}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
