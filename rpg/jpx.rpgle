@@ -3046,10 +3046,14 @@ dcl-proc fJpx;
           endfor;
         endif;
         for y = 0 to h - 1;
-          pI = jxPlano(c) + %min(%div(y * jxPH(c) : h) : jxPH(c) - 1) * jxPW(c);
-          if jxPW(c) < 1 or jxPH(c) < 1;
-            leave;
+          if jxPW(c) < 1 or jxPH(c) < 1;   // un componente vacio vale cero
+            for x = 0 to w - 1;
+              o(x * paso + 1) = 0;
+            endfor;
+            pO += w * paso;
+            iter;
           endif;
+          pI = jxPlano(c) + %min(%div(y * jxPH(c) : h) : jxPH(c) - 1) * jxPW(c);
           if j >= 0;
             for x = 0 to w - 1;
               o(x * paso + 1) = tab(s(%div(x * jxPW(c) : w) + 1) + 1);
