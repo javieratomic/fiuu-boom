@@ -1905,7 +1905,7 @@ dcl-proc enLinea;
   compon(pT + 2 + fin - ini : '>>');
   dic = anexa(pT : fin - ini + 4);
   if clave2(dic : '/Filter' : '/F') < 0;
-    i = %max(1 : espComp(espacio(clave2(dic : '/ColorSpace' : '/CS') : recursos)));
+    i = %max(1 : espComp(espacioImagen(dic : recursos)));
     i = i * %int(entre(numero(clave2(dic : '/BitsPerComponent' : '/BPC') : 1) : 1 : 16));
     min1 = %div(%int(entre(numero(clave2(dic : '/Width' : '/W') : 0) : 0 : 1000000)) * i + 7 : 8)
            * %int(entre(numero(clave2(dic : '/Height' : '/H') : 0) : 0 : 100000));
@@ -2568,6 +2568,9 @@ dcl-proc contenido;
         if v = E_NADA;
           deEsp = recurso(recursos : '/ColorSpace' : pBuf : nomIni : nomFin);
           v = espacio(deEsp : -1);
+          if v = E_NADA;
+            v = espacioCorto(pBuf : nomIni : nomFin);
+          endif;
         endif;
         if v = E_NADA;                // PDFium se queda con el que hubiera
           avisa('un espacio de color que no esta o mal escrito');

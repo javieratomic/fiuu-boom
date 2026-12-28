@@ -682,15 +682,17 @@ end-proc;
 
 // ------------------------------------------------------------------ espacios de color
 
-// Espacio de color de un valor; los nombres se buscan antes entre los de dispositivo
+// Espacio de color de un valor. Los nombres de dispositivo valen por si mismos; los cortos, solo si no estan en los recursos
 dcl-proc espacio;
   dcl-pi *n int(20);
     pos      int(20) value;
     recursos int(20) value;
   end-pi;
   dcl-s q   int(20);
+  dcl-s ini int(20);
+  dcl-s fin int(20);
   dcl-s vez int(10);
-  for vez = 1 to 8;                     // un nombre que lleva a otro, [/DeviceRGB]...: puede volver al principio
+  for vez = 1 to 8;                     // [/DeviceRGB], [[/DeviceRGB]]...: puede volver al principio
     if pos < 0;
       return E_NADA;
     endif;
@@ -700,10 +702,10 @@ dcl-proc espacio;
       if q <> E_NADA;
         return q;
       endif;
-      q = pos;
-      pieza(pPdf : nPdf : q);
-      pos = recurso(recursos : '/ColorSpace' : pPdf : tkIni : tkFin);
-      recursos = -1;
+      ini = tkIni;
+      fin = tkFin;
+      q = espacio(recurso(recursos : '/ColorSpace' : pPdf : ini : fin) : -1);
+      return %si(q <> E_NADA : q : espacioCorto(pPdf : ini : fin));
     elseif not esLista(pos);
       return E_NADA;
     elseif elemento(pos : 2) < 0 and not esNombre(elemento(pos : 1) : '/CalRGB');
@@ -749,22 +751,59 @@ dcl-proc espacioLista;
   return pos;
 end-proc;
 
+// El de una imagen. Si va en linea, los nombres cortos son los de dispositivo, digan lo que digan los recursos (ISO 32000-2, 8.9.7)
+dcl-proc espacioImagen;
+  dcl-pi *n int(20);
+    im       int(20) value;
+    recursos int(20) value;
+  end-pi;
+  dcl-s pos int(20);
+  dcl-s e   int(20);
+  pos = clave2(im : '/ColorSpace' : '/CS');
+  if im >= nFich and pos >= 0;
+    e = pos;
+    if pieza(pPdf : nPdf : e) = T_NOMBRE;
+      e = espacioCorto(pPdf : tkIni : tkFin);
+      if e <> E_NADA;
+        return e;
+      endif;
+    endif;
+  endif;
+  return espacio(pos : recursos);
+end-proc;
+
+// Los de dispositivo, y /Pattern: no se buscan en los recursos
 dcl-proc espacioNombre;
   dcl-pi *n int(20);
     pBuf pointer value;
     ini  int(20) value;
     fin  int(20) value;
   end-pi;
-  if esTexto(pBuf : ini : fin : '/DeviceGray') or esTexto(pBuf : ini : fin : '/G')
-     or esTexto(pBuf : ini : fin : '/CalGray');
+  if esTexto(pBuf : ini : fin : '/DeviceGray');
     return E_GRIS;
-  elseif esTexto(pBuf : ini : fin : '/DeviceRGB') or esTexto(pBuf : ini : fin : '/RGB')
-         or esTexto(pBuf : ini : fin : '/CalRGB');
+  elseif esTexto(pBuf : ini : fin : '/DeviceRGB');
     return E_RGB;
-  elseif esTexto(pBuf : ini : fin : '/DeviceCMYK') or esTexto(pBuf : ini : fin : '/CMYK');
+  elseif esTexto(pBuf : ini : fin : '/DeviceCMYK');
     return E_CMYK;
   elseif esTexto(pBuf : ini : fin : '/Pattern');
     return E_PATRON;
+  endif;
+  return E_NADA;
+end-proc;
+
+// Los que solo son de dispositivo en una imagen en linea, o si no hay otro con ese nombre: hay quien los usa en cualquier sitio
+dcl-proc espacioCorto;
+  dcl-pi *n int(20);
+    pBuf pointer value;
+    ini  int(20) value;
+    fin  int(20) value;
+  end-pi;
+  if esTexto(pBuf : ini : fin : '/G') or esTexto(pBuf : ini : fin : '/CalGray');
+    return E_GRIS;
+  elseif esTexto(pBuf : ini : fin : '/RGB') or esTexto(pBuf : ini : fin : '/CalRGB');
+    return E_RGB;
+  elseif esTexto(pBuf : ini : fin : '/CMYK');
+    return E_CMYK;
   endif;
   return E_NADA;
 end-proc;

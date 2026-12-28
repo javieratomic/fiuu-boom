@@ -3344,6 +3344,48 @@ def casos_letras():
 
 
 # ------------------------------------------------------------------ casos propios, sin PDFium
+def casos_cortos():
+    """Los nombres cortos (/G, /RGB, /CMYK) solo son de dispositivo en las imagenes en linea; en lo demas, antes los de los recursos."""
+    V = (0, 255, 0)
+    mio = "[/Separation/T/DeviceRGB<</FunctionType 2/Domain[0 1]/C0[1 0 0]/C1[0 1 0]/N 1>>]"
+    caja = " 0 0 90 90 re "
+    largo = {"G": "Gray", "RGB": "RGB", "CMYK": "CMYK"}
+    lejos = "".join(f"0 g {100 + k % 7} {100 + k // 7 % 9} 1 1 re f\n" for k in range(40000))     # fuera de la celda, y da para los hilos
+
+    def con(d, c, mas=None, k=("G", "RGB", "CMYK"), v=mio):
+        return d.do(d.form(c, rec={"ColorSpace": {q: v for q in k}, **(mas or {})}))
+
+    def imagen(d, cs, z=b"\xff"):
+        return d.flujo(f"/Type/XObject/Subtype/Image/Width 1/Height 1/BitsPerComponent 8/ColorSpace {cs}", z, False)
+    en_linea = "90 0 0 90 0 0 cm BI /W 1/H 1/BPC 8/CS %s/F/AHx ID %s> EI"
+
+    def dos(d, v):                                     # la misma imagen, con unos recursos y con otros
+        im = {"XObject": {"I": imagen(d, "/RGB", b"\0\xff\0")}}
+        c = "90 0 0 90 0 0 cm /I Do"
+        return con(d, c, im, v="/DeviceGray") + con(d, c, im, ()) if v else con(d, c, im, ()) + con(d, c, {"XObject": {"I": imagen(d, "/RGB")}})
+    casos = []
+    for q in ("G", "RGB", "CMYK"):
+        casos += [(f"/{q} cs con otro en los recursos", lambda d, q=q: con(d, f"/{q} cs 1 scn{caja}f"), V),
+                  (f"/{q} CS con otro en los recursos", lambda d, q=q: con(d, f"/{q} CS 1 SCN 90 w 0 45 m 90 45 l S"), V),
+                  (f"/{q} cs entre mucho dibujo menudo", lambda d, q=q: con(d, f"{lejos}/{q} cs 1 scn{caja}f {lejos}"), V),
+                  (f"imagen en /{q}, con otro en los recursos", lambda d, q=q: con(d, "90 0 0 90 0 0 cm /I Do", {"XObject": {"I": imagen(d, "/" + q)}}), V),
+                  (f"sombreado en /{q}, con otro en los recursos", lambda d, q=q: con(d, "/S sh", {"Shading": {
+                      "S": f"<</ShadingType 2/ColorSpace/{q}/Coords[0 0 90 0]/Function<</FunctionType 2/Domain[0 1]/C0[1]/C1[1]/N 1>>>>"}}), V)]
+    for q, x, z in (("G", ".5", "80"), ("RGB", "0 1 0", "00ff00"), ("CMYK", "0 0 1 0", "0000ff00")):
+        casos += [(f"/{q} cs sin nada en los recursos", lambda d, q=q, x=x: con(d, f"/{q} cs {x} scn{caja}f", None, ()),
+                   lambda d, q=q, x=x: con(d, f"/Device{largo[q]} cs {x} scn{caja}f", None, ())),
+                  (f"/{q} cs que en los recursos no se entiende", lambda d, q=q, x=x: con(d, f"/{q} cs {x} scn{caja}f", v="[/ICCBased 99999 0 R]"),
+                   lambda d, q=q, x=x: con(d, f"/Device{largo[q]} cs {x} scn{caja}f", None, ())),
+                  (f"imagen en linea en /{q}, con otro en los recursos", lambda d, q=q, z=z: con(d, en_linea % ("/" + q, z)),
+                   lambda d, q=q, z=z: con(d, en_linea % (f"/Device{largo[q]}", z), None, ())),
+                  (f"imagen en linea de indices en /{q}, con otro en los recursos", lambda d, q=q, z=z: con(d, en_linea % (f"[/I/{q} 0<{z}>]", "00")),
+                   lambda d, q=q, z=z: con(d, en_linea % (f"/Device{largo[q]}", z), None, ()))]
+    casos += [("imagen en linea en un espacio de los recursos", lambda d: con(d, en_linea % ("/Mio", "ff"), None, ("Mio",)), V),
+              ("la misma imagen en /RGB, con y sin otro en los recursos", lambda d: dos(d, True), V),
+              ("dos imagenes en /RGB, y solo la segunda con otro en los recursos", lambda d: dos(d, False), V)]
+    return casos
+
+
 def casos_fichero():
     """Ficheros mal hechos o guardados por partes, escritos enteros aqui: la pagina tiene que salir verde."""
     V = (0, 255, 0)
@@ -4609,7 +4651,7 @@ def propios():
         *((f"un mosaico {q} dentro de un recorte pequeno", lambda d, k=k: consigo(d, k), (0, 255, 0)) for q, k in (("que se rellena consigo mismo", 1), ("que se rellena con otro, y ese con el", 2))),
         *((f"de un recorte {q} no se sale nada", lambda d, x=x: f"0 0 1 rg 0 0 90 90 re f q {x} W n 1 0 0 rg -5 -5 100 100 re f Q", lambda d, x=x: f"0 0 1 rg 0 0 90 90 re f 1 0 0 rg {x} f") for q, x in (
             ("curvo", "45 0 m 105 0 105 90 45 90 c -15 90 -15 0 45 0 c h"), ("triangular", "0 0 m 90 0 l 45 90 l h"))),
-    ] + casos_web() + casos_grupos() + casos_letras() + casos_halo() + casos_fichero() + casos_cruces() + casos_sin_capa()
+    ] + casos_web() + casos_grupos() + casos_letras() + casos_halo() + casos_cortos() + casos_fichero() + casos_cruces() + casos_sin_capa()
     casos += casos_sombras()
     os.makedirs(SAL, exist_ok=True)
     mal = 0
