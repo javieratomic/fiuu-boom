@@ -1182,6 +1182,41 @@ dcl-proc tintaNinguna;
   return *off;
 end-proc;
 
+// Lo mismo, con el espacio de una imagen o de un sombreado, que puede ser un nombre de los recursos
+dcl-proc sinMarca;
+  dcl-pi *n ind;
+    e        int(20) value;
+    recursos int(20) value;
+  end-pi;
+  if e < 0;
+    return *off;
+  elseif not esLista(e);
+    e = espacio(e : recursos);
+  endif;
+  return e >= 0 and tintaNinguna(e);
+end-proc;
+
+// El patron que no pinta nada: el de despues de cs, el que no esta y el de una tinta /None. Si el espacio lleva otro debajo (es una
+// lista), se queda apuntado en C_PAT, que sigue siendo negativo, para el scn que venga luego (patronEsp)
+dcl-proc patronNada;
+  dcl-pi *n;
+    base int(10) value;
+    e    int(20) value;
+  end-pi;
+  g(base + C_ESP) = E_PATRON;
+  g(base + C_PAT) = %si(e >= 0 : -2 - e : -1);
+end-proc;
+
+dcl-proc patronEsp;
+  dcl-pi *n int(20);
+    base int(10) value;
+  end-pi;
+  if g(base + C_ESP) = E_PATRON and g(base + C_PAT) <= -2;
+    return -2 - aInt(g(base + C_PAT));
+  endif;
+  return aInt(g(base + C_ESP));
+end-proc;
+
 // Cambia de espacio y pone su color inicial
 dcl-proc ponEspacio;
   dcl-pi *n;
@@ -1201,6 +1236,7 @@ dcl-proc ponEspacio;
   endif;
   if e >= 0;
     if esNombre(elemento(e : 1) : '/Pattern');
+      patronNada(base : e);
       return;
     endif;
     if tintaNinguna(e);

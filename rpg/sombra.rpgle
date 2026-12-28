@@ -173,6 +173,9 @@ dcl-proc sombraPrepara;
   dcl-s i   int(10);
   dcl-s k   int(10);
   shTipo = entero(dato(sh : '/ShadingType') : 0);
+  if sinMarca(dato(sh : '/ColorSpace') : recursos);
+    return *off;                  // la tinta /None no deja marca
+  endif;
   if shTipo >= 4 and shTipo <= 7;
     pFuCapa = mallaCapa(sh : pM : esPatron : recursos);
     return pFuCapa <> *null;

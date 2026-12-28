@@ -207,7 +207,7 @@ dcl-proc seVeDe;
     ocMirados = 0;
   endif;
   ocMirados += 1;
-  if oc < 0 or prof > 20 or ocMirados > MAXOC;     // con ciclos, se llega a lo mismo por muchisimos caminos
+  if oc < 0 or prof > 100 or ocMirados > MAXOC;     // con ciclos, se llega a lo mismo por muchisimos caminos
     return *on;
   endif;
   if esLista(oc);                // expresion /VE
@@ -2606,7 +2606,8 @@ dcl-proc contenido;
       if sinColor;
         nNum = 0;
       elseif nomFin > 0;
-        v = g(base + C_ESP);
+        v = patronEsp(base);
+        g(base + C_ESP) = v;
         if nNum > 0 and v >= 0;    // patron sin color: el color va en el espacio de debajo
           g(base + C_ESP) = espacio(elemento(v : 2) : recursos);
           ponColor(base : %addr(num) : nNum);
@@ -2616,7 +2617,11 @@ dcl-proc contenido;
         g(base) = baseApunta();
         if g(base + C_PAT) < 0;
           avisa('un patron que no esta en el PDF');
-          g(base + C_ESP) = E_PATRON;      // no pinta nada, hasta que se elija otro color
+          patronNada(base : v);            // no pinta nada, hasta que se elija otro color
+        elseif v >= 0;
+          if numero(dato(aInt(g(base + C_PAT)) : '/PaintType') : 0) = 2 and sinMarca(elemento(v : 2) : recursos);
+            patronNada(base : v);
+          endif;
         endif;
       elseif nNum > 0;           // sin numeros no dice nada
         ponColor(base : %addr(num) : nNum);

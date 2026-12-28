@@ -226,7 +226,7 @@ dcl-proc suaveLlave;
   dcl-s k   int(10);
   suLlave(1) = %si(moHay = 0 and not apuntando : sm : 0);
   suLlave(2) = recursos;
-  suLlave(3) = prof;
+  suLlave(3) = prof * 2 + %si(rehecho : 1 : 0);
   for k = 1 to 4;
     vis(k) = %int(g(G_REC + k));
   endfor;
