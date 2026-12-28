@@ -7,6 +7,7 @@ import atexit
 import base64
 import math
 import glob
+import hashlib
 import os
 import re
 import random
@@ -17,7 +18,7 @@ import sys
 import tempfile
 import time
 import zlib
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
 import numpy as np
 
@@ -48,11 +49,20 @@ def ppm(ruta):
 
 
 def genera(semilla, rondas):
-    """Escribe el Enigma de la arena con esa semilla y devuelve su ruta."""
-    out = os.path.join(TMP, str(semilla))
-    subprocess.run([sys.executable, os.path.join(ARENA, "generar.py"), "enigma", "--rondas", str(rondas), "--semilla",
-                    str(semilla), "--out", out], capture_output=True, check=True)
-    return os.path.join(out, "singularidad_enigma.pdf")
+    """Escribe el Enigma de la arena con esa semilla y devuelve su ruta. Cuesta mucho mas que dibujarlo: se guardan, y se rehacen
+    si cambia el generador."""
+    h = hashlib.sha1()
+    for f in sorted(glob.glob(os.path.join(ARENA, "*.py"))):
+        h.update(open(f, "rb").read())
+    casa = os.path.join(os.environ.get("ENIGMAS", os.path.join(AQUI, "salida")), "enigmas_" + h.hexdigest()[:12])
+    fijo = os.path.join(casa, f"{semilla}_{rondas}.pdf")
+    if not os.path.exists(fijo):
+        os.makedirs(casa, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=casa) as out:
+            subprocess.run([sys.executable, os.path.join(ARENA, "generar.py"), "enigma", "--rondas", str(rondas), "--semilla",
+                            str(semilla), "--out", out], capture_output=True, check=True)
+            os.replace(os.path.join(out, "singularidad_enigma.pdf"), fijo)
+    return fijo
 
 
 def dibuja(pdf, lado, exe=EXE, nombre="x", limite=60):
@@ -589,15 +599,18 @@ def prueba_semillas(_):
     import generar as g
     import referencia as ref
     mal = n = 0
-    trabajos = []
-    for s in range(7001, 7041):
-        rr = [40, 300, 2000][s % 3]
-        trabajos.append((s, rr, genera(s, rr)))
+    trabajos = [(s, [40, 300, 2000][s % 3]) for s in range(7001, 7041)]
+    k = int(os.environ.get("HILOS", 6))
+    with ThreadPoolExecutor(k) as ex, ProcessPoolExecutor(k) as pr:
+        rutas = ex.map(lambda t: genera(*t), trabajos)
+        filas = list(pr.map(ref.enigma_filas, [(y, y + 40, rr, s, 1008) for s, rr in trabajos for y in (0, 968)]))
+        rutas = list(rutas)
     vistos = set()
-    for s, rr, ruta in trabajos:
+    for i, (s, rr) in enumerate(trabajos):
+        ruta = rutas[i]
         prm = g.enigma_params(s, rr)
         vistos.add((prm["giro"], prm["espejo"]))
-        esp = np.concatenate([ref.enigma_filas((0, 40, rr, s, 1008)), ref.enigma_filas((968, 1008, rr, s, 1008))])
+        esp = np.concatenate(filas[2 * i:2 * i + 2])
         rc, sal, img = dibuja(ruta, 1008, nombre="s")
         n += 1
         if img is not None:                      # sin las figuras sueltas, que esta respuesta no lleva

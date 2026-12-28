@@ -13,6 +13,7 @@ En Windows la memoria es el maximo de la que ha pedido el proceso (PeakPagefileU
 """
 import argparse
 import ctypes
+import json
 import os
 import random
 import re
@@ -606,6 +607,75 @@ def objstm_encadenados(n, propio=False):
     return bytes(out + b"startxref\n%d\n%%%%EOF" % x)
 
 
+def libre():
+    """La memoria sin usar, en bytes; si no se sabe, 8 GB"""
+    try:
+        if os.name == "nt":
+            x = (ctypes.c_uint64 * 8)()
+            ctypes.cast(x, ctypes.POINTER(ctypes.c_uint32))[0] = 64
+            return x[2] if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(x)) else 8 << 30
+        with open("/proc/meminfo") as f:
+            return next(int(l.split()[1]) for l in f if l.startswith("MemAvailable")) * 1024
+    except (OSError, StopIteration):
+        return 8 << 30
+
+
+def juntos(trabajos, out, a):
+    """{(exe, fichero): lo que da ejecuta}. Varios a la vez, sin pasar de la memoria libre: lo que pide cada uno se sabe de la
+    vez anterior (salida/pesos.json), y uno nuevo de los gordos va como si pidiera 8 GB. Lo que falla acompañado se repite
+    solo, y eso es lo que cuenta: con el ordenador lleno, un tiempo no dice nada."""
+    apuntes = os.path.join(AQUI, "salida", "pesos.json")
+    try:
+        with open(apuntes) as f:
+            pesos = json.load(f)
+    except (OSError, ValueError):
+        pesos = {}
+    clave = lambda t: os.path.basename(out) + "/" + t[1]
+    pide = {t: 1.3 * pesos.get(clave(t), [200 if t[1].startswith("fuzz") else 8000])[0] + 100 for t in trabajos}
+    tarda = lambda t: pesos.get(clave(t), [0, 0 if t[1].startswith("fuzz") else 36])[-1]
+    tope = max(8 << 30, libre() * 0.7) / 2**20
+    cond, gasto, res = threading.Condition(), [0, 0], {}
+    cola = sorted(trabajos, key=tarda, reverse=True)       # los largos, primero
+
+    def obrero():
+        while True:
+            with cond:
+                while True:
+                    if not cola:
+                        return
+                    t = next((t for t in cola if not gasto[1] or gasto[0] + pide[t] <= tope), None)
+                    if t:
+                        break
+                    cond.wait()
+                cola.remove(t)
+                gasto[0] += pide[t]
+                gasto[1] += 1
+            try:
+                r = ejecuta(t[0], os.path.join(out, t[1]), a.lado, a.limite)
+            finally:
+                with cond:
+                    gasto[0] -= pide[t]
+                    gasto[1] -= 1
+                    cond.notify_all()
+            res[t] = r
+
+    with ThreadPoolExecutor(a.hilos) as ex:
+        for f in [ex.submit(obrero) for _ in range(a.hilos)]:
+            f.result()
+    for t in trabajos:
+        if res[t][0] != "aguanta" and a.hilos > 1:
+            antes, res[t] = res[t], ejecuta(t[0], os.path.join(out, t[1]), a.lado, a.limite)
+            print("  repetido solo:", os.path.basename(t[0]), t[1], "%s en %.1f s; solo, %s en %.1f s" % (*antes[:2], *res[t][:2]), flush=True)
+    for t in trabajos:                                     # lo mas que ha pedido con cualquiera de los ejecutables
+        if res[t][2] > 400 or res[t][1] > 3 or not t[1].startswith("fuzz"):
+            v = pesos.get(clave(t), [0, 0])
+            pesos[clave(t)] = [max(v[0], round(res[t][2])), max(v[1], round(res[t][1], 1))]
+    with open(apuntes + str(os.getpid()), "w") as f:
+        json.dump(pesos, f)
+    os.replace(apuntes + str(os.getpid()), apuntes)
+    return res
+
+
 def corpus(a):
     out = os.path.join(AQUI, "salida", "propios" if a.orden == "propios" else
                        "hostil" + ("" if a.semilla is None else str(a.semilla)))
@@ -625,7 +695,6 @@ def corpus(a):
         shutil.rmtree(out, ignore_errors=True)
         subprocess.run([sys.executable, os.path.join(ARENA, "hostil.py"), "todos", "--out", out, "--n", str(a.n)]
                        + ([] if a.semilla is None else ["--semilla", str(a.semilla)]), check=True, stdout=subprocess.DEVNULL)
-        import json
         faltan = set(json.loads(subprocess.run([sys.executable, "-c", "import sys, json; sys.path.insert(0, sys.argv[1]); "
                                                 "import hostil; print(json.dumps(list(hostil.CASOS)))", ARENA],
                                                capture_output=True, text=True, check=True).stdout)) - {f[:-4] for f in os.listdir(out)}
@@ -635,14 +704,15 @@ def corpus(a):
         casos = [c + ".pdf" for c in a.casos]
     fuzz = [] if a.casos else [os.path.join("fuzz", f) for f in sorted(os.listdir(os.path.join(out, "fuzz")))]
     mal = 0
-    for exe in a.exe or [EXE, UB] + [ASAN] * os.path.exists(ASAN):
+    exes = a.exe or [EXE, UB] + [ASAN] * os.path.exists(ASAN)
+    res = juntos([(exe, f) for exe in exes for f in casos + fuzz], out, a)
+    for exe in exes:
         print("==", os.path.basename(exe), flush=True)
-        for c in casos:                                    # de uno en uno: aqui cuentan el tiempo y la memoria
-            e, s, mb, dice = ejecuta(exe, os.path.join(out, c), a.lado, a.limite)
+        for c in casos:
+            e, s, mb, dice = res[exe, c]
             mal += e != "aguanta"
             print(f"{'  ' if e == 'aguanta' else 'X '}{c[:-4]:<22} {e:<8} {s:6.2f} s {mb:7.0f} MB  {dice[-90:]}", flush=True)
-        with ThreadPoolExecutor(a.hilos) as ex:
-            rs = list(ex.map(lambda f: (f, *ejecuta(exe, os.path.join(out, f), a.lado, a.limite)), fuzz))
+        rs = [(f, *res[exe, f]) for f in fuzz]
         for f, e, s, mb, dice in rs:
             if e != "aguanta":
                 print("X ", f, e, "%.2f s %.0f MB" % (s, mb), dice, flush=True)
@@ -761,7 +831,7 @@ if __name__ == "__main__":
     a.add_argument("--exe", nargs="+")
     a.add_argument("--lado", type=int)
     a.add_argument("--limite", type=float, default=45)
-    a.add_argument("--hilos", type=int, default=3)
+    a.add_argument("--hilos", type=int, default=6)
     a.add_argument("--tope", type=float, default=5, help="MB del PDF sano mas grande que se muta")
     a = a.parse_args()
     a.lado = a.lado or (200 if a.orden == "mutar" else 1000)
