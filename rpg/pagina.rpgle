@@ -42,32 +42,42 @@ dcl-proc baseApunta;             // el numero de matBase; la apunta si no es de 
 end-proc;
 
 // ------------------------------------------------------------------ contenido opcional
-dcl-s enL int(20) dim(1024);       // lo ya mirado: lista, objeto y respuesta
-dcl-s enP int(20) dim(1024);
-dcl-s enR ind dim(1024);
-
 dcl-proc enLista;                // esta ese objeto en la lista?
   dcl-pi *n ind;
     lista int(20) value;
     pos   int(20) value;
   end-pi;
-  dcl-s i int(10) inz(1);
-  dcl-s v int(20) inz(0);
-  dcl-s k int(10);
+  dcl-s t int(20) dim(1) based(pDl);
+  dcl-s i int(10);
+  dcl-s v int(20);
+  dcl-s cabe ind inz(*on);
+  dcl-s antes ind;
   if lista < 0 or pos < 0;
     return *off;
   endif;
-  k = %int(%bitand(pos : 1023)) + 1;
-  if enL(k) <> lista or enP(k) <> pos;
-    dow i < 100000 and v >= 0 and v <> pos;
+  antes = rehecho;
+  if dlMira(lista) = 0;              // la primera vez se apuntan todos: hay planos con miles de capas (dlPon, en pdf.rpgle)
+    for i = 1 to 1000000;
       v = elemento(lista : i);
-      i += 1;
-    enddo;
-    enL(k) = lista;
-    enP(k) = pos;
-    enR(k) = v = pos;
+      if v < 0 or not cabe;
+        leave;
+      endif;
+      cabe = dlPon(lista : v + 1 : 1);
+    endfor;
+    if rehecho = antes and dlPon(lista : 0 : %si(cabe : 2 : 3));     // si por el camino se rehacen las tablas, no estan todos
+      dlFiltro(%int(%bitand(lista : 4095)) + 1) = *on;
+    endif;
   endif;
-  return enR(k);
+  if dlMira(lista) = 2;
+    return t(3 * dlSitio(lista : pos + 1) + 1) <> 0;
+  endif;
+  v = 0;
+  i = 1;
+  dow i < 100000 and v >= 0 and v <> pos;
+    v = elemento(lista : i);
+    i += 1;
+  enddo;
+  return v = pos;
 end-proc;
 
 dcl-c MAXOC 20000;               // grupos y expresiones que se miran, como mucho, para decidir si algo se ve
@@ -215,14 +225,21 @@ dcl-proc seVeDe;
     if esNombre(v : '/Not');
       return not seVeDe(elemento(oc : 2) : prof + 1);
     endif;
-    i = 2;
-    dow elemento(oc : i) >= 0;
-      if seVeDe(elemento(oc : i) : prof + 1);
+    pieza(pPdf : nPdf : oc);         // se anda por la lista: elemento() perderia el sitio al mirar lo de dentro
+    dow saltaValor(oc) and ocMirados <= MAXOC;
+      p = oc;
+      if pieza(pPdf : nPdf : p) = T_CIERRAL;
+        leave;
+      endif;
+      p = valor(oc);
+      if p < 0;
+        leave;
+      endif;
+      if seVeDe(p : prof + 1);
         alguna = *on;
       else;
         todas = *off;
       endif;
-      i += 1;
     enddo;
     if esNombre(v : '/And');
       return todas;
@@ -303,10 +320,15 @@ dcl-proc capaVe;                 // se ve esa capa, segun la configuracion del d
   endif;
   // /AS: al abrir para ver, manda el /ViewState de las capas que nombra
   lista = dato(conf : '/AS');
-  if lista >= 0 and dato(oc : '/Usage') >= 0;
-    for i = 1 to 100;
-      v = elemento(lista : i);
-      if v < 0;
+  if esLista(lista) and dato(oc : '/Usage') >= 0;
+    pieza(pPdf : nPdf : lista);
+    for i = 1 to 100;                    // sin elemento(), que con lo de dentro perderia el sitio
+      p = lista;
+      if pieza(pPdf : nPdf : p) = T_CIERRAL;
+        leave;
+      endif;
+      v = valor(lista);
+      if v < 0 or not saltaValor(lista);
         leave;
       endif;
       if esNombre(dato(v : '/Event') : '/View') and enLista(dato(v : '/OCGs') : oc);

@@ -4000,7 +4000,7 @@ def capas_en_grupos(ve):
         a = p.ppm(os.path.join(SAL, "capas_en_grupos_p1.ppm"))
         se_ven = [a[395 - i // 40 * 10, i % 40 * 10 + 4, 2] == 255 for i in range(n)]
         return s if se_ven == [0 in g for g in gs] else math.inf
-    return t(150) / t(3)
+    return t(150) / max(t(3), 0.05)          # con pocas ya no cuesta nada: contra eso, cualquier cosa seria mucho
 
 
 def muchos_patrones():
