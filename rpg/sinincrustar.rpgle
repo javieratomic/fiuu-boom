@@ -21,6 +21,10 @@ dcl-s foEntN  int(20) dim(MAXFU);
 dcl-s foCm    int(20) dim(MAXFU);
 dcl-s foTab   pointer dim(MAXFU);     // uns(5): CID de cada codigo de 2 bytes, y detras los de 1
 dcl-s foEsp   int(10) dim(MAXFU);     // cuantos espacios de codigos tiene el CMap
+dcl-s foEspL  int(10) dim(MAXFU);     // y cuantos de tres o cuatro bytes
+dcl-s foOrdL  ind dim(MAXFU);         // sus tramos de cid de tres y cuatro bytes van seguidos y en orden,
+dcl-s foIniL  int(10) dim(MAXFU);     // desde este hasta antes de este otro
+dcl-s foFinL  int(10) dim(MAXFU);
 dcl-s foEnc   int(20) dim(MAXFU);     // donde esta su /Encoding, mas uno, si ya se leyo; 0 = no
 
 // ------------------------------------------------------------------ CMaps predefinidos
@@ -214,6 +218,32 @@ dcl-proc cmPredefinido;               // carga en la fuente activa el que se lla
 end-proc;
 
 // Con muchos tramos, el CID de cada codigo de 1 y 2 bytes se apunta en una tabla
+dcl-proc cmOrden;                      // los tramos de cid de tres y cuatro bytes, van seguidos y en orden, sin pisarse?
+  dcl-s p  pointer;
+  dcl-s r  int(20) dim(1) based(p);
+  dcl-s i  int(10);
+  dcl-s ini int(10) inz(-1);
+  dcl-s fin int(10) inz(-1);
+  p = foCmap(fA);
+  foOrdL(fA) = *off;
+  for i = 0 to foCmapN(fA) - 1;
+    if r(i * 5 + 1) = 2 and r(i * 5 + 2) > 2;
+      if ini < 0;
+        ini = i;
+      elseif fin <> i or r(i * 5 + 2) < r(i * 5 - 3) or (r(i * 5 + 2) = r(i * 5 - 3) and r(i * 5 + 3) <= r(i * 5 - 1));
+        return;
+      endif;
+      fin = i + 1;
+      if r(i * 5 + 4) < r(i * 5 + 3);
+        return;
+      endif;
+    endif;
+  endfor;
+  foIniL(fA) = ini;
+  foFinL(fA) = fin;
+  foOrdL(fA) = *on;                    // si no hay ninguno, por mitades tampoco sale
+end-proc;
+
 dcl-proc cmTabla;
   dcl-s p  pointer;
   dcl-s r  int(20) dim(1) based(p);
@@ -225,13 +255,17 @@ dcl-proc cmTabla;
   dcl-s z  int(20);
   dcl-s pS pointer;
   dcl-s sig int(10) dim(65793) based(pS);  // el siguiente sitio que quizas este libre; el mismo, si lo esta
+  dcl-s pV pointer;
+  dcl-s va ind dim(65792) based(pV);
   if foCmapN(fA) < 32;
     return;
   endif;
-  pT = reservaCeros(65792 : 2);
+  cmOrden();
+  pT = reservaCeros(65792 : 3);
   if pT = *null;
     return;
   endif;
+  pV = pT + 131584;                    // y si el codigo cae en algun espacio de los de uno o dos bytes
   pS = reserva(65793 * 4);
   if pS = *null;
     libera(pT);
@@ -241,6 +275,21 @@ dcl-proc cmTabla;
     sig(i) = i;
   endfor;
   p = foCmap(fA);
+  for i = 0 to foCmapN(fA) - 1;
+    if r(i * 5 + 1) = 1 and r(i * 5 + 2) = 1;
+      for c = %bitand(r(i * 5 + 3) : 255) to %bitand(r(i * 5 + 4) : 255);
+        va(65536 + c + 1) = *on;
+      endfor;
+    elseif r(i * 5 + 1) = 1 and r(i * 5 + 2) = 2;
+      o = %bitand(r(i * 5 + 3) : 255);
+      z = %bitand(r(i * 5 + 4) : 255) - o + 1;
+      if z > 0;
+        for c = %bitand(%shr(r(i * 5 + 3) : 8) : 255) to %bitand(%shr(r(i * 5 + 4) : 8) : 255);
+          llena(pV + c * 256 + o : 1 : z);
+        endfor;
+      endif;
+    endif;
+  endfor;
   for i = foCmapN(fA) - 1 downto 0;    // manda el ultimo: de atras adelante, cada codigo se escribe una vez
     if r(i * 5 + 1) = 2 and r(i * 5 + 2) <= 2 and r(i * 5 + 3) >= 0;
       o = 1 + %si(r(i * 5 + 2) = 1 : 65536 : 0);
@@ -316,6 +365,7 @@ dcl-proc cuUnicode;                   // tabla de una coleccion; *null si no hay
   dcl-s aN   int(10);
   dcl-s aV   ind;
   dcl-s aE   int(10);
+  dcl-s aL   int(10);
   dcl-s p    pointer;
   dcl-s r    int(20) dim(1) based(p);
   dcl-s i    int(20);
@@ -332,6 +382,7 @@ dcl-proc cuUnicode;                   // tabla de una coleccion; *null si no hay
   aN = foCmapN(fA);
   aV = foVert(fA);
   aE = foEsp(fA);
+  aL = foEspL(fA);
   foCmap(fA) = *null;
   if col = CO_GB1;
     cuCarga(col : 'UniGB-UTF16-V');
@@ -372,6 +423,7 @@ dcl-proc cuUnicode;                   // tabla de una coleccion; *null si no hay
   foCmapN(fA) = aN;
   foVert(fA) = aV;
   foEsp(fA) = aE;
+  foEspL(fA) = aL;
   cuTab(col) = pU;
   return pU;
 end-proc;
