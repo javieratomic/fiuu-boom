@@ -2371,6 +2371,7 @@ dcl-proc contenido;
   ocIni = oculto;
   msNoBuf = *null;                    // la memoria de otro contenido puede ser la de este
   nCam = 0;
+  cuTope = CU_TOPE;
   taSigue = 0;
   if prof = 0 and fpVivo and pBuf = fpTodo;
     lim = -1;
@@ -2558,6 +2559,7 @@ dcl-proc contenido;
       endif;
       nCam = 0;
       largo = CA_MIN;
+      cuTope = CU_TOPE;
 
     // --- estado
     elseif cl = c_q;
@@ -2854,6 +2856,7 @@ dcl-proc contenido;
   endif;
   oculto = ocIni;
   nCam = 0;
+  cuTope = CU_TOPE;
 end-proc;
 
 // ------------------------------------------------------------------ anotaciones
