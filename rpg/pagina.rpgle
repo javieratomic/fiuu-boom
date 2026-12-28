@@ -1508,10 +1508,13 @@ end-proc;
 
 // ------------------------------------------------------------------ formularios y grupos
 
-dcl-c MAXFMP 64;
-dcl-c MAXHONDO 40;                  // formularios, mosaicos y mascaras, unos dentro de otros
+dcl-c MAXFMP 128;
+dcl-c MAXHONDO 100;                 // formularios, mosaicos y mascaras, unos dentro de otros
+dcl-c MUYHONDO 40;                  // los de mas adentro se cuentan: si son muchisimos, es una bomba y se para la pagina
+dcl-c MAXMUYH  100000;
 dcl-s fmPila int(20) dim(MAXFMP);   // los formularios que se estan dibujando
 dcl-s fmN    int(10);
+dcl-s fmDeMas int(10);
 
 // Matriz, caja y contenido de un formulario, sobre la capa activa
 dcl-proc interpretaForm;
@@ -1527,10 +1530,17 @@ dcl-proc interpretaForm;
   dcl-s tam   int(20);
   dcl-s i     int(10);
   dcl-s conCaja ind;
-  if prof > MAXHONDO or fmN >= MAXFMP;
-    cortes += 1;
-    falla('formularios demasiado anidados');
-    return;
+  if prof > MUYHONDO or fmN >= MAXFMP;
+    fmDeMas += %si(prof > MAXHONDO or fmN >= MAXFMP : 100 : 1);
+    if fmDeMas > MAXMUYH;
+      falla('formularios demasiado anidados');
+      return;
+    endif;
+    if prof > MAXHONDO or fmN >= MAXFMP;   // ese no se dibuja, y lo demas si
+      cortes += 1;
+      falla('~formularios demasiado anidados');
+      return;
+    endif;
   endif;
   for i = 1 to fmN;
     if fmPila(i) = xo;
@@ -2348,6 +2358,7 @@ dcl-proc contenido;
   dcl-s nuAnt  int(20);
   dcl-s caAnt  int(20);
   dcl-s haAnt  ind;
+  dcl-s qDeMas int(20) inz(0);
   // lo de dentro (la celda de un patron, una mascara suave puesta entre BT y ET) lleva su propio texto
   copia(%addr(teAnt) : %addr(mTm) : 48);
   copia(%addr(teAnt) + 48 : %addr(mTlm) : 48);
@@ -2563,9 +2574,16 @@ dcl-proc contenido;
 
     // --- estado
     elseif cl = c_q;
-      apila();
+      if nivel < MAXESTADO - 512;
+        apila();
+      else;
+        qDeMas += 1;                 // no caben: se cuentan, para que cuadren sus Q
+        avisa('demasiados q anidados');
+      endif;
     elseif cl = c_Qmay;
-      if nivel > suelo;
+      if qDeMas > 0;
+        qDeMas -= 1;
+      elseif nivel > suelo;
         desapila();
       endif;
     elseif cl = c_cm and nNum >= 6;
@@ -3478,6 +3496,7 @@ dcl-proc dibujaUna;
   capaKo = *off;
   grAlfa = 1;
   pvGasto = 0;
+  fmDeMas = 0;
   sinColor = *off;
   oculto = 0;
   for i = 1 to NE;

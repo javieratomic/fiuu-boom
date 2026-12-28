@@ -1059,7 +1059,7 @@ dcl-proc estampaPatron;
   end-pi;
   if esHondo > 3;
     cortes += 1;
-    falla('mascaras con patron demasiado anidadas');
+    falla('~mascaras con patron demasiado anidadas');
     return;
   endif;
   // el patron puede llevar imagenes dentro: esta se guarda mientras tanto y se vuelve a coger
