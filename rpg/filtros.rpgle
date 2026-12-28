@@ -862,7 +862,7 @@ dcl-proc leeStream;
   tam = 0;
   fRoto = *off;
   if fGasto > MAXGASTO;
-    falla('datos comprimidos demasiado grandes');
+    falla('~datos comprimidos demasiado grandes');
     return *null;
   endif;
   ini = sitioStream(dic : tam);

@@ -2922,6 +2922,10 @@ dcl-proc jbSale;                        // la pagina, a filas de bytes de la ima
   endfor;
 end-proc;
 
+dcl-s jbGlPos int(20);                  // los ultimos /JBIG2Globals leidos: su stream + 1
+dcl-s jbGlDat pointer;
+dcl-s jbGlTam int(20);
+
 dcl-proc fJbig2;
   dcl-pi *n;
     e     pointer value;
@@ -2944,9 +2948,18 @@ dcl-proc fJbig2;
       falla('~JBIG2: globales no validos');
       return;
     endif;
-    jbDentro = *on;
-    pGl = leeStream(glob : nGl);
-    jbDentro = *off;
+    if glob + 1 = jbGlPos;              // los de la imagen de antes: suele ser el mismo stream en todas
+      pGl = jbGlDat;
+      nGl = jbGlTam;
+    else;
+      jbDentro = *on;
+      pGl = leeStream(glob : nGl);
+      jbDentro = *off;
+      libera(jbGlDat);
+      jbGlDat = pGl;
+      jbGlTam = nGl;
+      jbGlPos = %si(pGl = *null : 0 : glob + 1);
+    endif;
     fJpeg = *off;                       // aunque los globales sean un JPEG, la imagen no lo es
     jxHay = *off;
     if pGl = *null;
@@ -2987,7 +3000,11 @@ dcl-proc fJbig2;
     jbSale(w : h);
   endif;
   jbSuelta();
-  libera(pGl);
+  if nGl > 67108864;                    // no compensa guardarlos
+    libera(jbGlDat);
+    jbGlDat = *null;
+    jbGlPos = 0;
+  endif;
   if jbMal;
     falla('~JBIG2 roto');
     fSal = *null;

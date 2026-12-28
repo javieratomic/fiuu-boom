@@ -996,6 +996,32 @@ end-proc;
 // ------------------------------------------------------------------ de la imagen del PDF a la pagina
 
 // Reduce la imagen, si es de las que valen. *off si hay que ir por el camino general.
+dcl-c GZ_VECES 24;
+dcl-s gzVez int(10) dim(16);               // las que se han descomprimido enteras en la pagina para ponerlas derechas, y cuantas veces
+dcl-s gzVezIm int(20) dim(16);
+
+dcl-proc gzVuelve;
+  dcl-pi *n;
+    im int(20) value;
+  end-pi;
+  dcl-s i int(10);
+  i = %int(%rem(im : 16)) + 1;
+  if gzVezIm(i) <> im + 1;
+    gzVezIm(i) = im + 1;
+    gzVez(i) = 0;
+  endif;
+  gzVez(i) = %min(gzVez(i) + 1 : 1000);
+end-proc;
+
+dcl-proc gzMuchas;
+  dcl-pi *n ind;
+    im int(20) value;
+  end-pi;
+  dcl-s i int(10);
+  i = %int(%rem(im : 16)) + 1;
+  return gzVezIm(i) = im + 1 and gzVez(i) > GZ_VECES;
+end-proc;
+
 dcl-proc gzCarga;
   dcl-pi *n ind;
     im       int(20) value;
@@ -1089,6 +1115,12 @@ dcl-proc gzCarga;
   endif;
   // que pixeles de la pagina toca; si la imagen no va derecha, una copia mas pequena
   derecha = imInv(2) = 0 and imInv(3) = 0;
+  if derecha;
+    gzVuelve(im);
+    if gzMuchas(im);
+      derecha = *off;                      // tantas veces, sale a cuenta guardar la copia
+    endif;
+  endif;
   if derecha;
     // apenas se reduce: entera se tarda menos. Con un lado mucho mas reducido que el otro, no: sale menos fiel
     if gzW * gzH <= MAXPIX and gzW < 2 * imPxW and gzH < 2 * imPxH;

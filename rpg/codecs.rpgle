@@ -94,6 +94,8 @@ dcl-proc faxCarrera;                    // carrera entera de un color (0 blanco,
 end-proc;
 
 dcl-s faxEol ind;                       // /EndOfLine true: puede haber relleno delante de cada EOL
+dcl-s faxTope int(10);
+
 dcl-proc fFax;
   dcl-pi *n;
     e     pointer value;
@@ -101,10 +103,15 @@ dcl-proc fFax;
     parms int(20) value;
   end-pi;
   faxEol = esVerdad(dato(parms : '/EndOfLine') : *off);
+  faxTope = 0;                           // sin /Rows, no hacen falta mas filas que las de la imagen
+  if dato(parms : '/Rows') < 0;
+    faxTope = %int(entre(numero(clave2(jbDic : '/Height' : '/H') : 0) : 0 : 1000000));
+  endif;
   faxDescifra(e : n : %int(entre(numero(dato(parms : '/K') : 0) : -1 : 1))
               : %int(entre(numero(dato(parms : '/Columns') : 1728) : 1 : 1000000))
               : %int(entre(numero(dato(parms : '/Rows') : 0) : 0 : 1000000))
               : esVerdad(dato(parms : '/BlackIs1') : *off) : esVerdad(dato(parms : '/EncodedByteAlign') : *off));
+  faxTope = 0;
 end-proc;
 
 // Apunta un cambio de color en a. Si el anterior era en el mismo sitio, entre los dos no hay nada y se van los dos: asi
@@ -175,7 +182,7 @@ dcl-proc faxDescifra;                   // lo mismo con los parametros ya leidos
   bxN = n * 8;
   bxPos = 0;
   mal = pRef = *null or pAct = *null;
-  dow not mal and fSal <> *null and (filas = 0 or y < filas) and bxPos < bxN;
+  dow not mal and fSal <> *null and (filas = 0 or y < filas) and (faxTope = 0 or y < faxTope) and bxPos < bxN;
     // finales de linea: seis seguidos (dos en grupo 4) acaban la imagen
     if alinea and bxMira(12) <> 1 and not (faxEol and bxMira(11) = 0);   // si lo que viene es el EOL, no
       bxPos = %div(bxPos + 7 : 8) * 8;

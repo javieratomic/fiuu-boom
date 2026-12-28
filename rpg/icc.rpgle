@@ -19,6 +19,8 @@ dcl-s icMat   float(8) dim(2304);       // 9 por perfil: de lineal del perfil a 
 dcl-s icRej   pointer dim(MAXIC);       // la tabla ya pasada a RGB, float(4), para las imagenes
 dcl-s icN     int(10) dim(MAXIC);
 dcl-s icUlt   int(10);
+dcl-c IC_TODOS 134217728;    // bytes de los guardados, desde los que se sueltan los mas viejos
+dcl-s icPesan int(20);
 
 // Del perfil abierto; fuera de el, ceros
 dcl-s pIc     pointer;
@@ -468,6 +470,7 @@ dcl-proc icDe;
     n  int(10) value;
   end-pi;
   dcl-s k int(10);
+  dcl-s i int(10);
   dcl-s jh ind;
   dcl-s fj ind;
   if st < 0;
@@ -483,13 +486,31 @@ dcl-proc icDe;
   endif;
   icUlt = %rem(icUlt : MAXIC) + 1;
   k = icUlt;
+  if icDat(k) <> *null;
+    icPesan -= icTam(k);
+  endif;
   libera(icDat(k));
   libera(icRej(k));
   icDat(k) = *null;
   icRej(k) = *null;
   icPos(k) = 0;
+  i = k;
   jh = jxHay;                          // se puede estar a mitad de una imagen
   fj = fJpeg;
+  dow icPesan > IC_TODOS;              // los mas viejos, que son los que siguen: uno de treinta megas se comprime a nada
+    i = %rem(i : MAXIC) + 1;
+    if i = k;
+      leave;
+    endif;
+    if icDat(i) <> *null;
+      icPesan -= icTam(i);
+      libera(icDat(i));
+      libera(icRej(i));
+      icDat(i) = *null;
+      icRej(i) = *null;
+      icPos(i) = 0;
+    endif;
+  enddo;
   icDat(k) = leeStream(st : icTam(k));
   jxHay = jh;
   fJpeg = fj;
@@ -505,6 +526,7 @@ dcl-proc icDe;
     icDat(k) = *null;
     return 0;
   endif;
+  icPesan += icTam(k);
   return k;
 end-proc;
 
