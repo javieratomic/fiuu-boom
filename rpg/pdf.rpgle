@@ -27,6 +27,8 @@ dcl-s reGasto int(20);          // bytes de diccionario leidos al buscar la tabl
 dcl-s reComen int(20);          // y los de comentarios saltados al buscar cabeceras de objetos
 dcl-s huIni   int(20) dim(2);   // los ultimos saltados detras del numero y detras de la generacion: desde cualquier % de dentro se
 dcl-s huFin   int(20) dim(2);   // sale al mismo sitio
+dcl-s blIni   int(20) dim(2);   // y lo mismo con los blancos de delante
+dcl-s blFin   int(20) dim(2);
 
 // Ultima pieza leida
 dcl-s tkIni   int(20);
@@ -445,8 +447,7 @@ dcl-proc objeto;
           endif;
         endif;
       endif;
-      huFin(1) = 0;
-      huFin(2) = 0;
+      olvidaHuecos();
       reComen = 0;                           // el tope es para buscarlos todos, no para abrir uno muchas veces
       q = cabezaObj(offs(num + 1) - 1 : n);  // 3.0 0 obj, 3 ++1 obj: pieza() no los lee asi
       if q >= 0 and n = num;
@@ -695,6 +696,13 @@ dcl-proc aqui;
   return pos >= 0 and pos + largo <= nPdf and esTexto(pPdf : pos : pos + largo : texto);
 end-proc;
 
+dcl-proc olvidaHuecos;
+  huFin(1) = 0;
+  huFin(2) = 0;
+  blFin(1) = 0;
+  blFin(2) = 0;
+end-proc;
+
 // Donde acaban los blancos y los comentarios que hay desde i. Pasado un tope, un comentario ya no se salta
 dcl-proc saltaHueco;
   dcl-pi *n int(20);
@@ -703,9 +711,16 @@ dcl-proc saltaHueco;
   end-pi;
   dcl-s b   uns(3) dim(1) based(pPdf);
   dcl-s ini int(20);
-  dow i < nPdf and esBlanco(b(i + 1));
-    i += 1;
-  enddo;
+  if i >= blIni(vez) and i < blFin(vez);
+    i = blFin(vez);
+  elseif i < nPdf and esBlanco(b(i + 1));
+    ini = i;
+    dow i < nPdf and esBlanco(b(i + 1));
+      i += 1;
+    enddo;
+    blIni(vez) = ini;
+    blFin(vez) = i;
+  endif;
   if i >= nPdf or b(i + 1) <> 37 or reComen > 4 * nPdf + 1000000;
     return i;
   endif;
@@ -837,8 +852,7 @@ dcl-proc rehace;
   rehecho = *on;
   reGasto = 0;
   reComen = 0;
-  huFin(1) = 0;
-  huFin(2) = 0;
+  olvidaHuecos();
   sano = pError = *null;
   if not vaciaTablas();
     falla('no hay memoria');
