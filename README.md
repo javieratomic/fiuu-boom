@@ -45,6 +45,7 @@ el RPG de IBM i:
 | `rpg/jpx.rpgle` | JPEG 2000: teselas, paquetes, planos de bits, ondículas 5/3 y 9/7, paletas y opacidad |
 | `rpg/cifra.rpgle` | PDF cifrados con contraseña vacía (la del usuario o, con AES-256, la del dueño): RC4, AES-128 y AES-256 |
 | `rpg/pagina.rpgle` | Contenido de la página, formularios, grupos, máscaras suaves, mosaicos, capas opcionales y anotaciones |
+| `rpg/enlinea.rpgle` | Dónde acaban los datos de una imagen en línea: en el final de su primer filtro, y no en el primer «EI» |
 | `rpg/sinap.rpgle` | Anotaciones y campos de formulario que vienen sin apariencia: se les escribe una y se dibuja como las demás |
 | `rpg/teselas.rpgle` | Mosaicos de mosaicos: el color de cada píxel se busca bajando por los niveles, con el color medio de las celdas diminutas |
 | `rpg/losas.rpgle` | Mosaicos corrientes: cada tesela se dibuja en un lienzo de su tamaño y se guarda por si otra cae igual en los píxeles |
