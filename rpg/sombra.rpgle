@@ -6,7 +6,16 @@ dcl-c MAXHILOS 64;
 
 dcl-s shTipo   int(10);
 dcl-s shInv    float(8) dim(6);  // de pixeles al espacio del sombreado
-dcl-s shInvD   float(8) dim(6);  // y a su dominio (tipo 1)
+dcl-s shInvD   float(8) dim(6);  // y a su dominio (tipo 1), desde donde diga sdPagina: 5 y 6, donde cae el origen, que se resta antes
+dcl-s sdPagina ind;              // en puntos de la pagina; si no, en pixeles
+dcl-s pgBase   float(8) dim(6);  // de la pagina a sus pixeles, sin nada mas
+dcl-s pgCruza  ind;              // la pagina esta echada: su x va con las filas
+dcl-s pgOx     float(8);         // lo que vale en la pagina la esquina de arriba a la izquierda
+dcl-s pgOy     float(8);
+dcl-s pgSx     float(8);         // 1 o -1: hacia donde crecen
+dcl-s pgSy     float(8);
+dcl-s pgPuntos float(8);         // el lado mayor, en puntos y en pixeles
+dcl-s pgPix    float(8);
 dcl-s shDom    float(8) dim(4);
 dcl-s shRango  float(8) dim(8);
 dcl-s shComp   int(10);
@@ -36,6 +45,106 @@ dcl-s ejA     float(8) dim(MAXEJES);
 dcl-s ejB     float(8) dim(MAXEJES);
 dcl-s pEjes   pointer;
 dcl-s ejToca  int(10);
+
+// El punto del dominio (tipo 1) que cae en un sitio de la capa, en pixeles. Si no hay nada entre el sombreado y la pagina
+// se pasa primero a puntos de ella, que no redondea la escala; si hay otra matriz ya va junta con la escala, y se parte de
+// los pixeles. El origen se resta antes y cada pixel sale solo de sus numeros, sin ir sumando: hay funciones en que el
+// ultimo bit cambia el color. Las cuentas van de una en una para que no se fundan producto y suma.
+dcl-proc enDominio inline;
+  dcl-pi *n;
+    cx float(8) value;
+    cy float(8) value;
+    u  float(8);
+    v  float(8);
+  end-pi;
+  dcl-s a float(8);
+  dcl-s b float(8);
+  dcl-s x float(8);
+  dcl-s y float(8);
+  x = cx;
+  y = cy;
+  if sdPagina;
+    a = cx * pgPuntos;
+    a = a / pgPix;
+    b = cy * pgPuntos;
+    b = b / pgPix;
+    x = %si(pgCruza : b : a);
+    y = %si(pgCruza : a : b);
+    x = x * pgSx;
+    y = y * pgSy;
+    x = pgOx + x;
+    y = pgOy + y;
+  endif;
+  x = x - shInvD(5);
+  y = y - shInvD(6);
+  a = shInvD(1) * x;
+  b = shInvD(3) * y;
+  u = a + b;
+  a = shInvD(2) * x;
+  b = shInvD(4) * y;
+  v = a + b;
+end-proc;
+
+// shInvD y sdPagina, con la matriz pM que lleva del dominio al espacio del sombreado y pE, la de ese espacio a pixeles
+dcl-proc alDominio;
+  dcl-pi *n ind;
+    pM pointer value;
+    pE pointer value;
+  end-pi;
+  dcl-s e float(8) dim(6) based(pE);
+  dcl-s m float(8) dim(6);
+  dcl-s x float(8);
+  dcl-s y float(8);
+  dcl-s a float(8);
+  dcl-s b float(8);
+  dcl-s c float(8);
+  dcl-s d float(8);
+  dcl-s l float(8);
+  dcl-s u float(8);
+  dcl-s p float(8);
+  dcl-s i int(10);
+  dcl-s cambia ind;
+  sdPagina = *on;
+  for i = 1 to 6;
+    sdPagina = sdPagina and e(i) = pgBase(i);
+  endfor;
+  if sdPagina;
+    copia(%addr(m) : pM : 48);
+  else;
+    multiplica(pM : pE : %addr(m));
+  endif;
+  // la inversa, por eliminacion y con el pivote mayor
+  cambia = %abs(m(2)) > %abs(m(1));
+  a = %si(cambia : m(2) : m(1));
+  c = %si(cambia : m(4) : m(3));
+  b = %si(cambia : m(1) : m(2));
+  d = %si(cambia : m(3) : m(4));
+  if a = 0;
+    return *off;
+  endif;
+  a = 1 / a;
+  l = b * a;
+  p = l * c;
+  u = d - p;
+  if u = 0;
+    return *off;
+  endif;
+  u = 1 / u;
+  for i = 1 to 2;
+    x = %si((i = 1) = cambia : 0 : 1);
+    y = 1 - x;
+    p = l * x;
+    y = y - p;
+    y = y * u;
+    p = c * y;
+    x = x - p;
+    shInvD(2 * i - 1) = x * a;
+    shInvD(2 * i) = y;
+  endfor;
+  shInvD(5) = m(5);
+  shInvD(6) = m(6);
+  return *on;
+end-proc;
 
 // Deja listo un sombreado. pM: matriz de su espacio a pixeles.
 dcl-proc sombraPrepara;
@@ -102,18 +211,16 @@ dcl-proc sombraPrepara;
   shDom(4) = 1;
   if shTipo = 1;
     numeros(dato(sh : '/Domain') : %addr(shDom) : 4);
-    copia(%addr(shInvD) : %addr(shInv) : 48);
+    m(1) = 1;
+    m(4) = 1;
     if dato(sh : '/Matrix') >= 0;
       if numeros(dato(sh : '/Matrix') : %addr(m) : 6) <> 6;
         falla('~/Matrix mal escrita');
         return *off;
       endif;
-      multiplica(%addr(m) : pM : %addr(m));
-      if not invierte(%addr(m) : %addr(shInvD));
-        return *off;
-      endif;
     endif;
-    return *on;
+    multiplica(%addr(m) : pM : %addr(c));
+    return invierte(%addr(c) : %addr(shInvD)) and alDominio(%addr(m) : pM);
   endif;
   numeros(dato(sh : '/Domain') : %addr(shDom) : 2);
   if numeros(dato(sh : '/Coords') : %addr(shPos) : 6) < 2 * shTipo;
@@ -310,8 +417,7 @@ dcl-proc sombraRara;                    // con caja o fondo, y los de tipo 1
     endfor;
     for i = 1 to TANDA;
       cx = x0 + i - 0.5;
-      u = shInvD(1) * cx + shInvD(3) * cy + shInvD(5);
-      v = shInvD(2) * cx + shInvD(4) * cy + shInvD(6);
+      enDominio(cx : cy : u : v);
       hay(i) = u >= shDom(1) and u <= shDom(2) and v >= shDom(3) and v <= shDom(4) and i <= n;
       t(i) = entre(u : shDom(1) : shDom(2));
       t(TANDA + i) = entre(v : shDom(3) : shDom(4));
@@ -445,24 +551,15 @@ dcl-proc puntosTanda;
   dcl-s cy     float(8);
   dcl-s u      float(8);
   dcl-s v      float(8);
-  dcl-s a      float(8);
-  dcl-s b      float(8);
-  dcl-s c      float(8);
-  dcl-s d      float(8);
   dcl-s malY   int(20);
   i = 1;
   dow i <= TANDA;                       // por trozos de fila
     col = %rem(base + i - 1 : soAnc);
     cy = soY0 + %div(base + i - 1 : soAnc) + 0.5;
-    a = shInvD(3) * cy;
-    b = shInvD(4) * cy;
     malY = %si(cy >= g(G_REC + 2) and cy < g(G_REC + 4) : 0 : 1);
     for j = i to %min(TANDA : i + soAnc - col - 1);
       cx = soX0 + col + (j - i) + 0.5;
-      c = shInvD(1) * cx;
-      d = shInvD(2) * cx;
-      u = c + a + shInvD(5);
-      v = d + b + shInvD(6);
+      enDominio(cx : cy : u : v);
       si = %bitand(%bitand(u >= shDom(1) : u <= shDom(2)) : %bitand(v >= shDom(3) : v <= shDom(4)));
       si = %bitand(si : %bitand(%bitand(cx >= g(G_REC + 1) : cx < g(G_REC + 3)) : %bitand(j <= cuantos : malY = 0)));
       dentro(j) = si;
@@ -496,8 +593,7 @@ dcl-proc cubreRecorte;
   for i = 0 to 3;
     cx = %si(%bitand(i : 1) = 0 : g(G_REC + 1) + 0.5 : g(G_REC + 3) - 0.5);
     cy = %si(i < 2 : g(G_REC + 2) + 0.5 : g(G_REC + 4) - 0.5);
-    u = shInvD(1) * cx + shInvD(3) * cy + shInvD(5);
-    v = shInvD(2) * cx + shInvD(4) * cy + shInvD(6);
+    enDominio(cx : cy : u : v);
     si = si and u >= shDom(1) + mx and u <= shDom(2) - mx and v >= shDom(3) + my and v <= shDom(4) - my;
   endfor;
   return si and mx > 0 and my > 0;

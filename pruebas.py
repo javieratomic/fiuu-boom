@@ -345,6 +345,36 @@ def prueba_funciones(sem):
                 mal += 1
                 print(f"MAL semilla {sem} caso {i} {os.path.basename(exe)}: {peor} píxeles, rc {rc}", sal[-120:].strip())
                 open(os.path.join(AQUI, "salida", f"mal_{sem}_{i}.pdf"), "wb").write(open(ruta, "rb").read())
+    # una función que dobla el error en cada vuelta: el punto tiene que ser el mismo hasta el último bit
+    for i in range(8):
+        giro, L = i % 4 * 90, r.choice((40, 124, 126))
+        x0, y0, w, h = r.randint(-90, 90) / 4, r.randint(-90, 90) / 4, *r.choice(((40, 40), (300, 210), (595, 842)))
+        m = [round(r.uniform(-3, 3) * w, 10) for _ in range(4)]
+        e, f = round(r.uniform(-9, 9) * w, 10), round(r.uniform(-9, 9) * w, 10)
+        cruz = r.random() < 0.5             # derecha o echada, que se invierte sin sumas
+        mat = (0, m[0], m[1], 0, e, f) if cruz else (m[0], 0, 0, m[1], e, f)
+        prog = ["add", "sin", "abs"] + ["dup", 1, "exch", "sub", "mul", 3.99, "mul"] * 70 + ["dup", "dup"]
+        ruta = os.path.join(TMP, f"f{sem}.pdf")
+        open(ruta, "wb").write(pdf(texto(prog), (-1000, 1000, -1000, 1000), caja=f"{x0} {y0} {x0 + w} {y0 + h}", extra=f"/Rotate {giro}",
+                                   sh="/Matrix[%s]" % " ".join(f"{v:.10f}" for v in mat)))
+        for exe in (EXE, UB):
+            rc, sal, img = dibuja(ruta, L, exe, f"f{sem}")
+            casos += 1
+            if img is None:
+                mal += 1
+                print(f"MAL semilla {sem} punto {i}: rc {rc}", sal[-120:].strip())
+                continue
+            v, u = (np.arange(n) + .5 for n in img.shape[:2])
+            a, b = np.meshgrid(u * max(w, h) / L, v * max(w, h) / L)
+            x, y = {0: (x0 + a, y0 + h - b), 90: (x0 + b, y0 + a), 180: (x0 + w - a, y0 + b), 270: (x0 + w - b, y0 + h - a)}[giro]
+            x, y = (1 / m[0] * (y - f), 1 / m[1] * (x - e)) if cruz else (1 / m[0] * (x - e), 1 / m[1] * (y - f))
+            z = np.abs(np.sin(np.radians(x + y)))
+            for _ in range(70):
+                z = z * (1 - z) * 3.99
+            peor = (np.abs(img - z[..., None] * 255) > 0.51).any(axis=2).sum()
+            if peor > img[..., 0].size // 10:       # el seno de cada biblioteca no siempre redondea igual
+                mal += 1
+                print(f"MAL semilla {sem} punto {i} {os.path.basename(exe)}: giro {giro}, {peor} píxeles de {img[..., 0].size}")
     return casos, mal, saltadas
 
 
