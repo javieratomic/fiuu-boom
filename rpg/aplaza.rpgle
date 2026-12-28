@@ -31,7 +31,9 @@ dcl-s apSitio  int(20) dim(AP_MAX);     // bytes de lo que sigue
 dcl-s apViejo  pointer dim(AP_MAX);     // lo que habia: los tramos de las filas, seguidos
 dcl-s apFilas  pointer dim(AP_MAX);     // por fila, el primero de sus tramos y el primero de sus pixeles; y una fila de mas
 dcl-s apTramos pointer dim(AP_MAX);     // de cada tramo, de donde a donde
-dcl-s apVirgen pointer dim(AP_MAX);     // por fila, un 1 si estaba en blanco (lienzo.rpgle): lo que habia no se guarda
+dcl-s apVirgen pointer dim(AP_MAX);     // por fila, un 1 si estaba en blanco (lienzo.rpgle): lo que habia no se guarda; un 2 si es de
+                                        // la pagina y tenia algo: se guarda sin tocarla (liLee), y lo que valia era esto
+dcl-s apAntes  pointer dim(AP_MAX);     // su [liA, liB) de entonces
 dcl-s apY0     int(10) dim(AP_MAX);
 dcl-s apY1     int(10) dim(AP_MAX);
 dcl-s apX0     int(10) dim(AP_MAX);
@@ -67,6 +69,7 @@ dcl-proc apSuelta;
   libera(apFilas(apN));
   libera(apTramos(apN));
   libera(apVirgen(apN));
+  libera(apAntes(apN));
   apVivo -= apN1(apN);
   apN -= 1;
 end-proc;
@@ -278,6 +281,9 @@ dcl-proc apFila;
   dcl-s no ind;
   dcl-s vir uns(3) dim(1) based(apVirgen(apN));
   dcl-s blanca ind;
+  dcl-s lee ind inz(*off);
+  dcl-s pAn pointer;
+  dcl-s an  int(10) dim(2) based(pAn);
   pF = apFilas(apN) + aEnt64(y - apY0(apN)) * 16;
   if apObra = AP_GUARDA;
     pT = apTramos(apN) + f(1) * 8;
@@ -285,8 +291,12 @@ dcl-proc apFila;
     blanca = *off;
     if apCapa(apN) = liCapa;
       blanca = liB(y + 1) <= liA(y + 1);
+      lee = not blanca;                  // hacer que valga un tramo lejos de lo pintado es blanquear la fila de uno a otro
+      pAn = apAntes(apN) + aEnt64(y - apY0(apN)) * 8;
+      an(1) = liA(y + 1);
+      an(2) = liB(y + 1);
     endif;
-    vir(y - apY0(apN) + 1) = %si(blanca : 1 : 0);
+    vir(y - apY0(apN) + 1) = %si(blanca : 1 : %si(lee : 2 : 0));
   endif;
   pR = apMasc(apN) + aEnt64(y) * ancho;
   x = apX0(apN);
@@ -305,7 +315,9 @@ dcl-proc apFila;
         t(1) = a;
         t(2) = x;
         pT += 8;
-        if not blanca;
+        if lee;
+          liLee(y : a : x : p - aEnt64(a) * 16);
+        elseif not blanca;
           liVale(apCapa(apN) : y : a : x);
           copia(p : apCapa(apN) + (aEnt64(y) * ancho + a) * 16 : aEnt64(x - a) * 16);
         endif;
@@ -333,6 +345,8 @@ dcl-proc apFilaMezcla;
   dcl-s i  int(20);
   dcl-s o  int(20);
   dcl-s vir uns(3) dim(1) based(apVirgen(apN));
+  dcl-s pAn pointer;
+  dcl-s an  int(10) dim(2) based(pAn);
   pF = apFilas(apN) + aEnt64(y - apY0(apN)) * 16;
   pT = apTramos(apN) + f(1) * 8;
   p = apViejo(apN) + f(2) * 16;
@@ -349,7 +363,21 @@ dcl-proc apFilaMezcla;
     endfor;
     return;
   endif;
+  pAn = apAntes(apN) + aEnt64(y - apY0(apN)) * 8;
   for i = f(1) to f(3) - 1;
+    if vir(y - apY0(apN) + 1) = 2;
+      if t(1) >= liB(y + 1) or t(2) <= liA(y + 1);         // ni habia nada ni lo hay
+        p += aEnt64(t(2) - t(1)) * 16;
+        pT += 8;
+        iter;
+      endif;
+      if t(1) < an(1);                   // lo que entonces no valia: el blanco de ahora, como en las virgenes
+        liBlanco(p : 0 : %min(t(2) : an(1)) - t(1));
+      endif;
+      if t(2) > an(2);
+        liBlanco(p : %max(t(1) : an(2)) - t(1) : t(2) - t(1));
+      endif;
+    endif;
     o = aEnt64(y) * ancho + t(1);
     liVale(apCapa(apN) : y : t(1) : t(2));
     apMezcla(apCapa(apN) + o * 16 : p : apMasc(apN) + o : t(2) - t(1));
@@ -446,8 +474,10 @@ dcl-proc apAplaza;
     endif;
   endif;
   apVirgen(apN) = reserva(h + 1);
-  if p = *null or pT = *null or apVirgen(apN) = *null;
+  apAntes(apN) = reserva(aEnt64(h + 1) * 8);
+  if p = *null or pT = *null or apVirgen(apN) = *null or apAntes(apN) = *null;
     libera(apVirgen(apN));
+    libera(apAntes(apN));
     libera(pF);
     libera(pT);
     libera(p);

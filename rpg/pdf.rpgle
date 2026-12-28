@@ -25,6 +25,8 @@ dcl-s pRaiz   int(20) inz(-1);  // valor de /Root
 dcl-s reCola  int(20) inz(-1);  // al rehacer la tabla: el ultimo diccionario con /Encrypt
 dcl-s reGasto int(20);          // bytes de diccionario leidos al buscar la tabla o los objetos: lo que no se cierra se lee hasta el final
 dcl-s reComen int(20);          // y los de comentarios saltados al buscar cabeceras de objetos
+dcl-s huIni   int(20) dim(2);   // los ultimos saltados detras del numero y detras de la generacion: desde cualquier % de dentro se
+dcl-s huFin   int(20) dim(2);   // sale al mismo sitio
 
 // Ultima pieza leida
 dcl-s tkIni   int(20);
@@ -443,6 +445,8 @@ dcl-proc objeto;
           endif;
         endif;
       endif;
+      huFin(1) = 0;
+      huFin(2) = 0;
       reComen = 0;                           // el tope es para buscarlos todos, no para abrir uno muchas veces
       q = cabezaObj(offs(num + 1) - 1 : n);  // 3.0 0 obj, 3 ++1 obj: pieza() no los lee asi
       if q >= 0 and n = num;
@@ -694,7 +698,8 @@ end-proc;
 // Donde acaban los blancos y los comentarios que hay desde i. Pasado un tope, un comentario ya no se salta
 dcl-proc saltaHueco;
   dcl-pi *n int(20);
-    i int(20) value;
+    i   int(20) value;
+    vez int(10) value;           // 1 detras del numero, 2 detras de la generacion
   end-pi;
   dcl-s b   uns(3) dim(1) based(pPdf);
   dcl-s ini int(20);
@@ -703,6 +708,10 @@ dcl-proc saltaHueco;
   enddo;
   if i >= nPdf or b(i + 1) <> 37 or reComen > 4 * nPdf + 1000000;
     return i;
+  endif;
+  if i >= huIni(vez) and i < huFin(vez);
+    reComen += 1;
+    return huFin(vez);
   endif;
   ini = i;
   dow i < nPdf and (b(i + 1) = 37 or esBlanco(b(i + 1)));
@@ -715,6 +724,8 @@ dcl-proc saltaHueco;
     endif;
   enddo;
   reComen += i - ini;
+  huIni(vez) = ini;
+  huFin(vez) = i;
   return i;
 end-proc;
 
@@ -757,9 +768,9 @@ dcl-proc cabezaObj;
       return -1;
     endif;
     q = j;
-    j = saltaHueco(j);
+    j = saltaHueco(j : vez);
     if reComen > antes;                // detras de un comentario se llega desde muchos sitios: cuenta todo lo que se mira
-      reComen += j - k;
+      reComen += q - k;
     endif;
     if j = q;
       return -1;
@@ -826,6 +837,8 @@ dcl-proc rehace;
   rehecho = *on;
   reGasto = 0;
   reComen = 0;
+  huFin(1) = 0;
+  huFin(2) = 0;
   sano = pError = *null;
   if not vaciaTablas();
     falla('no hay memoria');

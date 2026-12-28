@@ -86,6 +86,11 @@ dcl-proc colaPon;
     endif;
     colaAparta(ariX0 : ariY0 : ariX1 : ariY1);
   endif;
+  if not ya and nAri > 0 and fuR = 1 and fuG = 1 and fuB = 1 and fuAlfa = 1;
+    if blancoSobra(y0 : y1);
+      return *on;
+    endif;
+  endif;
   if not colaMete(y0 : y1 : par);
     return *off;
   endif;
@@ -105,6 +110,46 @@ dcl-proc colaPon;
     colaYa(y0 : y1);
   endif;
   coLibre = *off;
+  return *on;
+end-proc;
+
+// Un blanco opaco donde la pagina sigue en blanco y no espera nada debajo no cambia nada: no se apunta. Es el fondo blanco
+// que muchas paginas pintan lo primero; apuntado, toca a todo lo que venga y obliga a pintar en la capa lo que espera.
+// El papel ya no se puede quitar, como en quCompon. El gasto, con el tope de papelVirgen. Dentro de un formulario que se esta
+// guardando para repetirlo (rfGuarda) no: la proxima vez puede caer sobre algo.
+dcl-proc blancoSobra;
+  dcl-pi *n ind;
+    y0 int(10) value;
+    y1 int(10) value;
+  end-pi;
+  dcl-s a int(10);
+  dcl-s z int(10);
+  dcl-s i int(10);
+  dcl-s n int(10) inz(0);
+  if liVacio <> 1 or rfDentro > 0 or frN > 0 or gcN > 0 or gcVirgen <> *null or apN > 0 or reEstado > 0
+     or pvGasto + quN + (y1 - y0) > PV_MAX;
+    return *off;
+  endif;
+  a = %int(entre(cSuelo(ariX0) - 1 : g(G_REC + 1) : g(G_REC + 3)));
+  z = %int(entre(cTecho(ariX1) + 1 : g(G_REC + 1) : g(G_REC + 3)));
+  pvGasto += quN + (y1 - y0);
+  for i = y0 + 1 to y1;
+    if liB(i) > liA(i) and liA(i) < z and liB(i) > a;
+      return *off;
+    endif;
+  endfor;
+  for i = 1 to quN;
+    n += %si(quXa(i) < z : 1 : 0) * %si(quXz(i) > a : 1 : 0) * %si(quY0(i) < y1 : 1 : 0) * %si(quY1(i) > y0 : 1 : 0);
+  endfor;
+  if n > 0;
+    return *off;
+  endif;
+  if not papelTapa;                    // si luego hay que quitar el papel, se empezaria la pagina otra vez
+    if usaFusion(pgRecursos : 0) = UF_SI;
+      return *off;
+    endif;
+  endif;
+  liCallado = *on;
   return *on;
 end-proc;
 
@@ -713,6 +758,8 @@ dcl-proc quObrero;
   dcl-s pri int(10);
   dcl-s pF  pointer;
   dcl-s val int(10) dim(32);           // de cada fila de la banda, las columnas [a, z) de pB que valen
+  dcl-s ca  int(10);
+  dcl-s cb  int(10);
   dcl-s des int(10);                   // desde cual hay que pintar en la banda
   cierreEcha(%addr(rpCierre));
   quTurno += 1;
@@ -801,13 +848,16 @@ dcl-proc quObrero;
             quLimpia(pF : a : b);
           endif;
         elseif b > a;
+          ca = %max(a : quX0(i));
+          cb = %min(b : quX1(i));
           if quMasc <> *null;
-            quCuela(pF : quMasc + aEnt64(y) * ancho : %max(a : quX0(i)) : %min(b : quX1(i)));
+            quCuela(pF : quMasc + aEnt64(y) * ancho : ca : cb);
+            quCorta(pF : ca : cb);         // lo que la mascara no deja pasar no hay ni que mirarlo
           endif;
           if quCaja(i * 8 - 7) = 1;
             quBordes(pF : y : a : b : %addr(quCaja) + (i - 1) * 32);
           endif;
-          quCompon(i : y : pF : %max(a : quX0(i)) : %min(b : quX1(i))
+          quCompon(i : y : pF : ca : cb
                    : %si(quDirecto : pB + aEnt64(y - f) * ancho * 16 : *null) : %addr(val) + (y - f) * 8);
           quLimpia(pF : a : b);
         endif;
@@ -1005,6 +1055,45 @@ dcl-proc quCuela;                      // la cobertura, por lo que deja pasar la
   endfor;
 end-proc;
 
+dcl-proc quCorta;                       // quita de [a, z) los ceros de los lados, de 16 en 16 desde a: quCompon va por
+  dcl-pi *n;                           // bloques de 16 y un resto, y asi cada pixel sigue en el mismo bloque o resto que antes
+    pF pointer value;
+    a  int(10);
+    z  int(10);
+  end-pi;
+  dcl-s c float(4) dim(1) based(pF);
+  dcl-s x int(10);
+  dcl-s r int(10);
+  dow z - a >= 16 and quCeros(pF + aEnt64(a) * 4 : 16);
+    a += 16;
+  enddo;
+  r = %rem(z - a : 16);
+  if r > 0;
+    if not quCeros(pF + aEnt64(z - r) * 4 : r);
+      return;
+    endif;
+    z -= r;
+  endif;
+  dow z > a and quCeros(pF + aEnt64(z - 16) * 4 : 16);
+    z -= 16;
+  enddo;
+end-proc;
+
+dcl-proc quCeros;                       // son cero esos n?
+  dcl-pi *n ind;
+    pF pointer value;
+    n  int(10) value;
+  end-pi;
+  dcl-s c float(4) dim(16) based(pF);
+  dcl-s i int(10);
+  for i = 1 to n;
+    if c(i) <> 0;
+      return *off;
+    endif;
+  endfor;
+  return *on;
+end-proc;
+
 dcl-proc quLimpia;
   dcl-pi *n;
     pF pointer value;
@@ -1173,6 +1262,7 @@ dcl-c RF_CAB  648;           // bytes: 64 numeros del estado, 17 enteros
 
 dcl-s rfDatos pointer dim(RF_MAX);     // cabecera, RF_NUM numeros por relleno y sus aristas
 dcl-s rfSig   int(10);
+dcl-s rfDentro int(10);                // formularios que se estan mirando para guardarlos
 
 // Dibuja un formulario que no necesita capa propia
 dcl-proc formDirecto;
@@ -1204,7 +1294,9 @@ dcl-proc formDirecto;
   n = quN;
   a = quNAri;
   v = quVeces;
+  rfDentro += 1;
   interpretaForm(xo : recursos : prof);
+  rfDentro -= 1;
   vale = pError = *null and v = quVeces and frN = 0 and gcN = 0 and reEstado = 0;
   for n1 = n + 1 to quN;
     vale = vale and not quFran(n1);

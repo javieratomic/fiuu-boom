@@ -239,6 +239,10 @@ end-proc;
 dcl-proc capaEntera;
   dcl-pi *n ind;
   end-pi;
+  dcl-s x0 int(10);
+  dcl-s y0 int(10);
+  dcl-s x1 int(10);
+  dcl-s y1 int(10);
   if apuntando;                  // eso no es un camino: el patron no se puede apuntar
     noApto = *on;
     return *on;
@@ -248,8 +252,17 @@ dcl-proc capaEntera;
   endif;
   preparaCapas();
   cpDe = pFuCapa;
-  colaAparta(cpX0 : g(G_REC + 2) : cpX1 : g(G_REC + 4));
-  obra(OB_CAPA : %int(g(G_REC + 2)) : %int(g(G_REC + 4)) : cpX1 - cpX0 : 16);
+  x0 = cpX0;
+  x1 = cpX1;
+  y0 = %int(g(G_REC + 2));
+  y1 = %int(g(G_REC + 4));
+  capaCaja(pFuCapa : x0 : y0 : x1 : y1);         // lo que espera fuera de lo pintado en la capa no se toca
+  if y1 <= y0 or x1 <= x0;                       // no hay nada que poner
+    quVeces += 1;
+    return *on;
+  endif;
+  colaAparta(x0 : y0 : x1 : y1);
+  obra(OB_CAPA : y0 : y1 : x1 - x0 : 16);
   colaJunta();
   return *on;
 end-proc;

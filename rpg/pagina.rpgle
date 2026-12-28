@@ -417,6 +417,66 @@ dcl-proc modoFusion;
   return 0;
 end-proc;
 
+// La mascara suave de un gs no se llega a usar si detras solo viene una imagen que trae la suya (la de la imagen
+// sustituye a la del estado, ISO 32000-2, tabla 87) y el Q que deshace el estado: «/GS gs a b c d e f cm /Im Do Q»,
+// que es como se escriben las imagenes con transparencia. Entonces no se calcula.
+dcl-s gsSobra ind inz(*off);
+
+dcl-proc gsMascaraSobra;
+  dcl-pi *n ind;
+    pBuf     pointer value;
+    tam      int(20) value;
+    pos      int(20) value;
+    recursos int(20) value;
+  end-pi;
+  dcl-s b    uns(3) dim(1) based(pBuf);
+  dcl-s t    int(10);
+  dcl-s i    int(10);
+  dcl-s n    int(10) inz(0);       // numeros sueltos
+  dcl-s nomI int(20) inz(0);
+  dcl-s nomF int(20) inz(0);
+  dcl-s cl   int(20);
+  dcl-s im   int(20) inz(-1);
+  dow *on;
+    t = pieza(pBuf : tam : pos);
+    if t = T_NUMERO;
+      n += 1;
+      iter;
+    elseif t = T_NOMBRE;
+      if n <> 0 or nomF > 0 or im >= 0;
+        return *off;
+      endif;
+      nomI = tkIni;
+      nomF = tkFin;
+      iter;
+    elseif t <> T_PALABRA or tkFin - tkIni > 2;
+      return *off;
+    endif;
+    cl = 0;
+    for i = 1 to tkFin - tkIni;
+      cl = cl * 256 + b(tkIni + i);
+    endfor;
+    if cl = c_cm and n = 6 and nomF = 0 and im < 0;
+      n = 0;
+    elseif cl = c_Dmayo and n = 0 and nomF > 0 and im < 0;
+      im = recurso(recursos : '/XObject' : pBuf : nomI : nomF);
+      if im < 0;
+        return *off;
+      elseif not esNombre(dato(im : '/Subtype') : '/Image');
+        return *off;
+      elseif imMascaraDe(im : '/SMask') < 0 and not (numero(dato(im : '/SMaskInData') : 0) >= 1 and esJpx(im));
+        return *off;
+      endif;
+      nomF = 0;
+    elseif cl = c_Qmay and n = 0 and nomF = 0 and im >= 0;
+      return *on;
+    else;
+      return *off;
+    endif;
+  enddo;
+  return *off;
+end-proc;
+
 dcl-proc aplicaGs;
   dcl-pi *n;
     gs       int(20) value;
@@ -455,7 +515,7 @@ dcl-proc aplicaGs;
     endif;
     pSuave(nivel) = *null;
     suaveMio(nivel) = *off;
-    if not esNombre(v : '/None');
+    if not esNombre(v : '/None') and not gsSobra;
       mascaraSuave(v : recursos : prof);
     endif;
   endif;
@@ -2440,7 +2500,16 @@ dcl-proc contenido;
     elseif cl = c_ri or cl = c_i;
       nNum = 0;
     elseif cl = c_gs;
-      aplicaGs(recurso(recursos : '/ExtGState' : pBuf : nomIni : nomFin) : recursos : prof);
+      v = recurso(recursos : '/ExtGState' : pBuf : nomIni : nomFin);
+      if v >= 0 and nivel > suelo and lim = TUB_SIN and nCam = 0 and corte = 0;
+        if dato(v : '/SMask') >= 0;
+          if not esNombre(dato(v : '/SMask') : '/None');
+            gsSobra = gsMascaraSobra(pBuf : tam : pos : recursos);
+          endif;
+        endif;
+      endif;
+      aplicaGs(v : recursos : prof);
+      gsSobra = *off;
 
     // --- color
     elseif cl = c_g or cl = c_Gmay or cl = c_rg or cl = c_RmayGmay or cl = c_k or cl = c_Kmay;

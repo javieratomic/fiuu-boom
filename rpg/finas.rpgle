@@ -12,7 +12,7 @@
 // Mapa: numeros de 64 puntos, por columnas: los FI_COL de las lineas de la banda, seguidos, y FI_PAL columnas de esas
 // por pixel. Una tira que baja casi recta los tiene en unas pocas lineas de cache.
 
-dcl-c FI_SUBL  8;                // lineas que se marcan de cada fila: 4, 8 o 16
+dcl-c FI_SUBL  16;               // lineas que se marcan de cada fila: 4, 8 o 16
 dcl-c FI_LOG   9;                // de esto salen las siguientes: 7, 8 o 9
 dcl-c FI_PTS   %shl(1 : FI_LOG);        // puntos por pixel en cada linea
 dcl-c FI_PAL   %shl(1 : FI_LOG - 6);    // numeros de 64 bits por pixel y linea

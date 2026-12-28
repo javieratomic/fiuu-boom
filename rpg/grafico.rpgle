@@ -355,6 +355,47 @@ dcl-proc capaAcota;          // deja [a, z) en lo tocado de esa fila, si se sabe
   endfor;
 end-proc;
 
+// Encoge la caja a lo tocado en la capa, si se sabe: lo demas es transparente. Puede quedar vacia
+dcl-proc capaCaja;
+  dcl-pi *n;
+    p  pointer value;
+    x0 int(10);
+    y0 int(10);
+    x1 int(10);
+    y1 int(10);
+  end-pi;
+  dcl-s i  int(10);
+  dcl-s y  int(10);
+  dcl-s a  int(10);
+  dcl-s z  int(10);
+  dcl-s f0 int(10);
+  dcl-s f1 int(10);
+  dcl-s pV pointer;
+  dcl-s v  int(10) dim(2) based(pV);
+  for i = nCaViva downto 1;
+    if caViva(i) = p;
+      a = x1;
+      z = x0;
+      f0 = y1;
+      f1 = y0;
+      for y = y0 to y1 - 1;
+        pV = p + aEnt64(ancho) * alto * 16 + aEnt64(y) * 8;
+        if v(2) > v(1) and v(1) < x1 and v(2) > x0;
+          a = %min(a : v(1));
+          z = %max(z : v(2));
+          f0 = %min(f0 : y);
+          f1 = y + 1;
+        endif;
+      endfor;
+      x0 = %max(x0 : a);
+      x1 = %max(x0 : %min(x1 : z));
+      y0 = %min(y1 : %max(y0 : f0));
+      y1 = %max(y0 : %min(y1 : f1));
+      return;
+    endif;
+  endfor;
+end-proc;
+
 // r = a x b (primero a, luego b), los tres en formato PDF
 dcl-proc multiplica;
   dcl-pi *n;
