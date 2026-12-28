@@ -748,7 +748,7 @@ dcl-s pAri   pointer;        // x0 y0 x1 y1 (y0 < y1) y sentido: 5 numeros por a
 dcl-s nAri   int(20);
 dcl-s capAri int(20);
 dcl-c MAXARI  100000000;     // rasteriza no puede con mas: los indices de su tabla son de 32 bits
-dcl-c AR_TRAZO 60000000;     // las de un trazo no se cuentan antes, y al crecer estan un momento dos veces
+dcl-c AR_SALTO 33554432;     // con tantas, al crecer se piden todas: mientras se copian estan dos veces, y asi es una sola
 dcl-s ariX0  float(8);
 dcl-s ariX1  float(8);
 dcl-s ariY0  float(8);
@@ -790,9 +790,9 @@ dcl-proc arista;
     return;
   endif;
   if nAri >= capAri;
-    capAri = %max(4096 : %min(capAri * 2 : AR_TRAZO + 1));
+    capAri = %max(4096 : %si(capAri >= AR_SALTO : MAXARI + 1 : capAri * 2));
     p = *null;
-    if nAri <= AR_TRAZO;
+    if nAri <= MAXARI;
       p = amplia(pAri : capAri * 40);
     endif;
     if p = *null;
