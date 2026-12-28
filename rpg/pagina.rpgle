@@ -763,6 +763,8 @@ end-proc;
 
 dcl-c MAXTESELAS 20000;
 dcl-c MAXFORMA   2000;         // si hay que llevar su forma: se dibujan una a una
+dcl-c FO_GASTO   30000000;     // y lo que se lee en la pagina para dibujarlas asi: pasado eso, la forma es la opacidad
+dcl-s foGasto float(8);
 dcl-c MAXLOSAS   400000;       // si se pueden copiar unas de otras
 
 // Los mosaicos que se estan dibujando: uno dentro de si mismo no pinta nada, y una cadena de ellos no puede ser muy larga
@@ -868,7 +870,12 @@ dcl-proc mosaico;
   u1 = cSuelo((u1 - %min(caja(1) : caja(3))) / px1);
   v0 = cTecho((v0 - %max(caja(2) : caja(4))) / py1);
   v1 = cSuelo((v1 - %min(caja(2) : caja(4))) / py1);
-  conForma = patronForma(pat : recursos) and (u1 - u0 + 1) * (v1 - v0 + 1) <= MAXFORMA;
+  conForma = u1 >= u0 and v1 >= v0 and patronForma(pat : recursos) and (u1 - u0 + 1) * (v1 - v0 + 1) <= MAXFORMA and foGasto <= FO_GASTO;
+  if conForma;
+    libera(leeOperadores(pat : tam));
+    foGasto += (u1 - u0 + 1) * (v1 - v0 + 1) * (tam + 100) * peso(pat : recursos : 0);
+    conForma = foGasto <= FO_GASTO;
+  endif;
   chica = u1 >= u0 and v1 >= v0 and not conForma;
   if chica;
     chica = esCeldilla(%addr(m) : px1 : py1 : %addr(caja) : (u1 - u0 + 1) * (v1 - v0 + 1));
@@ -3622,6 +3629,7 @@ dcl-proc dibujaUna;
     quHecho(i) = 0;
   endfor;
   msNoBuf = *null;
+  foGasto = 0;
   libera(pCob);
   libera(pFila);
   pCob = reservaCeros(ancho + 2 : 4);
