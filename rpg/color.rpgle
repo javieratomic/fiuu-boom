@@ -1143,6 +1143,9 @@ dcl-proc ponColor;
   dcl-s i   int(10);
   dcl-s k   int(10);
   e = g(base + C_ESP);
+  if e = E_PATRON and g(base + C_PAT) <= -2;
+    return;                              // sigue sin elegirse el patron
+  endif;
   g(base + C_PAT) = -1;
   if e = E_PATRON;                       // tambien /Separation /None: no pinta nada
     return;
@@ -1229,7 +1232,7 @@ dcl-proc sinMarca;
   end-pi;
   if e < 0;
     return *off;
-  elseif not esLista(e);
+  elseif not esLista(e);              // si ya es una lista, tal cual
     e = espacio(e : recursos);
   endif;
   return e >= 0 and tintaNinguna(e);

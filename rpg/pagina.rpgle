@@ -2399,6 +2399,8 @@ dcl-proc contenido;
   dcl-s nuAnt  int(20);
   dcl-s caAnt  int(20);
   dcl-s haAnt  ind;
+  dcl-s eiAnt  int(20) dim(3);
+  dcl-s eiBuf  pointer;
   // lo de dentro (la celda de un patron, una mascara suave puesta entre BT y ET) lleva su propio texto
   copia(%addr(teAnt) : %addr(mTm) : 48);
   copia(%addr(teAnt) + 48 : %addr(mTlm) : 48);
@@ -2421,6 +2423,10 @@ dcl-proc contenido;
   suelo = nivel;
   ocIni = oculto;
   msNoBuf = *null;                    // la memoria de otro contenido puede ser la de este
+  eiBuf = eiNoBuf;                    // y al volver al de fuera, lo que se sabia de el
+  eiAnt(1) = eiNoTam;
+  eiAnt(2) = eiNoPos;
+  eiAnt(3) = eiPegado;
   eiNoBuf = *null;
   nCam = 0;
   taSigue = 0;
@@ -2914,6 +2920,10 @@ dcl-proc contenido;
   endif;
   oculto = ocIni;
   nCam = 0;
+  eiNoBuf = eiBuf;
+  eiNoTam = eiAnt(1);
+  eiNoPos = eiAnt(2);
+  eiPegado = eiAnt(3);
 end-proc;
 
 // ------------------------------------------------------------------ anotaciones

@@ -156,6 +156,8 @@ dcl-proc finAscii85;
         i += 1;
       endif;
       return *on;
+    elseif c = 68 and i > 2 and i < n and b(%max(i - 1 : 1)) = 73 and esBlanco(b(%max(i - 2 : 1))) and esBlanco(b(%min(i + 1 : n)));
+      return *off;                   // el ID de otra imagen: a esta le falta la marca
     elseif c >= 33 and c <= 117 or c = 122;
       k += %si(c = 122 : 5 : 1);
       if %div(k : 5) * 4 >= cabe + 4;
@@ -241,7 +243,9 @@ dcl-proc finJpeg;
     endif;
     m = b(i + 2);
     i += 2;
-    if m = 217;
+    if m = 216;                     // empieza otro JPEG: a este le falta el final
+      return *off;
+    elseif m = 217;
       return *on;
     elseif m <> 1 and (m < 208 or m > 216) and i + 2 <= n;
       i += %max(b(i + 1) * 256 + b(i + 2) : 2);
@@ -303,7 +307,9 @@ dcl-proc aquiEi;
     i int(20) value;
   end-pi;
   dcl-s b uns(3) dim(1) based(p);
-  dow i < n and esBlanco(b(i + 1));
+  dcl-s tope int(20);
+  tope = %min(n : i + 256);          // con /L, todas pueden llevar al mismo mar de blancos
+  dow i < tope and esBlanco(b(i + 1));
     i += 1;
   enddo;
   if i + 2 <= n and b(i + 1) = 69 and b(i + 2) = 73;

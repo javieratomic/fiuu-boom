@@ -1177,7 +1177,7 @@ dcl-proc pintaImagen;
   if not invierte(%addr(g) : %addr(imInv));
     return;                  // aplastada: no se ve
   endif;
-  if sinMarca(clave2(im : '/ColorSpace' : '/CS') : recursos) and not esVerdad(clave2(im : '/ImageMask' : '/IM') : *off);
+  if sinMarca(espacioImagen(im : recursos) : recursos) and not esVerdad(clave2(im : '/ImageMask' : '/IM') : *off);
     return;                  // la tinta /None no deja marca
   endif;
   sua = pSuave(nivel);
