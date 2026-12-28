@@ -745,12 +745,47 @@ dcl-proc sitioStream;
     dic   int(20) value;
     largo int(20);
   end-pi;
-  dcl-s b   uns(3) dim(1) based(pPdf);
+  dcl-s ap  int(20) dim(1) based(pDl);
   dcl-s q   int(20);
   dcl-s ini int(20);
   if dic < 0;
     return -1;
   endif;
+  if dlFiltro(%int(%bitand(dic : 4095)) + 1);     // si costo encontrarlo, esta apuntado (ver dlPon)
+    q = dlSitio(dic : -2);
+    if ap(3 * q + 1) <> 0;
+      ini = ap(3 * q + 3);
+      largo = ap(3 * dlSitio(dic : -3) + 3);
+      return ini;
+    endif;
+  endif;
+  ini = sitioStreamDe(dic : largo);
+  if ini >= 0 and dic < nFich and (ini - dic > DL_LARGO or largo > DL_LARGO and largoMal(dic : largo));
+    if dlPon(dic : -3 : largo) and dlPon(dic : -2 : ini);
+      dlFiltro(%int(%bitand(dic : 4095)) + 1) = *on;
+    endif;
+  endif;
+  return ini;
+end-proc;
+
+dcl-proc largoMal;                 // tiene un /Length que no es ese?
+  dcl-pi *n ind;
+    dic   int(20) value;
+    largo int(20) value;
+  end-pi;
+  dcl-s n int(20);
+  n = numero(dato(dic : '/Length') : -1);
+  return n >= 0 and n <> largo;
+end-proc;
+
+dcl-proc sitioStreamDe;
+  dcl-pi *n int(20);
+    dic   int(20) value;
+    largo int(20);
+  end-pi;
+  dcl-s b   uns(3) dim(1) based(pPdf);
+  dcl-s q   int(20);
+  dcl-s ini int(20);
   q = dic;
   if not saltaValor(q);
     return -1;

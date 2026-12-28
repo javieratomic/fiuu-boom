@@ -392,9 +392,18 @@ dcl-proc referencia;
   dcl-pi *n int(20);
     pos int(20);
   end-pi;
+  dcl-s b   uns(3) dim(1) based(pPdf);
   dcl-s q   int(20);
   dcl-s num int(20);
   q = pos;
+  dow q < nPdf and q < pos + 8 and piTipo(b(q + 1) + 1) = 1;
+    q += 1;
+  enddo;
+  if q < nPdf and q < pos + 8;           // lo que no empieza por una cifra no lo es: que una cadena de megas no se lea para eso
+    if piTipo(b(q + 1) + 1) <> 3 and piTipo(b(q + 1) + 1) <> 4 and b(q + 1) <> 37;
+      return -1;
+    endif;
+  endif;
   if pieza(pPdf : nPdf : q) <> T_NUMERO or not tkEnt or tkNum < 0 or tkNum >= MAXOBJ;
     return -1;
   endif;
@@ -415,6 +424,7 @@ dcl-proc objeto;
     num int(20) value;
   end-pi;
   dcl-s offs int(20) dim(MAXOBJ) based(pOffs);
+  dcl-s b    uns(3) dim(1) based(pPdf);
   dcl-s q    int(20);
   dcl-s n    int(20);
   dcl-s vez  int(10);
@@ -443,6 +453,17 @@ dcl-proc objeto;
       if pieza(pPdf : nPdf : q) = T_NUMERO and tkNum = num;
         if pieza(pPdf : nPdf : q) = T_NUMERO;
           if pieza(pPdf : nPdf : q) = T_PALABRA and esTexto(pPdf : tkIni : tkFin : 'obj');
+            n = q;
+            dow n < q + 8 and n < nPdf and esBlanco(b(n + 1));
+              n += 1;
+            enddo;
+            if n = q + 8 or n < nPdf and b(%min(n + 1 : nPdf)) = 37;
+              pieza(pPdf : nPdf : n);
+              q = tkIni;
+            endif;
+            if q - offs(num + 1) > DL_LARGO;
+              offs(num + 1) = -(q + 1);      // con miles de blancos o de comentarios por medio: que no se lean cada vez
+            endif;
             return q;
           endif;
         endif;
@@ -531,6 +552,179 @@ dcl-proc esNulo;             // hay un null en pos?
   return pieza(pPdf : nPdf : pos) = T_PALABRA and esTexto(pPdf : tkIni : tkFin : 'null');
 end-proc;
 
+// Diccionarios largos: buscar en uno es leerlo, y hay paginas que preguntan cien mil veces por lo suyo. La segunda vez que en uno se
+// miran mas de DL_LARGO bytes se apuntan todas sus claves en una tabla, y ya no se vuelve a leer. Cada apunte son tres numeros: el
+// diccionario mas 1, la clave (dlClave) y donde empieza su valor. Con clave 0, el diccionario mismo: 1 visto una vez, 2 apuntado, 3 no cabe
+dcl-c DL_LARGO 2048;
+dcl-c DL_TOPE  8388608;         // huecos de la tabla, como mucho (potencia de 2)
+dcl-s pDl     pointer;
+dcl-s dlCabe  int(20);
+dcl-s dlHay   int(20);
+dcl-s dlFiltro ind dim(4096);   // de que diccionarios puede haber algo
+
+dcl-proc dlClave;               // un numero para esos bytes. Nunca 0; -1 si llevan un cero, que no casa con nada
+  dcl-pi *n int(20);
+    pBuf pointer value;
+    ini  int(20) value;
+    fin  int(20) value;
+    cruda ind value;            // con sus #xx sin resolver
+  end-pi;
+  dcl-s b uns(3) dim(1) based(pBuf);
+  dcl-s i int(20);
+  dcl-s c int(10);
+  dcl-s h uns(20) inz(7);
+  i = ini;
+  dow i < fin;
+    c = b(i + 1);
+    if cruda and c = 35 and i + 2 < fin;
+      if hexa(b(i + 2)) >= 0 and hexa(b(i + 3)) >= 0;
+        c = hexa(b(i + 2)) * 16 + hexa(b(i + 3));
+        i += 2;
+      endif;
+    endif;
+    if c = 0;
+      return -1;
+    endif;
+    h = %bitxor(h : c) * 1099511628211;
+    h = %bitxor(h : %shr(h : 29));
+    i += 1;
+  enddo;
+  i = %shr(h : 2);
+  return i + 1;
+end-proc;
+
+dcl-proc dlSitio;               // donde esta ese apunte, o el hueco donde iria: en base 0
+  dcl-pi *n int(20);
+    dic   int(20) value;
+    clave int(20) value;
+  end-pi;
+  dcl-s t int(20) dim(1) based(pDl);
+  dcl-s h uns(20);
+  dcl-s i int(20);
+  h = (dic * 31 + clave) * 11400714819323;
+  i = %bitand(%bitxor(h : %shr(h : 31)) : dlCabe - 1);
+  dow t(3 * i + 1) <> 0 and (t(3 * i + 1) <> dic + 1 or t(3 * i + 2) <> clave);
+    i = %bitand(i + 1 : dlCabe - 1);
+  enddo;
+  return i;
+end-proc;
+
+dcl-proc dlPon;                 // si ya estaba, manda la primera. *off si no cabe
+  dcl-pi *n ind;
+    dic   int(20) value;
+    clave int(20) value;
+    v     int(20) value;
+  end-pi;
+  dcl-s t  int(20) dim(1) based(pDl);
+  dcl-s pV pointer;
+  dcl-s a  int(20) dim(1) based(pV);
+  dcl-s p  pointer;
+  dcl-s i  int(20);
+  dcl-s k  int(20);
+  dcl-s n  int(20);
+  if 2 * dlHay >= dlCabe;
+    n = %max(4096 : dlCabe * 4);
+    if n > DL_TOPE;
+      return *off;
+    endif;
+    p = reservaCeros(n : 24);
+    if p = *null;
+      return *off;
+    endif;
+    pV = pDl;
+    k = dlCabe;
+    pDl = p;
+    dlCabe = n;
+    for n = 0 to k - 1;
+      if a(3 * n + 1) <> 0;
+        i = dlSitio(a(3 * n + 1) - 1 : a(3 * n + 2));
+        copia(pDl + 24 * i : pV + 24 * n : 24);
+      endif;
+    endfor;
+    libera(pV);
+  endif;
+  i = dlSitio(dic : clave);
+  if t(3 * i + 1) = 0;
+    t(3 * i + 1) = dic + 1;
+    t(3 * i + 2) = clave;
+    t(3 * i + 3) = v;
+    dlHay += 1;
+  elseif clave = 0;
+    t(3 * i + 3) = v;
+  endif;
+  return *on;
+end-proc;
+
+dcl-proc dlOlvida;              // al rehacer las tablas: las listas de capas apuntan a objetos
+  dcl-s i int(10);
+  libera(pDl);
+  pDl = *null;
+  dlCabe = 0;
+  dlHay = 0;
+  for i = 1 to 4096;
+    dlFiltro(i) = *off;
+  endfor;
+end-proc;
+
+dcl-proc dlMira;                // en que estado esta ese diccionario: 0 si no se sabe nada
+  dcl-pi *n int(20);
+    dic int(20) value;
+  end-pi;
+  dcl-s t int(20) dim(1) based(pDl);
+  dcl-s i int(20);
+  if not dlFiltro(%int(%bitand(dic : 4095)) + 1);
+    return 0;
+  endif;
+  i = dlSitio(dic : 0);
+  return %si(t(3 * i + 1) = 0 : 0 : t(3 * i + 3));
+end-proc;
+
+dcl-proc dlApunta;              // se han mirado muchos bytes de dic: a la segunda, se apunta entero, leido igual que en dato()
+  dcl-pi *n;
+    dic int(20) value;
+  end-pi;
+  dcl-s q   int(20);
+  dcl-s t   int(10);
+  dcl-s cla int(20);
+  dcl-s sueltas int(10) inz(0);
+  dcl-s cabe ind inz(*on);
+  t = %int(dlMira(dic));
+  if t > 1;
+    return;
+  elseif t = 0;
+    dlFiltro(%int(%bitand(dic : 4095)) + 1) = dlPon(dic : 0 : 1) or dlFiltro(%int(%bitand(dic : 4095)) + 1);
+    return;
+  endif;
+  q = dic;
+  pieza(pPdf : nPdf : q);
+  dow cabe;
+    t = pieza(pPdf : nPdf : q);
+    if t <> T_NOMBRE;
+      if t <> T_PALABRA and t <> T_NUMERO and t <> T_CADENA;
+        leave;
+      endif;
+      if esTexto(pPdf : tkIni : tkFin : 'endobj') or esTexto(pPdf : tkIni : tkFin : 'stream');
+        leave;
+      endif;
+      sueltas += 1;
+      if sueltas > DL_SUELTAS;
+        leave;
+      endif;
+      iter;
+    endif;
+    cla = dlClave(pPdf : tkIni : tkFin : *on);
+    if cla > 0;
+      cabe = dlPon(dic : cla : q);
+    endif;
+    if not saltaValor(q);
+      leave;
+    endif;
+  enddo;
+  dlPon(dic : 0 : %si(cabe : 2 : 3));
+end-proc;
+
+dcl-c DL_SUELTAS 200;
+
 // Valor (ya resuelto) de una clave de un diccionario, o -1
 dcl-proc dato;
   dcl-pi *n int(20);
@@ -540,9 +734,19 @@ dcl-proc dato;
   dcl-s q   int(20);
   dcl-s t   int(10);
   dcl-s sueltas int(10) inz(0);
-  dcl-c MAXSUELTAS 200;
+  dcl-s ap  int(20) dim(1) based(pDl);
   if dic < 0;
     return -1;
+  endif;
+  if dlFiltro(%int(%bitand(dic : 4095)) + 1);
+    if dlMira(dic) = 2;
+      q = dlSitio(dic : dlClave(clave : 0 : largoC(clave) : *off));
+      if ap(3 * q + 1) = 0;
+        return -1;
+      endif;
+      q = valor(ap(3 * q + 3));
+      return %si(esNulo(q) : -1 : q);
+    endif;
   endif;
   q = dic;
   if pieza(pPdf : nPdf : q) <> T_ABRED;
@@ -552,18 +756,24 @@ dcl-proc dato;
     t = pieza(pPdf : nPdf : q);
     if t <> T_NOMBRE;
       if t <> T_PALABRA and t <> T_NUMERO and t <> T_CADENA;
+        if q - dic > DL_LARGO;
+          dlApunta(dic);
+        endif;
         return -1;
       endif;
       if esTexto(pPdf : tkIni : tkFin : 'endobj') or esTexto(pPdf : tkIni : tkFin : 'stream');
         return -1;
       endif;
       sueltas += 1;
-      if sueltas > MAXSUELTAS;         // no se cierra: es otra cosa
+      if sueltas > DL_SUELTAS;         // no se cierra: es otra cosa
         return -1;
       endif;
       iter;                            // una pieza suelta donde iba una clave: un nombre con espacios, por ejemplo
     endif;
     if esTexto(pPdf : tkIni : tkFin : clave);
+      if q - dic > DL_LARGO;
+        dlApunta(dic);
+      endif;
       q = valor(q);
       if esNulo(q);
         return -1;                     // vale lo mismo que no ponerla

@@ -234,7 +234,7 @@ dcl-proc abreStm;
   if q = 0;
     q = entradaTabla(num);
   endif;
-  if q <= 0 or q >= EN_STM;             // un object stream no puede ir dentro de otro
+  if q = 0 or q >= EN_STM or q < -nFich;   // un object stream no puede ir dentro de otro. Negativo y del fichero: lo apunto objeto()
     return *null;
   endif;
   dic = objeto(num);
@@ -292,6 +292,8 @@ dcl-proc abreStm;
 end-proc;
 
 // Busca el objeto num en el object stream que dice e (EN_STM + ...); devuelve lo que va en pOffs, o 0
+dcl-s ssHecho int(20) dim(64);         // object streams con sus sitios mal, ya repasados: su numero mas 1
+
 dcl-proc sacaDeStm;
   dcl-pi *n int(20);
     num int(20) value;
@@ -300,6 +302,10 @@ dcl-proc sacaDeStm;
   dcl-s p   pointer;
   dcl-s idx int(20) dim(1) based(p);
   dcl-s i   int(20);
+  dcl-s offs int(20) dim(MAXOBJ) based(pOffs);
+  dcl-s stm int(20);
+  dcl-s o   int(20);
+  dcl-s q   int(20);
   i = %div(e - EN_STM : MAXOBJ) + 1;
   p = indiceStm(%rem(e - EN_STM : MAXOBJ) : i : num);
   if p <> *null;
@@ -313,7 +319,28 @@ dcl-proc sacaDeStm;
   if p = *null;
     return 0;
   endif;
-  if i > idx(2) or idx(2 * %min(i : idx(2)) + 1) <> num;     // el sitio no cuadra: se busca
+  if i > idx(2) or idx(2 * %min(i : idx(2)) + 1) <> num;     // el sitio no cuadra: se busca, y ya se apuntan todos los suyos
+    stm = %rem(e - EN_STM : MAXOBJ);
+    if ssHecho(%rem(stm : 64) + 1) <> stm + 1;
+      ssHecho(%rem(stm : 64) + 1) = stm + 1;
+      for i = 1 to idx(2);               // manda el primero: el siguiente ya lo encuentra puesto
+        o = idx(2 * i + 1);
+        if o >= 0;
+          q = offs(o + 1);
+          if q = 0 and nTab > 0;
+            q = entradaTabla(o);
+          endif;
+          if q >= EN_STM;
+            if %rem(q - EN_STM : MAXOBJ) = stm;
+              offs(o + 1) = -(idx(1) + idx(2 * i + 2) + 1);
+            endif;
+          endif;
+        endif;
+      endfor;
+      if offs(num + 1) < 0;
+        return offs(num + 1);
+      endif;
+    endif;
     i = 1;
     dow i <= idx(2) and idx(2 * i + 1) <> num;
       i += 1;
@@ -371,6 +398,10 @@ dcl-proc vaciaTablas;
   arListo = *off;                      // los apuntes del arbol de paginas miden lo que la tabla de antes (arbol.rpgle)
   topeObj = -1;
   pStms = *null;
+  dlOlvida();
+  for i = 1 to 64;
+    ssHecho(i) = 0;
+  endfor;
   for i = 1 to 8192;                   // y lo que se ve de cada capa (seVe) puede cambiar
     svOc(i) = 0;
   endfor;
