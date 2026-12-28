@@ -1061,6 +1061,8 @@ end-proc;
 // Lo que deja el ultimo JPEG leido, para la imagen que lo usa
 dcl-s fJpeg   ind;
 
+dcl-c JMAXBAR 1000;           // barridos de un JPEG: los de verdad no pasan de cien, y cada uno recorre la imagen entera
+
 dcl-proc fJpg;
   dcl-pi *n;
     e     pointer value;
@@ -1077,6 +1079,7 @@ dcl-proc fJpg;
   dcl-s cada  int(20) inz(0);
   dcl-s prog  ind inz(*off);
   dcl-s hay   ind inz(*off);
+  dcl-s barr  int(10) inz(0);
   dcl-s transf int(10);
   fSal = *null;
   jP = e;
@@ -1156,9 +1159,10 @@ dcl-proc fJpg;
         jAdobe = jByte(o + 13);
       endif;
     elseif m = 218;
-      if not hay;
+      if not hay or barr >= JMAXBAR;     // con los que hay se queda
         leave;
       endif;
+      barr += 1;
       jPos = o + %max(l : 2);          // un barrido roto puede volver sin moverlo
       jBarrido(o + 2 : l - 2 : cada : prog);
       jMal = *off;
