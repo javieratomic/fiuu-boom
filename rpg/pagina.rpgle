@@ -201,7 +201,43 @@ dcl-proc seVe;                   // se ve lo de esa capa, grupo de capas o expre
   return ve;
 end-proc;
 
+// Una parte de una expresion o un grupo. Lo que se cita muchas veces se decide una, salvo que se haya cortado a medias
+dcl-s ocCorte ind;
 dcl-proc seVeDe;
+  dcl-pi *n ind;
+    oc   int(20) value;
+    prof int(10) value;
+  end-pi;
+  dcl-s k     int(10);
+  dcl-s antes ind;
+  dcl-s ve    ind;
+  if prof = 0;
+    ocMirados = 0;
+    ocCorte = *off;
+  endif;
+  if oc < 0;
+    return *on;
+  endif;
+  k = svSitio(oc);
+  if svOc(k) = oc + 1;
+    return svVe(k);
+  endif;
+  ocMirados += 1;
+  if prof > 20 or ocMirados > MAXOC;               // con ciclos, se llega a lo mismo por muchisimos caminos
+    ocCorte = *on;
+    return *on;
+  endif;
+  antes = rehecho;
+  ve = seVeMira(oc : prof);
+  if rehecho = antes and not ocCorte;
+    k = svSitio(oc);
+    svVe(k) = ve;
+    svOc(k) = oc + 1;
+  endif;
+  return ve;
+end-proc;
+
+dcl-proc seVeMira;
   dcl-pi *n ind;
     oc   int(20) value;
     prof int(10) value;
@@ -213,13 +249,6 @@ dcl-proc seVeDe;
   dcl-s antes ind;
   dcl-s alguna ind inz(*off);
   dcl-s todas ind inz(*on);
-  if prof = 0;
-    ocMirados = 0;
-  endif;
-  ocMirados += 1;
-  if oc < 0 or prof > 20 or ocMirados > MAXOC;     // con ciclos, se llega a lo mismo por muchisimos caminos
-    return *on;
-  endif;
   if esLista(oc);                // expresion /VE
     v = elemento(oc : 1);
     if esNombre(v : '/Not');
