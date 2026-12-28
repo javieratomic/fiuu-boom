@@ -107,9 +107,10 @@ def propios(out):
         c = zlib.compressobj(9)
         return b"".join(c.compress(medio) for _ in range(mb)) + c.flush()
 
-    def guarda(nombre, o):
+    def guarda(nombre, o, sin_tabla=False):
+        d = h.ensamblar(o, 1)
         with open(os.path.join(out, nombre + ".pdf"), "wb") as f:
-            f.write(h.ensamblar(o, 1))
+            f.write(d[:d.rindex(b"xref\n0")] if sin_tabla else d)
     fl = b"/Filter /FlateDecode "
     o = h.pagina_simple(b"")
     o[3] = o[3].replace(b"/Contents 4 0 R", b"/Contents [" + b"4 0 R " * 200 + b"]")
@@ -172,6 +173,7 @@ def propios(out):
                        % (b"Gray" if comps == 1 else b"RGB"))
         guarda(nombre, o)
     propios_topes(h, guarda, bomba, fl, out)
+    propios_repetidos(h, guarda, bomba, fl)
 
 
 def ttf_de_piezas(piezas, puntos):
@@ -328,6 +330,59 @@ def propios_topes(h, guarda, bomba, fl, out):
             f.write(arbol_en_streams(**args))
 
 
+def propios_repetidos(h, guarda, bomba, fl):
+    """Lo mismo usado miles de veces, o cosas que ocupan mucho mas de lo que dicen. Estos, ademas de aguantar, se tienen que
+    dibujar, y sin pasar de REPETIDOS megas"""
+    def repite(*trozos):
+        c = zlib.compressobj(9)
+        return b"".join(c.compress(d * 1000) for d, n in trozos for _ in range(n // 1000)) + c.flush()
+    form = b"/Type /XObject /Subtype /Form /BBox [0 0 500 500] "
+    o = h.pagina_simple(b"")
+    o[3] = o[3].replace(b"/Contents 4 0 R", b"/Contents [4 0 R 5 0 R 6 0 R]")
+    o[4], o[6] = h.flujo(b"9 0 0 9 0 0 cm 0 0 m "), h.flujo(b" 9 9 l f")
+    o[5] = h.flujo(repite((b"900 9000 -900 8000 5 5000 c 800 9000 900 7000 3 6000 c ", 100000)), fl)
+    guarda("repite_curvas", o)
+    o = h.pagina_simple(b"0 0 9 9 re f /I Do", b"/XObject << /I 50 0 R >>")
+    o[6] = h.flujo(zlib.compress(bomba(300, b"1 0 " * (1 << 18)), 9), b"/Type /ObjStm /N 2000000000 /First 314572800 /Filter [/FlateDecode /FlateDecode] ")
+    guarda("repite_objstm", o, True)
+    n = 400
+    o = h.pagina_simple(b"BT " + b" ".join(b"/F%d 9 Tf 1 1 Td (A) Tj" % i for i in range(n)) + b" ET",
+                        b"/Font << " + b" ".join(b"/F%d %d 0 R" % (i, 100 + i) for i in range(n)) + b" >>")
+    o[6] = h.flujo(zlib.compress(ttf_de_piezas(3, 9) + b"\0" * 10000000, 9), fl)
+    for i in range(n):
+        o[100 + i] = (b"<< /Type /Font /Subtype /TrueType /BaseFont /A%d /FirstChar 65 /LastChar 65 /Widths [1000] /FontDescriptor << "
+                      b"/Type /FontDescriptor /FontName /A /Flags 4 /FontFile2 6 0 R >> >>" % i)
+    guarda("repite_fuentes", o)
+    from struct import pack
+    tabla = (b"mft2\0\0\0\0" + bytes([3, 3, 2, 0]) + pack(">9I", *(65536, 0, 0, 0) * 2, 65536) + pack(">HH", 2, 2)
+             + pack(">6H", *(0, 65535) * 3) + b"\x20\x40" * 24 + pack(">6H", *(0, 65535) * 3))
+    perfil = ((pack(">I4sI", 0, b"none", 0x2100000) + b"mntrRGB XYZ ").ljust(36, b"\0") + b"acsp").ljust(128, b"\0")
+    perfil = zlib.compress((perfil + pack(">I4sII", 1, b"A2B0", 144, len(tabla)) + tabla).ljust(33000000, b"\0"), 9)
+    n = 60
+    o = h.pagina_simple(b" ".join(b"/C%d cs .1 .5 .9 sc %d 0 9 9 re f" % (i, i) for i in range(n)),
+                        b"/ColorSpace << " + b" ".join(b"/C%d [/ICCBased %d 0 R]" % (i, 10 + i) for i in range(n)) + b" >>")
+    for i in range(n):
+        o[10 + i] = h.flujo(perfil, b"/N 3 /Alternate /DeviceRGB " + fl)
+    guarda("repite_perfiles", o)
+    n = 30000
+    o = h.pagina_simple(b"", b"/Properties << " + b" ".join(b"/P%d %d 0 R" % (i, 10 + i) for i in range(n)) + b" >>")
+    o[4] = h.flujo(b"".join(b"/OC /P%d BDC %d %d 3 3 re f EMC " % (i, i % 500, i // 500) for i in range(n)))
+    for i in range(n):
+        o[10 + i] = b"<< /Type /OCG /Name (%d) >>" % i
+    o[1] = (b"<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [] /D << /OFF [" + b" ".join(b"%d 0 R" % (10 + i) for i in range(n))
+            + b"] >> >> >>")
+    guarda("repite_capas", o)
+    o = h.pagina_simple(b"", b"/ExtGState << /A << /SMask << /S /Luminosity /G 10 0 R >> >> /B << /SMask << /S /Alpha /G 10 0 R >> >> >>")
+    o[4] = h.flujo(b"/A gs 9 9 5 5 re f /B gs 19 9 5 5 re f " * 10000)
+    o[10] = h.flujo(b"1 g 0 0 400 400 re f", form + b"/Group << /S /Transparency /CS /DeviceGray >> ")
+    guarda("repite_mascara", o)
+    o = h.pagina_simple(b"", b"/XObject << /I 5 0 R >>")
+    o[4] = h.flujo(b"1 0 0 1 .01 0 cm /I Do " * 20000)
+    o[5] = h.flujo(b"0 0 9 9 re f", b"/Subtype /Form /Basura (" + b"a" * 1000000 + b") /BBox [0 0 500 500] ")
+    guarda("repite_diccionario", o)
+
+
+REPETIDOS = 3000
 GRANDES = [b"1000000000000000", b"-1000000000000000", b"2147483648", b"-2147483649", b"4294967297", b"1099511627776",
            b"0", b"-1", b"0.0000001", b"65536", b"1" + b"0" * 400]
 GLIFO_CFF = b"\x8b\x8b\x15\xf7\x5c\x06\xf7\x5c\x07\x0e"
@@ -710,6 +765,8 @@ def corpus(a):
         print("==", os.path.basename(exe), flush=True)
         for c in casos:
             e, s, mb, dice = res[exe, c]
+            if c.startswith("repite_") and e == "aguanta" and ('"error"' in dice or mb > REPETIDOS and exe != ASAN):
+                e = "pierde"
             mal += e != "aguanta"
             print(f"{'  ' if e == 'aguanta' else 'X '}{c[:-4]:<22} {e:<8} {s:6.2f} s {mb:7.0f} MB  {dice[-90:]}", flush=True)
         rs = [(f, *res[exe, f]) for f in fuzz]
