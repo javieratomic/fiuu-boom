@@ -3343,6 +3343,71 @@ def casos_letras():
     ]
 
 
+def casos_knockout():
+    """Grupos dentro de un grupo /K true (11.4.6 y 11.4.8): lo de dentro se funde con lo que habia al empezar el de fuera, y quita lo de debajo por su
+    forma, no por su opacidad. Al azar y con todo mezclado, norma.py."""
+    F, D, E = np.array([.9, .8, .4]), np.array([.2, .6, .8]), np.array([.6, .4, .9])          # el fondo, lo de debajo y lo de encima
+    lleno = lambda c, x="0 0 90 90": f"{ns(*c)} rg {x} re f "
+    est = {"H": "<</ca .5>>", "M": "<</BM/Multiply>>", "L": "<</BM/Luminosity>>", "HM": "<</ca .5/BM/Multiply>>", "C": "<</ca 0>>", "A": "<</ca .5/AIS true>>", "T": "<</ca .5/CA .5>>"}
+    gr = lambda i, k: f"/Group<</S/Transparency{'/I true' * i}{'/K true' * k}>>"
+    igual = lambda c: tuple(int(round(v * 255)) for v in c)
+    luz = lambda c: float(c @ np.array([.3, .59, .11]))
+    lumi = F + luz(E) - luz(F)
+    lumi = luz(lumi) + (lumi - luz(lumi)) * min(1, (1 - luz(lumi)) / max(lumi.max() - luz(lumi), 1e-9))
+
+    def caso(d, dentro, i, k, fuera=0, gs="", debajo=lleno(D)):          # dentro: contenido del de dentro, o quien lo hace
+        c = dentro(d) if callable(dentro) else dentro
+        x = c if i is None else d.form(c, mas=gr(i, k), rec={**d.rec, "ExtGState": {**d.rec.get("ExtGState", {}), **est}})
+        cont = debajo + gs + (x if i is None else d.do(x))
+        return lleno(F) + d.do(d.form(cont, mas=gr(fuera, 1), rec={**d.rec, "ExtGState": {**d.rec.get("ExtGState", {}), **est}}))
+
+    def suave(d):
+        g = d.form(".5 g 0 0 90 90 re f", mas="/Group<</S/Transparency/CS/DeviceGray>>")
+        return d.gs(f"<</SMask<</S/Luminosity/G {g}>>>>")
+
+    def imagen(d, mas):
+        return f"q 90 0 0 90 0 0 cm {d.do(d.flujo('/Subtype/Image/Width 1/Height 1/BitsPerComponent 8/ColorSpace/DeviceRGB' + mas, bytes(igual(E)), False))}Q "
+    con_suave = lambda d: imagen(d, "/SMask " + d.flujo("/Subtype/Image/Width 1/Height 1/BitsPerComponent 8/ColorSpace/DeviceGray", b"\x80", False))
+    agujero = lambda d: imagen(d, "/Mask " + d.flujo("/Subtype/Image/ImageMask true/Width 1/Height 1/BitsPerComponent 1", b"\x80", False))
+    estampa = lambda d: "q 90 0 0 90 0 0 cm " + d.do(d.flujo("/Subtype/Image/ImageMask true/Width 1/Height 1/BitsPerComponent 1", b"\x80", False)) + "Q "
+
+    def patron(d):
+        q = d.flujo("/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 60 60]/XStep 60/YStep 60/Resources<</ExtGState<</H<</ca .5>>>>>>", f"/H gs {ns(*E)} rg 0 0 60 60 re f")
+        return f"/Pattern cs /{d.res('Pattern', q)} scn 0 0 90 90 re f "
+
+    def hondo(d):                            # tres, uno dentro de otro, y el del medio tambien knockout
+        x = d.form("/H gs " + lleno(E), mas=gr(0, 0), rec={"ExtGState": est})
+        return lleno(D) + d.do(x)
+    medio, cuarto = igual((F + E) / 2), igual(.75 * F + .25 * E)
+    clase = lambda i, k: ("aislado" if i else "no aislado") + ", knockout" * k
+    casos = []
+    for fuera in (0, 1):
+        for i in (0, 1):
+            for k in (0, 1):
+                q = f"un grupo {clase(i, k)} en un knockout {clase(fuera, 0)}"
+                solo = i or fuera            # sin nada debajo con que fundirse
+                for nom, c, v in (("opacidad", "/H gs ", (F + E) / 2), ("Multiply", "/M gs ", E if solo else F * E), ("Luminosity", "/L gs ", E if solo else lumi),
+                                  ("opacidad y Multiply", "/HM gs ", (F + (E if solo else F * E)) / 2), ("opacidad 0", "/C gs ", F), ("opacidad con /AIS", "/A gs ", (D + E) / 2)):
+                    casos.append((f"{q}: {nom}", lambda d, a=(c + lleno(E), i, k, fuera): caso(d, *a), igual(v)))
+    casos += [(f"dentro de un knockout, {q}", lambda d, a=a: caso(d, *a), v) for q, v, a in (
+        ("la opacidad del grupo por la de dentro", cuarto, ("/H gs " + lleno(E), 0, 0, 0, "/H gs ")),
+        ("el grupo entero en Multiply", igual(F * E), (lleno(E), 1, 0, 0, "/M gs ")),
+        ("un grupo con mascara suave dentro", medio, (lambda d: suave(d) + lleno(E), 0, 0)),
+        ("tres grupos", medio, (hondo, 0, 1)),
+        ("tres grupos, el del medio sin knockout", igual((D + E) / 2), (hondo, 0, 0)),
+        ("un grupo con una imagen con /SMask", igual(F * (127 / 255) + E * (128 / 255)), (con_suave, 0, 0)),
+        ("una imagen con /SMask", igual(F * (127 / 255) + E * (128 / 255)), (con_suave, None, 0)),
+        ("una imagen que su /Mask quita", igual(D), (agujero, None, 0)),
+        ("un grupo con una imagen que su /Mask quita", igual(D), (agujero, 0, 0)),
+        ("una mascara de estampar que no deja pasar", igual(D), (estampa, None, 0)),
+        ("un patron con opacidad en la celda", medio, (patron, None, 0)),
+        ("un grupo con un patron con opacidad en la celda", medio, (patron, 0, 0)),
+        ("un grupo con relleno y trazo", medio, (f"/T gs {ns(*D)} rg {ns(*E)} RG 180 w 0 0 90 90 re B ", 0, 0)),
+        ("un formulario sin grupo", medio, (lambda d: d.do(d.form(lleno(D) + "/H gs " + lleno(E), rec={"ExtGState": est})), None, 0)),
+        ("un formulario sin grupo, en otro grupo", igual(((F + D) / 2 + E) / 2), (lambda d: d.do(d.form("/H gs " + lleno(D) + lleno(E), rec={"ExtGState": est})), 0, 0)))]
+    return casos
+
+
 # ------------------------------------------------------------------ casos propios, sin PDFium
 def casos_fichero():
     """Ficheros mal hechos o guardados por partes, escritos enteros aqui: la pagina tiene que salir verde."""
@@ -4609,7 +4674,7 @@ def propios():
         *((f"un mosaico {q} dentro de un recorte pequeno", lambda d, k=k: consigo(d, k), (0, 255, 0)) for q, k in (("que se rellena consigo mismo", 1), ("que se rellena con otro, y ese con el", 2))),
         *((f"de un recorte {q} no se sale nada", lambda d, x=x: f"0 0 1 rg 0 0 90 90 re f q {x} W n 1 0 0 rg -5 -5 100 100 re f Q", lambda d, x=x: f"0 0 1 rg 0 0 90 90 re f 1 0 0 rg {x} f") for q, x in (
             ("curvo", "45 0 m 105 0 105 90 45 90 c -15 90 -15 0 45 0 c h"), ("triangular", "0 0 m 90 0 l 45 90 l h"))),
-    ] + casos_web() + casos_grupos() + casos_letras() + casos_halo() + casos_fichero() + casos_cruces() + casos_sin_capa()
+    ] + casos_web() + casos_grupos() + casos_letras() + casos_halo() + casos_fichero() + casos_cruces() + casos_sin_capa() + casos_knockout()
     casos += casos_sombras()
     os.makedirs(SAL, exist_ok=True)
     mal = 0

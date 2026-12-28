@@ -1212,6 +1212,8 @@ dcl-proc pintaImagen;
       rectangulo(0 : 0 : 1 : 1);
       aristasRelleno();
       imSuave = imVaSuave(im);
+      imForma = esVerdad(clave2(im : '/ImageMask' : '/IM') : *off)
+                or (imMascaraDe(im : '/SMask') < 0 and numero(dato(im : '/SMaskInData') : 0) < 1);
       if diQuiere and pGz = *null and not imSuave;
         diEmpieza();
       endif;

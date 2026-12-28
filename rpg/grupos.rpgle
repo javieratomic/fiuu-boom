@@ -1688,10 +1688,24 @@ dcl-c UF_MULTI   1;           // solo /Multiply
 dcl-c UF_SI      2;
 dcl-c UF_MIRANDO 3;
 dcl-c UF_DUDA    4;           // mas lo visto: falta lo de uno que se esta mirando
-dcl-s ufRe int(20) dim(MAXUF);           // diccionario de recursos + 1 y lo que se vio en el
-dcl-s ufQue int(10) dim(MAXUF);
+dcl-c MAXUF2 8192;                       // la segunda mitad, para usaOpacidad
+dcl-s ufRe int(20) dim(MAXUF2);          // diccionario de recursos + 1 y lo que se vio en el
+dcl-s ufQue int(10) dim(MAXUF2);
+dcl-s ufDesde int(10);                   // 0, o MAXUF si lo que se busca es algo que se transparente
 dcl-s ufN  int(10);
 dcl-s ufCiclo ind;                       // se ha llegado a uno que se esta mirando
+
+// Hay algo que se transparente en estos recursos? Si no, la forma de lo que pinten es su opacidad. Se mira como en usaFusion
+dcl-proc usaOpacidad;
+  dcl-pi *n ind;
+    re int(20) value;
+  end-pi;
+  dcl-s si ind;
+  ufDesde = MAXUF;
+  si = usaFusion(re : 0) > UF_NO;
+  ufDesde = 0;
+  return si;
+end-proc;
 
 // Hay algun /BM que no sea /Normal en estos recursos, o en los de los formularios, mosaicos y letras Type3 que llevan? Si hay
 // tantos que no se pueden mirar todos, se dice que si: solo cuesta tiempo. Devuelve UF_NO, UF_MULTI o UF_SI. En hondo, un 0
@@ -1713,7 +1727,7 @@ dcl-proc usaFusion;
   if hondo = 0;
     ufCiclo = *off;
   endif;
-  s = %int(%bitand(%shr(re * 40503 : 7) : MAXUF - 1)) + 1;
+  s = %int(%bitand(%shr(re * 40503 : 7) : MAXUF - 1)) + 1 + ufDesde;
   if ufRe(s) = re + 1;
     if ufQue(s) = UF_MIRANDO;
       ufCiclo = *on;
@@ -1752,6 +1766,15 @@ dcl-proc usaFusion;
       ufCuesta(v);
       if ufN > UF_NOMBRES;
         si = UF_SI;
+      elseif cual = 1 and ufDesde > 0;
+        if numero(dato(v : '/ca') : 1) <> 1 or numero(dato(v : '/CA') : 1) <> 1
+           or (dato(v : '/SMask') >= 0 and not esNombre(dato(v : '/SMask') : '/None'));
+          si = UF_SI;
+        endif;
+      elseif cual = 2 and ufDesde > 0 and esNombre(dato(v : '/Subtype') : '/Image');
+        if imMascaraDe(v : '/SMask') >= 0 or numero(dato(v : '/SMaskInData') : 0) >= 1;
+          si = UF_SI;
+        endif;
       elseif cual = 1;
         v = dato(v : '/BM');
         if esNombre(v : '/Multiply');
@@ -1777,7 +1800,7 @@ dcl-proc usaFusion;
   if si < UF_SI and ufCiclo and hondo > 0;
     ufQue(s) = UF_DUDA + si;             // lo que falta lo mira quien lo ha llamado
   elseif ufCiclo and hondo = 0;
-    for s = 1 to MAXUF;                  // si en todo lo mirado no hay nada mas, en ellos tampoco
+    for s = 1 + ufDesde to MAXUF + ufDesde;     // si en todo lo mirado no hay nada mas, en ellos tampoco
       if ufQue(s) >= UF_DUDA;
         ufQue(s) -= UF_DUDA;
         if ufQue(s) <> si;
@@ -1803,7 +1826,7 @@ end-proc;
 
 dcl-proc ufEmpieza;                      // otra pagina
   if ufN > UF_NOMBRES;                   // lo que se dijo por no mirar mas no vale para esta
-    llena(%addr(ufRe) : 0 : MAXUF * 8);
+    llena(%addr(ufRe) : 0 : MAXUF2 * 8);
   endif;
   ufN = 0;
 end-proc;

@@ -15,6 +15,7 @@ dcl-c G_NGUION  15;
 dcl-c G_FASE    16;
 dcl-c G_GUION   16;          // 17-32; si son mas, en 17 el sitio donde estan (guiones.rpgle)
 dcl-c G_FUSION  33;
+dcl-c G_AIS     34;          // 1: la opacidad y la mascara suave son forma (/AIS); solo se nota en un knockout
 dcl-c G_RELL    40;          // relleno: r g b espacio patron alfa, en 41-46; en 40, la matriz del patron (baseApunta)
 dcl-c G_TRAZ    50;          // trazo: lo mismo, en 51-56 y 50
 dcl-c C_ESP     4;
@@ -46,7 +47,11 @@ dcl-s czFalta  ind dim(MAXESTADO);          // y si esta sin las filas de dentro
 dcl-s ancho    int(10);
 dcl-s alto     int(10);
 dcl-s pCapa    pointer;      // capa activa: r g b a en float(4), con r g b multiplicados por a
-dcl-s capaKo   ind;          // la capa es un grupo knockout
+dcl-s capaKo   ind;          // la capa es un grupo knockout, o lleva su forma: todo pasa por el caso general de pintaFila
+// Lo que quita un objeto de un grupo knockout es su forma, no su opacidad (ISO 32000, 11.4.6), y la de un grupo de dentro es la
+// union de las de sus cosas: si alguna se transparenta, su capa la lleva aparte. Los dos solo valen con capaKo
+dcl-s capaSuma ind;          // la capa lleva su forma, pero no es knockout: lo suyo se acumula
+dcl-s pForma   pointer;      // forma de la capa activa, float(4) por pixel, o *null
 dcl-s numHilos int(10);
 // Dentro de un grupo que se pinta sin capa (grupoAqui, en pagina.rpgle), el del grupo: C_ALFA ya lo lleva multiplicado, y lo que se
 // lee de un estado grafico (aplicaGs), el unico sitio donde cambia dentro de uno, se multiplica por el. Fuera, 1
@@ -1562,6 +1567,8 @@ dcl-s fuG       float(8);
 dcl-s fuB       float(8);
 dcl-s fuAlfa    float(8);
 dcl-s pFuCapa   pointer;
+dcl-s pFuForma  pointer;     // y su forma; *null: es su opacidad
+dcl-s imForma   ind;         // la opacidad de la imagen es forma: de estampar, o de una /Mask
 dcl-s pFila     pointer;     // color de la fila cuando no es liso: r g b a en float(4)
 dcl-s oculto    int(10);     // > 0: dentro de contenido opcional que no se ve
 
@@ -1826,6 +1833,13 @@ dcl-proc pintaFila;
   dcl-s pB   pointer;                // lo que hay debajo de un grupo no aislado
   dcl-s deb  float(4) dim(1) based(pB);
   dcl-s r3   float(8) dim(3);
+  dcl-s pF   pointer inz(*null);     // la forma de la capa, la de lo que se pinta y la mascara de estampar
+  dcl-s fo   float(4) dim(1) based(pF);
+  dcl-s pS   pointer inz(*null);
+  dcl-s fs   float(4) dim(1) based(pS);
+  dcl-s est  float(4) dim(1) based(pEsFila);
+  dcl-s deFi ind inz(*off);          // la forma sale de la opacidad de pFila
+  dcl-s ai   float(8);
   if oculto > 0;
     return;
   endif;
@@ -1873,6 +1887,15 @@ dcl-proc pintaFila;
   elseif pintaRapida(pD : pR : pM : a : z : modo);
     return;
   endif;
+  if capaKo;
+    if pForma <> *null;
+      pF = pForma + t * 4;
+    endif;
+    if pFuForma <> *null and (fuente = F_CAPA or fuente = F_ESTAMPA);
+      pS = pFuForma + t * 4;
+    endif;
+    deFi = fuente = F_CAPA or fuente = F_SOMBRA or fuente = F_ESTAMPA or (fuente = F_IMAGEN and (imForma or g(G_AIS) = 1));
+  endif;
   for x = a + 1 to z;
     f = %min(cob(x) : 1.0);
     if f <= 0;
@@ -1894,10 +1917,30 @@ dcl-proc pintaFila;
     endif;
     if capaKo;
       f = f * ciclo;
-      if fuente = F_CAPA or fuente = F_SOMBRA or fuente = F_ESTAMPA;   // la forma del objeto es donde hay algo
-        f = f * fil(i + 4);
-        al = al / %max(fil(i + 4) : 1e-9);
+      if deFi;                         // la forma del objeto es donde hay algo
+        ai = fil(i + 4);
+        if pS <> *null;
+          ai = fs(x);
+          if fuente = F_ESTAMPA;
+            ai = ai * est(4 * x);
+          endif;
+        endif;
+        f = f * ai;
+        al = al / %max(ai : 1e-9);
       endif;
+      if g(G_AIS) = 1;
+        ai = fuAlfa;
+        if pM <> *null;
+          ai = ai * mas(x);
+        endif;
+        f = f * ai;
+        al = al / %max(ai : 1e-9);
+      endif;
+      if pF <> *null;
+        fo(x) = fo(x) + f - fo(x) * f;
+      endif;
+    endif;
+    if capaKo and not capaSuma;
       if pB <> *null and modo > 0;     // se funde con lo de debajo del grupo, no con lo que haya ya en el
         ab = deb(i + 4);
         if ab > 1 - FU_NADA;
