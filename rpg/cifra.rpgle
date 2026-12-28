@@ -780,6 +780,9 @@ dcl-proc abreCifrado;        // *off si pide contrasena o no se entiende
 end-proc;
 
 // Descifra en su sitio los n bytes que cuelgan del objeto que contiene pos; devuelve el tamano nuevo
+dcl-s cdObj    int(20);             // el ultimo «obj» encontrado, y hasta donde se sabe que no hay otro
+dcl-s cdHasta1 int(20) inz(-1);
+
 dcl-proc descifraDe;
   dcl-pi *n int(20);
     pos int(20) value;
@@ -804,10 +807,16 @@ dcl-proc descifraDe;
     q = pos;
     dow q >= 0 and not (aqui(q : 'obj' : 3) and (q = 0 or b(%max(q : 1)) <> 100));
       q -= 1;
+      if q = cdHasta1 and pos > cdHasta1;     // lo de antes ya se miro: miles de cadenas en un mismo objeto
+        q = cdObj;
+        leave;
+      endif;
     enddo;
     if q < 0;
       return n;
     endif;
+    cdObj = q;
+    cdHasta1 = pos;
     dow q > 0 and esBlanco(b(q));
       q -= 1;
     enddo;
