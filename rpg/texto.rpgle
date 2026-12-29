@@ -1800,9 +1800,8 @@ dcl-proc muestra2;
       copia(%addr(esc) : t3Fija() : 48);
       w = w * esc(1);
       multiplica(%addr(esc) : %addr(m) : %addr(m));
-      // por la norma el modo no cuenta en una Type3 (9.3.6), pero hay PDF que esconden asi lo que no se ha de ver, y los lectores
-      // lo dejan sin pintar, tambien PDFium
-      if modo <> 3 and oculto = 0;
+      // el modo de texto no cuenta en una Type3 (ISO 32000-2, 9.3.6): se ve hasta con 3 Tr
+      if oculto = 0;
         glifoTipo3(%int(c) : %addr(m) : recursos : prof);
         perdona();                 // una letra que no se lee no se lleva por delante las demas
       endif;

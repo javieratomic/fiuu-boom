@@ -5231,9 +5231,9 @@ def propios():
         ("recortes seguidos sobre un fondo", lambda d: recortes12(range(12)), lambda d: recortes12([11])),
         ("raya dentro de una caja", lambda d: "0 .5 0 rg 5 5 80 80 re 10 45.1 70 0 re f", lambda d: "0 .5 0 rg 5 5 80 80 re f"),
         ("nombre que no esta en la fuente", lambda d: notdef(d, "noesta"), lambda d: "0 g 7 8 24 36 re f"),      # la caja de su .notdef
-        # el modo del texto no cuenta en una Type3: se ve igual en todos, y no recorta. El invisible, aparte (texto.rpgle)
+        # el modo del texto no cuenta en una Type3: se ve igual en todos, y no recorta.
         *((f"Type3 con {t} Tr", lambda d, t=t: "0 .5 0 rg " + letra(d, "1 0 0 0 1 1 d1 0 0 1 1 re f", "").replace("BT", f"BT {t} Tr") + " 0 0 1 rg 70 70 15 15 re f",
-           lambda d: "0 .5 0 rg 7 3 60 60 re f 0 0 1 rg 70 70 15 15 re f") for t in (0, 1, 2, 4, 5, 6, 7)),
+           lambda d: "0 .5 0 rg 7 3 60 60 re f 0 0 1 rg 70 70 15 15 re f") for t in range(8)),
         ("texto que no se ve, en una fuente corriente", lambda d: f"0 1 0 rg 0 0 90 90 re f 0 g BT 3 Tr /{d.res('Font', d.obj('<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>'))} 60 Tf 20 20 Td (HOLA) Tj ET", (0, 255, 0)),
         # imagenes de menos de un pixel, una pegada a otra: entre ellas no asoma el fondo, ni engordan por fuera
         *((f"imagenes finas {q}", lambda d, q=q: tiras(d, q), lambda d, q=q: tiras(d, q, True)) for q in ("tumbadas", "de pie", "de arriba abajo", "giradas", "translucidas", "de estampar", "de colores", "sueltas")),
