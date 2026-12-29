@@ -363,7 +363,7 @@ dcl-proc fzCrudo$T;
   dcl-s sal uns($D) dim(1) based(pS);
   dcl-s i   int(20);
   dcl-s k   int(20);
-  k = %min(e(FZ_CRUDO) : %min(e(FZ_TOPE) + FZ_MARGEN - e(FZ_TAM) : e(FZ_VISTO) - e(FZ_POS)));
+  k = %max(%min(e(FZ_CRUDO) : %min(e(FZ_TOPE) + FZ_MARGEN - e(FZ_TAM) : e(FZ_VISTO) - e(FZ_POS))) : 0);
   pI = ep(FZ_ENT) + e(FZ_POS);
   pS = ep(FZ_SAL) + e(FZ_TAM) * $B;
   for i = 1 to k;

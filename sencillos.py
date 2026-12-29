@@ -3529,6 +3529,9 @@ def casos_ei():
     g = io.BytesIO()
     Image.fromarray(np.arange(0, 256, 4, np.uint8).reshape(8, 8)).save(g, "JPEG", quality=95)
     g = g.getvalue()
+    z = dentro[" y operadores detras"]
+    pon("Flate a medias comprimida, con un EI dentro y operadores detras", guardado(z[12:], z[:12]), b"/F/Fl", z)
+    pon("Flate a medias comprimida y sin su suma, con un EI dentro y operadores detras", guardado(z[12:], z[:12])[:-4], b"/F/Fl", z)
     com = b"\xff\xfe" + struct.pack(">H", len(trampa) + 2) + trampa
     for nom, s, tras in (("con un EI en un comentario", g[:2] + com + g[2:], b"\nEI"), ("con el EI pegado", g, b"EI"), ("sin su marca", g[:-2], b"\nEI")):
         casos.append((f"JPEG en linea, {nom}", lambda d, s=s, t=tras: linea(s, b"/F/DCT", t, cs=b"G"), lambda d: fuera(d, g, cs="Gray", k="/Filter/DCTDecode")))

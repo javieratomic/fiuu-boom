@@ -2167,6 +2167,7 @@ dcl-proc enLinea;
   pos = i + 2;
   dic = anexa(pT : t);
   libera(pT);
+  eiDic = %si(eiDat = *null : -1 : dic);
   if t3Dat <> *null and pBuf = t3Dat;
     if visto(2) = 0;
       visto(2) = ini + 1;
@@ -2177,6 +2178,7 @@ dcl-proc enLinea;
   if dic >= 0 and oculto = 0;
     pintaImagen(dic : recursos);
   endif;
+  eiSuelta();
 end-proc;
 
 // El contenido se puede ir leyendo mientras se descomprime (flatepar.rpgle), si lo ultimo de /Contents es un stream Flate

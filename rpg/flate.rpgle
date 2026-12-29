@@ -229,7 +229,7 @@ dcl-proc fzTablas;
   dcl-s f    uns(20);
   dcl-s est  int(20) dim(64) based(pE);
   dcl-s corto ind;
-  corto = est(FZ_N) - est(FZ_POS) < FZ_CORTO;
+  corto = est(FZ_VISTO) - est(FZ_POS) < FZ_CORTO;
   pT = pE + FZ_TABL;
   pD = pE + FZ_TABD;
   tab(1) = 0;
