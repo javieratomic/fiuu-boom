@@ -56,6 +56,7 @@ dcl-proc usConsola;
     pSal pointer value;
     cap  int(20) value;
   end-pi;
+  dcl-s fin uns(3) dim(1);
   dcl-s modo uns(3) dim(256);            // struct termios, que mide menos
   dcl-s otro uns(3) dim(256);
   dcl-s n int(20);
@@ -68,7 +69,8 @@ dcl-proc usConsola;
   upPonModo(0 : 0 : %addr(otro));
   n = usLinea(pSal : cap);
   upPonModo(0 : 0 : %addr(modo));
-  usEscribe(2 : ' ' : 1);
+  fin(1) = 10;
+  usEscribe(2 : %addr(fin) : 1);
   return n;
 end-proc;
 
