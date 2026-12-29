@@ -449,19 +449,23 @@ dcl-proc ttAbre;
   ponFt(X_DIR : dir);
   t = ttTabla(dir : clave('head') : l);
   upm = 1000;
-  if t > 0 and fw(t + 18) > 0;
+  if t > 0;
     upm = fw(t + 18);
+    if upm < 16 or upm > 16384;         // fuera de lo que admite la norma: como FreeType, no vale, y va la de reserva
+      return *off;
+    endif;
     ponFt(X_LOCL : fw(t + 50));
   endif;
   foMat((fA - 1) * 6 + 1) = 1 / upm;
   foMat((fA - 1) * 6 + 4) = 1 / upm;
   t = ttTabla(dir : clave('maxp') : l);
   foNG(fA) = %int(fw(t + 4));
+  i = t;
   ponFt(X_GLYF : ttTabla(dir : clave('glyf') : l));
   ponFt(X_GLFL : l);
   ponFt(X_LOCA : ttTabla(dir : clave('loca') : l));
   ponFt(X_LOCN : l);
-  if foNG(fA) = 0;
+  if i = 0;                             // sin maxp, los que digan los sitios
     foNG(fA) = %int(%div(l : 2 + 2 * ft(X_LOCL))) - 1;
   endif;
   t = ttTabla(dir : clave('hhea') : l);
