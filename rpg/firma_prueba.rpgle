@@ -22,6 +22,8 @@ ctl-opt main(main);
 /copy rsa.rpgle
 /copy curvas.rpgle
 /copy der.rpgle
+/copy pbe.rpgle
+/copy privada.rpgle
 /copy json.rpgle
 
 dcl-pr leeCaracter int(10) extproc('getchar');
@@ -109,6 +111,7 @@ dcl-proc main;
   dcl-s i  int(20);
   dcl-s si ind;
   dcl-s nR int(20);
+  dcl-s po int(20) dim(16);
   prLinea = reserva(PR_TOPE);
   piPrepara();
   cvPrepara();
@@ -188,6 +191,46 @@ dcl-proc main;
       si = rsaMira(prCual(2) : prD(3) : prD(4) : prN(4) : prD(5) : prN(5) : prD(6) : prN(6));
     elseif prOrden('pss');               // cual, mgf, sal, resumen, n, e, firma
       si = rsaMiraPss(prCual(2) : prCual(3) : prCual(4) : prD(5) : prD(6) : prN(6) : prD(7) : prN(7) : prD(8) : prN(8));
+    elseif prOrden('pbkdf2');            // cual, contrasena, sal, vueltas, largo
+      nR = prCual(6);
+      pbkdf2(prCual(2) : prD(3) : prN(3) : prD(4) : prN(4) : prCual(5) : %addr(r) : %int(nR));
+    elseif prOrden('kdf12');             // cual, id, contrasena, sal, vueltas, largo
+      nR = prCual(7);
+      si = kdf12(prCual(2) : prCual(3) : prD(4) : prN(4) : prD(5) : prN(5) : prCual(6) : %addr(r) : %int(nR));
+    elseif prOrden('des3') or prOrden('rc2') or prOrden('aes');    // clave, vector inicial, datos
+      if prOrden('des3');
+        des3Descifra(prD(2) : %int(prN(2)) : prD(3) : prD(4) : prN(4));
+      elseif prOrden('rc2');
+        rc2Descifra(prD(2) : %int(prN(2)) : prD(3) : prD(4) : prN(4));
+      else;
+        aesClave(prD(2) : %int(prN(2)) : *off);
+        aesCbc(prD(4) : prN(4) : prD(3) : *off);
+      endif;
+      nR = prN(4);
+      copia(%addr(r) : prD(4) : nR);
+    elseif prOrden('firmaec');           // curva, clave, resumen: r y s
+      c = prCual(2);
+      si = pvEc(c : prD(3) : prN(3));
+      nR = 8 * cvN(c);
+      if si;
+        si = ecdsaPrivada(prD(4) : %addr(r) : %addr(r) + 4 * cvN(c));
+      endif;
+    elseif prOrden('puntoec');           // curva, clave
+      c = prCual(2);
+      si = pvEc(c : prD(3) : prN(3));
+      nR = 8 * cvN(c) + 1;
+      copia(%addr(r) : %addr(pvPunto) : nR);
+    elseif prOrden('firmarsa');          // n, e, d, p, q, dp, dq, qinv, bloque
+      for n = 1 to 8;
+        po(2 * n - 1) = prD(n + 1) - prD(2);
+        po(2 * n) = po(2 * n - 1) + prN(n + 1);
+      endfor;
+      si = pvRsa(prD(2) : %addr(po));
+      nR = prN(2);
+      if si;
+        si = rsaPrivada(prD(10) : %addr(r));
+      endif;
+      pvLimpia();
     elseif prOrden('fecha');             // una del PDF
       jsFecha(fePdf(prD(2) : prN(2) : si));
       jsPon(' ');

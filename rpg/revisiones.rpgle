@@ -167,6 +167,7 @@ dcl-proc rvSalta;
 end-proc;
 
 dcl-s rvRefNum int(20);
+dcl-s rvRefGen int(20);        // y su generacion
 dcl-proc rvRefFin;             // hay un "n g R" en pos? Donde acaba, o -1; el numero queda en rvRefNum
   dcl-pi *n int(20);
     k   int(10) value;
@@ -183,6 +184,7 @@ dcl-proc rvRefFin;             // hay un "n g R" en pos? Donde acaba, o -1; el n
   if pieza(rvP(k) : rvN(k) : f) <> T_NUMERO or not tkEnt;
     return -1;
   endif;
+  rvRefGen = tkNum;
   if pieza(rvP(k) : rvN(k) : f) <> T_PALABRA or not esTexto(rvP(k) : tkIni : tkFin : 'R');
     return -1;
   endif;
@@ -529,6 +531,7 @@ dcl-proc rvHayObj;
   end-pi;
   dcl-s offs int(20) dim(MAXOBJ) based(pOffs);
   dcl-s e int(20);
+  dcl-s q int(20);
   dcl-s n int(20) inz(-1);
   e = offs(num + 1);
   if e = 0 and nTab > 0;
@@ -541,6 +544,16 @@ dcl-proc rvHayObj;
   elseif e >= EN_STM;
     return %si(sacaDeStm(num : e) = 0 : -e : 1);
   endif;
+  if e <= nPdf;                          // las dos maneras de leerlo de objeto(): con blancos delante, y las raras
+    q = e - 1;
+    if pieza(pPdf : nPdf : q) = T_NUMERO and tkNum = num;
+      if pieza(pPdf : nPdf : q) = T_NUMERO;
+        if pieza(pPdf : nPdf : q) = T_PALABRA and esTexto(pPdf : tkIni : tkFin : 'obj');
+          return 1;
+        endif;
+      endif;
+    endif;
+  endif;
   olvidaHuecos();
   reComen = 0;
   if e <= nPdf;
@@ -550,6 +563,11 @@ dcl-proc rvHayObj;
   endif;
   return -e;
 end-proc;
+
+dcl-s rvMayor int(20);         // el objeto mas alto que alguien nombra, este o no
+dcl-s rvEse   int(20) inz(-1); // y cuantas veces se nombra este
+dcl-s rvDeEse int(20);
+dcl-s rvMienten int(20);       // objetos que no estan donde dice la tabla
 
 // Donde esta cada objeto del documento puesto, que es el k. Con el 2, cuenta ademas quien nombra a quien. *off si la tabla no dice la
 // verdad, o si lo que hay que leer se sale de lo razonable
@@ -575,10 +593,14 @@ dcl-proc rvRecorre;
     return *off;
   endif;
   rvTope(k) = topeObj;
+  rvMayor = topeObj;
+  rvDeEse = 0;
+  rvMienten = 0;
   for num = 0 to topeObj;
     q = rvHayObj(num);
     if q <= 0;
       o(4 * num + 2) = q;
+      rvMienten += %si(q < 0 : 1 : 0);
       iter;
     endif;
     q = objeto(num);
@@ -604,6 +626,8 @@ dcl-proc rvRecorre;
         if cuenta and r < rvNRefs;
           refs(r + 1) += 1;
         endif;
+        rvMayor = %max(rvMayor : r);
+        rvDeEse += %si(r = rvEse : 1 : 0);
       else;
         t = pieza(pPdf : nPdf : p);
         if t = T_FIN;
@@ -646,14 +670,16 @@ dcl-proc rvRecorre;
   return not rehecho;
 end-proc;
 
-dcl-proc rvCola;               // el diccionario del ultimo trailer, o -1
+dcl-s rvDonde int(20);         // donde esta la ultima tabla de referencias
+dcl-s rvDeStm ind;             // y si es un stream
+dcl-proc rvCola;               // el diccionario del ultimo trailer, o -1. El que va detras de su tabla: en un PDF para la web no es el del final
   dcl-pi *n int(20);
     k   int(10) value;
     fin int(20) value;
   end-pi;
   dcl-s i int(20);
   dcl-s q int(20);
-  dcl-s donde int(20);
+  dcl-s t int(10);
   dcl-s b uns(3) dim(1) based(rvP(k));
   i = fin - 9;
   dow i > 0 and i > fin - 2048 and (b(i + 1) <> 115 or iguales(rvP(k) + i : 'startxref' : 9) <> 0);
@@ -666,19 +692,27 @@ dcl-proc rvCola;               // el diccionario del ultimo trailer, o -1
   if pieza(rvP(k) : rvN(k) : q) <> T_NUMERO or tkNum < 0 or tkNum >= fin;
     return -1;
   endif;
-  donde = tkNum;
-  q = donde;
-  if pieza(rvP(k) : rvN(k) : q) = T_NUMERO;              // n g obj
-    pieza(rvP(k) : rvN(k) : q);
-    pieza(rvP(k) : rvN(k) : q);
+  rvDonde = tkNum;
+  q = rvDonde;
+  t = pieza(rvP(k) : fin : q);
+  rvDeStm = t = T_NUMERO;
+  if rvDeStm;                            // n g obj
+    pieza(rvP(k) : fin : q);
+    if pieza(rvP(k) : fin : q) <> T_PALABRA or not esTexto(rvP(k) : tkIni : tkFin : 'obj');
+      return -1;
+    endif;
     return q;
   endif;
-  dow i > donde;
-    i -= 1;
-    if b(i + 1) = 116;
-      if iguales(rvP(k) + i : 'trailer' : 7) = 0;
-        return i + 7;
-      endif;
+  if t <> T_PALABRA or not esTexto(rvP(k) : tkIni : tkFin : 'xref');
+    return -1;
+  endif;
+  dow *on;                               // numeros, n y f, hasta la palabra trailer
+    t = pieza(rvP(k) : fin : q);
+    if t = T_PALABRA and esTexto(rvP(k) : tkIni : tkFin : 'trailer');
+      return q;
+    endif;
+    if t <> T_NUMERO and (t <> T_PALABRA or tkFin - tkIni <> 1);
+      return -1;
     endif;
   enddo;
   return -1;
