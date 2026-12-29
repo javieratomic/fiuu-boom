@@ -4058,7 +4058,7 @@ def muchas_en_linea():
 
 
 GRUPO = "/Type/XObject/Subtype/Form/BBox[0 0 200 200]/Group<</S/Transparency/I true/CS/DeviceRGB>>"
-MODOS_G = "/ExtGState<</D<</BM/Difference/ca .8>>/L<</BM/Luminosity/ca .9>>/N<</BM/Normal/ca 1>>/P<</BM/Difference/ca .7>>>>"
+MODOS_G = "/ExtGState<</D<</BM/Difference/ca .8>>/L<</BM/Luminosity/ca .9>>/N<</BM/Normal/ca 1>>/P<</BM/Difference/ca .7/CA .7>>>>"
 
 
 def muchos_grupos(flujo, objs, hoja, niveles=5):
@@ -4073,7 +4073,9 @@ def muchos_grupos(flujo, objs, hoja, niveles=5):
 
 def grupos_de_grupos(que):
     """Un grupo de grupos de grupos, que lleva 300 recortes unos dentro de otros («recortes»), o 300 mascaras suaves («mascaras»), y en cada uno
-    los mismos grupos: MB que se piden. O cosas que hay que fundir en su sitio, contra lo mismo escrito de otra manera: lo que se aparta."""
+    los mismos grupos: MB que se piden. Con 1700 copias diminutas en cada una de 300 («copias menudas»), o 60 distintos que no se pueden fundir punto a
+    punto («que no se pueden»): segundos. Con «un nucleo», lo que cambia el dibujo de una pagina larga si solo hay uno. O cosas que hay que fundir
+    en su sitio, contra lo mismo escrito de otra manera: lo que se aparta."""
     import hostiles
     flujo = lambda z, d=b"": b"<<%s/Length %d>>stream\n%s\nendstream" % (d, len(z), z)
     rombo, curva = "100 5 m 195 100 l 100 195 l 5 100 l h W n ", "60 20 m 200 60 180 150 90 190 c 20 150 l h W n "
@@ -4085,7 +4087,27 @@ def grupos_de_grupos(que):
         o[3] = b""
         f = muchos_grupos(flujo, o, 5)
         gs = extra(o)
-        o[len(o) + 1] = flujo(cont.encode(), f"{GRUPO}/Resources<<{MODOS_G.replace('/D<', gs + '/D<')}/XObject<</F {f} 0 R/C 6 0 R>>>>".encode())
+        n = len(o)                           # lo que solo usan algunas: una letra y un patron que se funden con lo de debajo
+        o[n + 1] = flujo(b"1000 0 d0 /P gs .9 .7 .1 rg 0 0 1000 1000 re f")
+        o[n + 2] = (f"<</Type/Font/Subtype/Type3/FontBBox[0 0 1000 1000]/FontMatrix[.001 0 0 .001 0 0]/CharProcs<</a {n + 1} 0 R>>/Encoding<</Differences[97/a]>>"
+                    f"/FirstChar 97/LastChar 97/Widths[1000]/Resources<<{MODOS_G}>>>>").encode()
+        o[n + 3] = flujo(b"/P gs .9 .7 .1 rg 0 0 200 200 re f", f"/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 200 200]/XStep 200/YStep 200/Resources<<{MODOS_G}>>".encode())
+        o[n + 4] = flujo(b"0 .3 .8 rg .9 .2 .1 RG 20 w 50 40 100 120 re B", GRUPO.encode())
+        o[n + 5] = flujo(" ".join(f"q /D gs .002 0 0 .002 {i * 37 % 199} {i * 53 % 197} cm /F Do Q" for i in range(1700)).encode(),
+                         f"{GRUPO}/Resources<<{MODOS_G}/XObject<</F {f} 0 R>>>>".encode())
+        o[n + 6] = b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"
+        o[n + 7] = flujo(b"/Pattern cs /M scn 70 70 60 60 re f", f"/Type/XObject/Subtype/Form/BBox[0 0 200 200]/Resources<</Pattern<</M {n + 3} 0 R>>>>".encode())
+        comun = f"/Font<</T {n + 2} 0 R/H {n + 6} 0 R>>/Pattern<</M {n + 3} 0 R>>/XObject<</F {f} 0 R/C 6 0 R/B {n + 4} 0 R/U {n + 5} 0 R/Y {n + 7} 0 R"
+        cont, *otros = cont if isinstance(cont, list) else [cont]
+        for i, c in enumerate(otros):
+            o[len(o) + 1] = flujo(c.encode(), f"{GRUPO}/Resources<<{MODOS_G}{comun}>>>>".encode())
+            comun += f"/G{i} {len(o)} 0 R"
+        if otros:
+            o[4] = flujo(cont.encode())
+        o[len(o) + 1] = flujo(b"/F Do" if otros else cont.encode(), f"{GRUPO}/Resources<<{MODOS_G.replace('/D<', gs + '/D<')}{comun}>>>>".encode())
+        if otros:
+            o[3] = f"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents 4 0 R/Resources<<{MODOS_G}{comun}>>>>>>".encode()
+            return graba(o, "grupos_de_grupos" + mas)
         o[3] = b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents 4 0 R/Resources<</XObject<</F %d 0 R>>>>>>" % len(o)
         return graba(o, "grupos_de_grupos" + mas)
     if que in ("recortes", "mascaras"):
@@ -4101,18 +4123,49 @@ def grupos_de_grupos(que):
         f, _ = hace(c, 1000, extra=suaves)
         estado, _, mb, dice = hostiles.ejecuta(os.environ.get("EXE", p.EXE), f, 1000, 60)
         return mb if estado == "aguanta" and '"error"' not in dice else math.inf
+    copias = lambda i: " ".join(f"q /{'DLN'[k % 3]} gs .5 0 0 .5 {k % 2 * 95 + i % 7} {k // 2 * 95} cm /F Do Q" for k in range(4))
+    if que == "copias menudas":
+        c = " ".join(f"q /D gs .3 0 0 .3 {i * 41 % 139} {i * 59 % 137} cm /U Do Q" for i in range(300))
+        return segundos(*hace(c, 1000), 100, 1000)
+    if que == "que no se pueden":            # dos letras con un modo de fusion: son dos objetos
+        c = [f"{copias(i)} /D gs {i / 60:.2f} g BT /H 40 Tf 20 {20 + i} Td (ab) Tj ET" for i in range(60)]
+        return segundos(*hace([" ".join(f"q /D gs .9 0 0 .9 {i % 20} {i % 17} cm /G{i} Do Q" for i in range(60)), *c], 1000), 100, 1000)
+    if que == "un nucleo":
+        c = [f"{i / 9:.2f} .4 .7 rg {i * 9} 20 90 90 re f {copias(i)}" for i in range(9)]
+        f, pre = hace([" ".join(f"q /D gs .95 0 0 .95 {i} {9 - i} cm /G{i} Do Q" for i in range(9)), *c], 1000)
+        saca = lambda uno: p.ultima(os.environ.get("EXE", p.EXE), f, 600, pre, "1", un_hilo=uno, limite=150)
+        x = saca(False)
+        y = next((y for y in (saca(True) for _ in range(3)) if y is not None), None)         # si el nucleo esta ocupado, puede no acabar a tiempo
+        return math.inf if x is None or y is None else np.abs(x.astype(int) - y).max()
+    esquina = "q /D gs .3 0 0 .3 {0} {0} cm /F Do Q "
+    en_medio = lambda c: "0 .4 .9 rg 0 0 200 200 re f " + esquina.format(0) + c + esquina.format(140)
+    directo = en_medio("q /P gs .9 .7 .1 rg 70 70 60 60 re f Q ")
+    adorno = " ".join(f"q /P gs .5 0 0 .5 {k % 2 * 100} {k // 2 * 100} cm /F Do Q" for k in range(4)) + " "
+    letras = "/N gs 0 g BT /H 5 Tf 12 180 Td 6 TL " + " ".join(f"(Linea {i}: el veloz murcielago hindu comia feliz) Tj T*" for i in range(28)) + " ET"
     a, b_ = {
+        # lo que se funde desde una letra Type3 o desde la celda de un patron ve lo que el grupo tiene debajo
+        "una letra que se funde": (en_medio("BT /T 60 Tf 70 70 Td (a) Tj ET "), directo),
+        "un patron que se funde": (en_medio("q /Pattern cs /M scn 70 70 60 60 re f Q "), directo),
+        "un formulario con un patron que se funde": (en_medio("/Y Do "), directo),
+        "relleno y trazo": ("/F Do /P gs 0 .3 .8 rg .9 .2 .1 RG 20 w 50 40 100 120 re B /N gs .5 0 0 .5 9 9 cm /F Do", "/F Do /P gs /B Do /N gs .5 0 0 .5 9 9 cm /F Do"),
+        # el texto de un grupo grande, tan nitido como en la pagina
+        "texto": (adorno + letras, ["/G0 Do /G1 Do", adorno, letras]),
         # el segundo recorte no puede cambiar lo que ya se ha colocado con el primero
         "recortes en un nivel": (rombo + "/F Do " + curva + "/D gs /F Do", f"q {rombo}/F Do Q q {rombo}{curva}/D gs /F Do Q"),
         # lo que pinta el, como si lo pintara otro grupo
         "algo que pinta": ("0 .3 .8 rg /F Do /P gs 40 20 120 150 re f /N gs .5 0 0 .5 9 9 cm /F Do", "/F Do /P gs /C Do /N gs .5 0 0 .5 9 9 cm /F Do")}[que]
-    x, y = (p.ultima(os.environ.get("EXE", p.EXE), *(lambda f, pre: (f, 300, pre))(*hace(c, 300, m)), "1") for c, m in ((a, "_a"), (b_, "_b")))
-    return math.inf if x is None or y is None or x.min() == 255 else np.abs(x.astype(int) - y).max()
+    lado = 1000 if que == "texto" else 300
+    x, y = (p.ultima(os.environ.get("EXE", p.EXE), *(lambda f, pre: (f, lado, pre))(*hace(c, lado, m)), "1") for c, m in ((a, "_a"), (b_, "_b")))
+    if x is None or y is None or x.min() == 255:
+        return math.inf
+    d = np.abs(x.astype(int) - y)
+    return d.mean() if que == "texto" else d[110:190, 110:190].max() if "que se funde" in que else d.max()
 
 
 def tras_en_linea(que):
     """Dos paginas: la primera gasta todo lo que se puede gastar en buscar donde acaban las imagenes en linea («vistas», «ocultas», «en una
-    letra»), o todas las fuentes que caben a la vez («fuentes»; la de la segunda, a veces, dentro de grupos de grupos). La segunda sale como
+    letra»), o todas las fuentes que caben a la vez («fuentes»; la de la segunda, a veces, dentro de grupos de grupos, o con los
+    recursos de la primera y la ultima letra que se puso en ella). La segunda sale como
     si fuera sola? 0 si es asi."""
     flujo = lambda z, d=b"": b"<<%s/Length %d>>stream\n%s\nendstream" % (d, len(z), z)
     dentro = b"\x80" * 12 + b" EI Q 1 0 0 rg 0 0 1 1 re f q " + b"\x90" * 149       # sin comprimir, con un EI dentro
@@ -4125,13 +4178,20 @@ def tras_en_linea(que):
     una, dos = {"vistas": (gordas, pinta), "ocultas": (b"/OC /O BDC " + gordas + b" EMC", pinta),
                 "en una letra": (b"/OC /O BDC " + gordas + b" EMC BT /F 150 Tf 20 20 Td (a) Tj ET", b"BT /F 150 Tf 20 20 Td (a) Tj ET"),
                 "fuentes": (b"BT " + b"".join(b"/F%d 1 Tf (a) Tj " % k for k in range(8200)) + b"ET", b"BT /F 150 Tf 20 20 Td (b) Tj ET"),
-                "fuentes y grupos": (b"BT " + b"".join(b"/F%d 1 Tf (a) Tj " % k for k in range(8200)) + b"ET", b"/G Do")}[que]
+                "fuentes y grupos": (b"BT " + b"".join(b"/F%d 1 Tf (a) Tj " % k for k in range(8200)) + b"ET", b"/G Do"),
+                "fuentes y los mismos recursos": (b"BT " + b"".join(b"/F%d 1 Tf (a) Tj " % k for k in range(8200)) + b"/F5 1 Tf (a) Tj ET",
+                                                  b"BT /F5 150 Tf 20 20 Td (b) Tj ET")}[que]
     letra = b"<</Type/Font/Subtype/Type3/FontBBox[0 0 1000 1000]/FontMatrix[.001 0 0 .001 0 0]/CharProcs<</a 7 0 R/b 10 0 R>>/Encoding<</Differences[97/a/b]>>/FirstChar 97/LastChar 98/Widths[1000 1000]/Resources<<>>>>"
     pag = b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Resources<</Properties<</O 9 0 R>>/Font<</F 8 0 R %s>>>>/Contents %d 0 R>>"
     muchas = range(8200) if "fuentes" in que else ()
     objs = {1: b"<</Type/Catalog/Pages 2 0 R/OCProperties<</OCGs[9 0 R]/D<</OFF[9 0 R]>>>>>>", 2: b"<</Type/Pages/Kids[3 0 R 5 0 R]/Count 2>>",
             3: pag % (b"".join(b"/F%d %d 0 R" % (k, 11 + k) for k in muchas), 4), 4: flujo(una), 5: pag % (b"", 6), 6: flujo(dos), 7: flujo(glifo), 8: letra,
             9: b"<</Type/OCG/Name(o)>>", 10: flujo(b"1000 0 d0 0 0 1000 1000 re f"), **{11 + k: letra for k in muchas}}
+    if que == "fuentes y los mismos recursos":
+        a, b_ = objs[3].index(b"<</Prop"), objs[3].index(b"/Contents")
+        objs[len(objs) + 1] = objs[3][a:b_]
+        objs[3] = objs[3][:a] + b" %d 0 R" % len(objs) + objs[3][b_:]
+        objs[5] = objs[3].replace(b"/Contents 4 ", b"/Contents 6 ")
     if que == "fuentes y grupos":
         objs[len(objs) + 1] = flujo(b"BT /F 150 Tf 20 20 Td (b) Tj ET", b"/Type/XObject/Subtype/Form/BBox[0 0 200 200]/Resources<</Font<</F 8 0 R>>>>")
         objs[5] = objs[5].replace(b"/Font", b"/XObject<</G %d 0 R>>/Font" % muchos_grupos(flujo, objs, len(objs)))
@@ -4790,6 +4850,23 @@ def propios():
         s += "0" * (-len(s) % 8)
         z = int(s, 2).to_bytes(len(s) // 8, "big")
         return img(d, 16, 8, 1, "/DeviceGray", z, "", f"/Filter/CCITTFaxDecode/DecodeParms<</K 0/Columns 16/Rows 8{'/EndOfLine true/EncodedByteAlign true' if alinea else ''}>>")
+
+    def fax_relleno(d, k):
+        # filas que empiezan en octeto, sin EOL: el relleno y los ceros del primer codigo no son uno
+        if k == 0:                           # 1800 blancos (1792 + 8) y 5 negros
+            w, b_, filas = 1805, ("00000001000" + "10011" + "0011" + "0000") * 8, [[0] * 1800 + [1] * 5] * 8
+        else:                                # en blanco; los negros del final empiezan tres antes que en la de arriba, o donde ella
+            w = 16
+            b_ = "1" + "0" * 7 + ("00000101" + "11000000") * 3 + "00000101"
+            filas = [[0] * w] + [[0] * (w - 3 * n) + [1] * (3 * n) for n in (1, 1, 2, 2, 3, 3, 4)]
+        z = int(b_, 2).to_bytes(len(b_) // 8, "big")
+        return img(d, w, 8, 1, "/DeviceGray", z, "", f"/Filter/CCITTFaxDecode/DecodeParms<</K {k}/Columns {w}/Rows 8/EncodedByteAlign true>>"), w, filas
+
+    def fax_tal(d, k):
+        _, w, filas = fax_relleno(d, k)
+        return img(d, w, 8, 1, "/DeviceGray", np.packbits(1 - np.array(filas), axis=1).tobytes())
+    for k in (0, -1):
+        casos.append((f"fax con filas en octeto y sin EOL, /K {k}", lambda d, k=k: fax_relleno(d, k)[0], lambda d, k=k: fax_tal(d, k)))
     casos.append(("fax con EOL alineado", lambda d: fax_alineado(d, True), lambda d: fax_alineado(d, False)))
 
     def capa(d, dic):
@@ -5095,16 +5172,27 @@ def propios():
     if gasta(b"BT /F 80 Tf 60 50 Td (LLL) Tj ET"):
         print("MAL una letra montada por sus instrucciones, tras una pagina en la que ya no se pudo montar")
         mal += 1
-    for que in ("vistas", "ocultas", "en una letra", "fuentes", "fuentes y grupos"):
+    for que in ("vistas", "ocultas", "en una letra", "fuentes", "fuentes y grupos", "fuentes y los mismos recursos"):
         if tras_en_linea(que):
             print(f"MAL una pagina tras otra que lo gasta todo: {que}")
             mal += 1
-    for que, tope in (("recortes", 700), ("mascaras", 1600), ("recortes en un nivel", 6), ("algo que pinta", 6)):
+    sanea = re.search("_(asan|ub)", os.environ.get("EXE", ""))        # lo suyo tambien ocupa, y va mucho mas despacio
+    for que, tope in (("recortes", 700), ("mascaras", 1600), ("recortes en un nivel", 6), ("algo que pinta", 6), ("relleno y trazo", 12),
+                      ("una letra que se funde", 6), ("un patron que se funde", 6), ("un formulario con un patron que se funde", 6), ("texto", .4)):
         k = grupos_de_grupos(que)
-        if tope > 6 and "asan" in os.environ.get("EXE", ""):          # lo suyo tambien ocupa
+        if tope > 100 and sanea and sanea[1] == "asan":
             tope += 800
         if k > tope:
-            print(f"MAL un grupo de grupos con {que}: {k:.0f}, y no {tope}")
+            print(f"MAL un grupo de grupos con {que}: {k:.1f}, y no {tope}")
+            mal += 1
+    if not sanea:
+        for que, tope in (("copias menudas", 4), ("que no se pueden", 6)):
+            k = cuantas(grupos_de_grupos, que)
+            if k > tope:
+                print(f"MAL grupos de grupos, {que}: {k:.1f} s, y no {tope}")
+                mal += 1
+        if grupos_de_grupos("un nucleo"):
+            print("MAL grupos de grupos: con un solo nucleo sale otro dibujo")
             mal += 1
     k = cuantas(repetidas)
     if k > 2:

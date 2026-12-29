@@ -186,7 +186,10 @@ dcl-proc faxDescifra;                   // lo mismo con los parametros ya leidos
   faxFin = *off;
   dow not mal and fSal <> *null and (filas = 0 or y < filas) and (faxTope = 0 or y < faxTope) and bxPos < bxN;
     // finales de linea: seis seguidos (dos en grupo 4) acaban la imagen
-    if alinea and bxMira(12) <> 1 and not (faxEol and bxMira(11) = 0);   // si lo que viene es el EOL, no
+    if y = 0 and k >= 0 and (bxMira(12) = 1 or bxMira(16) = 1);
+      faxEol = *on;                     // los trae, aunque no lo diga
+    endif;
+    if alinea and (k < 0 or not faxEol or bxMira(11) <> 0);   // si lo que viene es el EOL, no
       bxPos = %div(bxPos + 7 : 8) * 8;
     endif;
     nEol = 0;

@@ -1445,6 +1445,7 @@ dcl-proc vaciaFuentes;
   t3Num = *null;
   tiFu = 0;
   fuTope = *off;
+  fnmRec = -1;
   elige(1);
   fA = 0;
   contornosFuera();

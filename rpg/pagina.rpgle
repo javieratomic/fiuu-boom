@@ -1716,6 +1716,9 @@ dcl-proc interpretaForm;
     endif;
     copia(%addr(bAnt) : %addr(matBase) : 48);
     copia(%addr(matBase) : %addr(g) : 48);
+    if ptDentro;
+      ptTinta(tam : 6);                      // leer un octeto cuesta mas o menos como dos puntos
+    endif;
     contenido(datos : tam : recursos : prof + 1);
     copia(%addr(matBase) : %addr(bAnt) : 48);
     sueltaForm(datos);
@@ -2656,7 +2659,7 @@ dcl-proc contenido;
     endif;
     if (gcN > 0 or gcVirgen <> *null or prEstado <> PR_NADA) and not (prEstado = PR_PUNTOS and not apPinta(cl)) and cl <> c_q and cl <> c_Qmay and cl <> c_cm and cl <> c_gs and cl <> c_Dmayo;
       if prEstado = PR_PUNTOS;
-        suya = ptPinta(cl);
+        suya = ptPinta(cl : recursos);
       endif;
       if prEstado <> PR_NADA;
         prEstado = PR_NO;        // pinta algo, y el de grupoPrimero solo puede colocar
@@ -2894,7 +2897,7 @@ dcl-proc contenido;
       v = recurso(recursos : '/XObject' : pBuf : nomIni : nomFin);
       if not esNombre(dato(v : '/Subtype') : '/Form');
         if prEstado = PR_PUNTOS;
-          suya = ptPinta(cl);
+          suya = ptPinta(cl : recursos);
         endif;
         if prEstado <> PR_NADA;
           prEstado = PR_NO;

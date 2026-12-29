@@ -161,6 +161,16 @@ dcl-proc descomprimeHilos;
 end-proc;
 dcl-c FZ_VENTANA 32768;
 
+// Ni imagenes en linea (enlinea.rpgle) de las que ya se tenga lo descomprimido
+dcl-s eiDic int(20) inz(-1);
+dcl-proc eiUsa;
+  dcl-pi *n pointer;
+    tam int(20);
+  end-pi;
+  tam = 0;
+  return *null;
+end-proc;
+
 dcl-c FI_PRED 1;
 dcl-proc fiReparte;            // las filas de un predictor PNG (filas.rpgle), todas en este hilo
   dcl-pi *n;
