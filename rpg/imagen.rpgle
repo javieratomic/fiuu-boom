@@ -1167,12 +1167,40 @@ end-proc;
 
 dcl-s imPuesta ind;            // la ultima se ha pintado, y es opaca
 
+// Una imagen derecha y opaca llega hasta el borde de los pixeles que toca (ISO 32000-2, 10.7.5): sus bordes no se funden con el fondo
+dcl-proc ajustaImagen;
+  dcl-pi *n ind;
+    im     int(20) value;
+    pAntes pointer value;
+  end-pi;
+  dcl-s x0 float(8);
+  dcl-s x1 float(8);
+  dcl-s y0 float(8);
+  dcl-s y1 float(8);
+  if g(2) <> 0 or g(3) <> 0 or pImA <> *null or apuntando or esVerdad(clave2(im : '/ImageMask' : '/IM') : *off)
+     or %abs(g(1)) < 1 or %abs(g(4)) < 1 or %abs(g(5)) > 500000 or %abs(g(6)) > 500000 or %abs(g(1)) > 100000 or %abs(g(4)) > 100000;
+    return *off;
+  endif;
+  x0 = %int(%min(g(5) : g(5) + g(1)) + 1000000.001) - 1000000;
+  x1 = %int(%max(g(5) : g(5) + g(1)) + 1000000.999) - 1000000;
+  y0 = %int(%min(g(6) : g(6) + g(4)) + 1000000.001) - 1000000;
+  y1 = %int(%max(g(6) : g(6) + g(4)) + 1000000.999) - 1000000;
+  copia(pAntes : %addr(g) : 48);
+  g(5) = %si(g(1) > 0 : x0 : x1);
+  g(1) = %si(g(1) > 0 : x1 - x0 : x0 - x1);
+  g(6) = %si(g(4) > 0 : y0 : y1);
+  g(4) = %si(g(4) > 0 : y1 - y0 : y0 - y1);
+  return invierte(%addr(g) : %addr(imInv));
+end-proc;
+
 dcl-proc pintaImagen;
   dcl-pi *n;
     im       int(20) value;
     recursos int(20) value;
   end-pi;
   dcl-s sua pointer;
+  dcl-s ajustada ind;
+  dcl-s antes float(8) dim(6);
   imPuesta = *off;
   if not invierte(%addr(g) : %addr(imInv));
     return;                  // aplastada: no se ve
@@ -1212,6 +1240,7 @@ dcl-proc pintaImagen;
       fuB = g(G_RELL + 3);
       fuAlfa = g(G_RELL + C_ALFA);
       nCam = 0;
+      ajustada = ajustaImagen(im : %addr(antes));
       rectangulo(0 : 0 : 1 : 1);
       aristasRelleno();
       imSuave = imVaSuave(im);
@@ -1230,6 +1259,10 @@ dcl-proc pintaImagen;
       imSuave = *off;
       nCam = 0;
       imPuesta = pError = *null and pImA = *null;
+      if ajustada;
+        copia(%addr(g) : %addr(antes) : 48);
+        invierte(%addr(g) : %addr(imInv));
+      endif;
     endif;
   endif;
   colaJunta();
