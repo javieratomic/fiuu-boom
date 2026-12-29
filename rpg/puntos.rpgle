@@ -8,10 +8,11 @@
 // Entra el grupo aislado que abarca mucho (MINPESO) y lleva dentro modos de fusion que no sean multiplicar. Si algo no se puede,
 // o seria demasiado trabajo, se dibuja como antes.
 
-dcl-c PT_LADO   16;          // puntos por lado de pixel
+dcl-c PT_LADO   28;          // puntos por lado de pixel: con 16, el fractal a 1008 px queda a 0,56 de la respuesta; con 28, a 0,38; con 48, a 0,30
 dcl-c PT_POCOS  5;           // con menos no compensa
 dcl-c PT_MIN    1024;        // de una textura
-dcl-c PT_MAX    4096;
+dcl-c PT_MAX    4096;        // de un lienzo, o de lo que dibuja grupos.rpgle
+dcl-c PT_GRANDE 4096;        // de las que se calculan aqui: con 8192 se tarda lo mismo, y ocupan el doble
 dcl-c PT_MITAD  2048;
 dcl-c PT_NODOS  128;
 dcl-c PT_COLOCA 2048;
@@ -19,7 +20,7 @@ dcl-c PT_MASC   256;
 dcl-c PT_HONDO  12;          // grupos sin textura, uno dentro de otro
 dcl-c PT_LOSA   64;          // pixeles de la pagina que se hacen seguidos
 dcl-c PT_TOTAL  60000000;    // puntos guardados
-dcl-c PT_TRABAJO 1200000000; // fusiones de un punto, entre todo
+dcl-c PT_TRABAJO 4500000000; // fusiones de un punto, entre todo lo de una pagina
 
 dcl-s ptDentro ind;                          // se esta con uno
 dcl-s ptS      int(10);                      // puntos por lado
@@ -27,16 +28,16 @@ dcl-s ptAhora  int(10);                      // el grupo que se esta apuntando
 dcl-s ptNodos  int(10);
 dcl-s ptN      int(10);                      // colocaciones
 dcl-s ptPuntos int(20);                      // guardados
-dcl-s ptGasto  float(8);
+dcl-s ptGasto  float(8);                     // fusiones, en esta pagina
 dcl-s pnXo     int(20) dim(PT_NODOS);
 dcl-s pnRec    int(20) dim(PT_NODOS);
 dcl-s pnTinta  ind dim(PT_NODOS);
 dcl-s pnListo  ind dim(PT_NODOS);
 dcl-s pnEstado pointer dim(PT_NODOS);        // estado que heredo
-dcl-s pnW      int(10) dim(PT_NODOS);        // su lienzo
+dcl-s pnW      int(10) dim(PT_NODOS);        // lo que miden sus puntos o, si no los tiene, su lienzo: donde se apunta y se hacen sus mascaras
 dcl-s pnH      int(10) dim(PT_NODOS);
-dcl-s pnTex    pointer dim(PT_NODOS);        // sus puntos, como en grupos.rpgle (con un borde), o *null
-dcl-s pnSuya   ind dim(PT_NODOS);            // hay que liberarla aqui
+dcl-s pnTex    pointer dim(PT_NODOS);        // sus puntos, o *null
+dcl-s pnSuya   ind dim(PT_NODOS);            // hechos aqui (ptHaz). Si no, es una textura de grupos.rpgle
 dcl-s pnPrim   int(10) dim(PT_NODOS);        // lo que coloca
 dcl-s pnUlt    int(10) dim(PT_NODOS);
 dcl-s pnEscX   float(8) dim(PT_NODOS);       // pixeles de la pagina por punto del lienzo
@@ -46,6 +47,7 @@ dcl-s pnHondo  int(10) dim(PT_NODOS);        // cuantos sin textura hay de aqui 
 dcl-s pkSig    int(10) dim(PT_COLOCA);
 dcl-s pkNodo   int(10) dim(PT_COLOCA);       // de quien es la copia, o 0 si es de una hoja
 dcl-s pkTex    pointer dim(PT_COLOCA);
+dcl-s pkBloque ind dim(PT_COLOCA);           // es de las de ptHaz
 dcl-s pkW      int(10) dim(PT_COLOCA);
 dcl-s pkH      int(10) dim(PT_COLOCA);
 dcl-s pkInv    float(8) dim(12288);          // PT_COLOCA * 6: del lienzo del que la lleva al suyo
@@ -58,7 +60,7 @@ dcl-s pmQue    pointer dim(PT_MASC);         // mascaras y recortes que guardan,
 dcl-s pmDe     int(10) dim(PT_MASC);
 dcl-s pmTam    int(20) dim(PT_MASC);
 dcl-s pmN      int(10);
-dcl-s ptNo     int(20) dim(PT_NODOS);        // los que no se pueden
+dcl-s ptNo     int(20) dim(PT_NODOS);        // los que no se pueden: se dibujan como antes
 dcl-s ptNoN    int(10);
 dcl-s ptRaiz   int(10);                      // lo que se pone en la pagina
 dcl-s ptInv    float(8) dim(6);
@@ -66,15 +68,19 @@ dcl-s ptX0     int(10);
 dcl-s ptX1     int(10);
 
 dcl-proc ptVacia;                            // entre paginas
+  ptLimpia();
+  ptNoN = 0;
+  ptGasto = 0;
+  ptDentro = *off;
+end-proc;
+
+dcl-proc ptLimpia;                           // suelta todo lo guardado
   dow ptNodos > 0;
     ptFuera(ptNodos);
     ptNodos -= 1;
   enddo;
   ptN = 0;
-  ptNoN = 0;
   ptPuntos = 0;
-  ptGasto = 0;
-  ptDentro = *off;
 end-proc;
 
 dcl-proc ptFuera;                            // suelta lo de un grupo
@@ -273,6 +279,10 @@ dcl-proc ptApunta;
   pkSig(i) = 0;
   pkNodo(i) = nodo;
   pkTex(i) = tex;
+  pkBloque(i) = *off;
+  if nodo > 0;
+    pkBloque(i) = pnSuya(nodo);
+  endif;
   pkW(i) = w;
   pkH(i) = h;
   pkModo(i) = %int(g(G_FUSION));
@@ -329,6 +339,8 @@ dcl-proc ptNodo;
   dcl-s rec1  int(20);
   dcl-s w     int(10);
   dcl-s h     int(10);
+  dcl-s lw    int(10);                       // su lienzo
+  dcl-s lh    int(10);
   dcl-s k     int(10);
   dcl-s i     int(10);
   dcl-s guarda ind;
@@ -347,7 +359,7 @@ dcl-proc ptNodo;
   if dato(xo : '/Resources') >= 0;
     rec1 = -1;
   endif;
-  guarda = px * ptS <= PT_MAX and py * ptS <= PT_MAX;
+  guarda = px * ptS <= PT_GRANDE and py * ptS <= PT_GRANDE;
   w = ptLadoDe(px : guarda);
   h = ptLadoDe(py : guarda);
   for i = 1 to ptNodos;
@@ -372,20 +384,22 @@ dcl-proc ptNodo;
   pnRec(k) = rec1;
   pnTinta(k) = sinColor;
   pnListo(k) = *off;
-  pnW(k) = w;
-  pnH(k) = h;
+  lw = %int(%min(w : ptLadoDe(px : *off)));
+  lh = %int(%min(h : ptLadoDe(py : *off)));
+  pnW(k) = lw;
+  pnH(k) = lh;
   pnTex(k) = *null;
   pnSuya(k) = *off;
   pnPrim(k) = 0;
   pnUlt(k) = 0;
-  pnEscX(k) = px / w;
-  pnEscY(k) = py / h;
+  pnEscX(k) = px / lw;
+  pnEscY(k) = py / lh;
   pnCoste(k) = 0;
   pnHondo(k) = 0;
-  t(1) = w / (caja(3) - caja(1));
+  t(1) = lw / (caja(3) - caja(1));
   t(2) = 0;
   t(3) = 0;
-  t(4) = -h / (caja(4) - caja(2));
+  t(4) = -lh / (caja(4) - caja(2));
   t(5) = -caja(1) * t(1);
   t(6) = -caja(4) * t(4);
   multiplica(%addr(m) : %addr(t) : %addr(m));
@@ -399,8 +413,8 @@ dcl-proc ptNodo;
   prAn = prEstado;
   ptAn = ptAhora;
   copia(%addr(bAn) : %addr(matBase) : 48);
-  ancho = w;
-  alto = h;
+  ancho = lw;
+  alto = lh;
   pCapa = %addr(nada);                       // no se pinta nada
   pCob = reservaCeros(ancho + 2 : 4);
   pFila = reservaCeros(ancho + 2 : 16);
@@ -415,8 +429,8 @@ dcl-proc ptNodo;
   if vale;
     g(G_REC + 1) = 0;
     g(G_REC + 2) = 0;
-    g(G_REC + 3) = w;
-    g(G_REC + 4) = h;
+    g(G_REC + 3) = lw;
+    g(G_REC + 4) = lh;
     copia(%addr(g) : %addr(m) : 48);
     g(G_RELL) = 0;                           // como en texturaDe
     g(G_TRAZ) = 0;
@@ -440,7 +454,7 @@ dcl-proc ptNodo;
     return 0;
   endif;
   if vale and guarda;
-    vale = ptHaz(k);
+    vale = ptHaz(k : w : h);
     if not vale;
       return 0;
     endif;
@@ -450,7 +464,7 @@ dcl-proc ptNodo;
     pnHondo(k) = 0;
     guAn = guardando;
     guardando = *on;
-    i = texturaDe(xo : recursos : prof : %int(%min(w : PT_MITAD)) : %int(%min(h : PT_MITAD)) : pCaja : pMf : *off : *off);
+    i = texturaDe(xo : recursos : prof : %int(%min(lw : PT_MITAD)) : %int(%min(lh : PT_MITAD)) : pCaja : pMf : *off : *off);
     guardando = guAn;
     if i = 0 or pError <> *null;
       return 0;
@@ -479,36 +493,107 @@ dcl-proc cTechoEnt;
   dcl-pi *n int(10);
     x float(8) value;
   end-pi;
-  return %int(entre(cTecho(x - 0.001) : 1 : PT_MAX));
+  return %int(entre(cTecho(x - 0.001) : 1 : PT_GRANDE));
 end-proc;
 
 // ------------------------------------------------------------------ calcular los puntos
 
 dcl-s phQuien int(10);                       // el grupo que se hace
-dcl-proc ptHaz;                              // los puntos de un grupo ya apuntado, a su textura
+dcl-s phW     int(10);
+dcl-s phH     int(10);
+dcl-proc ptHaz;                              // los puntos de un grupo ya apuntado, w x h, a su textura
   dcl-pi *n ind;
     k int(10) value;
+    w int(10) value;
+    h int(10) value;
   end-pi;
   dcl-s n int(20);
-  n = pnW(k);
-  n = n * pnH(k);
+  n = w;
+  n = n * h;
   ptGasto += n * (pnCoste(k) + 0.2);
   if ptPuntos + n > PT_TOTAL or ptGasto > PT_TRABAJO / 2;
     return *off;
   endif;
-  pnTex(k) = reservaCeros((aEnt64(pnW(k)) + 2) * (pnH(k) + 2) : 8);
+  pnTex(k) = reserva(aEnt64(ptBloques(w)) * ptBloques(h) * 256);
   if pnTex(k) = *null;
     return *off;
   endif;
   pnSuya(k) = *on;
-  ptPuntos += n;
+  phW = w;
+  phH = h;
   phQuien = k;
-  lanzaObreros(%paddr(ptHacedor) : 0 : pnH(k) : 32 : MAXREPARTO);
+  ptUmbrales();
+  lanzaObreros(%paddr(ptHacedor) : 0 : h : 32 : MAXREPARTO);
   ptHacedor(*null);
   esperaObreros();
   ptSinMascaras(k);
   pnHondo(k) = 0;
+  pnW(k) = w;                                // desde ahora, lo suyo se mide en ellos
+  pnH(k) = h;
+  ptPuntos += n;
   return pError = *null;
+end-proc;
+
+dcl-proc ptBloques;                          // de 8 en 8
+  dcl-pi *n int(10);
+    n int(10) value;
+  end-pi;
+  return %shr(n + 7 : 3);
+end-proc;
+
+// Los puntos guardados van en 8 bits por canal, multiplicados por el alfa, y en bloques de 8 x 8: se leen en cualquier direccion,
+// y por filas una recta inclinada saltaria a otra pagina de memoria en cada punto. Con 256 valores, redondear siempre igual
+// desplaza un color liso hasta medio nivel; asi cada punto redondea hacia arriba o hacia abajo segun su sitio en el bloque, el mismo
+// para los cuatro canales, y la media es la que era
+dcl-s ptUmbral float(4) dim(256);            // 64 puntos, cuatro veces cada uno
+dcl-proc ptUmbrales;
+  dcl-s x int(10);
+  dcl-s y int(10);
+  dcl-s k int(10);
+  dcl-s v int(10);
+  dcl-s b int(10);
+  for y = 0 to 7;
+    for x = 0 to 7;
+      v = 0;
+      for b = 0 to 2;                        // los bits de x xor y y los de y, alternados y al reves
+        v = v * 4 + %bitand(%shr(x + y - 2 * %bitand(x : y) : b) : 1) * 2 + %bitand(%shr(y : b) : 1);
+      endfor;
+      for k = 1 to 4;
+        ptUmbral((y * 8 + x) * 4 + k) = (v + 0.5) / 64;
+      endfor;
+    endfor;
+  endfor;
+end-proc;
+
+dcl-proc ptGuardaFila;                       // n puntos de la fila y, desde x
+  dcl-pi *n;
+    pO pointer value;
+    pD pointer value;
+    w  int(10) value;
+    x  int(10) value;
+    y  int(10) value;
+    n  int(10) value;
+  end-pi;
+  dcl-s o    float(4) dim(1) based(pO);
+  dcl-s d    uns(3) dim(32) based(pD);
+  dcl-s i    int(10);
+  dcl-s j    int(10);
+  dcl-s f    float(4);
+  dcl-s cero float(4) inz(0);
+  dcl-s uno  float(4) inz(1);
+  dcl-s esc  float(4) inz(255);
+  dcl-s pU   pointer;
+  dcl-s um   float(4) dim(32) based(pU);
+  pU = %addr(ptUmbral) + %bitand(y : 7) * 128;
+  pD = pD + (aEnt64(%shr(y : 3)) * ptBloques(w) + %shr(x : 3)) * 256 + %bitand(y : 7) * 32;
+  for i = 0 to n - 1 by 8;                   // x es multiplo de 8
+    for j = 1 to %int(%min(n - i : 8)) * 4;
+      f = %min(%max(o(j) : cero) : uno);
+      d(j) = %int(f * esc + um(j));
+    endfor;
+    pO += 128;
+    pD += 256;
+  endfor;
 end-proc;
 
 dcl-proc ptHacedor;                          // hilo
@@ -520,7 +605,9 @@ dcl-proc ptHacedor;                          // hilo
   dcl-s y  int(10);
   dcl-s x  int(10);
   dcl-s n  int(10);
+  dcl-s du float(8);
   dcl-c TIRA 256;
+  du = pnW(phQuien) / (phW + 0.0);
   pB = reserva(aEnt64(pnHondo(phQuien) + 3) * TIRA * 16);
   if pB = *null;
     falla('no hay memoria para un hilo');
@@ -532,11 +619,11 @@ dcl-proc ptHacedor;                          // hilo
       leave;
     endif;
     x = 0;
-    dow x < pnW(phQuien);
-      n = %int(%min(TIRA : pnW(phQuien) - x));
+    dow x < phW;
+      n = %int(%min(TIRA : phW - x));
       for y = f to %min(f + rpGrano : rpFin) - 1;
-        ptLinea(phQuien : x : y + 0.5 : 1 : 0 : n : pB : pB + TIRA * 16);
-        aTex(pB : pnTex(phQuien) + ((aEnt64(y) + 1) * (pnW(phQuien) + 2) + x + 1) * 8 : n);
+        ptLinea(phQuien : x * du : (y + 0.5) * pnH(phQuien) / phH : du : 0 : n : pB : pB + TIRA * 16);
+        ptGuardaFila(pB : pnTex(phQuien) : phW : x : y : n);
       endfor;
       x += TIRA;
     enddo;
@@ -561,6 +648,7 @@ dcl-proc ptLinea;
   dcl-s i   int(10);
   dcl-s a   int(10);
   dcl-s z   int(10);
+  dcl-s b   int(10);
   dcl-s m   int(10);
   dcl-s ta  int(10);                         // lo que ya tiene algo
   dcl-s tz  int(10);
@@ -572,11 +660,6 @@ dcl-proc ptLinea;
   dcl-s v1  float(8);
   dcl-s d1  float(8);
   dcl-s e1  float(8);
-  dcl-s pS  pointer;
-  dcl-s pM  pointer;
-  dcl-s s   float(4) dim(1) based(pS);
-  dcl-s alfa float(4);
-  dcl-s j   int(20);
   llena(pD : 0 : aEnt64(n) * 16);
   ta = n;
   tz = 0;
@@ -596,56 +679,91 @@ dcl-proc ptLinea;
       tramoDentro(u - c(1) : du : c(3) - c(1) : a : z);
       tramoDentro(v - c(2) : dv : c(4) - c(2) : a : z);
     endif;
-    m = z - a;
-    if m > 0;
-      pS = pL;
-      pM = pL + aEnt64(m) * 16;
-      if a >= tz or z <= ta;                 // sobre nada: va directo
-        pS = pD + aEnt64(a) * 16;
-        pM = pL;
-      endif;
-      u1 += d1 * a;
-      v1 += e1 * a;
-      if pkTex(i) <> *null;
-        ptLee(pkTex(i) : pkW(i) : pkH(i) : u1 : v1 : d1 : e1 : m : pS : pkAlfa(i));
+    if a < z;                                // lo que cae sobre nada va directo; lo demas, aparte y luego se funde
+      if a >= tz or z <= ta;
+        ptTrozo(k : i : u : v : du : dv : u1 : v1 : d1 : e1 : a : z : pD + aEnt64(a) * 16 : pL);
       else;
-        ptLinea(pkNodo(i) : u1 : v1 : d1 : e1 : m : pS : pM);
-        alfa = pkAlfa(i);
-        if alfa <> 1;
-          for j = 1 to aEnt64(m) * 4;
-            s(j) = s(j) * alfa;
-          endfor;
+        if a < ta;
+          ptTrozo(k : i : u : v : du : dv : u1 : v1 : d1 : e1 : a : ta : pD + aEnt64(a) * 16 : pL);
         endif;
+        if z > tz;
+          ptTrozo(k : i : u : v : du : dv : u1 : v1 : d1 : e1 : tz : z : pD + aEnt64(tz) * 16 : pL);
+        endif;
+        b = %int(%max(a : ta));
+        m = %int(%min(z : tz)) - b;
+        ptTrozo(k : i : u : v : du : dv : u1 : v1 : d1 : e1 : b : b + m : pL : pL + aEnt64(m) * 16);
+        fundeFila(pD + aEnt64(b) * 16 : pL : m : pkModo(i));
       endif;
-      if pkRec(i) <> *null or pkSua(i) <> *null;
-        ptTapa(pkRec(i) : pkSua(i) : pnW(k) : pnH(k) : u + du * a : v + dv * a : du : dv : m : pS);
-      endif;
-      if pS = pL;
-        fundeFila(pD + aEnt64(a) * 16 : pS : m : pkModo(i));
-      endif;
-      ta = %min(ta : a);
-      tz = %max(tz : z);
+      ta = %int(%min(ta : a));
+      tz = %int(%max(tz : z));
     endif;
     i = pkSig(i);
   enddo;
 end-proc;
 
-// Una coordenada con 32 bits de fraccion y su paso, para n puntos sin salir de [0, tope)
+// Los puntos [a, z) de esa recta de lo que pone la colocacion i del grupo k, con su opacidad y sus mascaras, en pS. La recta, en
+// el lienzo de la copia, empieza en (u1, v1) y avanza (d1, e1)
+dcl-proc ptTrozo;
+  dcl-pi *n;
+    k  int(10) value;
+    i  int(10) value;
+    u  float(8) value;
+    v  float(8) value;
+    du float(8) value;
+    dv float(8) value;
+    u1 float(8) value;
+    v1 float(8) value;
+    d1 float(8) value;
+    e1 float(8) value;
+    a  int(10) value;
+    z  int(10) value;
+    pS pointer value;
+    pL pointer value;
+  end-pi;
+  dcl-s s    float(4) dim(1) based(pS);
+  dcl-s alfa float(4);
+  dcl-s j    int(20);
+  dcl-s m    int(10);
+  m = z - a;
+  u1 += d1 * a;
+  v1 += e1 * a;
+  if pkTex(i) <> *null;
+    if pkBloque(i);
+      ptLeeBloque(pkTex(i) : pkW(i) : pkH(i) : u1 : v1 : d1 : e1 : m : pS : pkAlfa(i));
+    else;
+      ptLee(pkTex(i) : pkW(i) : pkH(i) : u1 : v1 : d1 : e1 : m : pS : pkAlfa(i));
+    endif;
+  else;
+    ptLinea(pkNodo(i) : u1 : v1 : d1 : e1 : m : pS : pL);
+    alfa = pkAlfa(i);
+    if alfa <> 1;
+      for j = 1 to aEnt64(m) * 4;
+        s(j) = s(j) * alfa;
+      endfor;
+    endif;
+  endif;
+  if pkRec(i) <> *null or pkSua(i) <> *null;
+    ptTapa(pkRec(i) : pkSua(i) : pnW(k) : pnH(k) : u + du * a : v + dv * a : du : dv : m : pS);
+  endif;
+end-proc;
+
+// Una coordenada en partes de 1 / uno y su paso, para n puntos sin salir de [0, tope)
 dcl-proc ptPaso;
   dcl-pi *n int(20);
     x    float(8) value;
     dx   float(8) value;
     tope int(10) value;
     n    int(10) value;
+    uno  float(8) value;
     paso int(20);
   end-pi;
   dcl-s a int(20);
   dcl-s z int(20);
   dcl-s t int(20);
-  t = %shl(aEnt64(tope) : 32) - 1;
-  a = entre(x + dx / 2 : 0 : tope) * 4294967296.0;
+  t = tope * uno - 1;
+  a = entre(x + dx / 2 : 0 : tope) * uno;
   a = %min(a : t);
-  paso = entre(dx : -1000000 : 1000000) * 4294967296.0;
+  paso = entre(dx : -1000000 : 1000000) * uno;
   if n > 1;
     z = a + paso * (n - 1);
     if z < 0 or z > t;
@@ -655,7 +773,7 @@ dcl-proc ptPaso;
   return a;
 end-proc;
 
-// n puntos de una textura, los que caen mas cerca
+// n puntos de una textura de grupos.rpgle, los que caen mas cerca
 dcl-proc ptLee;
   dcl-pi *n;
     tex  pointer value;
@@ -684,8 +802,8 @@ dcl-proc ptLee;
   dcl-s r3  float(4);
   dcl-s r4  float(4);
   esc = alfa / 65535;
-  u = ptPaso(x : dx : w : n : du);
-  v = ptPaso(y : dy : h : n : dv);
+  u = ptPaso(x : dx : w : n : 4294967296.0 : du);
+  v = ptPaso(y : dy : h : n : 4294967296.0 : dv);
   fil = (aEnt64(w) + 2) * 8;
   tex = tex + fil + 8;                       // el borde
   for i = 0 to n - 1;
@@ -700,6 +818,75 @@ dcl-proc ptLee;
     s(4 * i + 2) = r2;
     s(4 * i + 3) = r3;
     s(4 * i + 4) = r4;
+  endfor;
+end-proc;
+
+dcl-proc ptLeeBloque;                        // lo mismo, de los de ptHaz
+  dcl-pi *n;
+    tex  pointer value;
+    w    int(10) value;
+    h    int(10) value;
+    x    float(8) value;
+    y    float(8) value;
+    dx   float(8) value;
+    dy   float(8) value;
+    n    int(10) value;
+    pS   pointer value;
+    alfa float(4) value;
+  end-pi;
+  dcl-s s   float(4) dim(1) based(pS);
+  dcl-s t   uns(10) dim(1) based(tex);
+  dcl-s u   int(20);
+  dcl-s v   int(20);
+  dcl-s du  int(20);
+  dcl-s dv  int(20);
+  dcl-s uu  uns(10);                         // la textura no pasa de 8192: 13 bits, y 19 de fraccion
+  dcl-s vv  uns(10);
+  dcl-s a   uns(10);
+  dcl-s b   uns(10);
+  dcl-s fil uns(10);
+  dcl-s ku  uns(10) dim(8);
+  dcl-s kv  uns(10) dim(8);
+  dcl-s o   uns(10) dim(8);
+  dcl-s p   uns(10) dim(8);
+  dcl-s pP  pointer;
+  dcl-s c   uns(3) dim(32) based(pP);
+  dcl-s i   int(10);
+  dcl-s k   int(10);
+  dcl-s esc float(4);
+  esc = alfa / 255;
+  u = ptPaso(x : dx : w : n : 524288.0 : du);
+  v = ptPaso(y : dy : h : n : 524288.0 : dv);
+  fil = ptBloques(w) * 64;
+  for k = 1 to 8;
+    ku(k) = du * (k - 1);
+    kv(k) = dv * (k - 1);
+  endfor;
+  pP = %addr(p);
+  for i = 0 to n - 8 by 8;
+    uu = u + du * i;
+    vv = v + dv * i;
+    for k = 1 to 8 junto;
+      a = %shr(uu + ku(k) : 19);
+      b = %shr(vv + kv(k) : 19);
+      o(k) = %shr(b : 3) * fil + %shl(%bitand(b : 7) : 3) + %shl(%shr(a : 3) : 6) + %bitand(a : 7);
+    endfor;
+    for k = 1 to 8;
+      p(k) = t(o(k) + 1);
+    endfor;
+    for k = 1 to 32 junto;
+      s(k) = c(k) * esc;
+    endfor;
+    pS += 128;
+  endfor;
+  for i = n - %bitand(n : 7) to n - 1;
+    a = %shr(u + du * i : 19);
+    b = %shr(v + dv * i : 19);
+    p(1) = t(%shr(b : 3) * fil + %shl(%bitand(b : 7) : 3) + %shl(%shr(a : 3) : 6) + %bitand(a : 7) + 1);
+    for k = 1 to 4;
+      s(k) = c(k) * esc;
+    endfor;
+    pS += 16;
   endfor;
 end-proc;
 
@@ -728,8 +915,8 @@ dcl-proc ptTapa;
   dcl-s o   int(20);
   dcl-s m   float(4);
   dcl-s esc float(4) inz(0.00392156862745098);
-  u = ptPaso(x : dx : w : n : du);
-  v = ptPaso(y : dy : h : n : dv);
+  u = ptPaso(x : dx : w : n : 4294967296.0 : du);
+  v = ptPaso(y : dy : h : n : 4294967296.0 : dv);
   for i = 0 to n - 1;
     o = %shr(v : 32) * w + %shr(u : 32) + 1;
     u += du;
@@ -811,15 +998,14 @@ dcl-proc ptGrupo;
   area = %min((x1 - x0) * (y1 - y0) : px * py);
   area = %min(area : aEnt64(ptX1 - ptX0) * (fila1 - fila0));
   ptS = PT_LADO;
-  dow ptS > PT_POCOS and area * ptS * ptS * 3 > PT_TRABAJO;
+  dow ptS > PT_POCOS and area * ptS * ptS * 3 > PT_TRABAJO - ptGasto;
     ptS -= 1;
   enddo;
   gcVuelca();
   colaVuelca();
   if ptPuntos > PT_TOTAL / 2 or ptN > PT_COLOCA / 2 or ptNodos > PT_NODOS / 2 or pmN > PT_MASC / 2;
-    ptVacia();
+    ptLimpia();
   endif;
-  ptGasto = 0;
   ptDentro = *on;
   ptAhora = 0;
   k = ptNodo(xo : recursos : prof : px : py : %addr(caja) : %addr(mf));
@@ -837,6 +1023,7 @@ dcl-proc ptGrupo;
     ptOlvida(xo);
     return *off;
   endif;
+  ptGasto += area * ptS * ptS * (pnCoste(k) + 0.3);
   ptDeLienzo(%addr(caja) : pnW(k) : pnH(k) : %addr(t));
   multiplica(%addr(t) : %addr(m) : %addr(t));
   if not invierte(%addr(t) : %addr(ptInv));
@@ -862,10 +1049,8 @@ dcl-proc ptOlvida;                           // xo no se puede: que no se vuelva
   dcl-pi *n;
     xo int(20) value;
   end-pi;
-  dcl-s n int(10);
-  n = ptNoN;
-  ptVacia();
-  ptNoN = %int(%min(n + 1 : PT_NODOS));
+  ptLimpia();
+  ptNoN = %int(%min(ptNoN + 1 : PT_NODOS));
   ptNo(ptNoN) = xo;
 end-proc;
 
@@ -951,7 +1136,11 @@ dcl-proc ptFila;                             // w pixeles de la fila y, desde x0
     llena(pB : 0 : aEnt64(a) * 16);
     llena(pB + aEnt64(z) * 16 : 0 : aEnt64(n - z) * 16);
     if pnTex(ptRaiz) <> *null;
-      ptLee(pnTex(ptRaiz) : pnW(ptRaiz) : pnH(ptRaiz) : u + du * a : v + dv * a : du : dv : z - a : pB + aEnt64(a) * 16 : 1);
+      if pnSuya(ptRaiz);
+        ptLeeBloque(pnTex(ptRaiz) : pnW(ptRaiz) : pnH(ptRaiz) : u + du * a : v + dv * a : du : dv : z - a : pB + aEnt64(a) * 16 : 1);
+      else;
+        ptLee(pnTex(ptRaiz) : pnW(ptRaiz) : pnH(ptRaiz) : u + du * a : v + dv * a : du : dv : z - a : pB + aEnt64(a) * 16 : 1);
+      endif;
     else;
       ptLinea(ptRaiz : u + du * a : v + dv * a : du : dv : z - a : pB + aEnt64(a) * 16 : pB + aEnt64(n) * 16);
     endif;
