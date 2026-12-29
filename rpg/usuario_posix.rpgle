@@ -82,6 +82,12 @@ dcl-proc usHora;               // segundos, minutos, hora, dia, mes (desde 0) y 
   return upHora(%addr(t) : pTm) <> *null;
 end-proc;
 
+dcl-proc usOrden;              // ha llegado bien la orden?
+  dcl-pi *n ind;
+  end-pi;
+  return *on;
+end-proc;
+
 dcl-proc usTexto;              // un texto de la orden, en memoria nueva. Se toma por UTF-8
   dcl-pi *n pointer;
     p pointer value;

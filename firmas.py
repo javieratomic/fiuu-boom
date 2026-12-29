@@ -1,4 +1,4 @@
-"""Pruebas de fiuufirma: python firmas.py [vectores|algoritmos|cadenas|alterados|cambios|raros|firmar|reales|firmar_reales|mutar|mutar_firma] [--n N] [--exe RUTA]
+"""Pruebas de fiuufirma: python firmas.py [vectores|algoritmos|cadenas|alterados|cambios|trampas|raros|firmar|reales|firmar_reales|mutar|mutar_firma] [--n N] [--exe RUTA]
 
 vectores   La aritmetica por separado (bin/firma_prueba): ejemplos de FIPS 180, RFC 4231 y RFC 6979, y sorteados contra hashlib, los
            enteros de Python y cryptography.
@@ -6,6 +6,8 @@ algoritmos PDF firmados aqui mismo con openssl y con cryptography, con cada form
 cadenas    Certificados de tres pisos contra raices buenas y malas, caducados, y con condiciones que no se cumplen. Se coteja con openssl.
 alterados  Un PDF firmado, con un byte cambiado en cada sitio: ninguno puede salir como integro. Y /ByteRange mal puestos.
 cambios    Lo que se anade detras: otra firma, datos de comprobacion, o cosas que cambian lo que se ve.
+trampas    Lo anadido detras para enganar: campos que dicen estar firmados y no lo estan, tablas y trailers que cada lector lee a su manera, y
+           cambios donde quien certifico el documento no los dejaba. Y lo que se parece y es corriente. Con los dos binarios de comprobaciones.
 raros      DER con largos falsos, anidado sin fin y demas, con el binario de comprobaciones.
 firmar     La orden firma: PDF escritos de muchas maneras, .p12 de openssl y de cryptography con todos los cifrados y contrasenas, y lo que no
            se firma. Cada firma la miran comprueba y openssl, y el dibujo, el lector (bin/fiuuboom, o el de LECTOR) y PDFium si esta pypdfium2.
@@ -19,6 +21,7 @@ Sin decir cual, todas menos las de mutar. Los certificados y las claves se gener
 ninguna clave entra en el repositorio. Hace falta openssl (1.1.1 o posterior) y el paquete cryptography.
 """
 import argparse
+import base64
 import datetime
 import hashlib
 import hmac
@@ -153,6 +156,13 @@ def vectores():
             caso("inverso", de(a), de(n), sale=de(pow(a, -1, n)).hex())
         for k in [1, 2, 3, 15, 16, n - 1, n - 2] + [r.randrange(1, n) for _ in range(5)]:
             caso("veces", c, de(k), b"", sale=de(ec.derive_private_key(k, cv).public_key().public_numbers().x).hex())
+        campo = {1: 2 ** 256 - 2 ** 224 + 2 ** 192 + 2 ** 96 - 1, 2: 2 ** 384 - 2 ** 128 - 2 ** 96 + 2 ** 32 - 1}[c]
+        cb = {1: 0x5AC635D8AA3A93E7B3EBBD55769886BC651D06B0CC53B0F63BCE3C3E27D2604B,
+              2: 0xB3312FA7E23EE7E4988E056BE3F82D19181D9C6EFE8141120314088F5013875AC656398D8A2ED19D2A85C8EDD3EC2AEF}[c]
+        for x in [0, 1, 2, 3, 4, 5, campo - 1, campo, campo + 1] + [r.randrange(campo) for _ in range(12)]:       # x con punto y sin el
+            hay = x < campo and pow(x ** 3 - 3 * x + cb, (campo - 1) // 2, campo) in (0, 1)
+            for z in (b"\2", b"\3"):
+                caso("veces", c, de(1), z + de(x), sale=de(x).hex() if hay else "", si=hay)
         caso("veces", c, de(n), b"", si=False)
         caso("veces", c, de(0), b"", si=False)
         for _ in range(6):
@@ -168,6 +178,11 @@ def vectores():
                     caso("ecdsa", c, p, z and x, de(y), de(z), si=False) if z else caso("ecdsa", c, p, x, de(y), de(z), si=False)
                 caso("ecdsa", c, p[:-1] + bytes([p[-1] ^ 1]), d, de(a), de(b), si=False)      # fuera de la curva
                 caso("ecdsa", c, p, d, b"\1" + de(a), de(b), si=False)
+                corto = bytes([2 + (p[-1] & 1)]) + p[1:1 + l]                                # comprimido (SEC 1, 2.3.4), y con la otra y
+                caso("ecdsa", c, corto, d, de(a), de(b))
+                caso("ecdsa", c, bytes([corto[0] ^ 1]) + corto[1:], d, de(a), de(b), si=False)
+                caso("ecdsa", c, bytes([corto[0] + 4]) + p[1:], d, de(a), de(b), si=False)   # el hibrido no se admite
+                caso("ecdsa", c, corto + b"\0", d, de(a), de(b), si=False)
     for bits in (1024, 2048, 3072, 4096, 1025, 2047):
         k = rsa.generate_private_key(65537 if bits != 1024 else 3, bits)
         n = k.public_key().public_numbers()
@@ -346,6 +361,27 @@ def certifica(cn, de=None, clase="rsa2048", ca=None, tope=None, uso=None, desde=
     c.fcert = fich(f"c{c.id}.pem", c.pem)
     c.fclave = fich(f"k{c.id}.pem", c.clave.private_bytes(PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
     return c
+
+
+def comprime(c, de=None, forma="corto"):
+    """El certificado c, con el punto de su clave comprimido (o hibrido, o fuera de la curva) y vuelto a firmar por de."""
+    tbs = list(trozos(next(trozos(c.der))[1]))[0]
+    x = list(trozos(tbs[1]))
+    al, bits = list(trozos(x[6][1]))
+    p = bits[1][1:]
+    n = len(p) // 2
+    p = {"corto": bytes([2 + (p[-1] & 1)]) + p[1:1 + n], "hibrido": bytes([6 + (p[-1] & 1)]) + p[1:], "fuera": p[:-1] + bytes([p[-1] ^ 1])}[forma]
+    t = tlv(0x30, *[z[2] for z in x[:6]], tlv(0x30, al[2], tlv(3, b"\0" + p)), *[z[2] for z in x[7:]])
+    k = (de or c).clave
+    h = c.cert.signature_hash_algorithm
+    f = k.sign(t, padding.PKCS1v15(), h) if isinstance(k, rsa.RSAPrivateKey) else k.sign(t, ec.ECDSA(h))
+    r = Cert()
+    r.__dict__.update(c.__dict__)
+    r.der = tlv(0x30, t, x[2][2], tlv(3, b"\0" + f))
+    r.pem = b"-----BEGIN CERTIFICATE-----\n" + base64.encodebytes(r.der) + b"-----END CERTIFICATE-----\n"
+    r.id = f"{c.id}{forma}"
+    r.fcert = fich(f"c{r.id}.pem", r.pem)
+    return r
 
 
 def junta(*cs):
@@ -641,16 +677,33 @@ def algoritmos():
         cod, js = comprueba(fich("al_mal.pdf", d), fr)
         mira(cod == 1 and js[0]["integra"] is False and js[0]["resumen"]["coincide"] is False, nombre + ", cambiado", (cod, js))
     print(f"  {len(casos)} maneras de firmar")
+    for k in ("p256", "p384"):
+        ca = certifica("CA " + k, raiz, clase=k, ca=True)
+        hoja = certifica("Hoja " + k, ca, clase=k)
+        cac, malo = comprime(ca, raiz), "la firma no es de la clave"
+        for nombre, h, e, cod, dice in (("la hoja", comprime(hoja, ca), ca, 0, None), ("el emisor", hoja, cac, 0, None), ("los dos", comprime(hoja, ca), cac, 0, None),
+                                        ("la hoja, hibrido", comprime(hoja, ca, "hibrido"), ca, 2, "no se sabe comprobar"),
+                                        ("la hoja, fuera de la curva", comprime(hoja, ca, "fuera"), ca, 1, malo),
+                                        ("el emisor, hibrido", hoja, comprime(ca, raiz, "hibrido"), 2, None)):
+            d = firma(pdfs[False], con_cades(h, [e]), b"ETSI.CAdES.detached")
+            x, js = comprueba(fich("pc.pdf", d), fr)
+            esp = {0: True, 1: False, 2: None if dice else True}[cod]
+            mira(x == cod and js[0]["integra"] is esp and (dice or "") in (js[0]["motivo"] or ""), f"punto comprimido, {k}, {nombre}", (x, js))
+            if "fuera" not in nombre:
+                der, dat = contenido_de(d)
+                v = openssl("cms", "-verify", "-binary", "-inform", "DER", "-in", fich("al.der", der), "-content", fich("al.bin", dat), "-CAfile", fr,
+                            "-purpose", "any", "-out", os.path.join(TMP, "nada"))
+                mira(v.returncode == 0, f"punto comprimido, {k}, {nombre}, segun openssl", v.stderr.decode("latin1"))
     sello(g)
 
 
-def sello(g):
-    """Un sello de tiempo del documento (ETSI.RFC3161), hecho con openssl ts."""
-    tsa = certifica("Sellos de prueba", g["medio"], eku=[ExtendedKeyUsageOID.TIME_STAMPING])
+def con_sello(emisor):
+    """Quien pone sellos de tiempo del documento (ETSI.RFC3161), con openssl ts y un certificado de ese emisor."""
+    tsa = certifica("Sellos de prueba", emisor, eku=[ExtendedKeyUsageOID.TIME_STAMPING])
     fich("serie", b"01")
     conf = fich("tsa.cnf", ("[tsa]\ndefault_tsa=t\n[t]\nserial=%s\ncrypto_device=builtin\nsigner_cert=%s\ncerts=%s\nsigner_key=%s\nsigner_digest=sha256\n"
                 "default_policy=1.2.3.4\ndigests=sha256,sha512\naccuracy=secs:1\nordering=no\ntsa_name=no\ness_cert_id_chain=no\n" % tuple(
-                    x.replace("\\", "/") for x in (os.path.join(TMP, "serie"), tsa.fcert, junta(g["medio"]), tsa.fclave))).encode())
+                    x.replace("\\", "/") for x in (os.path.join(TMP, "serie"), tsa.fcert, junta(emisor), tsa.fclave))).encode())
 
     def f(datos):
         r = openssl("ts", "-query", "-data", fich("ts.bin", datos), "-sha256", "-cert", "-no_nonce", "-out", os.path.join(TMP, "ts.tsq"))
@@ -658,7 +711,11 @@ def sello(g):
         if r.returncode:
             raise RuntimeError(r.stderr.decode("latin1"))
         return open(os.path.join(TMP, "ts.tst"), "rb").read()
-    d = firma(base(), f, b"ETSI.RFC3161")
+    return f
+
+
+def sello(g):
+    d = firma(base(), con_sello(g["medio"]), b"ETSI.RFC3161")
     cod, js = comprueba(fich("sello.pdf", d), junta(g["raiz"]))
     mira(cod == 0 and js[0]["integra"] is True and js[0]["clase"] == "sello de tiempo" and js[0]["hora"]["de"] == "el sello de tiempo", "sello de tiempo", (cod, js))
     cod, js = comprueba(fich("sello.pdf", d.replace(b"mil euros", b"dos euros", 1)))
@@ -666,6 +723,10 @@ def sello(g):
     d = firma(base(), con_openssl(g["p256"], [g["medio"]]), b"ETSI.RFC3161")
     cod, js = comprueba(fich("sello.pdf", d))
     mira(cod == 1 and js[0]["integra"] is False, "una firma que se dice sello", (cod, js))
+    for uso, vale in ((ExtendedKeyUsageOID.TIME_STAMPING, True), (ExtendedKeyUsageOID.ANY_EXTENDED_KEY_USAGE, True), (ExtendedKeyUsageOID.EMAIL_PROTECTION, False)):
+        m = certifica("CA de sellos", g["raiz"], ca=True, eku=[uso])
+        cod, js = comprueba(fich("sello.pdf", firma(base(), con_sello(m), b"ETSI.RFC3161")), junta(g["raiz"]))
+        mira(js[0]["integra"] is True and cod == (0 if vale else 1), f"sello bajo una CA para {uso._name}", (cod, js))
 
 
 # ------------------------------------------------------------------ cadenas
@@ -725,6 +786,26 @@ def cadenas():
     m = certifica("Debajo del tope", medio, ca=True)
     caso("mas pisos de los que deja pathLen", certifica("Hoja F", m), [m, medio], [raiz], NO, frase="no sirven")
     caso("firmante que solo puede cifrar", certifica("Hoja G", medio, uso="k"), [medio], [raiz], NO, cotejo=False, frase="no sirven")
+    # para que sirve cada uno (extKeyUsage): lo que dice un emisor limita a los que tiene debajo. Con openssl, por -purpose smimesign
+    U = ExtendedKeyUsageOID
+    for nombre, usos, vale in (("servidores web", [U.SERVER_AUTH], False), ("sellos de tiempo", [U.TIME_STAMPING], False), ("correo", [U.EMAIL_PROTECTION], True),
+                               ("web y correo", [U.SERVER_AUTH, U.EMAIL_PROTECTION], True), ("cualquiera", [U.ANY_EXTENDED_KEY_USAGE], True)):
+        m = certifica("CA de " + nombre, raiz, ca=True, eku=usos)
+        a = certifica("Raiz de " + nombre, eku=usos)
+        for donde, x, cad, r in (("el firmante", certifica("Hoja N", medio, eku=usos), [medio], raiz), ("el intermedio", certifica("Hoja O", m), [m], raiz),
+                                 ("la raiz", certifica("Hoja P", a), [], a)):
+            j = caso(f"{donde}, solo para {nombre}", x, cad, [r], BUENA if vale else NO, cotejo=False, frase="" if vale else "no sirven")
+            mira(any("extKeyUsage" in y for y in j["avisos"]) == (donde == "el firmante" and not vale), f"{donde}, solo para {nombre}: aviso", j["avisos"])
+            if usos != [U.ANY_EXTENDED_KEY_USAGE]:                      # openssl no lo toma por bueno para correo
+                der, dat = contenido_de(open(os.path.join(TMP, "ca.pdf"), "rb").read())
+                v = openssl("cms", "-verify", "-binary", "-inform", "DER", "-in", fich("ca.der", der), "-content", fich("ca.bin", dat), "-CAfile", junta(r),
+                            "-purpose", "smimesign", "-out", os.path.join(TMP, "nada"))
+                mira((v.returncode == 0) == vale, f"{donde}, solo para {nombre}, segun openssl", v.stderr.decode("latin1"))
+    m = certifica("CA corta", raiz, ca=True, clase="rsa1024")
+    a = certifica("Raiz corta", clase="rsa1024")
+    for nombre, x, cad, r, n in (("un intermedio", certifica("Hoja Q", m), [m], raiz, 1), ("la raiz", certifica("Hoja R", a), [], a, 1), ("ninguno", hoja, [medio], raiz, 0)):
+        j = caso(f"RSA de 1024 en {nombre}", x, cad, [r], BUENA, cotejo=False)
+        mira(sum("algun emisor" in y and "2048" in y for y in j["avisos"]) == n, f"RSA de 1024 en {nombre}: aviso", j["avisos"])
     e = x509.UnrecognizedExtension(x509.ObjectIdentifier("1.2.3.4.5"), b"\x05\x00")
     caso("extension critica desconocida", certifica("Hoja H", medio, mas=[(e, True)]), [medio], [raiz], NO, frase="no se entienden")
     caso("extension corriente desconocida", certifica("Hoja I", medio, mas=[(e, False)]), [medio], [raiz], BUENA)
@@ -916,7 +997,9 @@ def cambios():
             uno = firma(b, f1, flujo=flujo)
             js = caso(u + "otra firma", firma(uno, f2, b"ETSI.CAdES.detached", flujo=flujo), OTRA, n=2)
             mira(js[1]["cubre"]["todo"] and js[1]["detras"] == "nada" and js[1]["integra"], u + "la segunda", js[1])
-            caso(u + "otra firma, visible", firma(uno, f2, flujo=flujo, visible=True), OTRA, "pinta algo", n=2)
+            js = caso(u + "otra firma, visible", firma(uno, f2, flujo=flujo, visible=True), OTRA, "pinta algo", n=2)
+            mira(js[0].get("detras_pinta") is True and "hay que mirarlo" in js[0]["dictamen"] and js[1].get("detras_pinta") is False and "mirarlo" not in js[1]["dictamen"],
+                 u + "otra firma, visible: el dictamen", [x["dictamen"] for x in js])
             caso(u + "tres firmas", firma(firma(uno, f2, flujo=flujo), f1, flujo=flujo), OTRA, n=3)
             if form:
                 caso(u + "otra firma en un campo que ya estaba", firma(uno, f2, flujo=flujo, en_hueco=True), OTRA, n=2)
@@ -998,6 +1081,172 @@ def cambios():
         caso(f"cifrado, {nombre}, otra firma", dos, OTRA if uu == u else "cambios que no se han podido comparar", n=2)
         if uu == u:
             caso("cifrado, y luego sin cifrar", firma(uno, f2), PUEDE, "cifrado", n=2)
+
+
+# ------------------------------------------------------------------ trampas
+def trampas():
+    g = gente()
+    fr = junta(g["raiz"])
+    f1, f2 = con_cades(g["rsa2048"], [g["medio"]]), con_cades(g["p256"], [g["medio"]])
+    CA = b"ETSI.CAdES.detached"
+    OTRA, PUEDE, DATOS, IGUAL, NOSE = ("otra firma", "una actualizacion que puede cambiar lo que se ve", "datos para comprobar firmas o metadatos",
+                                       "bytes que no cambian ningun objeto", "cambios que no se han podido comparar")
+
+    def caso(nombre, d, cod, detras, frase="", n=1, dictamen="", cual=0):
+        for e in [EXE] + ([ASAN] if os.path.exists(ASAN) else []):
+            c, js = comprueba(fich("tr.pdf", d), fr, e)
+            j = js[cual]
+            bien = c == cod and len(js) == n and j.get("integra") is True and j["detras"] == detras and frase in " ".join(j.get("cambios", []) + j["avisos"])
+            mira(bien and dictamen in j["dictamen"] and ("de quien dice" in j["dictamen"]) == (cod == 0), nombre,
+                 (os.path.basename(e), c, [(x.get("integra"), x.get("motivo"), x.get("detras"), x.get("cambios"), x.get("avisos"), x.get("dictamen")) for x in js]))
+        return js
+
+    def anade(uno, o, flujo=False, mas=b"/Info 10 0 R"):
+        monta.tope = max(int(x) for x in re.findall(rb"(\d+) 0 obj", uno))
+        return monta(o, uno, ultimo(uno), flujo, mas=mas)
+
+    def saca(uno, n):
+        return re.findall(rb"\n%d 0 obj\n(.*?)\nendobj" % n, uno, re.S)[-1]
+    dibujo = b"1 g 0 0 300 200 re f BT 0 g /F1 24 Tf 40 100 Td (Pagare UN MILLON) Tj ET"
+    dibujo = b"<</Type/XObject/Subtype/Form/BBox[0 0 300 200]/Resources<</Font<</F1 5 0 R>>>>/Length %d>>stream\n%s\nendstream" % (len(dibujo), dibujo)
+
+    def campo(uno, dentro, flujo=False, num=61, **mas):
+        """Un campo nuevo, 61, en el formulario y en la pagina."""
+        o = {3: re.sub(rb"/Annots\[(.*?)\]", rb"/Annots[\1 %d 0 R]" % num, saca(uno, 3)), 6: re.sub(rb"/Fields\[(.*?)\]", rb"/Fields[\1 %d 0 R]" % num, saca(uno, 6)),
+             num: b"<</FT/Sig/T(Otra)/Type/Annot/Subtype/Widget/F 4/P 3 0 R%s>>" % dentro, 62: dibujo}
+        o.update({int(k[1:]): v for k, v in mas.items()})
+        return anade(uno, o, flujo)
+    # ---- campos de firma que no llevan una firma nueva
+    for flujo in (False, True):
+        t = "stream, " if flujo else "tabla, "
+        uno = firma(base(flujo, form=True), f1, CA, flujo=flujo)
+        sig = re.findall(rb"/V (\d+ 0 R)", uno)[-1]
+        tapa = b"/Rect[0 0 300 200]/AP<</N 62 0 R>>"
+        for n, v in (("la firma que ya estaba", sig), ("null", b"null"), ("un texto", b"(x)"), ("un numero", b"5"), ("lo que no existe", b"99 0 R")):
+            caso(t + "campo nuevo que tapa, y /V es " + n, campo(uno, tapa + b"/V " + v, flujo), 1, PUEDE, "no lleva una firma posterior")
+            caso(t + "campo que ya estaba, y /V es " + n, anade(uno, {8: b"<</FT/Sig/T(hueco)/Type/Annot/Subtype/Widget/Rect[100 10 200 40]/P 3 0 R/V %s/AP<</N 62 0 R>>>>" % v,
+                                                                     62: dibujo}, flujo), 1, PUEDE, "no lleva una firma posterior")
+        for n, x in (("con aspecto", tapa), ("con /MK y sin aspecto", b"/Rect[0 0 300 200]/MK<</BG[1 0 0]/BC[0 0 1]/CA(Hola)>>"),
+                     ("con borde", b"/Rect[0 0 300 200]/Border[0 0 50]"), ("con /BS", b"/Rect[0 0 300 200]/BS<</W 50>>"), ("que no se ve", b"/Rect[0 0 0 0]")):
+            js = caso(t + "campo nuevo sin firmar, " + n, campo(uno, x, flujo), 1, PUEDE, "sin firmar")
+            mira(js[0].get("detras_pinta") is ("se ve" not in n), t + "campo nuevo sin firmar, " + n + ": pinta", js)
+        for n, x in (("/Rect repetido", b"/Rect[0 0 0 0]/Rect[0 0 300 200]/AP<</N 62 0 R>>/V " + sig), ("/V repetida", tapa + b"/V null/V " + sig), ("una accion", tapa + b"/A<</S/JavaScript/JS(x)>>"),
+                     ("una clave que no es suya", tapa + b"/RC(x)")):
+            caso(t + "campo nuevo con " + n, campo(uno, x, flujo), 1, PUEDE, "pagina")
+        padre = re.findall(rb"/Fields\[.*?(\d+ 0 R)\]", saca(uno, 6))[-1]
+        d = anade(uno, {3: re.sub(rb"/Annots\[(.*?)\]", rb"/Annots[\1 61 0 R]", saca(uno, 3)), 61: b"<</Type/Annot/Subtype/Widget/Parent %s%s/P 3 0 R>>" % (padre, tapa), 62: dibujo}, flujo)
+        caso(t + "otro aspecto colgado de la firma que ya estaba", d, 1, PUEDE, "no lleva una firma posterior")
+        # con otra firma, buena, detras: ni eso vale para otro campo
+        dos = firma(uno, f2, CA, flujo=flujo)
+        nueva = re.findall(rb"/V (\d+ 0 R)", dos)[-1]
+        caso(t + "dos firmas", dos, 0, OTRA, n=2)
+        for cual in (0, 1):
+            caso(t + f"campo nuevo con la firma de otro, detras de las dos, {cual}", campo(dos, tapa + b"/V " + nueva, flujo), 1, PUEDE, n=2, cual=cual)
+        for n, v in (("un diccionario vacio", b"/V<<>>"), ("la pagina", b"/V 3 0 R")):
+            c, js = comprueba(fich("tr.pdf", campo(uno, tapa + v, flujo)), fr)
+            mira(c == 1 and any(j["integra"] is True and j["detras"] == PUEDE for j in js), t + "campo nuevo, y /V es " + n, (c, js))
+        # una firma de detras estropeada, y otra con una clave que no se maneja
+        a = dos.rindex(b"/Contents <") + 1000
+        c, js = comprueba(fich("tr.pdf", dos[:a] + (b"0" if dos[a:a + 1] != b"0" else b"1") + dos[a + 1:]), fr)
+        mira(c == 1 and js[0]["integra"] is True and js[0]["detras"] == PUEDE and js[1]["integra"] is not True, t + "la firma de detras, estropeada", (c, js))
+        c, js = comprueba(fich("tr.pdf", firma(uno, con_openssl(certifica("De P-521", clase="p521")), flujo=flujo)))
+        mira(c == 1 and js[0]["detras"] == NOSE and js[1]["integra"] is None, t + "la firma de detras, de una clase que no se maneja", (c, js))
+    # ---- diccionarios que se hacen pasar por tablas de referencias
+    lleno = b"0 1 1 rg 0 0 300 200 re f"
+    forma = lambda t, c: b"<</Type/%s/Subtype/Form/BBox[0 0 300 200]/Length %d>>stream\n%s\nendstream" % (t, len(c), c)
+    usa = b"/X Do " + CONTENIDO
+    for n, doce, veinte, luego in (("aparece el objeto", b"<</Type/XRef%s>>", None, forma(b"XObject", lleno)), ("cambia el objeto", b"<</Type/XRef%s>>", forma(b"XRef", b"n"), forma(b"XRef", lleno)),
+                                   ("un stream", b"<</Type/XRef%s/Length 0>>stream\n\nendstream", None, forma(b"XObject", lleno)),
+                                   ("testigo", b"<<%s>>", forma(b"XObject", b"n"), forma(b"XObject", lleno))):
+        o = {1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R]/Count 1>>", 3: b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Contents 4 0 R/Resources 12 0 R>>",
+             4: b"<</Length %d>>stream\n%s\nendstream" % (len(usa), usa), 5: b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>", 10: b"<<>>",
+             11: b"<</Type/Metadata/Subtype/XML/Length 0>>stream\n\nendstream", 12: doce % b"/Font<</F1 5 0 R>>/XObject<</X 20 0 R>>"}
+        if veinte:
+            o[20] = veinte
+        caso("recursos con /Type/XRef, " + n, anade(firma(monta(o, mas=b"/Info 10 0 R"), f1, CA), {20: luego}), 1, PUEDE)
+    # ---- quien certifica el documento dice lo que se puede cambiar
+    ref = b"/Reference[<</Type/SigRef/TransformMethod/DocMDP/TransformParams<</Type/TransformParams/V/1.2/P %d>>>>]"
+    sella = con_sello(g["medio"])
+    dss = lambda uno: anade(uno, {1: saca(uno, 1)[:-2] + b"/DSS 63 0 R>>", 63: b"<</Certs[]>>"})
+    fecha = lambda uno: anade(uno, {10: b"<</Title(Prueba)/ModDate(D:20270101000000Z)>>"})
+    NO, SI, NADA = False, True, None
+    for p, n, h, cod, detras, cumple, cuantas in (
+            (1, "nada", lambda u: u, 0, "nada", SI, 1), (1, "otra firma", lambda u: firma(u, f2, CA), 1, OTRA, NO, 2), (1, "otra firma, visible", lambda u: firma(u, f2, CA, visible=True), 1, OTRA, NO, 2),
+            (1, "datos de comprobacion", dss, 0, DATOS, SI, 1), (1, "un sello de tiempo", lambda u: firma(u, sella, b"ETSI.RFC3161"), 0, OTRA, SI, 2), (1, "la fecha", fecha, 1, DATOS, NO, 1),
+            (1, "el contenido", lambda u: anade(u, {5: b"<<>>"}), 1, PUEDE, NO, 1), (2, "otra firma", lambda u: firma(u, f2, CA), 0, OTRA, SI, 2), (3, "otra firma", lambda u: firma(u, f2, CA), 0, OTRA, SI, 2),
+            (2, "el contenido", lambda u: anade(u, {5: b"<<>>"}), 1, PUEDE, NADA, 1), (9, "otra firma", lambda u: firma(u, f2, CA), 0, OTRA, SI, 2)):
+        js = caso(f"certificado, P {p}: {n}", h(firma(base(), f1, CA, extra=ref % p)), cod, detras, n=cuantas, dictamen="certifico que no" if cumple is NO else "")
+        x = js[0].get("certifica", {})
+        mira(x.get("cumplido", 0) is cumple and (x["deja_cambiar"] == "nada") == (p == 1) and "certifica" not in js[-1 if cuantas > 1 else 0] or cuantas == 1 and x.get("cumplido", 0) is cumple,
+             f"certificado, P {p}: {n}: lo que se dice", js)
+    # ---- tablas y trailers que cada lector lee a su manera: detras se escribe otro contenido, y una tabla que lleva al viejo y al nuevo
+    malo = b"4 0 obj\n<</Length %d>>stream\n%s\nendstream\nendobj\n" % (len(CONTENIDO), CONTENIDO.replace(b"mil", b"dos"))
+    uno = firma(base(), f1, CA)
+    n, V, vieja = len(uno), ultimo(uno), uno.index(b"\n4 0 obj") + 1
+    tope = max(int(x) for x in re.findall(rb"(\d+) 0 obj", uno)) + 1
+    r = b"/Size %d/Root 1 0 R/Info 10 0 R" % tope
+    linea = lambda x: b"%010d 00000 n \n" % x
+    fin = lambda x: b"startxref\n%d\n%%%%EOF\n" % x
+
+    def cola(tabla, tr, s=uno + malo, detras=b""):
+        return s + b"xref\n" + tabla + b"trailer\n<<" + tr + b">>\n" + detras + fin(len(s))
+    P = b"/Prev %d" % V
+    buena = cola(b"4 1\n" + linea(n), r + P)
+    medio = buena[:buena.rindex(b"startxref")]
+    raiz2 = uno + b"4 0 obj\n<<>>\nendobj\n80 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n"
+    casos = {"testigo: bien escrita": (buena, PUEDE), "dos entradas, la vieja y la nueva": cola(b"4 1\n" + linea(vieja) + b"4 1\n" + linea(n), r + P),
+             "dos entradas, la nueva libre": cola(b"4 1\n" + linea(vieja) + b"4 1\n0000000000 00001 f \n", r + P),
+             "/Prev repetida": cola(b"0 0\n", r + P + b"/Prev %d" % (n + len(malo)), medio), "/Prev con #": cola(b"0 0\n", r + P + b"/Pr#65v %d" % (n + len(malo)), medio),
+             "/Prev, una referencia": cola(b"0 0\n", r + b"/Prev 90 0 R", uno + malo + b"90 0 obj\n%d\nendobj\n" % V), "/Prev con decimales": cola(b"0 0\n", r + P + b".0"),
+             "/Root repetida": cola(b"0 0\n", r + b"/Root 80 0 R" + P, raiz2), "/Size repetida": cola(b"0 0\n", r + b"/Size 4" + P), "/Size corta": cola(b"0 0\n", b"/Size 4/Root 1 0 R/Info 10 0 R" + P),
+             "/XRefStm que no lleva a nada": cola(b"0 0\n", r + P + b"/XRefStm 1"), "/XRefStm fuera del fichero": cola(b"0 0\n", r + P + b"/XRefStm 99999999"),
+             "/XRefStm a otro objeto": cola(b"0 0\n", r + P + b"/XRefStm %d" % n), "/XRefStm repetida": cola(b"0 0\n", r + P + b"/XRefStm 1/XRefStm 2"),
+             "un objeto que no esta en la tabla": cola(b"0 0\n", r + P), "objetos sin tabla": uno + malo, "objetos sin tabla, y el startxref de antes": uno + malo + fin(V),
+             "startxref viejo al final": buena + b"startxref\n%d\n" % V, "startxref viejo, con su %%EOF": buena + fin(V), "startxref en un comentario": buena + b"%%startxref\n%d\n" % V,
+             "xstartxref": buena + b"xstartxref\n%d\n%%%%EOF\n" % V, "startxref pegado a su numero": buena + b"startxref%d\n%%%%EOF\n" % V, "sin %%EOF": cola(b"0 0\n", r + P, uno)[:-6],
+             "entradas de 19 bytes": cola(b"90 2\n0000000000 00000 f\n0000000000 00000 f\n", r.replace(b"/Size %d" % tope, b"/Size 99") + P, uno),
+             "la del 0, corrida": cola(b"1 1\n0000000000 65535 f \n", r + P, uno), "una entrada que lleva a medio numero": cola(b"0 0\n4 1\n" + linea(n + 1), r + P, uno + b"1" + malo),
+             "la generacion no es esa": cola(b"70 1\n%010d 00003 n \n" % n, r.replace(b"/Size %d" % tope, b"/Size 99") + P, uno + b"70 0 obj\n<<>>\nendobj\n"),
+             "una /Prev que se salta lo ultimo firmado": cola(b"0 0\n", r + b"/Prev %d" % ultimo(base()), uno), "otra cosa detras": uno + b"<html>hola</html>"}
+    uf = firma(base(True), f1, CA, flujo=True)
+    nf, vf, tf = len(uf), uf.index(b"\n4 0 obj") + 1, max(int(x) for x in re.findall(rb"(\d+) 0 obj", uf)) + 1
+
+    def flujo(ind, ents, mas=b"", s=uf + malo, w=b"[1 4 1]", datos=None):
+        z = datos if datos is not None else b"".join(e if isinstance(e, bytes) else b"\1" + e.to_bytes(4, "big") + b"\0" for e in ents)
+        return s + b"%d 0 obj\n<</Type/XRef/Size %d/W%s/Index[%s]/Root 1 0 R/Info 10 0 R/Prev %d%s/Length %d>>stream\n%s\nendstream\nendobj\n%s" % (
+            tf, max(tf + 1, 99), w, ind, ultimo(uf), mas, len(z), z, fin(len(s)))
+    yo = b"%d 1 " % tf
+    casos.update({"stream, testigo": (flujo(yo + b"4 1", (nf + len(malo), nf)), PUEDE), "stream, dos entradas": flujo(b"4 1 4 1", (vf, nf)), "stream, las otras dos": flujo(b"4 2 5 1", (vf, b"\0" * 6, vf)),
+                  "stream, /Index repetida": flujo(b"90 1", (nf,), b"/Index[4 1]"), "stream, /W repetida": flujo(b"90 1", (b"\0" * 6,), b"/W[1 1 1]"),
+                  "stream, /Root repetida": flujo(b"90 1", (b"\0" * 6,), b"/Root 80 0 R"), "stream, /DecodeParms con una clave repetida": flujo(
+                      b"90 1", (), b"/Filter/FlateDecode/DecodeParms<</Predictor 1/Predictor 12/Columns 6>>", uf, datos=zlib.compress(b"\0" * 6)),
+                  "stream, un tipo que no existe": flujo(b"90 1", (b"\3" * 6,), s=uf), "stream, le faltan entradas": flujo(b"90 5", (b"\0" * 6,), s=uf),
+                  "stream, su /Length es una referencia": flujo(b"90 1", (b"\0" * 6,), s=uf).replace(b"/Length 6>>", b"/Length 96 0 R>>")})
+    # un object stream con el mismo objeto dos veces: lo de antes, y otra cosa
+    viejo = CONTENIDO and b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"
+    for nombre, cab, i in (("dos veces, vale la primera", b"5 0 5 60 ", 0), ("dos veces, vale la segunda", b"5 60 5 0 ", 1), ("en un sitio que no es el suyo", b"5 0 7 60 ", 1)):
+        cu = cab + viejo.ljust(60) + viejo.replace(b"Helvetica", b"Symbol")
+        os_ = uf + b"%d 0 obj\n<</Type/ObjStm/N 2/First %d/Length %d>>stream\n%s\nendstream\nendobj\n" % (tf + 1, len(cab), len(cu), cu)
+        casos["stream, un objeto comprimido " + nombre] = flujo(b"5 1 %d 2" % tf, (b"\2" + (tf + 1).to_bytes(4, "big") + bytes([i]), len(os_), nf), s=os_)
+    for nombre, d in casos.items():
+        d, detras = d if isinstance(d, tuple) else (d, None)
+        for e in [EXE] + ([ASAN] if os.path.exists(ASAN) else []):
+            c, js = comprueba(fich("tr.pdf", d), fr, e)
+            mira(c == 1 and js[0]["integra"] is True and js[0]["detras"] in ((detras,) if detras else (NOSE, PUEDE)), "ambiguo: " + nombre, (os.path.basename(e), c, js))
+    # ---- y lo que hacen otros programas, que se lee de una sola manera
+    nada = b"70 0 obj\n<</a/b>>\nendobj\n"
+    r = b"/Size 99/Root 1 0 R/Info 10 0 R"
+    dos_t = uno + nada
+    primera = dos_t + b"xref\n70 1\n" + linea(n) + b"trailer\n<<" + r + P + b">>\n"
+    hs = uno + nada
+    hib = hs + b"71 0 obj\n<</Type/XRef/Size 99/Root 1 0 R/W[1 4 1]/Index[70 1]/Length 6>>stream\n\1%s\0\nendstream\nendobj\n" % n.to_bytes(4, "big")
+    for nombre, d in {"un comentario": cola(b"70 1\n" + linea(n), r + P, dos_t, b"%iText-7.1.10\n"), "blancos al final": cola(b"70 1\n" + linea(n), r + P, dos_t) + b"\r\n \n",
+                      "la posicion cae en el salto de antes": cola(b"70 1\n" + linea(n), r + P, uno + b"\n" + nada), "sin /Prev con un salto de mas": cola(b"70 1\n" + linea(n), r + b"/Prev %d" % (V - 1), dos_t),
+                      "dos tablas y un solo startxref, como Acrobat": cola(b"0 0\n", r + b"/Prev %d" % len(dos_t), primera),
+                      "hibrida": cola(b"70 2\n0000000000 00000 f \n" + linea(len(hs)), r + P + b"/XRefStm %d" % len(hs), hib),
+                      "stream": flujo(b"70 1 " + yo, (nf, nf + len(nada)), s=uf + nada)}.items():
+        caso("corriente: " + nombre, d, 0, IGUAL)
+    print(f"  {len(casos)} maneras de escribir una tabla que otro leeria distinto")
 
 
 # ------------------------------------------------------------------ raros
@@ -1271,6 +1520,10 @@ def formas():
     f["identificador en el trailer"] = reescribe(o(), mas=b"/ID[<0123456789ABCDEF0123456789ABCDEF><0123456789ABCDEF0123456789ABCDEF>]/Info 5 0 R")
     f["campos que ya se llaman Firma"] = reescribe(o(b"/AcroForm 6 0 R", _6=b"<</Fields[7 0 R 8 0 R]>>", _7=b"<</FT/Tx/T(Firma7)>>",
                                                    _8=b"<</FT/Tx/T<FEFF004600690072006D006100310032>>>"))
+    f["campo que se llama Firma1, en UTF-8 con marca"] = reescribe(o(b"/AcroForm 6 0 R", _6=b"<</Fields[7 0 R]>>", _7=b"<</FT/Tx/T(\xef\xbb\xbfFirma1)>>"))
+    nota = b"<</Type/Annot/Subtype/FreeText/Rect[40 20 200 80]/Contents(Texto a la vista)/DA(/Helv 14 Tf 0 g)/F 4>>"
+    f["una nota sin aspecto"] = reescribe(o(p=b"/Annots[6 0 R]", _6=nota))
+    f["una nota sin aspecto, y el formulario null"] = reescribe(o(b"/AcroForm null", b"/Annots[6 0 R]", _6=nota))
     # hibrido: la tabla no nombra los objetos comprimidos, y /XRefStm dice donde estan
     com = {1: cat % b"/AcroForm 6 0 R", 5: fu, 6: b"<</Fields[]>>"}
     s, pos = bytearray(b"%PDF-1.7\n"), {}
@@ -1323,7 +1576,7 @@ def firmar_todo():
     ks = {k: p12(g[k], cad) for k in ("rsa2048", "p256", "p384")}
     sal = os.path.join(TMP, "sal.pdf")
 
-    def va(nombre, ent, k, clave="clave", *mas, entrada=None, c=None, cadena=None, **o):
+    def va(nombre, ent, k, clave="clave", *mas, entrada=None, c=None, cadena=None, raiz_=raiz, **o):
         """Firma, con los binarios de comprobaciones, y mira lo que sale."""
         salidas = []
         for e in [EXE] + ([ASAN] if os.path.exists(ASAN) else []):
@@ -1333,7 +1586,7 @@ def firmar_todo():
             salidas.append(cod)
             if not mira(cod == 0 and "firmado" in j and os.path.exists(sal), f"{nombre}: firma", (os.path.basename(e), cod, j)):
                 return None
-        bien_firmado(nombre, ent, sal, c or g["p256"], cad if cadena is None else cadena, raiz, **o)
+        bien_firmado(nombre, ent, sal, c or g["p256"], cad if cadena is None else cadena, raiz_, **o)
         return j
 
     def no(nombre, ent, k, frase, clave="clave", *mas, entrada=None, donde=None):
@@ -1360,6 +1613,8 @@ def firmar_todo():
         mira(not mal and s.get("firmas", 1) == antes.get("firmas", 0) + 1, nombre + ": se dibuja igual", (mal, s.get("firmas")))
         if nombre == "campos que ya se llaman Firma":
             mira(j["campo"] == "Firma13", nombre, j["campo"])
+        if nombre == "campo que se llama Firma1, en UTF-8 con marca":
+            mira(j["campo"] == "Firma2", nombre, j["campo"])
         b = open(sal, "rb").read()
         clasico = b[int(re.findall(rb"startxref\s+(\d+)", b)[-1]):][:4] == b"xref"
         mira(clasico == (d[int(re.findall(rb"startxref\s+(\d+)", d)[-1]):][:4] == b"xref"), nombre + ": la tabla, de la misma clase que la de antes")
@@ -1433,6 +1688,23 @@ def firmar_todo():
     j = va("motivo y lugar", ent, ks["p256"], "clave", "--motivo", "Aprobaci\u00f3n (s\u00ed) \\ /ByteRange [0 1 2 3]", "--lugar", "Logro\u00f1o (La Rioja)")
     js = comprueba(sal)[1]
     mira(js[0]["motivo_declarado"] == "Aprobaci\u00f3n (s\u00ed) \\ /ByteRange [0 1 2 3]" and js[0]["lugar_declarado"] == "Logro\u00f1o (La Rioja)", "motivo y lugar", js)
+    raro = "\u00f1\u20ac\u65e5\u672c\U0001f600"                      # letras que no caben en ninguna pagina de codigos de Windows
+    j = va("motivo y lugar con letras de todas partes", ent, ks["p256"], "clave", "--motivo", raro, "--lugar", raro[::-1])
+    js = comprueba(sal)[1]
+    mira(js[0]["motivo_declarado"] == raro and js[0]["lugar_declarado"] == raro[::-1] and b"/Reason<FEFF00F120AC65E5672CD83DDE00>" in open(sal, "rb").read(),
+         "motivo y lugar con letras de todas partes", js)
+    en, s2, k2 = (os.path.join(TMP, x + raro + "." + y) for x, y in (("e", "pdf"), ("s", "pdf"), ("k", "p12")))
+    shutil.copy(ent, en)
+    shutil.copy(ks["p256"], k2)
+    for e in [EXE] + ([ASAN] if os.path.exists(ASAN) else []):
+        if os.path.exists(s2):
+            os.remove(s2)
+        cod, j = firmar(en, s2, k2, exe=e)
+        mira(cod == 0 and j["firmado"] == s2 and comprueba(s2, exe=e)[0] == 0, "nombres de fichero con letras de todas partes", (cod, j))
+    va("con otro bien puesto", ent, ks["p256"], "clave", "--pagina", "01", "--caja", "10,10,200,100")
+    for h in (g["p256"], certifica("Hoja p384", medio, clase="p384")):       # el certificado, con el punto comprimido
+        x = comprime(h, medio)
+        va(f"certificado con el punto comprimido, {h.clave.key_size}", ent, fich("x.p12", cambia_cert(open(p12(h, (), "", "y.p12"), "rb").read(), h.der, x.der)), "", c=x, cadena=[], raiz_=None)
     t = re.search(rb"/M\(D:(\d{14})([+-])(\d\d)'(\d\d)'\)", open(sal, "rb").read())
     z = datetime.timedelta(hours=int(t[3]), minutes=int(t[4])) * (1 if t[2] == b"+" else -1)
     aqui = datetime.datetime.strptime(t[1].decode(), "%Y%m%d%H%M%S").replace(tzinfo=datetime.timezone(z))
@@ -1462,6 +1734,10 @@ def firmar_todo():
     no("certificado caducado", ent, p12(certifica("Viejo", medio, clase="p256", desde=AHORA - 90 * DIA, hasta=AHORA - DIA), m, nombre="x.p12"), "en fecha")
     no("certificado que aun no vale", ent, p12(certifica("Futuro", medio, clase="p256", desde=AHORA + DIA), m, nombre="x.p12"), "en fecha")
     no("certificado que no es para firmar", ent, p12(certifica("Cifra", medio, clase="p256", uso="k"), m, nombre="x.p12"), "keyUsage")
+    for u, usos in (("web", [ExtendedKeyUsageOID.SERVER_AUTH]), ("sellos", [ExtendedKeyUsageOID.TIME_STAMPING])):
+        no("certificado solo para " + u, ent, p12(certifica("De " + u, medio, clase="p256", eku=usos), m, nombre="x.p12"), "extKeyUsage")
+    va("certificado para correo y web", ent, p12(certifica("De correo", medio, clase="p256", eku=[ExtendedKeyUsageOID.SERVER_AUTH, ExtendedKeyUsageOID.EMAIL_PROTECTION]), m, nombre="x.p12"),
+       c=list(CLAVES.values())[-1], cadena=m)
     no("RSA de 1024", ent, p12(certifica("Debil", medio, clase="rsa1024"), m, nombre="x.p12"), "debil")
     no("P-521", ent, p12(certifica("P521", medio, clase="p521"), m, nombre="x.p12"), "no es de las que se manejan")
     no("la salida ya existe", ent, ks["p256"], "ya existe", donde=fich("ya.pdf", b"lo de antes"))
@@ -1471,7 +1747,10 @@ def firmar_todo():
     no("la entrada no es un PDF", fich("no.pdf", b"hola\n" * 99), ks["p256"], "tabla")
     for o, frase in ((("--pagina", "2", "--caja", "1,1,100,100"), "no tiene esa pagina"), (("--pagina", "1", "--caja", "10,10,301,100"), "se sale"),
                      (("--pagina", "1", "--caja", "10,10,30,20"), "pequena"), (("--pagina", "1"), "van juntas"), (("--caja", "1,1,100,100"), "van juntas"),
-                     (("--pagina", "0", "--caja", "1,1,100,100"), "van juntas"), (("--pagina", "1", "--caja", "100,1,1,100"), "cuatro numeros"),
+                     (("--pagina", "0", "--caja", "1,1,100,100"), "van juntas"), (("--pagina", "1x", "--caja", "1,1,100,100"), "van juntas"),
+                     (("--pagina", "", "--caja", "1,1,100,100"), "van juntas"), (("--pagina", "+1", "--caja", "1,1,100,100"), "van juntas"),
+                     (("--pagina", "1 2", "--caja", "1,1,100,100"), "van juntas"), (("--pagina", "4294967297", "--caja", "1,1,100,100"), "no tiene esa pagina"),
+                     (("--pagina", "99999999999999999999", "--caja", "1,1,100,100"), "van juntas"), (("--pagina", "1", "--caja", "1,1,100,100,"), "cuatro numeros"), (("--pagina", "1", "--caja", "100,1,1,100"), "cuatro numeros"),
                      (("--pagina", "1", "--caja", "1,1,100"), "cuatro numeros"), (("--pagina", "1", "--caja", "1,1,100,1e2"), "cuatro numeros"),
                      (("--motivo",), "ultima opcion"), (("otro",), "sobran")):
         no(" ".join(o), ent, ks["p256"], frase, "clave", *o)
@@ -1487,6 +1766,11 @@ def firmar_todo():
         os.remove(sal)
     cod, j = firmar(b, sal, ks["p256"])
     mira(cod == 0 and any("tabla" in y for y in j["avisos"]), "la tabla miente en un objeto: firma y avisa", (cod, j))
+    for nombre, d, avisa in (("campos sin formulario", base(form=True).replace(b"/AcroForm 6 0 R", b" " * 15), True), ("con formulario", base(form=True), False), ("sin campos", base(), False)):
+        if os.path.exists(sal):
+            os.remove(sal)
+        cod, j = firmar(fich("suelto.pdf", d), sal, p12(c, cad, nombre="x.p12"))
+        mira(cod == 0 and any("ningun formulario" in y for y in j["avisos"]) == avisa, f"{nombre}: aviso", (cod, j))
     ref = b"/Reference[<</Type/SigRef/TransformMethod/DocMDP/TransformParams<</Type/TransformParams/V/1.2/P %d>>>>]"
     f = con_openssl(g["p384"], m)
     for nivel in (1, 2, 3):
@@ -1757,7 +2041,7 @@ def main():
     a = p.parse_args()
     EXE = os.path.abspath(a.exe)
     todas = {"vectores": vectores, "algoritmos": algoritmos, "cadenas": cadenas, "alterados": lambda: alterados(a.paso), "cambios": cambios,
-             "raros": raros, "firmar": firmar_todo, "reales": reales, "firmar_reales": lambda: firmar_reales(min(a.n, 200)), "mutar": lambda: mutar(a.n, a.desde), "mutar_firma": lambda: mutar_firma(a.n, a.desde)}
+             "trampas": trampas, "raros": raros, "firmar": firmar_todo, "reales": reales, "firmar_reales": lambda: firmar_reales(min(a.n, 200)), "mutar": lambda: mutar(a.n, a.desde), "mutar_firma": lambda: mutar_firma(a.n, a.desde)}
     TMP = tempfile.mkdtemp(prefix="firmas_")
     try:
         for c in a.cual or [x for x in todas if not x.startswith("mutar")]:

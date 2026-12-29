@@ -48,14 +48,16 @@ else
   SO=windows "$PY" rpgc.py rpg/fiuufirma.rpgle bin/fiuufirma.c || exit 1
   SO=windows "$PY" rpgc.py rpg/firma_prueba.rpgle bin/firma_prueba.c || exit 1
   SO=macos "$PY" rpgc.py rpg/fiuufirma.rpgle bin/fiuufirma_mac.c || exit 1
+  # el manifiesto pide a Windows la orden y los nombres de fichero en UTF-8
   # zig cc rebaja -O3 a -O2 si no se le insiste
-  "$Z" cc -O3 -Xclang -O3 -fomit-frame-pointer $O -fno-sanitize=all -march=native bin/fiuufirma.c -o bin/fiuufirma.exe -lpthread & a=$!
-  "$Z" cc $UB $O -march=native bin/fiuufirma.c -o bin/fiuufirma_ub.exe -lpthread & b=$!
+  "$Z" cc -O3 -Xclang -O3 -fomit-frame-pointer $O -fno-sanitize=all -march=native bin/fiuufirma.c rpg/fiuufirma.manifest -o bin/fiuufirma.exe -lpthread & a=$!
+  "$Z" cc $UB $O -march=native bin/fiuufirma.c rpg/fiuufirma.manifest -o bin/fiuufirma_ub.exe -lpthread & b=$!
   "$Z" cc -O3 -Xclang -O3 $O -fno-sanitize=all -target aarch64-macos -mcpu=apple_m1 bin/fiuufirma_mac.c -o bin/fiuufirma_m1 & c=$!
   "$Z" cc $UB $O -march=native bin/firma_prueba.c -o bin/firma_prueba.exe -lpthread & d=$!
   # con CLANG_ASAN=ruta/clang de llvm-mingw, otro mas que caza accesos fuera de sitio (su carpeta, en el PATH)
   if [ -n "$CLANG_ASAN" ]; then
-    "$CLANG_ASAN" -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer $O -march=native bin/fiuufirma.c -o bin/fiuufirma_asan.exe -lpthread || exit 1
+    echo '1 24 "rpg/fiuufirma.manifest"' > bin/manifiesto.rc && windres bin/manifiesto.rc -o bin/manifiesto.o || exit 1
+    "$CLANG_ASAN" -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer $O -march=native bin/fiuufirma.c bin/manifiesto.o -o bin/fiuufirma_asan.exe -lpthread || exit 1
   fi
   wait $a || exit 1; wait $b || exit 1; wait $c || exit 1; wait $d || exit 1
 fi

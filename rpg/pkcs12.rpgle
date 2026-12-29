@@ -770,13 +770,20 @@ dcl-proc p2Casa;               // es del certificado j la clave puesta?
   dcl-pi *n ind;
     j int(10) value;
   end-pi;
+  dcl-s a uns(10) dim(36);
+  dcl-s b uns(10) dim(36);
+  dcl-s l int(20);
   if x5Clase(j) <> pvClase or pvClase = 0;
     return *off;
   endif;
   if pvClase = 1;
     return drIgual(x5P(j) : x5NI(j) : x5NF(j) : %addr(pvN) : 0 : pvNN) and drIgual(x5P(j) : x5EI(j) : x5EF(j) : %addr(pvE) : 0 : pvNE);
   endif;
-  return drIgual(x5P(j) : x5NI(j) : x5NF(j) : %addr(pvPunto) : 0 : 8 * cvN(pvClase - 1) + 1);
+  l = 4 * cvN(pvClase - 1);              // el del certificado puede venir comprimido
+  if not cvPunto(pvClase - 1 : %addr(a) : x5P(j) + x5NI(j) : x5NF(j) - x5NI(j)) or not cvPunto(pvClase - 1 : %addr(b) : %addr(pvPunto) : 2 * l + 1);
+    return *off;
+  endif;
+  return iguales(%addr(a) : %addr(b) : 2 * l) = 0;
 end-proc;
 
 // Elige con que se firma: una clave con su certificado, que sirva para firmar y este en fecha hoy (caAhora). La deja puesta, y su
@@ -812,6 +819,9 @@ dcl-proc p12Elige;
       if x5Uso(j) >= 0 and %bitand(x5Uso(j) : 3) = 0;            // ni digitalSignature ni nonRepudiation
         iter;
       endif;
+      if not x5Sirve(j : 1);
+        iter;
+      endif;
       if p2Quien = 0;
         p2Quien = j;
         cual = k;
@@ -827,7 +837,7 @@ dcl-proc p12Elige;
     pvOlvida();
     return %si(not sabe : 'la clave del .p12 no es de las que se manejan (RSA, P-256 y P-384), o esta mal' : %si(not pareja :
            'en el .p12 no esta el certificado de la clave' : %si(fecha : 'el certificado no esta en fecha hoy: ha caducado, o aun no vale' :
-           'el certificado no es para firmar (keyUsage)')));
+           'el certificado no es para firmar documentos (keyUsage o extKeyUsage)')));
   endif;
   if not p2Clave(cual);
     return 'la clave del .p12 esta mal';

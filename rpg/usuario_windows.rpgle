@@ -36,6 +36,20 @@ dcl-pr uwAncho int(10) extproc('MultiByteToWideChar');
   pw    pointer value;
   nw    int(10) value;
 end-pr;
+dcl-pr uwPagina uns(10) extproc('GetACP');
+end-pr;
+dcl-pr uwOrden pointer extproc('GetCommandLineW');
+end-pr;
+dcl-pr uwEstrecho int(10) extproc('WideCharToMultiByte');
+  pagina uns(10) value;
+  modo  uns(10) value;
+  pw    pointer value;
+  nw    int(10) value;
+  p     pointer value;
+  n     int(10) value;
+  raro  pointer value;
+  usado pointer value;
+end-pr;
 dcl-pr uwHora int(10) extproc('_localtime64_s');
   tm    pointer value;
   t     pointer value;
@@ -168,7 +182,28 @@ dcl-proc usHora;               // segundos, minutos, hora, dia, mes (desde 0) y 
   return uwHora(pTm : %addr(t)) = 0;
 end-proc;
 
-// Un texto de la orden, en UTF-8 y en memoria nueva. Windows los da en la pagina de codigos del sistema
+// Ha llegado la orden sin perder letras? Windows la pasa a la pagina de codigos del programa, que es UTF-8 porque lo pide su manifiesto
+// (fiuufirma.manifest). Los de antes de la version 1903 no le hacen caso: con esos, si alguna letra no cabe en la suya, no se sigue
+dcl-proc usOrden;
+  dcl-pi *n ind;
+  end-pi;
+  dcl-s p pointer;
+  dcl-s n int(10);
+  dcl-s raro int(10) inz(0);
+  if uwPagina() = 65001;
+    return *on;
+  endif;
+  n = uwEstrecho(0 : 1024 : uwOrden() : -1 : *null : 0 : *null : *null);         // 1024: sin poner otra letra parecida
+  p = reserva(%max(n : 0) + 1);
+  if n <= 0 or p = *null;
+    return *off;
+  endif;
+  n = uwEstrecho(0 : 1024 : uwOrden() : -1 : p : n : *null : %addr(raro));
+  libera(p);
+  return n > 0 and raro = 0;
+end-proc;
+
+// Un texto de la orden, en UTF-8 y en memoria nueva. Windows los da en la pagina de codigos del programa
 dcl-proc usTexto;
   dcl-pi *n pointer;
     p pointer value;

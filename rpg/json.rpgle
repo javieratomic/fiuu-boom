@@ -300,6 +300,39 @@ dcl-proc jsFrase;              // un texto nuestro, entre comillas; o null
   jsByte(34);
 end-proc;
 
+dcl-proc jsQuita;              // se lleva la linea, para mas tarde (jsDa), y empieza otra. *null si no ha cabido
+  dcl-pi *n pointer;
+  end-pi;
+  dcl-s b uns(3) dim(1) based(pJs);
+  dcl-s p pointer;
+  p = pJs;
+  if p <> *null;
+    b(nJs + 1) = 0;
+  endif;
+  if jsMal;
+    libera(p);
+    p = *null;
+  endif;
+  pJs = *null;
+  nJs = 0;
+  cJs = 0;
+  jsMal = *off;
+  return p;
+end-proc;
+
+dcl-proc jsDa;                 // escribe una linea de jsQuita, y la suelta
+  dcl-pi *n;
+    p pointer value;
+  end-pi;
+  if p = *null;
+    di('{"error":"no cabe la respuesta"}');
+  else;
+    di(p);
+  endif;
+  vacia(*null);
+  libera(p);
+end-proc;
+
 dcl-proc jsSale;               // escribe la linea y empieza otra
   dcl-s b uns(3) dim(1) based(pJs);
   if jsMal or pJs = *null;

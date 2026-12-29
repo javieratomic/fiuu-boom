@@ -27,6 +27,7 @@ ctl-opt main(main);
 /copy x509.rpgle
 /copy cms.rpgle
 /copy revisiones.rpgle
+/copy anadido.rpgle
 /copy comprueba.rpgle
 /copy pbe.rpgle
 /copy privada.rpgle
@@ -61,9 +62,11 @@ dcl-proc ayuda;
   di('  fiuufirma firma ENTRADA.pdf SALIDA.pdf CERTIFICADO.p12 [--motivo T] [--lugar T] [--pagina N --caja X0,Y0,X1,Y1]');
   di('');
   di('comprueba:');
-  di('Escribe una linea JSON por firma. Acaba con 0 si todas estan integras y detras de ninguna hay cambios que puedan alterar');
-  di('lo que se ve; con 1 si alguna no; con 2 si no se ha podido comprobar o no hay ninguna. Con --raices, ademas, el certificado');
-  di('de quien firma tiene que llegar a una de ellas, con todos en fecha hoy.');
+  di('Escribe una linea JSON por firma. Acaba con 0 si todas estan integras y detras de cada una no hay mas que otras firmas buenas,');
+  di('datos para comprobarlas o metadatos; con 1 si alguna no, o si quien certifico el documento no dejaba cambiarlo; con 2 si no se ha podido');
+  di('comprobar o no hay ninguna. Con --raices, ademas, el certificado de quien firma tiene que llegar a una de ellas, con todos en');
+  di('fecha hoy. Ojo: una firma de detras puede verse, y tapar lo que firmo la de delante. Eso acaba con 0, y se dice en "detras_pinta",');
+  di('en los avisos y en el dictamen: hay que mirarlo.');
   di('No mira si los certificados estan revocados: haria falta preguntar en la red. La hora es la que declara quien firma.');
   di('');
   di('firma: PAdES basico (ETSI.CAdES.detached), con RSA o con las curvas P-256 y P-384. Acaba con 0 si ha firmado, y con 2 si no.');
@@ -79,6 +82,20 @@ dcl-proc esOrden;
     texto pointer value options(*string);
   end-pi;
   return largoC(a) = largoC(texto) and iguales(a : texto : largoC(texto)) = 0;
+end-proc;
+
+dcl-proc esPagina;             // el numero de una pagina, desde 1 y solo con cifras; 0 si no lo es
+  dcl-pi *n int(20);
+    p pointer value;
+  end-pi;
+  dcl-s b uns(3) dim(1) based(p);
+  dcl-s i int(10) inz(1);
+  dcl-s n int(20) inz(0);
+  dow b(i) >= 48 and b(i) <= 57 and i < 11;
+    n = n * 10 + b(i) - 48;
+    i += 1;
+  enddo;
+  return %si(b(i) <> 0 : 0 : n);
 end-proc;
 
 dcl-proc ordenFirma;
@@ -103,7 +120,7 @@ dcl-proc ordenFirma;
       elseif esOrden(args(i) : '--lugar') and faLugar = *null;
         faLugar = usTexto(args(i + 1) : faNLug);
       elseif esOrden(args(i) : '--pagina') and not pag;
-        faPag = aEntero(args(i + 1));
+        faPag = esPagina(args(i + 1));
         pag = *on;
       elseif esOrden(args(i) : '--caja') and not caja;
         caja = *on;
@@ -127,7 +144,7 @@ dcl-proc ordenFirma;
     return fiError('hacen falta el PDF, el fichero de salida y el .p12');
   endif;
   if caja <> pag or faPag < 1;
-    return fiError('--pagina, desde 1, y --caja van juntas');
+    return fiError('--pagina, que es un numero desde 1, y --caja van juntas');
   endif;
   if faNMot < 0 or faNLug < 0 or faNMot > 4000 or faNLug > 4000;
     return fiError('el motivo o el lugar son demasiado largos o estan mal escritos');
@@ -149,6 +166,9 @@ dcl-proc main;
   if argc < 3;
     ayuda();
     return 2;
+  endif;
+  if not usOrden();
+    return fiError('la orden lleva letras que este Windows no sabe pasar a un programa: hace falta Windows 10 1903 o posterior');
   endif;
   fzPrepara();
   piPrepara();

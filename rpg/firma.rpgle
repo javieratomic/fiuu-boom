@@ -402,36 +402,42 @@ dcl-proc faReescribe;          // empieza otra vez un objeto que ya estaba
   return g >= 0 and inEmpieza(num : g);
 end-proc;
 
-// Deja cambiar el documento la firma de quien lo certifico (DocMDP)? 1 no deja nada; 2 y 3 dejan firmar; 0, nadie lo ha certificado
+// Deja cambiar el documento quien lo certifico? Lo mas estricto que diga alguna firma (ver fiPermiso)
 dcl-proc faPermiso;
   dcl-pi *n int(10);
   end-pi;
   dcl-s i int(10);
-  dcl-s j int(10);
-  dcl-s l int(20);
-  dcl-s e int(20);
   dcl-s p int(10) inz(0);
   dcl-s x int(10);
   nFir = 0;
   fiCampos(dato(dato(pRaiz : '/AcroForm') : '/Fields') : *off : 0);
   fiApunta(dato(dato(pRaiz : '/Perms') : '/DocMDP') : -1 : 3);
   for i = 1 to nFir;
-    l = dato(fiDic(i) : '/Reference');
-    if not esLista(l);
-      iter;
+    x = fiPermiso(fiDic(i));
+    if x > 0;
+      p = %si(p = 0 : x : %min(p : x));
     endif;
-    for j = 1 to 16;
-      e = elemento(l : j);
-      if e < 0;
-        leave;
-      endif;
-      if esNombre(dato(e : '/TransformMethod') : '/DocMDP');
-        x = entero(dato(dato(e : '/TransformParams') : '/P') : 2);
-        p = %si(p = 0 : x : %min(p : x));
-      endif;
-    endfor;
   endfor;
   return p;
+end-proc;
+
+dcl-proc faSueltos;            // tiene el PDF campos dibujados, sin ser de ningun formulario?
+  dcl-pi *n ind;
+  end-pi;
+  dcl-s i int(20);
+  dcl-s v int(20);
+  if dato(dato(faPRaiz : '/AcroForm') : '/Fields') >= 0;
+    return *off;
+  endif;
+  for i = 0 to rvTope(1);
+    v = rvValor(1 : i);
+    if v >= 0;
+      if aqui1(v) = 60 and rvEsNombre(1 : rvClave(1 : v : '/Subtype') : '/Widget');
+        return *on;
+      endif;
+    endif;
+  endfor;
+  return *off;
 end-proc;
 
 dcl-proc faNumero;             // el del nombre del campo nuevo: FirmaN, con N mayor que las que haya
@@ -475,6 +481,11 @@ dcl-proc faNumero;             // el del nombre del campo nuevo: FirmaN, con N m
       if b(1) = 254 and b(2) = 255;
         como = JC_UTF16;
         i = 2;
+      elseif n >= 3 and b(1) = 239 and b(2) = 187;                     // PDF 2.0
+        if b(3) = 191;
+          como = JC_UTF8;
+          i = 3;
+        endif;
       endif;
     endif;
     j = 0;
@@ -514,7 +525,8 @@ dcl-proc faForma;              // el formulario de pos (-1, uno nuevo) con el ca
   if pos < 0;
     inPon('<</Fields');
     inLista(-1 : campo);
-    inPon('/SigFlags 3>>');
+    // con una letra de fabrica: sin ella, y habiendo formulario, PDFium deja de pintar las notas que no traen aspecto
+    inPon('/SigFlags 3/DA(/Helv 0 Tf 0 g)/DR<</Font<</Helv<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>>>>>>>');
     return *on;
   endif;
   f = inUna(pos : '/Fields' : mal);
@@ -822,6 +834,9 @@ dcl-proc faHaz;                // todo menos escribir la salida: queda en pIn. *
   endif;
   if dato(dato(faPRaiz : '/AcroForm') : '/XFA') >= 0;
     fiAvisa('el PDF lleva un formulario XFA: los lectores que lo usan pueden no ensenar la firma');
+  endif;
+  if faSueltos();
+    fiAvisa('el PDF tiene campos que no son de ningun formulario; al firmarlo pasa a tener uno, y hay lectores que entonces los dibujan');
   endif;
   faNueva = faNumero();
 

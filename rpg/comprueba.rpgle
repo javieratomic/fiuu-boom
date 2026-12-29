@@ -9,6 +9,11 @@ dcl-s fiCampo  int(20) dim(MAXFIR);      // su campo, o -1
 dcl-s fiClase  int(10) dim(MAXFIR);      // 1 de un campo, 2 derechos de uso, 3 no la nombra nadie
 dcl-s fiOrden  int(20) dim(MAXFIR);      // hasta donde cubre
 dcl-s fiAcaba  int(20) dim(MAXFIR);      // donde acaba su diccionario
+dcl-s fiFirme  int(10) dim(MAXFIR);      // si esta integra (RE_...), sin contar lo de detras: se miran de la ultima a la primera
+dcl-s fiCambios int(10) dim(MAXFIR);     // y que hay detras de ella (RV_...)
+dcl-s fiSello  ind dim(MAXFIR);          // es un sello de tiempo
+dcl-s fiDueno  int(20) dim(MAXFIR);      // al comparar, el campo nuevo que la lleva
+dcl-s fiLinea  pointer dim(MAXFIR);      // lo que se dice de ella
 dcl-s fiMalas  int(10);                  // raices que no se entienden
 dcl-s fiMas    ind;                      // hay mas de las que caben
 dcl-s fiNodos  int(10);
@@ -153,6 +158,81 @@ dcl-proc fiSueltas;
   enddo;
 end-proc;
 
+// ------------------------------------------------------------------ lo que revisiones pregunta de las demas firmas
+dcl-proc fiEstrena;            // se empieza otra comparacion
+  dcl-s i int(10);
+  for i = 1 to MAXFIR;
+    fiDueno(i) = 0;
+  endfor;
+end-proc;
+
+// Que firma es la de pos, si cubre mas de lo que se compara (rvLargo) y no lo estaba ya; 0 si ninguna. Es de un solo campo
+dcl-proc fiPosterior;
+  dcl-pi *n int(10);
+    pos   int(20) value;
+    campo int(20) value;
+  end-pi;
+  dcl-s i int(10);
+  dcl-s q int(20);
+  q = pos;
+  if pos < 0 or pieza(pPdf : nPdf : q) <> T_ABRED;
+    return 0;
+  endif;
+  pos = tkIni;
+  for i = 1 to nFir;
+    if fiDic(i) = pos and pos >= rvLargo and fiOrden(i) > rvLargo;
+      if fiDueno(i) <> 0 and fiDueno(i) <> campo + 1;
+        return 0;
+      endif;
+      fiDueno(i) = campo + 1;
+      return i;
+    endif;
+  endfor;
+  return 0;
+end-proc;
+
+// Hay una firma buena que cubre mas, y detras de ella cambios que pueden alterar lo que se ve?
+dcl-proc fiDespues;
+  dcl-pi *n ind;
+    largo int(20) value;
+  end-pi;
+  dcl-s i int(10);
+  for i = 1 to nFir;
+    if fiOrden(i) > largo and fiFirme(i) = RE_BIEN and fiCambios(i) >= RV_CAMBIA;
+      return *on;
+    endif;
+  endfor;
+  return *off;
+end-proc;
+
+// Lo que esa firma deja cambiar despues, si certifica el documento (DocMDP): 1 nada; 2 rellenar y firmar; 3, tambien anotar. 0, no lo certifica
+dcl-proc fiPermiso;
+  dcl-pi *n int(10);
+    dic int(20) value;
+  end-pi;
+  dcl-s l int(20);
+  dcl-s e int(20);
+  dcl-s j int(10);
+  dcl-s x int(10);
+  dcl-s p int(10) inz(0);
+  l = dato(dic : '/Reference');
+  if not esLista(l);
+    return 0;
+  endif;
+  for j = 1 to 16;
+    e = elemento(l : j);
+    if e < 0;
+      leave;
+    endif;
+    if esNombre(dato(e : '/TransformMethod') : '/DocMDP');
+      x = entero(dato(dato(e : '/TransformParams') : '/P') : 2);
+      x = %si(x < 1 or x > 3 : 2 : x);   // lo que no se entiende, lo de fabrica
+      p = %si(p = 0 : x : %min(p : x));
+    endif;
+  endfor;
+  return p;
+end-proc;
+
 dcl-s fiR int(20) dim(4);      // el /ByteRange de la que se mira
 dcl-proc fiRango;              // *off si no son cuatro enteros puestos ahi mismo
   dcl-pi *n ind;
@@ -237,9 +317,13 @@ dcl-proc fiNombreCampo;        // el nombre entero de un campo: los de sus padre
       if l >= 2;
         if b(1) = 254 and b(2) = 255;
           como = JC_UTF16;
+        elseif l >= 3 and b(1) = 239 and b(2) = 187;
+          if b(3) = 191;
+            como = JC_UTF8;
+          endif;
         endif;
       endif;
-      jsTexto(p : %si(como = JC_UTF16 : 2 : 0) : l : como : *off);
+      jsTexto(p : %si(como = JC_UTF16 : 2 : %si(como = JC_UTF8 : 3 : 0)) : l : como : *off);
       libera(p);
     endif;
   endfor;
@@ -311,6 +395,8 @@ dcl-proc fiMira;
   dcl-s p    pointer;
   dcl-s r    int(10);
   dcl-s integra int(10);       // solo la firma y lo que cubre; r cuenta ademas lo de detras y la cadena
+  dcl-s deja   int(10);        // lo que deja cambiar, si certifica el documento
+  dcl-s cumple int(10) inz(FI_NOSE);     // y si se ha cumplido
   dic = fiDic(i);
   fiNAv = 0;
   cmQuien = 0;
@@ -450,6 +536,8 @@ dcl-proc fiMira;
   r = %si(mal <> *null : RE_MAL : %si(nose <> *null or buena <> FI_BUENA or cuadra <> FI_BUENA : RE_NOSE : RE_BIEN));
 
   integra = r;
+  fiFirme(i) = integra;
+  fiSello(i) = fo = FO_SELLO;
 
   // la hora
   p = fiTexto(dic : '/M' : n);
@@ -581,7 +669,9 @@ dcl-proc fiMira;
   jsPon(',"fichero":');
   jsNum(nFich);
   jsPon('},"detras":');
+  rvAspecto = *off;
   if not rango;
+    rvQue = RV_NOSE;
     jsFrase('sin comprobar');
   else;
     if fiAbre or hasta = nFich;
@@ -599,7 +689,7 @@ dcl-proc fiMira;
       r = RE_MAL;                        // la firma sigue siendo de lo que era, pero lo que se ve quiza no es lo firmado
     endif;
     if rvAspecto;
-      fiAvisa('la firma de detras pinta algo en una pagina');
+      fiAvisa('un campo de firma puesto despues pinta algo en una pagina, y puede tapar lo que se firmo aqui: hay que mirarlo');
     endif;
     if rvAvisos > 0;
       jsPon(',"cambios":[');
@@ -617,6 +707,29 @@ dcl-proc fiMira;
         jsByte(34);
       endfor;
       jsPon(']');
+    endif;
+    jsPon(',"detras_pinta":');
+    jsSi(rvAspecto);
+  endif;
+  fiCambios(i) = rvQue;
+
+  // si certifica el documento, lo que dejaba cambiar. Los datos para comprobar firmas y los sellos de tiempo no cuentan (ISO 32000-2, tabla 257)
+  deja = fiPermiso(dic);
+  if deja > 0;
+    if rvQue < RV_NOSE;
+      if rvQue < RV_CAMBIA and rvAvisos = 0 and (deja > 1 or not rvPersona);
+        cumple = FI_BUENA;
+      elseif deja = 1;
+        cumple = FI_MALA;
+      endif;
+    endif;
+    jsPon(',"certifica":{"deja_cambiar":');
+    jsFrase(%si(deja = 1 : 'nada' : %si(deja = 2 : 'rellenar y firmar' : 'rellenar, firmar y anotar')));
+    jsPon(',"cumplido":');
+    fiTres(cumple);
+    jsPon('}');
+    if cumple = FI_MALA and r = RE_BIEN;
+      r = RE_MAL;
     endif;
   endif;
 
@@ -652,6 +765,9 @@ dcl-proc fiMira;
     if caDebil;
       fiAvisa('algun certificado de la cadena va firmado con SHA-1: debil');
     endif;
+    if caCorta;
+      fiAvisa('algun emisor de la cadena tiene una clave RSA de menos de 2048 bits: debil');
+    endif;
   endif;
   jsPon('},"revocacion":"sin comprobar"');
   fiDatoTexto(dic : '/Name' : 'nombre_declarado');
@@ -677,7 +793,7 @@ dcl-proc fiMira;
       fiAvisa('trae certificados que no se entienden');
     endif;
     if cmQuien > 0;
-      if x5Para(cmQuien) = 0 or x5Para(cmQuien) = 2 and fo <> FO_SELLO;
+      if not x5Sirve(cmQuien : %si(fo = FO_SELLO : 2 : 1));
         fiAvisa('el certificado dice ser para otros usos (extKeyUsage)');
       endif;
     endif;
@@ -694,19 +810,28 @@ dcl-proc fiMira;
     jsFrase('la firma no esta integra');
   elseif integra <> RE_BIEN;
     jsFrase('no se ha podido comprobar');
+  elseif cumple = FI_MALA;
+    jsFrase('lo que se firmo esta integro, pero quien firmo certifico que no se cambiara nada mas, y despues se ha cambiado');
   elseif rvQue = RV_CAMBIA;
     jsFrase('lo que se firmo esta integro, pero despues se ha anadido algo que puede cambiar lo que se ve');
   elseif rvQue = RV_NOSE;
     jsFrase('lo que se firmo esta integro, pero despues hay cambios que no se entienden');
-  elseif raices < 0;
-    jsFrase('integra; no se ha comprobado de quien es');
-  elseif caMejor <> CA_BUENA;
-    jsFrase('integra, pero no se puede asegurar de quien es');
   else;
-    jsFrase('integra, y de quien dice el certificado segun las raices dadas; sin mirar si esta revocado ni probar la hora');
+    jsByte(34);
+    if raices < 0;
+      jsPon('integra; no se ha comprobado de quien es');
+    elseif caMejor <> CA_BUENA;
+      jsPon('integra, pero no se puede asegurar de quien es');
+    else;
+      jsPon('integra, y de quien dice el certificado segun las raices dadas; sin mirar si esta revocado ni probar la hora');
+    endif;
+    if rvAspecto;
+      jsPon('. Pero la firma de detras pinta algo que puede tapar lo que se firmo aqui: hay que mirarlo');
+    endif;
+    jsByte(34);
   endif;
   jsPon('}');
-  jsSale();
+  fiLinea(i) = jsQuita();
   cmSuelta();
   libera(pC);
   return r;
@@ -808,11 +933,18 @@ dcl-proc comprueba;            // la orden entera. Devuelve el codigo de salida
     hay(i) = 0;
   endfor;
   for i = 1 to nFir;
+    fiFirme(i) = RE_NOSE;
+    fiCambios(i) = RV_NOSE;
+  endfor;
+  for i = nFir downto 1;                 // cada una pregunta por las que tiene detras
     rvP(1) = pPdf;
     rvN(1) = nPdf;
     k = fiMira(i : nR);
     pError = *null;
     hay(k + 1) += 1;
+  endfor;
+  for i = 1 to nFir;
+    jsDa(fiLinea(i));
   endfor;
   if fiMas;
     return fiError('hay mas firmas o campos de los que se miran');

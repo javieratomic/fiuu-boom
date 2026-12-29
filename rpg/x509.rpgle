@@ -43,7 +43,7 @@ dcl-s x5PsH   int(10) dim(X5_MAX);       // y si es solo para PSS y lo dice, con
 dcl-s x5Ca    int(10) dim(X5_MAX);       // -1 no lo dice, 0 no puede firmar certificados, 1 si
 dcl-s x5Tope  int(10) dim(X5_MAX);       // cuantos intermedios puede haber debajo; -1, los que sean
 dcl-s x5Uso   int(10) dim(X5_MAX);       // keyUsage, con el primer bit en el 1; -1 si no lo dice
-dcl-s x5Para  int(10) dim(X5_MAX);       // extKeyUsage: -1 no lo dice, 0 para otras cosas, 1 sirve para firmar documentos, 2 sellos de tiempo
+dcl-s x5Para  int(10) dim(X5_MAX);       // extKeyUsage: -1 no lo dice, 0 para otras cosas, 1 firmar documentos, 2 sellos de tiempo, 3 los dos
 dcl-s x5SkI   int(20) dim(X5_MAX);       // identificador de su clave y de la de quien lo firma (0, 0 si no estan)
 dcl-s x5SkF   int(20) dim(X5_MAX);
 dcl-s x5AkI   int(20) dim(X5_MAX);
@@ -255,6 +255,9 @@ dcl-proc x5Clave;              // SubjectPublicKeyInfo, entre ini y fin
   if c = 0;
     return *on;
   endif;
+  if (c = 2 or c = 3) and (b(i + 1) = 6 or b(i + 1) = 7);
+    return *on;                          // la forma hibrida, que RFC 5480 no admite, y otros si: no se sabe usar
+  endif;
   if c = 2 or c = 3;
     x5NI(k) = i;
     x5NF(k) = f;
@@ -351,14 +354,15 @@ dcl-proc x5Exten;
       if q < 0;
         return *off;
       endif;
-      if drEs(p : drIni : drFin : '551D2500')                        // cualquiera
-         or drEs(p : drIni : drFin : '2B06010505070302')             // cliente, codigo, correo y documentos
+      if drEs(p : drIni : drFin : '551D2500');                       // cualquiera
+        x5Para(k) = 3;
+      elseif drEs(p : drIni : drFin : '2B06010505070302')            // cliente, codigo, correo y documentos
          or drEs(p : drIni : drFin : '2B06010505070303') or drEs(p : drIni : drFin : '2B06010505070304')
          or drEs(p : drIni : drFin : '2B06010505070324') or drEs(p : drIni : drFin : '2A864886F72F010105')    // Adobe
          or drEs(p : drIni : drFin : '2B0601040182370A030C');        // Microsoft
-        x5Para(k) = 1;
-      elseif drEs(p : drIni : drFin : '2B06010505070308') and x5Para(k) = 0;
-        x5Para(k) = 2;
+        x5Para(k) = %bitor(x5Para(k) : 1);
+      elseif drEs(p : drIni : drFin : '2B06010505070308');
+        x5Para(k) = %bitor(x5Para(k) : 2);
       endif;
     enddo;
   elseif u = 14;                         // identificador de su clave
@@ -568,6 +572,14 @@ dcl-proc x5Lee;
   return k;
 end-proc;
 
+dcl-proc x5Sirve;              // deja el extKeyUsage del certificado k usarlo para eso? 1 firmar documentos, 2 sellos de tiempo
+  dcl-pi *n ind;
+    k    int(10) value;
+    para int(10) value;
+  end-pi;
+  return x5Para(k) < 0 or %bitand(%max(x5Para(k) : 0) : para) <> 0;
+end-proc;
+
 dcl-c FI_BUENA 1;
 dcl-c FI_MALA  0;
 dcl-c FI_NOSE  -1;             // con un algoritmo o una clave que no se manejan
@@ -689,6 +701,7 @@ dcl-s caAhora int(20);         // segundos desde 1970
 dcl-s caHora  int(20);         // la que declara la firma, o FE_NADA
 dcl-s caEntonces ind;          // a esa hora estaban todos en fecha (en la mejor)
 dcl-s caDebil ind;             // y alguno va firmado con SHA-1
+dcl-s caCorta ind;             // y algun emisor tiene una clave RSA corta
 dcl-s caLargo int(10);         // y cuantos son
 dcl-s caPara  int(10);         // para que ha de servir el primero: 1 firmar documentos, 2 sellos de tiempo
 
@@ -702,6 +715,7 @@ dcl-proc caValora;             // la cadena de n que hay en caPor, que acaba en 
   dcl-s hoy ind inz(*on);
   dcl-s antes ind inz(*on);
   dcl-s debil ind inz(*off);
+  dcl-s corta ind inz(*off);
   dcl-s bajo int(10) inz(0);             // intermedios por debajo, sin contar los que se firman a si mismos
   for i = 1 to n;
     k = caPor(i);
@@ -710,7 +724,7 @@ dcl-proc caValora;             // la cadena de n que hay en caPor, que acaba en 
     if i < n;
       debil = debil or x5AlH(k) = 1;
     endif;
-    if x5Raro(k);
+    if x5Raro(k) or not x5Sirve(k : caPara);                      // el extKeyUsage de un emisor limita a los que tiene debajo
       r = CA_MALA;
     endif;
     if i = 1;
@@ -721,6 +735,9 @@ dcl-proc caValora;             // la cadena de n que hay en caPor, que acaba en 
         r = CA_MALA;
       endif;
     else;
+      if x5Clase(k) = 1 or x5Clase(k) = 4;
+        corta = corta or rsaBits(x5P(k) + x5NI(k) : x5NF(k) - x5NI(k) : x5P(k) + x5EI(k) : x5EF(k) - x5EI(k)) < 2048;
+      endif;
       if x5Ca(k) = 0 or x5Ca(k) < 0 and not x5Raiz(k);
         r = CA_MALA;
       endif;
@@ -742,6 +759,7 @@ dcl-proc caValora;             // la cadena de n que hay en caPor, que acaba en 
     caMejor = r;
     caEntonces = antes and caHora <> FE_NADA;
     caDebil = debil;
+    caCorta = corta;
     caLargo = n;
   endif;
 end-proc;
@@ -812,6 +830,7 @@ dcl-proc caBusca;              // la mejor cadena del certificado k. Deja lo que
   caVeces = 0;
   caEntonces = *off;
   caDebil = *off;
+  caCorta = *off;
   caLargo = 0;
   caPor(1) = k;
   caSube(1);

@@ -14,6 +14,8 @@ dcl-c RV_CAMBIA 4;             // algo que puede cambiar lo que se ve
 dcl-c RV_NOSE   5;             // no se han podido comparar
 dcl-s rvQue    int(10);
 dcl-s rvAspecto ind;           // y la otra firma pinta algo en una pagina
+dcl-s rvNuevas int(10);        // firmas nuevas, posteriores y comprobadas, que se han visto
+dcl-s rvPersona ind;           // y alguna no es un sello de tiempo
 
 dcl-c RV_AVISOS 8;
 dcl-s rvAviso  pointer dim(8);           // lo que ha cambiado, en palabras, y en que objeto (-1, en ninguno en particular)
@@ -354,6 +356,36 @@ dcl-proc rvEsta;               // esta ese nombre [i, f) entre los de la lista, 
   return *off;
 end-proc;
 
+dcl-proc rvLetras;             // el nombre [i, f) del fichero entero, sin sus #xx y acabado en 0. *off si es muy largo o lleva un 0
+  dcl-pi *n ind;
+    i    int(20) value;
+    f    int(20) value;
+    pSal pointer value;        // 260 bytes
+  end-pi;
+  dcl-s b uns(3) dim(1) based(rvP(1));
+  dcl-s c uns(3) dim(260) based(pSal);
+  dcl-s j int(10) inz(0);
+  if f - i > 250;
+    return *off;
+  endif;
+  dow i < f;
+    j += 1;
+    c(j) = b(i + 1);
+    if c(j) = 35 and i + 2 < f;
+      if hexa(b(i + 2)) >= 0 and hexa(b(i + 3)) >= 0;
+        c(j) = hexa(b(i + 2)) * 16 + hexa(b(i + 3));
+        i += 2;
+      endif;
+    endif;
+    if c(j) = 0;
+      return *off;
+    endif;
+    i += 1;
+  enddo;
+  c(j + 1) = 0;
+  return *on;
+end-proc;
+
 // El diccionario a de lo firmado y el b del fichero dicen lo mismo, quitadas las claves de la lista? a puede ser -1: uno vacio
 dcl-proc rvDic;
   dcl-pi *n ind;
@@ -364,14 +396,10 @@ dcl-proc rvDic;
   dcl-s q  int(20);
   dcl-s v  int(20);
   dcl-s w  int(20);
-  dcl-s i  int(20);
-  dcl-s f  int(20);
   dcl-s c  uns(3) dim(260);
-  dcl-s b1 uns(3) dim(1) based(rvP(1));
   dcl-s n  int(10) inz(0);
   dcl-s m  int(10) inz(0);
   dcl-s t  int(10);
-  dcl-s j  int(10);
   dcl-s vale ind;
   q = b;
   if b < 0 or pieza(rvP(1) : rvN(1) : q) <> T_ABRED;
@@ -384,27 +412,9 @@ dcl-proc rvDic;
     elseif t <> T_NOMBRE;
       return *off;
     endif;
-    i = tkIni;
-    f = tkFin;
-    if f - i > 250;
+    if not rvLetras(tkIni : tkFin : %addr(c));
       return *off;
     endif;
-    j = 0;                               // la clave, sin sus #xx
-    dow i < f;
-      j += 1;
-      c(j) = b1(i + 1);
-      if c(j) = 35 and i + 2 < f;
-        if hexa(b1(i + 2)) >= 0 and hexa(b1(i + 3)) >= 0;
-          c(j) = hexa(b1(i + 2)) * 16 + hexa(b1(i + 3));
-          i += 2;
-        endif;
-      endif;
-      if c(j) = 0;
-        return *off;
-      endif;
-      i += 1;
-    enddo;
-    c(j + 1) = 0;
     vale = rvEsta(1 : tkIni : tkFin : menos);
     v = q;
     q = rvSalta(1 : q);
@@ -610,9 +620,12 @@ dcl-proc rvRecorre;
     if q < 0;
       iter;
     endif;
-    cuenta = *off;
-    if k = 2;                            // a las tablas de referencias, que tambien nombran objetos, no se les hace caso
-      cuenta = not esNombre(claveDirecta(q : '/Type') : '/XRef');
+    cuenta = k = 2;
+    if cuenta;                           // a las tablas de referencias, que tambien nombran objetos, no se les hace caso. Tienen que ser
+      p = q;                             // streams: un diccionario que se llame asi es de otra cosa
+      if esNombre(claveDirecta(q : '/Type') : '/XRef') and saltaValor(p);
+        cuenta = pieza(pPdf : nPdf : p) <> T_PALABRA or not esTexto(pPdf : tkIni : tkFin : 'stream');
+      endif;
     endif;
     p = q;
     ini = -1;
@@ -794,14 +807,15 @@ dcl-proc rvEsSig;              // es un campo de firma? Lo puede decir su padre
   return *off;
 end-proc;
 
-dcl-proc rvPinta;              // tiene ese campo un aspecto, y sitio donde pintarlo?
+// Pinta algo ese campo? Con /AP, o con lo que hay lectores que dibujan sin el, si tiene sitio donde
+dcl-proc rvPinta;
   dcl-pi *n ind;
     dic int(20) value;
   end-pi;
   dcl-s q int(20);
   dcl-s n float(8) dim(4);
   dcl-s i int(10);
-  if rvClave(1 : dic : '/AP') < 0;
+  if rvClave(1 : dic : '/AP') < 0 and rvClave(1 : dic : '/MK') < 0 and rvClave(1 : dic : '/BS') < 0 and rvClave(1 : dic : '/Border') < 0;
     return *off;
   endif;
   q = rvDe(1 : rvClave(1 : dic : '/Rect'));
@@ -817,7 +831,43 @@ dcl-proc rvPinta;              // tiene ese campo un aspecto, y sitio donde pint
   return n(1) <> n(3) and n(2) <> n(4);
 end-proc;
 
-dcl-s rvNuevas int(10);        // firmas nuevas que se han visto
+// Ese campo, que es nuevo o ha cambiado, lleva una firma posterior a lo firmado y comprobada, el o el que tenga por encima? Si no, lo apunta
+dcl-proc rvFirmado;
+  dcl-pi *n;
+    dic int(20) value;
+    num int(20) value;         // su objeto
+  end-pi;
+  dcl-s v int(20) inz(-1);
+  dcl-s i int(10);
+  dcl-s j int(10);
+  for i = 1 to 8;
+    v = rvClave(1 : dic : '/V');
+    if v >= 0;
+      leave;
+    endif;
+    v = rvDe(1 : rvClave(1 : dic : '/Parent'));
+    if v < 0;
+      rvAnota(RV_CAMBIA : 'hay un campo de firma nuevo, sin firmar' : num);
+      return;
+    endif;
+    dic = v;
+    v = -1;
+  endfor;
+  j = 0;
+  if v >= 0 and rvVeces = 1;
+    j = fiPosterior(rvDe(1 : v) : dic);
+  endif;
+  if j = 0;
+    rvAnota(RV_CAMBIA : 'un campo de firma dice que esta firmado, y no lleva una firma posterior y suya' : num);
+  elseif fiFirme(j) = RE_MAL;
+    rvAnota(RV_CAMBIA : 'la firma de detras no esta integra' : num);
+  elseif fiFirme(j) <> RE_BIEN;
+    rvAnota(RV_NOSE : 'la firma de detras no se ha podido comprobar' : num);
+  else;
+    rvNuevas += 1;
+    rvPersona = rvPersona or not fiSello(j);
+  endif;
+end-proc;
 
 // La lista de lo firmado, a (-1 si no la habia), sigue entera al principio de la b, y lo que se anade son campos de firma nuevos?
 dcl-proc rvLista;
@@ -874,16 +924,19 @@ dcl-proc rvLista;
       endif;
     endif;
     d = rvValor(1 : n);
-    if d < 0 or not rvEsSig(1 : d) or rvClave(1 : d : '/AA') >= 0 or rvClave(1 : d : '/A') >= 0;
+    if d < 0 or not rvEsSig(1 : d);
       return *off;
     endif;
+    if not rvDic(-1 : d : '/Type /Subtype /FT /T /TU /TM /Ff /F /P /V /Rect /AP /MK /BS /Border /DA /Q /DR /Lock /SV /H /NM /M /C /Parent '
+       + '/Kids /StructParent /Contents /Lang ');
+      return *off;                       // lleva algo que no es de un campo de firma, o repetido
+    endif;
+    rvFirmado(d : n);
     if anota;
       if not rvEsNombre(1 : rvDe(1 : rvClave(1 : d : '/Subtype')) : '/Widget');
         return *off;
       endif;
       rvAspecto = rvAspecto or rvPinta(d);
-    elseif rvClave(1 : d : '/V') >= 0;
-      rvNuevas += 1;
     endif;
   enddo;
   return *off;
@@ -1036,8 +1089,8 @@ dcl-proc rvCambiado;           // un objeto que estaba y ya no es igual
     return;
   endif;
   if not stm and rvEsSig(2 : a);
-    if rvClave(2 : a : '/V') < 0 and rvClave(1 : b : '/V') >= 0 and rvDic(a : b : '/V /AP /M /F ');
-      rvNuevas += 1;
+    if rvDic(a : b : '/V /AP /M /F ');
+      rvFirmado(b : num);
       rvAspecto = rvAspecto or rvPinta(b);
     else;
       rvAnota(RV_CAMBIA : 'cambia un campo de firma' : num);
@@ -1089,10 +1142,14 @@ dcl-proc rvCompara;
   dcl-s c2   int(20);
   dcl-s nR1  int(20) inz(-1);
   dcl-s bien ind;
+  dcl-s d1   int(20);
+  dcl-s d2   int(20);
   rvQue = RV_NADA;
   rvAspecto = *off;
   rvAvisos = 0;
   rvNuevas = 0;
+  rvPersona = *off;
+  fiEstrena();
   rvLargo = largo;
   if largo = nFich;
     return;
@@ -1116,6 +1173,7 @@ dcl-proc rvCompara;
   rvP(1) = pPdf;                         // puede haberse movido desde entonces
   rvN(1) = nPdf;
   c1 = rvCola(1 : nFich);
+  d1 = rvDonde;
   bien = rvAbre(largo);
   if bien;
     rvNRefs = %max(rvTope(1) : topeObj) + 1;
@@ -1135,6 +1193,7 @@ dcl-proc rvCompara;
   endif;
   // que es cada cosa en lo firmado
   c2 = rvCola(2 : largo);
+  d2 = rvDonde;
   rvNRaiz = -1;
   for num = 0 to rvTope(2);
     a = rvValor(2 : num);
@@ -1150,8 +1209,8 @@ dcl-proc rvCompara;
       if rvEsNombre(2 : rvClave(2 : a : '/Type') : '/Page');
         rvPapel(rvRef(2 : rvClave(2 : a : '/Annots')) : RO_ANOTA);
       endif;
-    elseif rvStream(2 : num) and refs(num + 1) > 0;
-      if rvEsNombre(2 : rvClave(2 : a : '/Type') : '/XRef');        // nadie tiene por que nombrar una tabla
+    elseif rvStream(2 : num) and (refs(num + 1) > 0 or num = rvNRaiz);
+      if num = rvNRaiz or rvEsNombre(2 : rvClave(2 : a : '/Type') : '/XRef');            // nadie tiene por que nombrar una tabla
         rvAnota(RV_CAMBIA : 'lo firmado usa una tabla de referencias como si fuera otra cosa' : num);
       endif;
     endif;
@@ -1178,6 +1237,13 @@ dcl-proc rvCompara;
   elseif a >= 0 or b >= 0;
     rvAnota(RV_CAMBIA : 'cambia el cifrado' : -1);
   endif;
+  a = rvClave(2 : c2 : '/Info');
+  b = rvClave(1 : c1 : '/Info');
+  if a >= 0 or b >= 0;
+    if not rvMismo(a : %si(a < 0 : -1 : rvSalta(2 : a)) : b : %si(b < 0 : -1 : rvSalta(1 : b)));
+      rvAnota(RV_DATOS : 'cambian los metadatos' : -1);
+    endif;
+  endif;
   for num = 0 to %max(rvTope(1) : rvTope(2));
     a = rvValor(2 : num);
     b = rvValor(1 : num);
@@ -1197,8 +1263,16 @@ dcl-proc rvCompara;
   endfor;
   if rvNuevas > 0;
     rvQue = %max(rvQue : RV_FIRMA);
-  elseif rvAspecto and rvQue < RV_CAMBIA;
-    rvAnota(RV_CAMBIA : 'hay un campo de firma nuevo, sin firmar, que pinta algo' : -1);
+  endif;
+  if rvQue < RV_CAMBIA;
+    if fiDespues(largo);
+      rvAnota(RV_CAMBIA : 'hay cambios detras de otra firma posterior' : -1);
+    elseif c1 < 0 or c2 < 0;
+      rvAnota(RV_NOSE : 'no se entiende la cola del fichero' : -1);
+    elseif not anLimpio(d1 : d2 : c2);
+      rvAnota(RV_NOSE : anPor : -1);
+      pError = *null;
+    endif;
   endif;
   rvPon(2);
   rvSuelta();
