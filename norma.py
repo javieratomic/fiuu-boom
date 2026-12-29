@@ -10,6 +10,7 @@ import os
 import random
 import subprocess
 import sys
+import threading
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 
@@ -50,6 +51,7 @@ def pon_sat(c, s):
         return np.where(r > 1e-12, (c - n) * s[..., None] / r, 0)
 
 
+TURNO = threading.Lock()         # PASO es de todos: los casos se calculan de uno en uno
 PASO = [0.0]                     # un pelo de mas en el fondo: donde cambie la respuesta (ColorBurn con el fondo en 1), no se mira
 
 
@@ -324,7 +326,8 @@ def cuenta(cosas, h=0):
 
 
 def mira(exe, semilla, con_ko, quita=()):
-    c = Caso(semilla, con_ko, quita=quita)
+    with TURNO:
+        c = Caso(semilla, con_ko, quita=quita)
     f = os.path.join(SAL, f"{'n' if con_ko else 's'}{semilla}.pdf")
     with open(f, "wb") as h:
         h.write(c.pdf())
