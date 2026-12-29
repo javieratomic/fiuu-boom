@@ -4788,6 +4788,48 @@ def agotan():
     return mal
 
 
+def casos_cuentas():
+    """Cuentas muy largas: vueltas de un camino, q seguidos y formularios uno dentro de otro."""
+    def dentro(d, n, cont="0 1 0 rg 0 0 90 90 re f", vuelve=False):       # n formularios, uno dentro de otro; vuelve: el ultimo usa el primero
+        x = d.form(cont + (" /F Do" if vuelve else ""), rec={"XObject": {"F": f"{d.k + n} 0 R"}} if vuelve else None)
+        for _ in range(n - 1):
+            x = d.form("/F Do", rec={"XObject": {"F": x}})
+        return x
+
+    def hondos(d, n, donde):
+        x = dentro(d, n, "1 g 0 0 90 90 re f" if donde == "una mascara" else "0 1 0 rg 0 0 90 90 re f", donde == "un circulo")
+        rec, verde = {"XObject": {"F": x}}, "0 1 0 rg 0 0 90 90 re f"
+        if donde == "un grupo":
+            return "1 0 0 rg 0 0 90 90 re f " + d.do(d.form("/F Do", mas="/Group<</S/Transparency/K true>>", rec=rec))
+        if donde == "una mascara":
+            return d.gs(f"<</SMask<</S/Luminosity/G {d.form('/F Do', mas='/Group<</S/Transparency/CS/DeviceGray>>', rec=rec)}>>>>") + verde
+        if donde == "un mosaico":
+            return "/Pattern cs /" + d.res("Pattern", d.flujo(
+                f"/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 90 90]/XStep 90/YStep 90/Resources{d.recursos(rec)}", "/F Do")) + " scn 0 0 90 90 re f"
+        return d.do(x)
+
+    return [
+        # 65536 vueltas son vueltas, y no ninguna, en los dos sentidos y en todo lo que se rellena
+        *((f"65536 vueltas, {q}", lambda d, c=c: d.do(d.form("1 0 0 rg 0 0 90 90 re f " + c, comprime=True)), (0, 255, 0)) for q, c in (
+            ("un rectangulo", "0 1 0 rg " + "0 0 90 90 re " * 65536 + "f"), ("del reves", "0 1 0 rg " + "90 0 -90 90 re " * 65536 + "f"),
+            ("cada una en su sitio", "0 1 0 rg " + "".join(f"{-k % 256 / 99:.2f} {-(k // 256) / 99:.2f} 95 95 re " for k in range(65536)) + "f"),
+            ("mas las que se anulan", "0 1 0 rg " + "0 0 90 90 re " * 70000 + "90 0 -90 90 re " * 4464 + "f"),
+            ("un recorte", "0 0 90 90 re " * 65536 + "W n 0 1 0 rg 0 0 90 90 re f"), ("un trazo", "0 1 0 RG 90 w " + "0 45 m 90 45 l " * 65536 + "S"))),
+        ("65536 vueltas y otras tantas del reves", lambda d: d.do(d.form("0 1 0 rg 0 0 90 90 re f 1 0 0 rg " + "0 0 90 90 re " * 65536 + "90 0 -90 90 re " * 65536 + "f",
+                                                                         comprime=True)), (0, 255, 0)),
+        *((f"70000 q seguidos, {q}", lambda d, c=c: d.do(d.form("0 1 0 rg " + c, comprime=True)), (0, 255, 0)) for q, c in (
+            ("y un Q", "q " * 70000 + "1 0 0 rg Q 0 0 90 90 re f"), ("y sus Q", "q " * 70000 + "1 0 0 rg " + "Q " * 70000 + "0 0 90 90 re f"),
+            ("con algo en medio", "q " * 35000 + "1 0 0 rg 9 0 0 9 0 0 cm " + "q " * 35000 + "0 0 1 rg " + "Q " * 70000 + "0 0 90 90 re f"),
+            ("con un recorte dentro", "q " * 70000 + "0 0 m 9 0 l 0 9 l h W n q q 0 0 5 5 re W n Q Q Q 0 0 90 90 re f"),
+            ("con otro color cada uno", "".join(f"q {k / 70000:.5f} 0 0 rg " for k in range(70000)) + "Q " * 70000 + "0 0 90 90 re f"),
+            ("cinco millones", "q " * 5000000 + "1 0 0 rg Q 0 0 90 90 re f"))),
+        *((f"{k} formularios dentro de {q}", lambda d, q=q, k=k: hondos(d, k, q), (0, 255, 0)) for q, k in (
+            ("otro", 300), ("otro", 900), ("un grupo", 300), ("una mascara", 300), ("un mosaico", 300), ("un circulo", 300))),
+        # demasiados: no se dibujan, y lo demas si
+        ("veinte mil formularios, uno dentro de otro", lambda d: d.do(dentro(d, 20000, "1 0 0 rg 0 0 90 90 re f")) + "0 1 0 rg 0 0 90 90 re f", (0, 255, 0)),
+    ]
+
+
 def propios():
     """Un caso por cada fallo corregido: (nombre, celda, celda que tiene que salir igual o color del centro de la celda)."""
     r = random.Random(7)
@@ -5134,7 +5176,7 @@ def propios():
         *((f"de un recorte {q} no se sale nada", lambda d, x=x: f"0 0 1 rg 0 0 90 90 re f q {x} W n 1 0 0 rg -5 -5 100 100 re f Q", lambda d, x=x: f"0 0 1 rg 0 0 90 90 re f 1 0 0 rg {x} f") for q, x in (
             ("curvo", "45 0 m 105 0 105 90 45 90 c -15 90 -15 0 45 0 c h"), ("triangular", "0 0 m 90 0 l 45 90 l h"))),
     ] + casos_web() + casos_grupos() + casos_letras() + casos_halo() + casos_cortos() + casos_ei() + casos_fichero() + casos_cruces() + casos_sin_capa() + casos_knockout()
-    casos += casos_sombras() + casos_repetidos() + casos_ovalos()
+    casos += casos_sombras() + casos_repetidos() + casos_ovalos() + casos_cuentas()
     os.makedirs(SAL, exist_ok=True)
     mal = 0
     for i, (nom, x, y) in enumerate(casos):

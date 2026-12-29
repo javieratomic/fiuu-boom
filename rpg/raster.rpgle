@@ -18,6 +18,7 @@ dcl-c RA_LETRA 24;               // y hasta cuantas arista a arista (raSencilla)
 dcl-c RA_CERCA 64;               // pixeles que se suman de corrido, sin zonas
 dcl-c RA_ZONAS 16;
 dcl-c RA_SITIO 2304;             // bytes que necesita: 4 listas de RA_POCAS + 1 numeros, y las zonas
+dcl-c RA_CORTAS 65535;           // vueltas que se distinguen de ninguna en 16 bits, aunque se pasen de lo que cabe
 dcl-c TOPEDX   2000000000.0;     // tope de avance por linea: solo se pasa de ahi si cruza una sola
 
 dcl-s pMesa    pointer;          // sitio de trabajo del camino sin hilos, que se reaprovecha
@@ -979,170 +980,43 @@ dcl-proc raExacta;
   endif;
 end-proc;
 
-// Filas [y0, y1) con el numero de vueltas en CELDAS puntos por pixel y linea, entre las columnas
-// [xa, xb). pCel: FILASD filas de (xb - xa) * CELDAS + 1 celdas de SUB numeros, a cero. pF: sitio para
-// 16 bytes por arista: las que cruzan la banda entera, con la x y el avance en coma fija y el sentido en
-// el ultimo bit del avance. Las cuentas van en 16 bits: 65536 vueltas justas se tomarian por ninguna.
-dcl-proc raDensa;
-  dcl-pi *n;
-    pT       pointer value;
-    nT       int(20) value;
-    pF       pointer value;
-    y0       int(10) value;
-    y1       int(10) value;
-    xa       int(10) value;
-    xb       int(10) value;
-    parImpar ind value;
-    pCel     pointer value;
-    pSal     pointer value;
-    pLim     pointer value;
-  end-pi;
-  dcl-s t    float(8) dim(1) based(pT);
-  dcl-s tx   int(20) dim(1) based(pT);      // la x y el avance, en su sitio, pasan a coma fija
-  dcl-s e    int(10) dim(1) based(pT);
-  dcl-s fx   int(20) dim(1) based(pF);
-  dcl-s nF   int(20) inz(0);
-  dcl-s nP   int(20) inz(0);
-  dcl-s pC   pointer;
-  dcl-s cob  float(4) dim(1) based(pC);
-  dcl-s lims int(10) dim(1) based(pLim);
-  dcl-s pD   pointer;
-  dcl-s d    int(5) dim(1) based(pD);
-  dcl-s v    int(5) dim(SUB);
-  dcl-s c    int(5) dim(SUB);
-  dcl-s x    int(20);
-  dcl-s dx   int(20);
-  dcl-s fin  int(20);
-  dcl-s i    int(20);
-  dcl-s q    int(20);
-  dcl-s y    int(10);
-  dcl-s l    int(10);
-  dcl-s k    int(10);
-  dcl-s f    int(10);
-  dcl-s nf1  int(10);             // filas de esta vez
-  dcl-s ka   int(10);
-  dcl-s kb   int(10);
-  dcl-s s    int(5);
-  dcl-s n    int(10);
-  dcl-s suma int(10);
-  dcl-s m    int(5) inz(-1);
-  if parImpar;
-    m = 1;
-  endif;
-  fin = xb - xa;
-  fin = fin * CELDAS;
-  for i = 0 to nT - 1;
-    x = (t(i * 4 + 1) - xa) * 4294967296.0;
-    dx = t(i * 4 + 2) * 4294967296.0;
-    if e(i * 8 + 5) = y0 * SUB and e(i * 8 + 6) = y1 * SUB;
-      fx(nF * 2 + 1) = x;
-      fx(nF * 2 + 2) = %bitor(dx : 1) - %si(e(i * 8 + 7) > 0 : 1 : 0);
-      nF += 1;
-    else;
-      tx(nP * 4 + 1) = x;
-      tx(nP * 4 + 2) = dx;
-      e(nP * 8 + 5) = e(i * 8 + 5);
-      e(nP * 8 + 6) = e(i * 8 + 6);
-      e(nP * 8 + 7) = e(i * 8 + 7);
-      nP += 1;
-    endif;
-  endfor;
-  y = y0;
-  dow y < y1;
-    nf1 = %min(FILASD : y1 - y);
-    // El punto de la celda esta en (linea + 0.5) / SUB de su anchura, cada linea en un sitio: por eso
-    // al sumar el avance lleva 1/SUB de celda de menos, que se devuelve al acabar la fila
-    for i = 0 to nF - 1;
-      x = fx(i * 2 + 1);
-      dx = fx(i * 2 + 2);
-      q = x + (nf1 * SUB - 1) * dx;
-      fx(i * 2 + 1) = q + dx;
-      if %min(x : q) >= 0 and %max(x : q) < (fin - 1) * PASOX;
-        s = 1 - 2 * %bitand(dx : 1);
-        dx -= %div(PASOX : SUB);
-        x += PASOX - %div(PASOX : 32);
-        pD = pCel;
-        for f = 1 to nf1;
-          for k = 1 to SUB;
-            q = %shr(x : BITSC) * SUB + k;
-            d(q) = d(q) + s;
-            x += dx;
-          endfor;
-          x += PASOX;
-          pD = pD + (fin + 1) * SUB * 2;
-        endfor;
-      else;
-        raSuelta(x : dx : 1 - 2 * %int(%bitand(dx : 1)) : 0 : nf1 * SUB : fin : pCel);
-      endif;
-    endfor;
-    l = y * SUB;
-    for i = 0 to nP - 1;
-      ka = %max(e(i * 8 + 5) - l : 0);
-      kb = %min(e(i * 8 + 6) - l : nf1 * SUB);
-      if ka < kb;
-        raSuelta(tx(i * 4 + 1) : tx(i * 4 + 2) : e(i * 8 + 7) : ka : kb : fin : pCel);
-        tx(i * 4 + 1) = tx(i * 4 + 1) + (kb - ka) * tx(i * 4 + 2);
-      endif;
-    endfor;
-    pD = pCel;
-    for f = 0 to nf1 - 1;
-      pC = pSal + (y + f - y0) * ancho * 4;
-      for k = 1 to SUB;
-        v(k) = 0;
-      endfor;
-      for i = xa + 1 to xb;
-        for k = 1 to SUB;
-          c(k) = 0;
-        endfor;
-        for n = 1 to CELDAS;
-          for k = 1 to SUB;
-            v(k) = v(k) + d(k);
-            d(k) = 0;
-            c(k) = c(k) + %si(%bitand(v(k) : m) <> 0 : 1 : 0);
-          endfor;
-          pD = pD + SUB * 2;
-        endfor;
-        suma = 0;
-        for k = 1 to SUB;
-          suma += c(k);
-        endfor;
-        cob(i) = suma * 0.0009765625;        // 1 / (SUB * CELDAS)
-      endfor;
-      for k = 1 to SUB;
-        d(k) = 0;
-      endfor;
-      pD = pD + SUB * 2;
-      lims((y + f - y0) * 2 + 1) = xa;
-      lims((y + f - y0) * 2 + 2) = xb;
-    endfor;
-    y += nf1;
-  enddo;
-end-proc;
+// Con las cuentas en 16 bits, que es lo corriente, y en 32 (raCabe)
+/copy densa.rpgle $B=2 $T=int(5)
+/copy densa.rpgle $B=4 $T=int(10)
 
-// Una arista entre dos lineas de las que se estan sumando, o que se sale por un lado: a la izquierda
-// cuenta desde la primera celda, y a la derecha, en la que sobra
-dcl-proc raSuelta;
-  dcl-pi *n;
-    x    int(20) value;
-    dx   int(20) value;
-    s    int(10) value;
-    ka   int(10) value;
-    kb   int(10) value;
-    fin  int(20) value;
-    pCel pointer value;
+// Bastan 16 bits para las cuentas de raDensa? Si no hay una linea por la que pasen tantas aristas en un sentido, seguro que si
+dcl-proc raCabe;
+  dcl-pi *n ind;
+    pT pointer value;
+    nT int(20) value;
+    y0 int(10) value;
   end-pi;
-  dcl-s d int(5) dim(1) based(pCel);
-  dcl-s k int(10);
-  dcl-s q int(20);
-  for k = ka to kb - 1;
-    q = %shr(x + PASOX - %div(PASOX : 32) - %bitand(k : SUB - 1) * %div(PASOX : SUB) : BITSC);
-    q = %max(0 : %min(fin : q)) + %shr(k : 4) * (fin + 1);
-    q = q * SUB + %bitand(k : SUB - 1) + 1;
-    d(q) = d(q) + s;
-    if k + 1 < kb;
-      x += dx;
+  dcl-s e int(10) dim(1) based(pT);
+  dcl-s c int(20) dim(514);      // lo que cambia en cada linea de la banda: 257 de bajada y 257 de subida
+  dcl-s v int(20);
+  dcl-s i int(20);
+  dcl-s j int(10);
+  if nT <= RA_CORTAS;
+    return *on;
+  endif;
+  for i = 1 to 514;
+    c(i) = 0;
+  endfor;
+  for i = 0 to nT - 1;
+    j = %si(e(i * 8 + 7) > 0 : 1 : 258);
+    c(j + e(i * 8 + 5) - y0 * SUB) = c(j + e(i * 8 + 5) - y0 * SUB) + 1;
+    c(j + e(i * 8 + 6) - y0 * SUB) = c(j + e(i * 8 + 6) - y0 * SUB) - 1;
+  endfor;
+  for j = 1 to 514;
+    if j = 1 or j = 258;
+      v = 0;
+    endif;
+    v += c(j);
+    if v > RA_CORTAS;
+      return *off;
     endif;
   endfor;
+  return *on;
 end-proc;
 
 // Las bandas de mas trabajo primero: si la ultima que se reparte es grande y le toca a un nucleo lento, los demas la
@@ -1187,6 +1061,8 @@ dcl-proc raHilo;
   dcl-s pM   pointer;
   dcl-s pD   pointer;
   dcl-s pCel pointer;
+  dcl-s pLar pointer;            // y con las cuentas en 32 bits
+  dcl-s cabe ind;
   dcl-s pF   pointer;
   dcl-s pBit pointer;
   dcl-s pK   pointer;
@@ -1208,6 +1084,7 @@ dcl-proc raHilo;
   pM = *null;
   pD = *null;
   pCel = *null;
+  pLar = *null;
   pF = *null;
   pBit = *null;
   pK = *null;
@@ -1253,9 +1130,12 @@ dcl-proc raHilo;
     endif;
     n = raTabla(%int(b) : pT : y0 * SUB : y1 * SUB : xb);
     if n >= 1024 and n >= 8 * (xb - xa) and xb - xa <= 4096;
-      if pCel = *null;
-        i = ((xb - xa) * CELDAS + 1) * FILASD;
+      cabe = raPar or raCabe(pT : n : y0);
+      i = ((xb - xa) * CELDAS + 1) * FILASD;
+      if cabe and pCel = *null;
         pCel = reservaCeros(i : SUB * 2);
+      elseif not cabe and pLar = *null;
+        pLar = reservaCeros(i : SUB * 4);
       endif;
       if n > capF;
         capF = cap;
@@ -1265,8 +1145,11 @@ dcl-proc raHilo;
           capF = 0;
         endif;
       endif;
-      if pCel <> *null and pF <> *null;
-        raDensa(pT : n : pF : y0 : y1 : xa : xb : raPar : pCel : pSal : pRaLim + b * FILASB * 8);
+      if cabe and pCel <> *null and pF <> *null;
+        raDensa2(pT : n : pF : y0 : y1 : xa : xb : raPar : pCel : pSal : pRaLim + b * FILASB * 8);
+        iter;
+      elseif not cabe and pLar <> *null and pF <> *null;
+        raDensa4(pT : n : pF : y0 : y1 : xa : xb : raPar : pLar : pSal : pRaLim + b * FILASB * 8);
         iter;
       endif;
     endif;
@@ -1288,6 +1171,7 @@ dcl-proc raHilo;
   libera(pM);
   libera(pD);
   libera(pCel);
+  libera(pLar);
   libera(pF);
   libera(pBit);
   libera(pK);

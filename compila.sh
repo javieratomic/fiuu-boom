@@ -48,7 +48,7 @@ else
   "$Z" cc -O3 -Xclang -O3 $O -fno-sanitize=all -target aarch64-macos -mcpu=apple_m1 bin/fiuuboom_mac.c -o bin/fiuuboom_m1 & c=$!
   # con CLANG_ASAN=ruta/clang de llvm-mingw, otro mas que caza accesos fuera de sitio (su carpeta, en el PATH)
   if [ -n "$CLANG_ASAN" ]; then
-    "$CLANG_ASAN" -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer $O -march=native bin/fiuuboom.c -o bin/fiuuboom_asan.exe -lpthread || exit 1
+    "$CLANG_ASAN" -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer $O -march=native bin/fiuuboom.c -o bin/fiuuboom_asan.exe -lpthread -Wl,--stack,16777216 || exit 1
   fi
   wait $a || exit 1; wait $b || exit 1; wait $c || exit 1
 fi
