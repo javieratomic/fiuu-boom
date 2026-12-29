@@ -11,6 +11,7 @@
 // Las medidas (lados en potencias de dos, cuatro muestras por lado, copias interpoladas) son las mismas con que la arena calculaba su
 // respuesta hasta el 28-12-2026, y a proposito: con tantas fusiones una encima de otra, el color medio depende de ellas. La de ahora
 // funde punto a punto, y con estas medidas se queda mas cerca de ella que con las de antes. No se mira que documento es.
+// Los que llevan dentro modos de fusion no lineales van antes por puntos.rpgle, que tambien lo hace asi, y aqui solo si alli no se puede.
 
 dcl-c MINPESO   1000;        // formularios que tiene que abarcar un grupo para guardar los de dentro
 dcl-c MINTEX    128;
@@ -29,6 +30,7 @@ dcl-c PR_NADA   0;
 dcl-c PR_MIRA   1;           // que lleva? No se dibuja
 dcl-c PR_APUNTA 2;           // se apunta lo que coloca
 dcl-c PR_NO     3;           // no vale
+dcl-c PR_PUNTOS 4;           // se apunta para puntos.rpgle
 dcl-c PR_VECES  8;
 dcl-c PR_NIVELES 4;          // grupos dentro de grupos que tiene que llevar
 dcl-s prEstado  int(10);     // si lo que se interpreta es el contenido del de grupoPrimero
@@ -209,6 +211,7 @@ dcl-s nHoNo    int(10);
 
 dcl-proc vaciaTexturas;      // entre paginas
   dcl-s i int(10);
+  ptVacia();
   for i = 1 to hayForms;
     libera(fcDatos(i));
   endfor;
@@ -834,6 +837,9 @@ dcl-proc sueltaMascara;
     tam int(20) value;
   end-pi;
   dcl-s i int(10);
+  if ptGuarda(p : tam);
+    return;
+  endif;
   for i = 1 to gcN;
     if p <> *null and (gcSua(i) = p or gcRec(i) = p);
       if gcNSuelta < TOPECO;
