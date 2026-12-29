@@ -882,7 +882,89 @@ def prueba_forma(_):
     da_error("vacío", b"")
     da_error("no es PDF", b"hola" * 500)
     n2, mal2 = hondos(da_error)
-    return n + n2, mal + mal2, 0
+    n3, mal3 = puntos()
+    return n + n2 + n3, mal + mal2 + mal3, 0
+
+
+# Lo que se admite: con colores medios salen 0,82, 0,66, 0,97 y 0,45; punto a punto, 0,46, 0,36, 0,47 y 0,28
+PUNTOS_TOPE = {"Multiply": .62, "Difference": .5, "Luminosity": .7, "Overlay": .36}
+
+
+def puntos():
+    """Grupos aislados dentro de grupos, muchos niveles, con modos que no son lineales: la media de lo fundido en cada punto (ISO 32000,
+    11.3.6), que se calcula aquí siguiendo cada punto por las copias, y no lo fundido con colores medios."""
+    lum = lambda c: c @ np.array([.3, .59, .11])
+
+    def luminosidad(b, s):
+        c = b + (lum(s) - lum(b))[:, None]
+        l, mn, mx = lum(c)[:, None], c.min(1, keepdims=True), c.max(1, keepdims=True)
+        with np.errstate(all="ignore"):
+            c = np.where(mn < 0, l + (c - l) * l / (l - mn), c)
+            return np.where(mx > 1, l + (c - l) * (1 - l) / (mx - l), c)
+    B = {"Normal": lambda b, s: s, "Multiply": lambda b, s: b * s, "Difference": lambda b, s: np.abs(b - s), "Luminosity": luminosidad,
+         "Overlay": lambda b, s: np.where(b <= .5, 2 * b * s, 1 - 2 * (1 - b) * (1 - s))}
+    n = mal = 0
+    for modo in list(B)[1:]:
+        masc = modo in ("Difference", "Overlay")
+        r = random.Random(f"puntos:{modo}:{masc}")
+        hoja = [([round(r.random(), 2) for _ in range(3)], [r.randint(0, 40), r.randint(0, 40), r.randint(30, 60), r.randint(30, 60)]) for _ in range(2)]
+        niveles = []
+        for _ in range(5):
+            copias = []
+            for k in range(4):
+                e, a = r.uniform(.45, .6), math.radians(r.uniform(-40, 40))
+                c, s_ = round(e * math.cos(a), 5), round(e * math.sin(a), 5)
+                cx, cy = (25, 75)[k % 2] + r.uniform(-5, 5), (25, 75)[k // 2] + r.uniform(-5, 5)
+                copias.append((k, (c, s_, -s_, c, round(cx - (c - s_) * 50, 4), round(cy - (s_ + c) * 50, 4))))
+            niveles.append(copias)
+        estados = [("Normal", 1, 1), (modo, .8, 1), (modo, 1, .6 if masc else 1), (modo, .9, 1)]
+
+        def grupo(k, x, y):
+            """Color (sin multiplicar) y opacidad del grupo de nivel k en esos puntos"""
+            col, alfa = np.zeros((len(x), 3)), np.zeros(len(x))
+
+            def pone(i, c, a, m):
+                b, ab = col[i], alfa[i]
+                ar = ab + a - ab * a
+                t = np.divide(a, ar, out=np.zeros_like(ar), where=ar > 0)[:, None]
+                col[i] = (1 - t) * b + t * ((1 - ab)[:, None] * c + ab[:, None] * B[m](b, c))
+                alfa[i] = ar
+            for q, (a, b, c, d, e, f) in niveles[k - 1]:
+                m, op, su = estados[q]
+                det = a * d - b * c
+                u, v = (d * (x - e) - c * (y - f)) / det, (a * (y - f) - b * (x - e)) / det
+                i = np.flatnonzero((u >= 0) & (u < 100) & (v >= 0) & (v < 100))
+                u, v = u[i], v[i]
+                if k > 1:
+                    if len(i):
+                        co, al = grupo(k - 1, u, v)
+                        pone(i, co, al * op * su, m)
+                    continue
+                for co, (X, Y, w, h) in hoja:
+                    j = np.flatnonzero((u >= X) & (u < X + w) & (v >= Y) & (v < Y + h))
+                    pone(i[j], np.tile(np.array(co), (len(j), 1)), np.full(len(j), op * su), m)
+            return col, alfa
+        objs = [flujo("/Type/XObject/Subtype/Form/BBox[0 0 100 100]", " ".join("%g %g %g rg %d %d %d %d re f" % (*c, *q) for c, q in hoja)),
+                flujo("/Type/XObject/Subtype/Form/BBox[0 0 100 100]/Group<</S/Transparency/CS/DeviceGray>>", ".6 g 0 0 100 100 re f")]
+        gs = "".join(f"/G{q}<</BM/{m}/ca {op}{'/SMask<</S/Luminosity/G 6 0 R>>' if su < 1 else '/SMask/None'}>>" for q, (m, op, su) in enumerate(estados))
+        for k, copias in enumerate(niveles):
+            objs.append(flujo(f"/Type/XObject/Subtype/Form/BBox[0 0 100 100]/Group<</S/Transparency/I true/CS/DeviceRGB>>/Resources<</ExtGState<<{gs}>>/XObject<</F {5 if k == 0 else 6 + k} 0 R>>>>",
+                              " ".join(f"q /G{q} gs " + "%g %g %g %g %g %g cm /F Do Q" % m for q, m in copias)))
+        ruta, L, S = os.path.join(TMP, "puntos.pdf"), 40, 24
+        open(ruta, "wb").write(pdf_libre("q .4 0 0 .4 0 0 cm /F Do Q", f"/XObject<</F {6 + len(niveles)} 0 R>>", objs, L))
+        rc, sal, img = dibuja(ruta, L, nombre="puntos")
+        c = (np.arange(L * S) + .5) / S / .4
+        x, y = np.meshgrid(c, c[::-1])
+        col, alfa = grupo(len(niveles), x.ravel(), y.ravel())
+        esp = (col * alfa[:, None] + 1 - alfa[:, None]).reshape(L, S, L, S, 3).mean((1, 3)) * 255
+        n += 1
+        d = 999 if img is None else np.abs(img - esp).mean()
+        if os.environ.get("VER"):
+            print(f"{modo} {'con mascara' if masc else ''} {d:.3f}")
+        if d > PUNTOS_TOPE[modo]:
+            mal += 1
+            print(f"MAL: grupos dentro de grupos con {modo}{', con mascara' if masc else ''}: {d:.2f} de diferencia media", sal[-150:])
+    return n, mal
 
 
 def hondos(da_error):

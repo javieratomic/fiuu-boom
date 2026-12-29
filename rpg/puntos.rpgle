@@ -11,11 +11,11 @@
 dcl-c PT_LADO   28;          // puntos por lado de pixel: con 16, el fractal a 1008 px queda a 0,56 de la respuesta; con 28, a 0,38; con 48, a 0,30
 dcl-c PT_POCOS  5;           // con menos no compensa
 dcl-c PT_MIN    1024;        // de una textura; la mitad, si todo mide menos de PT_CHICO pixeles
-dcl-c PT_CHICO  300;
+dcl-c PT_CHICO  0;
 dcl-c PT_MAX    4096;        // de un lienzo, o de lo que dibuja grupos.rpgle
 dcl-c PT_GRANDE 4096;        // de las que se calculan aqui: con 8192 se tarda lo mismo, y ocupan el doble
 dcl-c PT_MITAD  2048;
-dcl-c PT_HOJA   1024;
+dcl-c PT_HOJA   2048;
 dcl-c PT_NODOS  128;
 dcl-c PT_COLOCA 2048;
 dcl-c PT_MASC   256;
@@ -66,6 +66,13 @@ dcl-s pmQue    pointer dim(PT_MASC);         // mascaras y recortes que guardan,
 dcl-s pmDe     int(10) dim(PT_MASC);
 dcl-s pmTam    int(20) dim(PT_MASC);
 dcl-s pmN      int(10);
+dcl-s pnMasN   int(10) dim(PT_NODOS);        // mascaras y recortes que esperan en cada uno, y sus bytes
+dcl-s pnMasB   int(20) dim(PT_NODOS);
+dcl-s ptMasN   int(10);
+dcl-s ptMasB   int(20);
+dcl-s ptUltR   pointer;
+dcl-s ptUltS   pointer;
+dcl-c PT_MBYTES 805306368;
 dcl-s ptNo     int(20) dim(PT_NODOS);        // los que no se pueden: se dibujan como antes
 dcl-s ptNoN    int(10);
 dcl-s ptRaiz   int(10);                      // lo que se pone en la pagina
@@ -123,6 +130,10 @@ dcl-proc ptSinMascaras;                      // las que guardaba un grupo
     endif;
   endfor;
   pmN = n;
+  ptMasN -= pnMasN(k);
+  ptMasB -= pnMasB(k);
+  pnMasN(k) = 0;
+  pnMasB(k) = 0;
 end-proc;
 
 // Una mascara suave (tam = 0) o un recorte que se iba a soltar: si lo necesita alguna colocacion, se queda
@@ -138,6 +149,10 @@ dcl-proc ptGuarda;
   i = pnPrim(ptAhora);
   dow i > 0;
     if pkSua(i) = p or pkRec(i) = p;
+      if pmN >= PT_MASC;
+        prEstado = PR_NO;
+        return *off;
+      endif;
       pmN += 1;
       pmQue(pmN) = p;
       pmDe(pmN) = ptAhora;
@@ -300,6 +315,20 @@ dcl-proc ptApunta;
   czEntera();
   pkRec(i) = pRecorte(nivel);
   pkSua(i) = pSuave(nivel);
+  if pkRec(i) <> *null and pkRec(i) <> ptUltR;
+    ptMasN += 1;
+    pnMasN(ptAhora) += 1;
+    ptMasB += aEnt64(ancho) * alto;
+    pnMasB(ptAhora) += aEnt64(ancho) * alto;
+  endif;
+  if pkSua(i) <> *null and pkSua(i) <> ptUltS;
+    ptMasN += 1;
+    pnMasN(ptAhora) += 1;
+    ptMasB += aEnt64(ancho) * alto * 4;
+    pnMasB(ptAhora) += aEnt64(ancho) * alto * 4;
+  endif;
+  ptUltR = pkRec(i);
+  ptUltS = pkSua(i);
   if pnPrim(ptAhora) = 0;
     pnPrim(ptAhora) = i;
   else;
@@ -310,7 +339,7 @@ dcl-proc ptApunta;
   if tex = *null;
     pnHondo(ptAhora) = %int(%max(pnHondo(ptAhora) : pnHondo(nodo) + 1));
   endif;
-  return pnHondo(ptAhora) < PT_HONDO;
+  return pnHondo(ptAhora) < PT_HONDO and ptMasN < PT_MASC and ptMasB <= PT_MBYTES;
 end-proc;
 
 dcl-proc ptDeLienzo;                         // de un lienzo de w x h, con y hacia abajo, a la caja que ocupa
@@ -390,6 +419,8 @@ dcl-proc ptNodo;
   copia(pnEstado(k) : %addr(g) : 512);
   ptNodos = k;
   pnXo(k) = xo;
+  pnMasN(k) = 0;
+  pnMasB(k) = 0;
   pnRec(k) = rec1;
   pnTinta(k) = sinColor;
   pnListo(k) = *off;
@@ -1002,7 +1033,7 @@ dcl-proc ptGrupo;
     endif;
   endfor;
   re = dato(xo : '/Resources');
-  if usaFusion(%si(re >= 0 : re : recursos) : 0) < UF_SI or not medidasForm(xo : %addr(caja) : %addr(mf) : %addr(m));
+  if usaFusion(%si(re >= 0 : re : recursos) : 0) = UF_NO or not medidasForm(xo : %addr(caja) : %addr(mf) : %addr(m));
     return *off;
   endif;
   px = %sqrt(cuad(m(1)) + cuad(m(2))) * (caja(3) - caja(1));
@@ -1086,7 +1117,7 @@ dcl-proc ptOlvida;                           // xo no se puede: que no se vuelva
     malas int(10) value;
   end-pi;
   ptLimpia();
-  dow nTex > habia;
+  dow nTex > 0;                             // todas: las que queden le quitan sitio al camino de antes
     texturaFuera();
   enddo;
   nHoNo = malas;
