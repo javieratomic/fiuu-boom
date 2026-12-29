@@ -2524,6 +2524,7 @@ dcl-proc contenido;
   dcl-s largo  int(20) inz(CA_MIN);
   dcl-s hoja   ind;                // de una en una, a texturas (grupos.rpgle)
   dcl-s pinta  int(10) inz(0);
+  dcl-s suya   ind inz(*off);      // lo pinta el grupo que se esta apuntando (puntos.rpgle)
   dcl-s lim    int(20) inz(TUB_SIN);  // hasta donde se puede leer sin mirar si ya se ha descomprimido
   dcl-s antes  int(20);
   dcl-s deEsp  int(20);               // el espacio, como lo dicen los recursos
@@ -2653,7 +2654,10 @@ dcl-proc contenido;
     if frN > 0 and not franjaSigue(cl);
       franjasVuelca();
     endif;
-    if (gcN > 0 or gcVirgen <> *null or prEstado <> PR_NADA) and not (prEstado = PR_PUNTOS and ptRecorta(cl)) and cl <> c_q and cl <> c_Qmay and cl <> c_cm and cl <> c_gs and cl <> c_Dmayo;
+    if (gcN > 0 or gcVirgen <> *null or prEstado <> PR_NADA) and not (prEstado = PR_PUNTOS and not apPinta(cl)) and cl <> c_q and cl <> c_Qmay and cl <> c_cm and cl <> c_gs and cl <> c_Dmayo;
+      if prEstado = PR_PUNTOS;
+        suya = ptPinta(cl);
+      endif;
       if prEstado <> PR_NADA;
         prEstado = PR_NO;        // pinta algo, y el de grupoPrimero solo puede colocar
         leave;
@@ -2889,6 +2893,9 @@ dcl-proc contenido;
     elseif cl = c_Dmayo;
       v = recurso(recursos : '/XObject' : pBuf : nomIni : nomFin);
       if not esNombre(dato(v : '/Subtype') : '/Form');
+        if prEstado = PR_PUNTOS;
+          suya = ptPinta(cl);
+        endif;
         if prEstado <> PR_NADA;
           prEstado = PR_NO;
           leave;
@@ -2996,6 +3003,10 @@ dcl-proc contenido;
     endif;                       // lo que no es un operador se salta, como hacen todos
     if pError <> *null;
       perdona();
+    endif;
+    if suya;
+      suya = *off;
+      ptPintado();
     endif;
     if pinta > 0;
       hoGuarda(pinta = 2);

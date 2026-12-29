@@ -195,6 +195,7 @@ dcl-s txAlto   int(10) dim(TOPETEX);
 dcl-s txTinta  ind dim(TOPETEX);             // sinColor
 dcl-s txEstado pointer dim(TOPETEX);         // estado que heredo
 dcl-s txMip    pointer dim(3328);         // TOPETEX x NMIP
+dcl-s txBloq  pointer dim(TOPETEX);         // la misma, como la lee puntos.rpgle, o *null
 dcl-s txPartes int(10) dim(TOPETEX);         // texturas de este dibujo, contando esta: 1 si es un grupo, 0 si no es la primera
 dcl-s txTrazo  ind dim(TOPETEX);             // la pieza es un trazo: su opacidad es /CA
 
@@ -217,6 +218,8 @@ dcl-proc vaciaTexturas;      // entre paginas
   endfor;
   hayForms = 0;
   for i = 1 to nTex;
+    libera(txBloq(i));
+    txBloq(i) = *null;
     libera(txEstado(i));
   endfor;
   for i = 1 to nTex * NMIP;
@@ -503,6 +506,7 @@ dcl-proc texturaDe;
       endif;
       return 0;
     endif;
+    copia(txEstado(hoPrim) : %addr(g) : 512);  // el que heredo: hoGuarda apunta el de cuando pinta, con sus colores
     return hoPrim;
   endif;
   if pError <> *null or primero;
@@ -1633,6 +1637,8 @@ dcl-proc texturaFuera;           // la ultima
     libera(txMip(k));
     txMip(k) = *null;
   endfor;
+  libera(txBloq(nTex));
+  txBloq(nTex) = *null;
   libera(txEstado(nTex));
   txTotal -= aEnt64(txAncho(nTex) + 2) * (txAlto(nTex) + 2);
   nTex -= 1;

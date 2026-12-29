@@ -302,6 +302,18 @@ dcl-proc suaveTope;                // cuantas se guardan de n bytes
   return %int(%min(%si(suVuelve : SU_MAX : 2) : %div(SU_TOPE : n)));
 end-proc;
 
+dcl-proc suaveBytes;               // los de una que se esta usando
+  dcl-pi *n int(20);
+    p pointer value;
+  end-pi;
+  dcl-s t int(20) dim(1) based(p);
+  if p = *null;
+    return 0;
+  endif;
+  p -= SU_CABE;
+  return t(1);
+end-proc;
+
 dcl-proc suaveSaca;                // quita la i de las guardadas
   dcl-pi *n pointer;
     i int(10) value;
@@ -338,6 +350,9 @@ dcl-proc suavePide;
   dcl-s t int(20) dim(1) based(p);
   dcl-s c int(10) dim(8) based(p);
   dcl-s i int(10);
+  if not ptCabe(n);
+    return *null;
+  endif;
   for i = suN downto 1;
     p = suLibre(i);
     if t(1) <> n or c(7) <> ancho or c(8) <> alto;
@@ -1708,13 +1723,19 @@ dcl-proc recorteSuyo;        // que el nivel tenga una mascara suya, sin nada au
   dcl-s p   pointer;
   dcl-s n   int(20);
   if esMio(nivel);
-    return *on;
+    if not ptGuarda(pRecorte(nivel) : tamMio(nivel));
+      return *on;
+    endif;
+    esMio(nivel) = *off;           // la usa algo ya colocado (puntos.rpgle): se queda como esta, y aqui otra
+    nMias -= 1;
   endif;
   n = ancho;
   n = n * alto;
   if nMias >= MAXMASC;
     cortes += 1;
     falla('~demasiados recortes anidados');
+    return *off;
+  elseif not ptCabe(n);
     return *off;
   endif;
   p = recortePide(n);             // solo se escribe lo que cae en el recorte rectangular
