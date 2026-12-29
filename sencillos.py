@@ -3532,6 +3532,23 @@ def casos_ei():
     z = dentro[" y operadores detras"]
     pon("Flate a medias comprimida, con un EI dentro y operadores detras", guardado(z[12:], z[:12]), b"/F/Fl", z)
     pon("Flate a medias comprimida y sin su suma, con un EI dentro y operadores detras", guardado(z[12:], z[:12])[:-4], b"/F/Fl", z)
+    # una fila de fax (T.4, de una dimension) que son esos operadores: 12 blancos, 9 negros, 51 blancos...
+    carreras = [12, 9, 51, 3, 27, 11, 33, 25, 158, 18, 13, 18, 1, 6, 652, 15, 20, 15, 20, 12, 26, 18, 13, 3, 1492, 7, 652, 7, 28, 3, 22, 3, 53, 10]
+    w = sum(carreras)                                         # 3456
+    con_ei, blanca = b" EI Q 1 0 0 rg 0 0 90 90 re f q \x40", bytes.fromhex("4da6cd40")
+    fila = np.packbits(np.repeat([1 - i % 2 for i in range(len(carreras))], carreras)).tobytes()
+    marca = int("000000000001" * 6, 2).to_bytes(9, "big")
+
+    def fax_en(z, h, mas, tras):
+        return (sello + b"BI /W %d/H %d/BPC 1/CS/G/F/CCF/DP<</K 0/Columns %d%s>> ID " % (w, h, w, mas) + z + tras + b" Q 0 1 0 rg 0 0 90 9 re f\n"
+                b"q 20 0 0 20 60 60 cm BI /W 1/H 1/BPC 8/CS/G ID \x80 EI Q")
+
+    def fax_fuera(d, z, h):
+        x = d.flujo(f"/Type/XObject/Subtype/Image/Width {w}/Height {h}/BitsPerComponent 1/ColorSpace/DeviceGray", z, False)
+        return sello + b(d.do(x)) + b"Q 0 1 0 rg 0 0 90 9 re f .50196 g 60 60 20 20 re f"
+    zf, sf = (blanca + con_ei * 3 + blanca) * 2, (b"\xff" * len(fila) + fila * 3 + b"\xff" * len(fila)) * 2
+    for nom, z, mas, tras in (("", zf, b"", b"\nEI"), (" y /Rows", zf, b"/Rows 10", b"\nEI"), (" y su marca", zf + marca, b"", b"\nEI"), (" y el suyo pegado", zf, b"", b"EI")):
+        casos.append((f"CCITT en linea, con un EI dentro{nom}", lambda d, a=(z, 10, b"/EncodedByteAlign true" + mas, tras): fax_en(*a), lambda d: fax_fuera(d, sf, 10)))
     com = b"\xff\xfe" + struct.pack(">H", len(trampa) + 2) + trampa
     for nom, s, tras in (("con un EI en un comentario", g[:2] + com + g[2:], b"\nEI"), ("con el EI pegado", g, b"EI"), ("sin su marca", g[:-2], b"\nEI")):
         casos.append((f"JPEG en linea, {nom}", lambda d, s=s, t=tras: linea(s, b"/F/DCT", t, cs=b"G"), lambda d: fuera(d, g, cs="Gray", k="/Filter/DCTDecode")))

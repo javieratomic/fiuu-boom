@@ -7,7 +7,7 @@ dcl-c EI_UNA  67108864;       // lo que se descomprime de una para saber donde a
 dcl-c EI_LZW  65536;          // bytes de una LZW corta: lo que sale es, como mucho, mil veces mas
 dcl-s eiGasto int(20);
 
-// Para saber donde acaba una Flate o una LZW hay que descomprimirla. Lo que sale se guarda para dibujarla (aplica), y asi no
+// Para saber donde acaba una Flate, una LZW o una CCITT hay que descomprimirla. Lo que sale se guarda para dibujarla (aplica), y asi no
 // cuesta nada: solo es gasto si luego no se usa
 dcl-s eiDat   pointer;
 dcl-s eiTam   int(20);
@@ -377,6 +377,90 @@ dcl-proc eiSigue;                      // hasta que acabe, falte entrada o salga
   enddo;
 end-proc;
 
+// Una CCITT con lo que hay en n bytes: en fSal, lo que sale. Acaba en su ultima fila, y detras puede traer su marca: seis finales de
+// linea, o dos en el grupo 4. entera: no le faltan datos; y devuelve donde esta el EI que lleva detras, o -1
+dcl-proc faxHasta;
+  dcl-pi *n int(20);
+    e   pointer value;
+    n   int(20) value;
+    mas int(20) value;                 // los que se pueden mirar para buscar el EI
+    dic int(20) value;
+    d   int(20) value;                 // sus /DecodeParms
+    entera ind;
+  end-pi;
+  dcl-s antes int(20);
+  dcl-s q     int(20);
+  dcl-s k     int(10);
+  antes = jbDic;
+  jbDic = dic;                         // de ahi saca fFax() el /Height
+  fFax(e : n : d);
+  jbDic = antes;
+  entera = faxFin and bxPos <= bxN;
+  if not entera;
+    return -1;
+  endif;
+  q = aquiEi(e : mas : %shr(bxPos + 7 : 3));
+  if q >= 0;
+    return q;
+  endif;
+  k = %int(entre(numero(dato(d : '/K') : 0) : -1 : 1));
+  if esVerdad(dato(d : '/EncodedByteAlign') : *off);
+    bxPos = %shr(bxPos + 7 : 3) * 8;
+  endif;
+  dow bxPos < bxN;
+    if bxMira(12) = 1;
+      bxPos += %si(k > 0 : 13 : 12);
+    elseif k >= 0 and bxMira(12) = 0;
+      bxPos += 1;                      // relleno
+    else;
+      leave;
+    endif;
+  enddo;
+  return aquiEi(e : mas : %min(%shr(bxPos + 7 : 3) : n));
+end-proc;
+
+dcl-proc finFax;                       // como finFlate()
+  dcl-pi *n int(20);
+    e     pointer value;
+    n     int(20) value;
+    cerca int(20) value;
+    dic   int(20) value;
+    d     int(20) value;
+  end-pi;
+  dcl-s filas int(20);
+  dcl-s q     int(20);
+  dcl-s p     pointer;
+  dcl-s tam   int(20);
+  dcl-s entera ind;
+  filas = numero(dato(d : '/Rows') : 0);
+  if filas <= 0;
+    filas = numero(clave2(dic : '/Height' : '/H') : 0);
+  endif;
+  if not (filas > 0) or not (filas * %int(entre(numero(dato(d : '/Columns') : 1728) : 1 : 1000000)) / 8.0 < EI_UNA);
+    return -1;
+  endif;
+  q = faxHasta(e : cerca : n : dic : d : entera);
+  if fSal = *null;
+    return -1;
+  endif;
+  if not entera;
+    p = fSal;
+    tam = fTam;
+    q = faxHasta(e : n : n : dic : d : entera);
+    if q >= 0;
+      libera(p);
+    else;
+      eiGasto += %shr(fTam : 2) + %max(%min(%shr(bxPos : 3) : n) - cerca : 0);
+      libera(fSal);
+      fSal = p;
+      fTam = tam;
+    endif;
+  endif;
+  eiQueda(fSal : fTam);
+  fSal = *null;
+  return q;
+end-proc;
+
 // Una LZW, igual. Si es corta y se va a dibujar se descomprime; si no, solo se recorre
 dcl-proc finLzwEi;
   dcl-pi *n int(20);
@@ -481,6 +565,8 @@ dcl-proc finEnLinea;
     bien = finAscii85(e : n : cabe : i);
   elseif esNombre(f : '/DCTDecode') or esNombre(f : '/DCT');
     bien = finJpeg(e : n : i);
+  elseif esNombre(f : '/CCITTFaxDecode') or esNombre(f : '/CCF');
+    return finFax(e : n : cerca : dic : d);
   endif;
   if bien;
     q = aquiEi(e : n : i);

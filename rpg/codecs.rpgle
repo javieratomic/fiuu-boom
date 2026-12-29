@@ -133,6 +133,7 @@ dcl-proc faxCambio;
 end-proc;
 
 dcl-s faxMal ind;                       // no estaban todas las filas, o alguna venia rota
+dcl-s faxFin ind;                       // han acabado donde toca: en la ultima fila o en su marca
 
 dcl-proc faxDescifra;                   // lo mismo con los parametros ya leidos; bxPos queda donde acaban los datos
   dcl-pi *n;
@@ -182,6 +183,7 @@ dcl-proc faxDescifra;                   // lo mismo con los parametros ya leidos
   bxN = n * 8;
   bxPos = 0;
   mal = pRef = *null or pAct = *null;
+  faxFin = *off;
   dow not mal and fSal <> *null and (filas = 0 or y < filas) and (faxTope = 0 or y < faxTope) and bxPos < bxN;
     // finales de linea: seis seguidos (dos en grupo 4) acaban la imagen
     if alinea and bxMira(12) <> 1 and not (faxEol and bxMira(11) = 0);   // si lo que viene es el EOL, no
@@ -203,6 +205,7 @@ dcl-proc faxDescifra;                   // lo mismo con los parametros ya leidos
       endif;
     enddo;
     if (k < 0 and nEol > 0) or nEol > 1 or bxPos >= bxN;
+      faxFin = (k < 0 and nEol > 0) or nEol > 1;
       leave;
     endif;
     if k = 0;
@@ -339,6 +342,7 @@ dcl-proc faxDescifra;                   // lo mismo con los parametros ya leidos
     nRef = nAct;
   enddo;
   faxMal = mal or y < filas;
+  faxFin = faxFin or not mal and y > 0 and y = %max(filas : faxTope);
   dow fSal <> *null and y < filas;      // lo que falte, en blanco
     for i = 1 to fila;
       fPon(255);
