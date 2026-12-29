@@ -10,7 +10,7 @@
 // un grupo que ve lo de debajo), eso se dibuja como antes; y todo, si es lo de la pagina o si pide demasiado trabajo o memoria.
 
 dcl-c PT_LADO   28;          // puntos por lado de pixel: con 16, el fractal a 1008 px queda a 0,56 de la respuesta; con 28, a 0,38; con 48, a 0,30
-dcl-c PT_POCOS  5;           // con menos no compensa
+dcl-c PT_POCOS  8;           // con menos no compensa
 dcl-c PT_MIN    1024;        // de una textura
 dcl-c PT_MAX    4096;        // de un lienzo, o de lo que dibuja grupos.rpgle
 dcl-c PT_GRANDE 4096;        // de las que se calculan aqui: con 8192 se tarda lo mismo, y ocupan el doble
@@ -25,8 +25,9 @@ dcl-c PT_HONDO  12;          // grupos sin textura, uno dentro de otro
 dcl-c PT_CARO   8;           // fusiones por punto desde las que un grupo grande tambien se guarda
 dcl-c PT_LOSA   64;          // pixeles de la pagina que se hacen seguidos
 dcl-c PT_TOTAL  60000000;    // puntos guardados
-dcl-c PT_TRABAJO 5400000000; // fusiones de un punto, entre todo lo de una pagina
-dcl-c PT_PREPARA 150000000;  // puntos dibujados en hojas, mascaras, piezas y grupos hechos como antes: un segundo, que puede ser en balde
+dcl-c PT_TRABAJO 7500000000; // fusiones de un punto, entre todo lo de una pagina
+dcl-c PT_PARTE  0.72;        // de lo que quede, lo que puede gastar un grupo, si con eso tiene PT_POCOS: detras puede haber otros
+dcl-c PT_PREPARA 300000000;  // puntos dibujados en hojas, mascaras, piezas y grupos hechos como antes: uno o dos segundos, que puede ser en balde
 dcl-c PT_TARDE  10;          // segundos que lleva la pagina: pasados, no se empieza con otro
 
 dcl-s ptDentro ind;                          // se esta con uno
@@ -744,7 +745,7 @@ dcl-proc ptHaz;                              // los puntos de un grupo ya apunta
   dcl-s n int(20);
   n = w;
   n = n * h;
-  if n > (PT_TOTAL - ptPuntos) / 3 or n * (pnCoste(k) + 0.2) > PT_TRABAJO / 8 or ptGasto > PT_TRABAJO / 2;
+  if n > (PT_TOTAL - ptPuntos) / 3 or n * (pnCoste(k) + 0.2) > %min(PT_TRABAJO / 8 : PT_TRABAJO - ptGasto);
     return *off;
   endif;
   ptGasto += n * (pnCoste(k) + 0.2);
@@ -1199,6 +1200,7 @@ dcl-proc ptGrupo;
   dcl-s i    int(10);
   dcl-s malas int(10);
   dcl-s hondos int(10);
+  dcl-s cabe float(8);
   dcl-s fila0 int(10);
   dcl-s fila1 int(10);
   if ptDentro or enTextura or hoDentro or capaKo or apuntando or oculto > 0 or prEstado <> PR_NADA or (enTipo3 > 0 and sinColor)
@@ -1237,9 +1239,13 @@ dcl-proc ptGrupo;
   area = %min((x1 - x0) * (y1 - y0) : px * py);
   area = %min(area : aEnt64(ptX1 - ptX0) * (fila1 - fila0));
   ptS = PT_LADO;
-  dow ptS > PT_POCOS and area * ptS * ptS * 3 > PT_TRABAJO - ptGasto;
+  cabe = (PT_TRABAJO - ptGasto) * PT_PARTE;
+  dow ptS > PT_POCOS and area * ptS * ptS * 3 > cabe;
     ptS -= 1;
   enddo;
+  if area * ptS * ptS > PT_TRABAJO - ptGasto;
+    return *off;                             // ni con uno por punto: sin gastar en prepararlo
+  endif;
   gcVuelca();
   colaVuelca();
   if ptBusca(xo : %si(re >= 0 : -1 : recursos) : px : py) = 0 and (ptPuntos > PT_TOTAL / 2 or ptN > PT_COLOCA / 2 or ptNodos > PT_NODOS / 2 or pmN > PT_MASC / 2);
@@ -1261,10 +1267,11 @@ dcl-proc ptGrupo;
     return *off;
   endif;
   y = area * (pnCoste(k) + 0.3) * %si(pnTex(k) = *null and ptPuntos > PT_TOTAL / 2 : 1.5 : 1);     // lo guardado ya no cabe en la cache
-  dow ptS > PT_POCOS and y * ptS * ptS + ptGasto > PT_TRABAJO;
+  cabe = (PT_TRABAJO - ptGasto) * PT_PARTE;
+  dow ptS > PT_POCOS and y * ptS * ptS > cabe;
     ptS -= 1;
   enddo;
-  if y * ptS * ptS + ptGasto > PT_TRABAJO;
+  if y * ptS * ptS > PT_TRABAJO - ptGasto;
     ptOlvida(xo : malas);
     return *off;
   endif;

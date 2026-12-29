@@ -5101,6 +5101,8 @@ def propios():
             mal += 1
     for que, tope in (("recortes", 700), ("mascaras", 1600), ("recortes en un nivel", 6), ("algo que pinta", 6)):
         k = grupos_de_grupos(que)
+        if tope > 6 and "asan" in os.environ.get("EXE", ""):          # lo suyo tambien ocupa
+            tope += 800
         if k > tope:
             print(f"MAL un grupo de grupos con {que}: {k:.0f}, y no {tope}")
             mal += 1
