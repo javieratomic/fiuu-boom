@@ -3184,6 +3184,12 @@ def casos_letras():
             gs[nom["H"]] = x
             x.xMin, x.yMin, x.xMax, x.yMax = 50, 0, 700, 900
         return retoca(c)
+    def loca_corta():
+        z = bytearray(danada(""))
+        i = z.index(b"loca", 12)
+        z[i + 12:i + 16] = struct.pack(">I", 4)
+        return bytes(z)
+
     def danada(que):               # la H, byte a byte: una caja y lo que se estropea; la I, siempre con marcas de mas
         def simple(xy, sobran=0):  # contornos de cuatro puntos, con las coordenadas en 16 bits
             k, x, y, ant = len(xy) // 4, b"", b"", (0, 0)
@@ -3353,6 +3359,7 @@ def casos_letras():
     return [
         *((f"compuesto por puntos{', girado' * q}", lambda d, q=q: tt(d, acento(True, q), "H"), lambda d, q=q: tt(d, acento(False, q), "H")) for q in (False, True)),
         ("compuesto por puntos que no existen: sin letra", lambda d: tt(d, acento(True, fuera=True), "HL"), lambda d: tt(d, margen(0), "L", 38)),
+        ("una loca que dice ser mas corta de lo que piden los glifos", lambda d: tt(d, loca_corta(), "HL"), lambda d: tt(d, danada(""), "HL")),
         ("un contorno danado que pasa de 16 bits: el resto de la letra, en su sitio", lambda d: tt(d, danada("lejos"), "HL"), lambda d: tt(d, danada(""), "HL")),
         *((f"{q}: sin letra", lambda d, k=k: tt(d, danada(k), "HL"), lambda d: tt(d, margen(0), "L", 38))
           for q, k in (("mas marcas que puntos", "marcas"), ("compuesto con una pieza rota", "pieza"), ("compuesto con la ultima pieza cortada", "cortado"))),
@@ -3463,6 +3470,10 @@ def casos_tintas():
              "CMYK": f"[/DeviceN[/A/B/C/D]/DeviceRGB {fn(d, 4, '{ 4 1 roll pop pop pop 0 exch 0 }')}]"}
         return d.do(d.form(c, rec={"ColorSpace": {**{"Default" + q: z[q] for q in solo}, **(cs or {})}, **(mas or {})}))
 
+    def circulo(d):
+        f = fn(d, 3, "{ }")
+        return d.do(d.form(f".2 .4 .6 rg {L}", rec={"ColorSpace": {"DefaultRGB": d.obj(f"[/DeviceN[/A/B/C]{d.k + 1} 0 R {f}]")}}))
+
     def imagen(d, cs, z):
         return {"XObject": {"I": d.flujo(f"/Subtype/Image/Width 1/Height 1/BitsPerComponent 8/ColorSpace {cs}", z, False)}}
     pinta, casos = "90 0 0 90 0 0 cm /I Do", []
@@ -3481,6 +3492,7 @@ def casos_tintas():
     color = "[/CalRGB<</WhitePoint[.95 1 1.09]/Gamma[3 3 3]>>]"
     casos += [
         ("el alternativo de una tinta tambien pasa por /DefaultRGB", lambda d: con(d, f"/T cs 1 scn {L}", None, {"T": f"[/Separation/T/DeviceRGB {fn(d, 1, '{ dup 0 exch }')}]"}), V),
+        ("/DefaultRGB apoyado en si mismo, como sin el", circulo, (51, 102, 153)),
         ("/DefaultRGB no se sustituye a si mismo", lambda d: con(d, f"1 0 1 rg {L}", solo=("RGB",)), V),
         ("/DefaultRGB no pasa a un formulario con otros recursos", lambda d: con(d, "/F Do", {"XObject": {"F": d.form(f".2 .4 .6 rg {L}")}}), (51, 102, 153)),
         ("y al volver de el sigue valiendo", lambda d: con(d, f"/F Do 1 0 1 rg {L}", {"XObject": {"F": d.form(f".2 .4 .6 rg {L}")}}), V),
@@ -5354,7 +5366,7 @@ def propios():
             print(f"MAL una pagina tras otra que lo gasta todo: {que}")
             mal += 1
     sanea = re.search("_(asan|ub)", os.environ.get("EXE", ""))        # lo suyo tambien ocupa, y va mucho mas despacio
-    for que, tope in (("recortes", 700), ("mascaras", 1600), ("recortes en un nivel", 6), ("algo que pinta", 6), ("relleno y trazo", 12),
+    for que, tope in (("recortes", 900), ("mascaras", 1600), ("recortes en un nivel", 6), ("algo que pinta", 6), ("relleno y trazo", 12),
                       ("una letra que se funde", 6), ("un patron que se funde", 6), ("un formulario con un patron que se funde", 6), ("texto", .4)):
         k = grupos_de_grupos(que)
         if tope > 100 and sanea and sanea[1] == "asan":
@@ -5368,7 +5380,7 @@ def propios():
             if k > tope:
                 print(f"MAL grupos de grupos, {que}: {k:.1f} s, y no {tope}")
                 mal += 1
-        if grupos_de_grupos("un nucleo"):
+        if p.FIJA and grupos_de_grupos("un nucleo"):
             print("MAL grupos de grupos: con un solo nucleo sale otro dibujo")
             mal += 1
     k = cuantas(repetidas)

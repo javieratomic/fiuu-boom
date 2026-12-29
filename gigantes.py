@@ -100,9 +100,11 @@ def main(sem):
                 bien = rc in (0, 1)
                 dif = 0
             else:
-                # en los bordes, el rasterizador cuenta la cobertura en dieciseisavos
+                # en los bordes, el rasterizador cuenta la cobertura en dieciseisavos; y si la imagen es opaca, llena el pixel
                 e, cub = esp
-                d = np.full((1, 1, 1), 999) if img is None else np.abs(img - e)
+                toca = cub[..., None] > 1e-6
+                lleno = np.where(toca, (e - 255 * (1 - cub[..., None])) / np.where(toca, cub[..., None], 1), e)
+                d = np.full((1, 1, 1), 999) if img is None else np.minimum(np.abs(img - e), np.abs(img - lleno))
                 dif = d.max() if img is None else d[(cub == 0) | (cub > 0.9999)].max()
                 bien = dif <= tol and d.max() < 10
             print(f"{'bien' if bien else 'MAL '} {nombre} {os.path.basename(exe)} dif {dif:.2f} rc {rc & 0xffffffff:x}",
