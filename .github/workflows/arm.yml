@@ -32,28 +32,51 @@ jobs:
           ls -la "$RUNNER_TEMP"/b_p*.ppm
       - run: sh compila.sh
       - run: python sencillos.py propios
+        if: ${{ !cancelled() }}
       - run: python pruebas.py forma
+        if: ${{ !cancelled() }}
       - run: python pruebas.py estado
+        if: ${{ !cancelled() }}
       - run: python pruebas.py lectura
-      - run: python pruebas.py patrones
-      - run: python gigantes.py
+        if: ${{ !cancelled() }}
       - run: python conforme.py
-      - run: python grafica.py 4 4000
-      - run: python paginas.py
-      - run: python semillas.py $((RANDOM * 30)) 5
+        if: ${{ !cancelled() }}
       - run: python hostiles.py corpus
-      - run: python pruebas.py funciones
-      - run: python pruebas.py semillas
+        if: ${{ !cancelled() }}
       - run: python pruebas.py roto
-      - run: python pruebas.py bucles
+        if: ${{ !cancelled() }}
       - run: python pruebas.py recortes
+        if: ${{ !cancelled() }}
+      - run: python pruebas.py patrones
+        if: ${{ !cancelled() }}
+      - run: python gigantes.py
+        if: ${{ !cancelled() }}
+      - run: python grafica.py 4 4000
+        if: ${{ !cancelled() }}
+      - run: python paginas.py
+        if: ${{ !cancelled() }}
+      - run: python semillas.py $((RANDOM * 30)) 5
+        if: ${{ !cancelled() }}
+      - run: python pruebas.py funciones
+        if: ${{ !cancelled() }}
+      - run: python pruebas.py semillas
+        if: ${{ !cancelled() }}
+      - run: python pruebas.py bucles
+        if: ${{ !cancelled() }}
       - run: python pruebas.py largos
+        if: ${{ !cancelled() }}
       - run: python pruebas.py jbig2
+        if: ${{ !cancelled() }}
       - run: python arbol.py
+        if: ${{ !cancelled() }}
       - run: python pruebas_grandes.py contenido
+        if: ${{ !cancelled() }}
       - run: python pruebas_grandes.py malla
+        if: ${{ !cancelled() }}
       - run: python pruebas_grandes.py flate
+        if: ${{ !cancelled() }}
       - run: python pruebas_grandes.py roto
+        if: ${{ !cancelled() }}
   pruebas-linux-arm:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 75
@@ -67,26 +90,47 @@ jobs:
         run: git clone -q https://github.com/devruso-php-caca/pdf-arena "$ARENA" && git -C "$ARENA" checkout -q "$ARENA_COMMIT"
       - run: sh compila.sh
       - run: python sencillos.py propios
+        if: ${{ !cancelled() }}
       - run: python pruebas.py forma
+        if: ${{ !cancelled() }}
       - run: python pruebas.py estado
+        if: ${{ !cancelled() }}
       - run: python pruebas.py lectura
-      - run: python pruebas.py patrones
-      - run: python pruebas.py funciones
-      - run: python pruebas.py semillas
+        if: ${{ !cancelled() }}
       - run: python pruebas.py roto
-      - run: python pruebas.py bucles
+        if: ${{ !cancelled() }}
       - run: python pruebas.py recortes
-      - run: python pruebas.py largos      # aqui, y no en Mac, se puede fijar un nucleo: contra un solo hilo
-      - run: python arbol.py
-      - run: python gigantes.py
-      - run: python pruebas_grandes.py contenido
-      - run: python pruebas_grandes.py malla
-      - run: python pruebas_grandes.py flate
+        if: ${{ !cancelled() }}
       - run: python conforme.py
-      - run: python paginas.py
-      - run: python semillas.py $((RANDOM * 30)) 5
+        if: ${{ !cancelled() }}
       - run: python hostiles.py corpus
+        if: ${{ !cancelled() }}
+      - run: python pruebas.py patrones
+        if: ${{ !cancelled() }}
+      - run: python pruebas.py funciones
+        if: ${{ !cancelled() }}
+      - run: python pruebas.py semillas
+        if: ${{ !cancelled() }}
+      - run: python pruebas.py bucles
+        if: ${{ !cancelled() }}
+      - run: python pruebas.py largos      # aqui, y no en Mac, se puede fijar un nucleo: contra un solo hilo
+        if: ${{ !cancelled() }}
+      - run: python arbol.py
+        if: ${{ !cancelled() }}
+      - run: python gigantes.py
+        if: ${{ !cancelled() }}
+      - run: python pruebas_grandes.py contenido
+        if: ${{ !cancelled() }}
+      - run: python pruebas_grandes.py malla
+        if: ${{ !cancelled() }}
+      - run: python pruebas_grandes.py flate
+        if: ${{ !cancelled() }}
+      - run: python paginas.py
+        if: ${{ !cancelled() }}
+      - run: python semillas.py $((RANDOM * 30)) 5
+        if: ${{ !cancelled() }}
       - run: python pruebas.py jbig2
+        if: ${{ !cancelled() }}
   medir-linux-arm:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 75

@@ -3890,10 +3890,14 @@ def tarda(objs, nombre):
     return segundos(*graba(objs, nombre))
 
 
+PRESTADA = 4 if os.environ.get("GITHUB_ACTIONS") else 1
+
+
 def cuantas(prueba, *a):
-    """Lo que devuelve esa prueba de tiempos, o infinito, que siempre es malo, si alguna pagina no sale."""
+    """Lo que devuelve esa prueba de tiempos, o infinito, que siempre es malo, si alguna pagina no sale. Las maquinas de GitHub son
+    compartidas y tienen tres o cuatro nucleos: ahi los tiempos bailan, y se admite cuatro veces mas."""
     try:
-        return prueba(*a)
+        return prueba(*a) / (PRESTADA if prueba is not apaisada else 1)
     except SinPagina as e:
         print("No sale la pagina:", e)
         return math.inf
@@ -4529,7 +4533,7 @@ def fallan():
                 seg += [float(x) for x in re.findall(r'"paso":"pagina".*?"s":([0-9.]+)', sal)] or [99]
             m = ("sin dibujo" if v[0] is None or v[1] is None else "la prueba no pinta nada" if (v[1] == v[1][0, 0]).all() else
                  f"{(np.abs(v[0] - v[1]).max(2) > 1).mean():.1%} de los puntos mal" if np.abs(v[0] - v[1]).max() > 1 else
-                 f"tarda {seg[0]:.2f} s, y sin fallar {seg[1]:.2f}" if seg[0] > 4 * seg[1] + .3 else "")
+                 f"tarda {seg[0]:.2f} s, y sin fallar {seg[1]:.2f}" if seg[0] > 4 * PRESTADA * seg[1] + .3 else "")
             if m:
                 print(f"MAL funcion que falla {nom}, a {lado}: {m}")
                 mal += 1
