@@ -646,9 +646,8 @@ def prueba_semillas(_):
     trabajos = [(s, [40, 300, 2000][s % 3]) for s in range(7001, 7041)]
     k = int(os.environ.get("HILOS", 6))
     with ThreadPoolExecutor(k) as ex, ProcessPoolExecutor(k) as pr:
-        rutas = ex.map(lambda t: genera(*t), trabajos)
+        rutas = list(ex.map(lambda t: genera(*t), trabajos))         # antes que nada: generar.py apunta como es cada semilla, y la respuesta lo mira
         filas = list(pr.map(ref.enigma_filas, [(y, y + 40, rr, s, 1008) for s, rr in trabajos for y in (0, 968)]))
-        rutas = list(rutas)
         cajas = list(pr.map(cajas_de, [(s, ruta) for (s, _), ruta in zip(trabajos, rutas)]))
     vistos = set()
     for i, (s, rr) in enumerate(trabajos):
