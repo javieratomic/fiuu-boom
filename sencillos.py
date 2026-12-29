@@ -3184,6 +3184,26 @@ def casos_letras():
             gs[nom["H"]] = x
             x.xMin, x.yMin, x.xMax, x.yMax = 50, 0, 700, 900
         return retoca(c)
+    def danada(que):               # la H, byte a byte: una caja y lo que se estropea; la I, siempre con marcas de mas
+        def simple(xy, sobran=0):  # contornos de cuatro puntos, con las coordenadas en 16 bits
+            k, x, y, ant = len(xy) // 4, b"", b"", (0, 0)
+            for p in xy:
+                x, y, ant = x + struct.pack(">h", p[0] - ant[0]), y + struct.pack(">h", p[1] - ant[1]), p
+            marcas = b"\1" * (len(xy) - 1) + (bytes((9, sobran)) if sobran else b"\1")
+            return struct.pack(">5h", k, 100, 0, 500, 700) + struct.pack(f">{k}H", *range(3, 4 * k, 4)) + b"\0\0" + marcas + x + y
+
+        def c(f, gs, nom):
+            from fontTools.ttLib.tables._g_l_y_f import Glyph
+            una = [(100, 0), (100, 700), (500, 700), (500, 0)]
+            pieza = lambda q, marcas: struct.pack(">HHbb", marcas, f.getGlyphID(nom[q]), 0, 0)
+            cab = struct.pack(">5h", -1, 100, 0, 500, 700)
+            gs[nom["I"]] = Glyph(simple(una, 5))
+            gs[nom["H"]] = Glyph({"": simple(una), "lejos": simple(una + [(x, y - 40000) for x, y in ((30000, 20000), (60000, 40000), (60500, 40000), (60500, 39000))]),
+                                  "marcas": simple(una, 5), "pieza": cab + pieza("L", 0x22) + pieza("I", 2),
+                                  "cortado": cab + pieza("L", 0x22) + pieza("L", 0x82)}[que])
+            f["hmtx"].metrics[nom["H"]] = f["hmtx"].metrics[nom["I"]] = 700, 100
+        return retoca(c)
+
     def unicode0(var):             # solo con cmap de plataforma 0, y sin nombres
         def c(f, gs, nom):
             from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
@@ -3333,6 +3353,9 @@ def casos_letras():
     return [
         *((f"compuesto por puntos{', girado' * q}", lambda d, q=q: tt(d, acento(True, q), "H"), lambda d, q=q: tt(d, acento(False, q), "H")) for q in (False, True)),
         ("compuesto por puntos que no existen: sin letra", lambda d: tt(d, acento(True, fuera=True), "HL"), lambda d: tt(d, margen(0), "L", 38)),
+        ("un contorno danado que pasa de 16 bits: el resto de la letra, en su sitio", lambda d: tt(d, danada("lejos"), "HL"), lambda d: tt(d, danada(""), "HL")),
+        *((f"{q}: sin letra", lambda d, k=k: tt(d, danada(k), "HL"), lambda d: tt(d, margen(0), "L", 38))
+          for q, k in (("mas marcas que puntos", "marcas"), ("compuesto con una pieza rota", "pieza"), ("compuesto con la ultima pieza cortada", "cortado"))),
         ("compuesto con las distancias a escala", lambda d: tt(d, escalado(400, 0x804), "H"), lambda d: tt(d, escalado(200, 4), "H")),
         ("cmap de Unicode con la tabla de variantes detras", lambda d: tt(d, unicode0(True), "LA"), lambda d: tt(d, unicode0(False), "LA")),
         *((f"acento con seac y sin /Widths, {q}", lambda d, q=q: seac(d, q, "(\\351D) Tj"), lambda d, q=q: seac(d, q, f"(\\351) Tj {n(ancho_seac[q] * .04)} 0 Td (D) Tj")) for q in ancho_seac),
