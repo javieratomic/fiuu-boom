@@ -2831,7 +2831,7 @@ def casos_grupos():
             pat = d.flujo("/Type/Pattern/Matrix[.5 0 0 .5 0 0]/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 4 4]/XStep 4/YStep 4/Resources<<>>", "1 0 0 rg 2 0 2 4 re f")
             c = f"/Pattern cs /{d.res('Pattern', pat)} scn 0 0 90 90 re f "
         elif que == "el borde de una imagen":
-            c = f"q 140 0 0 180 45.25 -95 cm {im} Q "
+            c = f"q 140 .001 0 180 45.25 -95 cm {im} Q "       # torcida, que derecha llega al borde del pixel
         else:
             c = f"q 50 0 0 190 -5 -100 cm {im} Q q 140 0 0 190 46 -100 cm {im} Q "
         return c + d.do(d.form("/M gs .2 .9 .4 rg 0 0 90 90 re f", rec={"ExtGState": {"M": "<</BM/Difference>>"}}))
@@ -5181,7 +5181,7 @@ def propios():
 
     def rampa(d, q, foto):
         m = "1.2 .4 -.4 1.2 40 5" if q == "girada" else "1.75 0 0 1.75 1.25 1.25"
-        marco = f"q {m} cm 3.2 0 43.6 50 re W n "       # sin la media muestra de cada lado, que es lisa
+        marco = f"q {m} cm 3.2 1 43.6 48 re W n "       # sin la media muestra de cada lado, que es lisa, ni el borde, que va a pixeles enteros
         if foto:
             x = np.broadcast_to((np.arange(8) * 25 + 20).astype(np.uint8), (8, 8)).tobytes()
             k = "/Subtype/Image/Width 8/Height 8/BitsPerComponent 8/ColorSpace/DeviceGray/Interpolate true"

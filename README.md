@@ -4,7 +4,7 @@ Lector de PDF escrito en **RPG IV**, el lenguaje de los AS/400, para [PDF Arena]
 
 **Estado: en construcción.**
 
-- **Conformidad: 124 de 124.** **Estabilidad: 211 de 211**, también con un detector de accesos fuera de sitio.
+- **Conformidad: 236 de 236.** **Estabilidad: 277 de 277**, también con un detector de accesos fuera de sitio.
 - **PDF reales: 798 de 816** de los que juzga la arena, comparando solo con PDFium (la arena usa cuatro jueces).
 - **Monstruos: los 16**, en sus cuatro formas de estar escritos. Todos pasan los testigos de la arena que tienen.
 - Lo que no sabe dibujar, o está mal escrito (una imagen, una fuente, un sombreado...), se queda sin dibujar y la salida de esa

@@ -7,7 +7,7 @@ permissions:
   contents: read
 env:
   ARENA: ${{ github.workspace }}/pdf-arena
-  ARENA_COMMIT: fc2b724c360ce31e700d1d66a3c9116f3860458a
+  ARENA_COMMIT: e84fe796f1c4da9c2a41e1542f144eca04980959
 jobs:
   mirar:
     strategy:

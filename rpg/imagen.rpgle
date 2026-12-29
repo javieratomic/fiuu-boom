@@ -615,6 +615,9 @@ dcl-proc imLee;
     if nCla <> 2 * n;
       nCla = 0;
     endif;
+    for c = 1 to nCla;
+      cla(c) = entre(cla(c) : -1 : 65536);
+    endfor;
   endif;
   if imW * imH > MAXPIX and not conMatte;
     if nCla > 0;                 // con un color transparente no hay medias: una de cada tantas, tal cual
@@ -704,6 +707,9 @@ dcl-proc imLee;
         lote = k;
         bien = aRgb(esp : pT : pS : 0);
         lote = TANDA;
+        if not bien;
+          leave;
+        endif;
         for i = 0 to k - 1;
           for c = 1 to 3;
             rgb((y * imW + x + i) * 3 + c) = %int(s((c - 1) * TANDA + i + 1) * 255 + 0.5);
@@ -1177,7 +1183,7 @@ dcl-proc ajustaImagen;
   dcl-s x1 float(8);
   dcl-s y0 float(8);
   dcl-s y1 float(8);
-  if g(2) <> 0 or g(3) <> 0 or pImA <> *null or apuntando or esVerdad(clave2(im : '/ImageMask' : '/IM') : *off)
+  if g(2) <> 0 or g(3) <> 0 or pImA <> *null or apuntando or enTextura or hoDentro or ptDentro or esVerdad(clave2(im : '/ImageMask' : '/IM') : *off)
      or %abs(g(1)) < 1 or %abs(g(4)) < 1 or %abs(g(5)) > 500000 or %abs(g(6)) > 500000 or %abs(g(1)) > 100000 or %abs(g(4)) > 100000;
     return *off;
   endif;

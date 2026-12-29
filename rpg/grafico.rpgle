@@ -1,7 +1,7 @@
 **FREE
 // Fiuu-Boom: estado grafico, capas, caminos, rasterizador y composicion.
 
-dcl-c MAXESTADO 262144;
+dcl-c MAXESTADO 65536;
 dcl-c NE        64;          // numeros por nivel de estado
 
 // Que hay en cada sitio del estado
@@ -22,7 +22,7 @@ dcl-c C_ESP     4;
 dcl-c C_PAT     5;
 dcl-c C_ALFA    6;
 
-dcl-s estados  float(8) dim(16777216);      // MAXESTADO * NE; solo ocupa lo que se usa
+dcl-s estados  float(8) dim(4194304);      // MAXESTADO * NE; solo ocupa lo que se usa
 dcl-s nivel    int(10);
 dcl-s pG       pointer;
 dcl-s g        float(8) dim(NE) based(pG);
@@ -42,7 +42,7 @@ dcl-s suaveMio ind dim(MAXESTADO);
 // las filas y columnas de los bordes. De cada nivel, ocho numeros: 1 si su mascara es asi; sus pixeles x0 y0 x1 y1; y lo que
 // dejan pasar (de 0 a 255) la columna de la izquierda, las de dentro y la de la derecha, de ocho en ocho bits, en la fila de
 // arriba, en las de dentro y en la de abajo.
-dcl-s czCaja   int(10) dim(2097152);   // MAXESTADO * 8
+dcl-s czCaja   int(10) dim(524288);   // MAXESTADO * 8
 // Y como todas las filas de dentro son iguales, de esas mascaras solo se escriben tres filas: la de arriba, la siguiente y la de
 // abajo. Quien las lea pide la fila con czFila(), o llama antes a czEntera() si la quiere entera.
 dcl-s czDueno  int(10) dim(MAXESTADO);      // el nivel que puso la mascara
