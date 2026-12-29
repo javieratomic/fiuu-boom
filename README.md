@@ -103,6 +103,68 @@ Si hay muchas rondas y muchos píxeles, en un Mac ayuda la gráfica: los hilos e
 está lista, va cogiendo trozos del final. Sus cuentas son enteras y exactas, así que da igual quién haga cada píxel. A
 Metal se le llama desde el RPG, sin enlazarlo; si no está, falla o tarda, los hilos lo hacen todo.
 
+## Firmas con certificado
+
+`fiuufirma` es un programa aparte, que comprueba firmas y firma: el lector no lo lleva dentro ni cambia por él.
+
+```sh
+sh compila_firma.sh fiuufirma                             # o sin RUTA, con sus pruebas; igual que compila.sh
+fiuufirma comprueba FICHERO.pdf [--raices ANCLAS.pem]     # una línea JSON por firma
+fiuufirma firma ENTRADA.pdf SALIDA.pdf CERTIFICADO.p12 [--motivo T] [--lugar T] [--pagina N --caja X0,Y0,X1,Y1]
+```
+
+**Comprobar.** Acaba con 0 si todas están íntegras y detrás de cada una no hay más que otras firmas buenas, datos para comprobarlas o
+metadatos (y, si se dan raíces, si el certificado de cada una llega a alguna, con todos en fecha hoy); con 1 si alguna no; con 2 si no se ha
+podido comprobar, o no hay ninguna. **Una firma de detrás puede verse, y tapar lo que firmó la de delante**: eso también acaba con 0, y se
+dice en `detras_pinta`, en los avisos y en el dictamen, porque hay que mirarlo.
+
+- Formatos `adbe.pkcs7.detached`, `ETSI.CAdES.detached`, `adbe.pkcs7.sha1` y sellos de tiempo del documento (`ETSI.RFC3161`);
+  RSA (PKCS#1 v1.5 y PSS) y ECDSA con P-256 y P-384; SHA-256, 384 y 512, y SHA-1 con aviso de que es débil. MD5 no se comprueba.
+- `/ByteRange` tiene que dejar fuera justo el `/Contents` de esa firma, y nada más.
+- Si hay algo detrás de lo firmado, se abre el PDF tal como era y se compara objeto a objeto: otra firma, datos para comprobar firmas,
+  o una actualización que puede cambiar lo que se ve. Ante la duda, dice esto último. Otra firma solo cuenta si es posterior y está
+  comprobada; un campo de firma nuevo sin firmar, o que apunta a una firma que ya estaba, es un cambio.
+- Lo añadido tiene que poder leerse de una sola manera: con entradas o claves repetidas en sus tablas, objetos que no nombra ninguna o un
+  `startxref` de más, otro lector puede enseñar otra cosa, y acaba con 1.
+- Si quien firmó certificó el documento (DocMDP), dice qué dejaba cambiar; si no dejaba nada y se ha cambiado, acaba con 1.
+- Para la cadena, cada certificado tiene que servir para firmar documentos (`extKeyUsage`), también los de los emisores. De los RSA de menos
+  de 2048 bits y de los firmados con SHA-1, avisa.
+- No mira si los certificados están revocados (haría falta la red), ni comprueba los sellos de tiempo que vengan dentro de una firma,
+  y la hora es la que declara quien firma: lo dice en cada línea. Sin raíces, no se sabe de quién es la firma, y también lo dice.
+
+**Firmar.** PAdES básico (`ETSI.CAdES.detached`), con RSA de 2048 bits o más (PKCS#1 v1.5 y SHA-256) o con las curvas P-256 (SHA-256)
+y P-384 (SHA-384). Acaba con 0 si ha firmado y con 2 si no, y entonces no deja ningún fichero.
+
+- Lo que ya tiene el PDF no se toca: la firma va detrás, con una tabla de referencias de la misma clase que la última que lleve. Si ya
+  había firmas, siguen íntegras. No escribe encima de la entrada ni de una salida que ya exista.
+- La contraseña del `.p12` se lee de la variable `FIUU_CLAVE`; si no está, se teclea sin que se vea o es la primera línea de la
+  entrada. Nunca va en la orden, que la ven los demás programas. La clave privada y la contraseña se borran de la memoria antes de
+  escribir la salida; de `FIUU_CLAVE` pueden quedar copias que hace el sistema, y por la entrada no.
+- El `.p12`: AES o DES triple con PBKDF2, y los antiguos (DES triple y RC2, también de 40 bits). Su MAC se comprueba siempre. Van dentro
+  de la firma el certificado y los que lo avalan, si vienen en el `.p12`: con ellos va lo que digan de su dueño, como el DNI.
+- Es invisible, salvo con `--pagina` y `--caja`: el nombre y la fecha, en una caja en puntos desde la esquina de abajo a la izquierda, tal
+  como se ve la página. Usa Helvetica sin incrustar: un PDF/A deja de serlo.
+- La hora es la de este equipo: no lleva sello de tiempo ni datos de revocación (es el nivel B-B, no el B-T ni el B-LT).
+- Si el PDF no tenía formulario, la firma le pone uno. Hay lectores que entonces dibujan los campos sueltos que hubiera: lo avisa.
+- No firma un PDF cifrado, ni con la tabla de objetos rota, ni si quien lo certificó no deja cambiarlo; ni con un certificado fuera de
+  fecha o que no es para firmar. Tampoco usa los campos de firma vacíos que ya traiga: añade uno suyo.
+
+El DNI electrónico y las demás tarjetas quedan fuera de las dos órdenes: para firmar hace falta el certificado en un fichero.
+
+| Fichero | Qué resuelve |
+|---|---|
+| `rpg/fiuufirma.rpgle`, `rpg/comprueba.rpgle` | El programa, y la orden que busca las firmas y cuenta lo que sabe de cada una |
+| `rpg/revisiones.rpgle`, `rpg/anadido.rpgle` | Qué ha cambiado desde que se firmó, y si lo añadido lo leen igual todos los lectores |
+| `rpg/cms.rpgle`, `rpg/x509.rpgle`, `rpg/der.rpgle` | La firma (RFC 5652), los certificados y su cadena (RFC 5280), y cómo van escritos |
+| `rpg/rsa.rpgle`, `rpg/curvas.rpgle`, `rpg/grandes.rpgle` | RSA (RFC 8017), P-256 y P-384 (FIPS 186-5), y enteros grandes con Montgomery, sin ramas que dependan de los datos |
+| `rpg/resumen.rpgle` | SHA-1 y SHA-2 por trozos, HMAC y MGF1 |
+| `rpg/firma.rpgle`, `rpg/incremental.rpgle` | La orden que firma, y cómo se añade algo a un PDF sin tocar lo que hay |
+| `rpg/pades.rpgle`, `rpg/privada.rpgle` | La firma que se mete dentro, y las cuentas con la clave privada: RSA por el teorema chino y ECDSA con el número de un solo uso calculado (RFC 6979) |
+| `rpg/pkcs12.rpgle`, `rpg/pbe.rpgle` | El `.p12` (RFC 7292), y sus claves y cifrados (RFC 8018, DES triple y RC2) |
+| `rpg/usuario_*.rpgle`, `rpg/fiuufirma.manifest` | La contraseña, la hora local y los textos de la orden en cada sistema; y que Windows dé la orden en UTF-8 |
+| `rpg/json.rpgle`, `rpg/sinpintar.rpgle` | La salida, y lo que las piezas del lector piden a las de dibujar |
+| `rpg/firma_prueba.rpgle` | La aritmética por separado, para `firmas.py` |
+
 ## Compilar y probar
 
 ```sh
@@ -124,6 +186,7 @@ python norma.py 1 300               # grupos de transparencia sorteados, contra 
 python ajenos.py                    # lo que otros lectores dibujan mal: la misma página escrita de otra forma, o PDFium
 python reales.py                    # los PDF reales de pdf.js, contra PDFium (pide pypdfium2)
 python grafica.py                   # el Enigma a medias con la gráfica, contra el procesador solo, y con averías
+python firmas.py                    # fiuufirma: vectores, algoritmos, cadenas, PDF alterados, cambios, trampas y firmar (pide openssl y cryptography); también: mutar y mutar_firma --n 3000
 python medir.py 5 12345 "Fiuu-Boom=bin/fiuuboom"
 ```
 

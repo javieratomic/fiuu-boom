@@ -1,0 +1,437 @@
+**FREE
+// fiuufirma: anadir algo a un PDF sin tocar lo que ya tiene (ISO 32000-2, 7.5.6): los objetos nuevos y los que cambian van detras, con su
+// tabla de referencias, del mismo tipo que la ultima que lleve el fichero, y un trailer que apunta a la de antes.
+
+dcl-c IN_MAX 64;               // objetos que se escriben
+dcl-s pIn   pointer;           // lo que se anade; empieza en el byte nFich del fichero nuevo
+dcl-s nIn   int(20);
+dcl-s cIn   int(20);
+dcl-s inMal ind;               // no ha cabido
+dcl-s inNum int(20) dim(IN_MAX);
+dcl-s inGen int(20) dim(IN_MAX);
+dcl-s inPos int(20) dim(IN_MAX);
+dcl-s inHay int(10);
+dcl-s inSig int(20);           // el primer numero de objeto libre
+dcl-s inCola int(20);          // el ultimo trailer
+
+dcl-proc inTrozo;
+  dcl-pi *n;
+    p pointer value;
+    n int(20) value;
+  end-pi;
+  dcl-s q pointer;
+  dcl-s c int(20);
+  if inMal or n <= 0;
+    return;
+  endif;
+  if nIn + n > cIn;
+    c = 2 * (nIn + n) + 65536;
+    q = amplia(pIn : c);
+    if q = *null;
+      inMal = *on;
+      return;
+    endif;
+    pIn = q;
+    cIn = c;
+  endif;
+  copia(pIn + nIn : p : n);
+  nIn += n;
+end-proc;
+
+dcl-proc inPon;
+  dcl-pi *n;
+    texto pointer value options(*string);
+  end-pi;
+  inTrozo(texto : largoC(texto));
+end-proc;
+
+dcl-proc inByte;
+  dcl-pi *n;
+    c int(10) value;
+  end-pi;
+  dcl-s b uns(3) dim(1);
+  b(1) = c;
+  inTrozo(%addr(b) : 1);
+end-proc;
+
+dcl-proc inEntero;
+  dcl-pi *n;
+    n int(20) value;
+  end-pi;
+  dcl-s t char(1) dim(32);
+  compon(%addr(t) : '%lld' : n);
+  inPon(%addr(t));
+end-proc;
+
+dcl-proc inCenti;              // un numero dado en centesimas
+  dcl-pi *n;
+    n int(20) value;
+  end-pi;
+  dcl-s t char(1) dim(48);
+  if n < 0;
+    inByte(45);
+    n = -n;
+  endif;
+  compon(%addr(t) : '%lld.%02lld' : %div(n : 100) : %rem(n : 100));
+  inPon(%addr(t));
+end-proc;
+
+dcl-proc inRef;
+  dcl-pi *n;
+    num int(20) value;
+    gen int(20) value;
+  end-pi;
+  inEntero(num);
+  inByte(32);
+  inEntero(gen);
+  inPon(' R');
+end-proc;
+
+dcl-proc inEmpieza;            // un objeto. *off si ya se ha escrito, o no caben mas
+  dcl-pi *n ind;
+    num int(20) value;
+    gen int(20) value;
+  end-pi;
+  dcl-s i int(10);
+  for i = 1 to inHay;
+    if inNum(i) = num;
+      return *off;
+    endif;
+  endfor;
+  if inHay >= IN_MAX or gen < 0 or gen > 65535;
+    return *off;
+  endif;
+  inHay += 1;
+  inNum(inHay) = num;
+  inGen(inHay) = gen;
+  inPos(inHay) = nFich + nIn;
+  inEntero(num);
+  inByte(32);
+  inEntero(gen);
+  inPon(' obj');
+  inByte(10);
+  return *on;
+end-proc;
+
+dcl-proc inAcaba;
+  inByte(10);
+  inPon('endobj');
+  inByte(10);
+end-proc;
+
+// Copia el diccionario que hay en pos, tal cual, sin las claves de la lista (cada una con un blanco detras), y lo deja abierto. *off si esta
+// mal escrito
+dcl-proc inDic;
+  dcl-pi *n ind;
+    pos   int(20) value;
+    menos pointer value options(*string);
+  end-pi;
+  dcl-s q int(20);
+  dcl-s i int(20);
+  dcl-s f int(20);
+  dcl-s t int(10);
+  q = pos;
+  if pos < 0 or pieza(pPdf : nPdf : q) <> T_ABRED;
+    return *off;
+  endif;
+  inPon('<<');
+  dow *on;
+    t = pieza(pPdf : nPdf : q);
+    if t = T_CIERRAD;
+      return *on;
+    elseif t <> T_NOMBRE;
+      return *off;
+    endif;
+    i = tkIni;
+    f = tkFin;
+    q = rvSalta(1 : q);
+    if q < 0;
+      return *off;
+    endif;
+    if not rvEsta(1 : i : f : menos);
+      inTrozo(pPdf + i : q - i);
+      inByte(10);
+    endif;
+  enddo;
+  return *off;
+end-proc;
+
+dcl-proc inUna;                // el valor de una clave, tal cual esta; -1 si no esta o vale null. mal, si esta repetida o el diccionario roto
+  dcl-pi *n int(20);
+    dic   int(20) value;
+    clave pointer value options(*string);
+    mal   ind;
+  end-pi;
+  dcl-s v int(20);
+  v = rvClave(1 : dic : clave);
+  if rvCierra < 0 or rvVeces > 1;
+    mal = *on;
+  endif;
+  return %si(v < 0 or esNulo(v) : -1 : v);
+end-proc;
+
+dcl-proc inEsLista;
+  dcl-pi *n ind;
+    pos int(20) value;
+  end-pi;
+  dcl-s q int(20);
+  q = pos;
+  return pos >= 0 and pieza(pPdf : nPdf : q) = T_ABREL and rvSalta(1 : pos) >= 0;
+end-proc;
+
+dcl-proc inLista;              // la lista de pos (o una vacia, con -1), con una referencia mas al final
+  dcl-pi *n;
+    pos int(20) value;
+    num int(20) value;
+  end-pi;
+  dcl-s f int(20);
+  dcl-s q int(20);
+  if pos < 0;
+    inByte(91);
+  else;
+    f = rvSalta(1 : pos);
+    q = pos;
+    pieza(pPdf : nPdf : q);
+    inTrozo(pPdf + tkIni : f - 1 - tkIni);
+    inByte(32);
+  endif;
+  inRef(num : 0);
+  inByte(93);
+end-proc;
+
+// Un texto en UTF-8, como cadena del PDF: tal cual si es ASCII, y si no en UTF-16. *off si no es UTF-8
+dcl-proc inTexto;
+  dcl-pi *n ind;
+    p pointer value;
+    n int(20) value;
+  end-pi;
+  dcl-s b uns(3) dim(1) based(p);
+  dcl-s w uns(3) dim(4);
+  dcl-s i int(20);
+  dcl-s c int(20);
+  dcl-s liso ind inz(*on);
+  for i = 1 to n;
+    liso = liso and b(i) >= 32 and b(i) < 127;
+  endfor;
+  if liso;
+    inByte(40);
+    for i = 1 to n;
+      if b(i) = 40 or b(i) = 41 or b(i) = 92;
+        inByte(92);
+      endif;
+      inByte(b(i));
+    endfor;
+    inByte(41);
+    return *on;
+  endif;
+  inPon('<FEFF');
+  i = 0;
+  dow i < n;
+    c = jsLee(p : i : n : JC_UTF8);
+    if c < 0 or c >= 55296 and c < 57344;
+      return *off;
+    endif;
+    if c >= 65536;
+      c -= 65536;
+      w(1) = 216 + %shr(c : 18);
+      w(2) = %bitand(%shr(c : 10) : 255);
+      inHexa(%addr(w) : 2);
+      c = 56320 + %bitand(c : 1023);
+    endif;
+    w(1) = %shr(c : 8);
+    w(2) = %bitand(c : 255);
+    inHexa(%addr(w) : 2);
+  enddo;
+  inByte(62);
+  return *on;
+end-proc;
+
+dcl-proc inHexa;
+  dcl-pi *n;
+    p pointer value;
+    n int(20) value;
+  end-pi;
+  dcl-s b uns(3) dim(1) based(p);
+  dcl-s i int(20);
+  dcl-s c int(10);
+  for i = 1 to n;
+    c = %shr(b(i) : 4);
+    inByte(c + %si(c < 10 : 48 : 55));
+    c = %bitand(b(i) : 15);
+    inByte(c + %si(c < 10 : 48 : 55));
+  endfor;
+end-proc;
+
+// ------------------------------------------------------------------ empezar y acabar
+// Mira que el fichero que ha abierto abrePdf se deje ampliar. ese es un objeto del que interesa cuantas veces se nombra (o -1).
+// Devuelve *null, o por que no
+dcl-proc inPrepara;
+  dcl-pi *n pointer;
+    ese int(20) value;
+  end-pi;
+  dcl-s b uns(3) dim(1) based(pPdf);
+  dcl-s mal ind inz(*off);
+  if nFich > 9900000000;
+    return 'el PDF es demasiado grande para su tabla de referencias';
+  endif;
+  rvEse = ese;
+  rvHay1 = rvRecorre(1);
+  if rehecho or not rvHay1;
+    return 'hay objetos del PDF mal escritos, o que no estan donde dice su tabla: habria que rehacerlo, y no solo anadirle la firma';
+  endif;
+  pError = *null;
+  rvP(1) = pPdf;                         // puede haberse movido
+  rvN(1) = nPdf;
+  inSig = %max(rvMayor : %max(topeObj : %int(entre(numero(inUna(inCola : '/Size' : mal) : 0) : 0 : MAXOBJ)) - 1)) + 1;
+  if mal;
+    return 'el trailer del PDF esta mal escrito';
+  endif;
+  if inSig + 8 >= MAXOBJ;
+    return 'el PDF tiene demasiados objetos';
+  endif;
+  nIn = 0;
+  inHay = 0;
+  inMal = *off;
+  if b(nFich) <> 10 and b(nFich) <> 13;
+    inByte(10);
+  endif;
+  return *null;
+end-proc;
+
+// La tabla (o el stream) de referencias de lo escrito, y el trailer. id son 16 bytes que hacen distinta esta version del fichero
+dcl-proc inTermina;
+  dcl-pi *n ind;
+    id pointer value;
+  end-pi;
+  dcl-s t  char(1) dim(48);
+  dcl-s i  int(10);
+  dcl-s j  int(10);
+  dcl-s k  int(10);
+  dcl-s x  int(20);
+  dcl-s q  int(20);
+  dcl-s i1 int(20) inz(-1);
+  dcl-s f1 int(20) inz(-1);
+  dcl-s f2 int(20) inz(-1);
+  dcl-s donde int(20);
+  dcl-s mal ind inz(*off);
+  dcl-s num int(20);
+  if rvDeStm;                            // el stream tambien es un objeto, y sale en su propia tabla
+    if inHay >= IN_MAX;
+      return *off;
+    endif;
+    num = inSig;
+    inSig += 1;
+    inHay += 1;
+    inNum(inHay) = num;
+    inGen(inHay) = 0;
+    inPos(inHay) = nFich + nIn;
+  endif;
+  donde = nFich + nIn;
+  for i = 2 to inHay;                    // por orden de numero
+    for j = i downto 2;
+      if inNum(j) >= inNum(j - 1);
+        leave;
+      endif;
+      x = inNum(j);
+      inNum(j) = inNum(j - 1);
+      inNum(j - 1) = x;
+      x = inGen(j);
+      inGen(j) = inGen(j - 1);
+      inGen(j - 1) = x;
+      x = inPos(j);
+      inPos(j) = inPos(j - 1);
+      inPos(j - 1) = x;
+    endfor;
+  endfor;
+  if rvDeStm;
+    inEntero(num);
+    inPon(' 0 obj');
+  else;
+    inPon('xref');
+    inByte(10);
+    i = 1;
+    dow i <= inHay;
+      j = i;
+      dow j < inHay and inNum(%min(j + 1 : inHay)) = inNum(j) + 1;
+        j += 1;
+      enddo;
+      inEntero(inNum(i));
+      inByte(32);
+      inEntero(j - i + 1);
+      inByte(10);
+      for k = i to j;
+        compon(%addr(t) : '%010lld %05lld n ' : inPos(k) : inGen(k));
+        inPon(%addr(t));
+        inByte(10);
+      endfor;
+      i = j + 1;
+    enddo;
+    inPon('trailer');
+  endif;
+  inByte(10);
+  // lo del trailer de antes, menos lo que es de su tabla
+  q = inUna(inCola : '/ID' : mal);
+  if q >= 0;                             // [<de siempre> <de esta version>]
+    q = rvDe(1 : q);
+    if q >= 0 and pieza(pPdf : nPdf : q) = T_ABREL;
+      if pieza(pPdf : nPdf : q) = T_CADENA;
+        i1 = tkIni;
+        f1 = tkFin;
+        if pieza(pPdf : nPdf : q) = T_CADENA;
+          f2 = tkFin;
+        endif;
+      endif;
+    endif;
+  endif;
+  if mal or not inDic(inCola : %si(f2 >= 0 : '/ID /Size /Prev /XRefStm /Type /W /Index /Filter /DecodeParms /F /FFilter /FDecodeParms /DL /Length '
+         : '/Size /Prev /XRefStm /Type /W /Index /Filter /DecodeParms /F /FFilter /FDecodeParms /DL /Length '));
+    return *off;
+  endif;
+  inPon('/Size ');
+  inEntero(inSig);
+  inPon('/Prev ');
+  inEntero(rvDonde);
+  if f2 >= 0;
+    inPon('/ID[');
+    inTrozo(pPdf + i1 : f1 - i1);
+    inByte(60);
+    inHexa(id : 16);
+    inPon('>]');
+  endif;
+  if rvDeStm;
+    inPon('/Type/XRef/W[1 5 2]/Index[');
+    for i = 1 to inHay;
+      if i > 1;
+        inByte(32);
+      endif;
+      inEntero(inNum(i));
+      inPon(' 1');
+    endfor;
+    inPon(']/Length ');
+    inEntero(8 * inHay);
+    inPon('>>stream');
+    inByte(10);
+    for i = 1 to inHay;
+      inByte(1);
+      for j = 4 downto 0;
+        inByte(%int(%bitand(%shr(inPos(i) : 8 * j) : 255)));
+      endfor;
+      inByte(%int(%shr(inGen(i) : 8)));
+      inByte(%int(%bitand(inGen(i) : 255)));
+    endfor;
+    inByte(10);
+    inPon('endstream');
+    inByte(10);
+    inPon('endobj');
+  else;
+    inPon('>>');
+  endif;
+  inByte(10);
+  inPon('startxref');
+  inByte(10);
+  inEntero(donde);
+  inByte(10);
+  inPon('%%EOF');
+  inByte(10);
+  return not inMal;
+end-proc;
