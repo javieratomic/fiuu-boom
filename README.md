@@ -102,6 +102,37 @@ Si hay muchas rondas y muchos píxeles, en un Mac ayuda la gráfica: los hilos e
 está lista, va cogiendo trozos del final. Sus cuentas son enteras y exactas, así que da igual quién haga cada píxel. A
 Metal se le llama desde el RPG, sin enlazarlo; si no está, falla o tarda, los hilos lo hacen todo.
 
+## Firmas con certificado
+
+`fiuufirma` es un programa aparte: el lector no lo lleva dentro ni cambia por él. De momento comprueba; firmar, aún no.
+
+```sh
+sh compila_firma.sh fiuufirma                             # o sin RUTA, con sus pruebas; igual que compila.sh
+fiuufirma comprueba FICHERO.pdf [--raices ANCLAS.pem]     # una línea JSON por firma
+```
+
+Acaba con 0 si todas están íntegras y detrás de ninguna hay cambios que puedan alterar lo que se ve (y, si se dan raíces, si el
+certificado de cada una llega a alguna, con todos en fecha hoy); con 1 si alguna no; con 2 si no se ha podido comprobar, o no hay ninguna.
+
+- Formatos `adbe.pkcs7.detached`, `ETSI.CAdES.detached`, `adbe.pkcs7.sha1` y sellos de tiempo del documento (`ETSI.RFC3161`);
+  RSA (PKCS#1 v1.5 y PSS) y ECDSA con P-256 y P-384; SHA-256, 384 y 512, y SHA-1 con aviso de que es débil. MD5 no se comprueba.
+- `/ByteRange` tiene que dejar fuera justo el `/Contents` de esa firma, y nada más.
+- Si hay algo detrás de lo firmado, se abre el PDF tal como era y se compara objeto a objeto: otra firma, datos para comprobar firmas,
+  o una actualización que puede cambiar lo que se ve. Ante la duda, dice esto último.
+- No mira si los certificados están revocados (haría falta la red), ni comprueba los sellos de tiempo que vengan dentro de una firma,
+  y la hora es la que declara quien firma: lo dice en cada línea. Sin raíces, no se sabe de quién es la firma, y también lo dice.
+- El DNI electrónico y las demás tarjetas quedan fuera.
+
+| Fichero | Qué resuelve |
+|---|---|
+| `rpg/fiuufirma.rpgle`, `rpg/comprueba.rpgle` | El programa, y la orden que busca las firmas y cuenta lo que sabe de cada una |
+| `rpg/revisiones.rpgle` | Qué ha cambiado desde que se firmó |
+| `rpg/cms.rpgle`, `rpg/x509.rpgle`, `rpg/der.rpgle` | La firma (RFC 5652), los certificados y su cadena (RFC 5280), y cómo van escritos |
+| `rpg/rsa.rpgle`, `rpg/curvas.rpgle`, `rpg/grandes.rpgle` | RSA (RFC 8017), P-256 y P-384 (FIPS 186-5), y enteros grandes con Montgomery, sin ramas que dependan de los datos |
+| `rpg/resumen.rpgle` | SHA-1 y SHA-2 por trozos, HMAC y MGF1 |
+| `rpg/json.rpgle`, `rpg/sinpintar.rpgle` | La salida, y lo que las piezas del lector piden a las de dibujar |
+| `rpg/firma_prueba.rpgle` | La aritmética por separado, para `firmas.py` |
+
 ## Compilar y probar
 
 ```sh
@@ -123,6 +154,7 @@ python norma.py 1 300               # grupos de transparencia sorteados, contra 
 python ajenos.py                    # lo que otros lectores dibujan mal: la misma página escrita de otra forma, o PDFium
 python reales.py                    # los PDF reales de pdf.js, contra PDFium (pide pypdfium2)
 python grafica.py                   # el Enigma a medias con la gráfica, contra el procesador solo, y con averías
+python firmas.py                    # fiuufirma: vectores, algoritmos, cadenas, PDF alterados y cambios (pide openssl y cryptography); también: mutar --n 3000
 python medir.py 5 12345 "Fiuu-Boom=bin/fiuuboom"
 ```
 
