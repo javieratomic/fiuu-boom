@@ -247,6 +247,8 @@ dcl-c X_ROS  8;
 dcl-c X_ENC  9;
 dcl-c X_T1N  11;                        // Type 1: cuantos glifos y subrutinas
 dcl-c X_T1S  12;
+dcl-c X_GLFL 11;                        // TrueType: cuanto ocupan glyf y loca
+dcl-c X_LOCN 12;
 dcl-c X_DEFW 13;                        // CFF: /defaultWidthX y /nominalWidthX
 dcl-c X_NOMW 14;
 dcl-c X_PIS  15;                        // TrueType: puede que haga falta ejecutar sus instrucciones (pistas.rpgle)
@@ -456,7 +458,9 @@ dcl-proc ttAbre;
   t = ttTabla(dir : clave('maxp') : l);
   foNG(fA) = %int(fw(t + 4));
   ponFt(X_GLYF : ttTabla(dir : clave('glyf') : l));
+  ponFt(X_GLFL : l);
   ponFt(X_LOCA : ttTabla(dir : clave('loca') : l));
+  ponFt(X_LOCN : l);
   if foNG(fA) = 0;
     foNG(fA) = %int(%div(l : 2 + 2 * ft(X_LOCL))) - 1;
   endif;
@@ -655,6 +659,14 @@ dcl-proc ttPunto;                       // guarda un punto. *off si no hay sitio
   return *on;
 end-proc;
 
+dcl-proc ttPieza;                       // cuanto ocupa una pieza de un compuesto, por sus marcas
+  dcl-pi *n int(20);
+    fla int(20) value;
+  end-pi;
+  return 6 + %si(%bitand(fla : 1) <> 0 : 2 : 0) + %si(%bitand(fla : 8) <> 0 : 2 : 0) + %si(%bitand(fla : 72) = 64 : 4 : 0)
+         + %si(%bitand(fla : 200) = 128 : 8 : 0);
+end-proc;
+
 // Alguna pieza de este compuesto va por puntos y no por distancias? Lleva apagada la marca 2
 dcl-proc ttPorPuntos;
   dcl-pi *n ind;
@@ -670,8 +682,7 @@ dcl-proc ttPorPuntos;
     if %bitand(fla : 2) = 0;
       return *on;
     endif;
-    o += 6 + %si(%bitand(fla : 1) <> 0 : 2 : 0) + %si(%bitand(fla : 8) <> 0 : 2 : 0) + %si(%bitand(fla : 72) = 64 : 4 : 0)
-         + %si(%bitand(fla : 200) = 128 : 8 : 0);
+    o += ttPieza(fla);
   endfor;
   return *off;
 end-proc;
@@ -697,6 +708,40 @@ dcl-proc ttDesplaza;
   endfor;
 end-proc;
 
+// De donde a donde va un glifo en el fichero, segun loca. *off si no tiene dibujo
+dcl-proc ttSitio;
+  dcl-pi *n ind;
+    gid int(20) value;
+    o   int(20);
+    z   int(20);
+  end-pi;
+  dcl-s a int(20);
+  dcl-s n int(20);
+  a = ft(X_LOCA);
+  if ft(X_LOCL) <> 0;
+    n = %div(ft(X_LOCN) : 4);
+    o = fl(a + 4 * gid);
+    z = fl(a + 4 * gid + 4);
+  else;
+    n = %div(ft(X_LOCN) : 2);
+    o = 2 * fw(a + 2 * gid);
+    z = 2 * fw(a + 2 * gid + 2);
+  endif;
+  a = ft(X_GLFL);
+  if gid >= n - 1 or o > a or z = o;
+    return *off;
+  endif;
+  if z > a and gid < n - 2;             // como FreeType: solo al ultimo se le perdona pasarse
+    return *off;
+  endif;
+  if z < o or z > a;                    // si acaba antes de empezar, la tabla miente: hasta donde llegue glyf
+    z = a;
+  endif;
+  o += ft(X_GLYF);
+  z += ft(X_GLYF);
+  return *on;
+end-proc;
+
 dcl-c MAXPT 20000;
 
 dcl-proc ttGlifo;
@@ -708,7 +753,6 @@ dcl-proc ttGlifo;
   dcl-s mm   float(8) dim(6) based(pM);
   dcl-s m    float(8) dim(6);
   dcl-s o    int(20);
-  dcl-s z    int(20);
   dcl-s nc   int(20);
   dcl-s np   int(20);
   dcl-s fla  int(20);
@@ -734,33 +778,34 @@ dcl-proc ttGlifo;
   dcl-s vx   float(8) dim(1) based(pTtX);
   dcl-s vy   float(8) dim(1) based(pTtY);
   gPasos += 1;
-  if gid < 0 or gid >= foNG(fA) or prof > 8 or gPasos > 2000;
+  if gPasos > 2000;
     return;
   endif;
-  if ft(X_LOCL) <> 0;
-    o = fl(ft(X_LOCA) + 4 * gid);
-    z = fl(ft(X_LOCA) + 4 * gid + 4);
-  else;
-    o = 2 * fw(ft(X_LOCA) + 2 * gid);
-    z = 2 * fw(ft(X_LOCA) + 2 * gid + 2);
-  endif;
-  if z = o;                             // si acaba antes de empezar, la tabla miente: se lee igual
+  ttMalo = *on;                         // si algo no cuadra, ni el ni el compuesto que lo lleve: como FreeType, sin letra
+  if gid < 0 or gid >= foNG(fA) or prof > 8;
     return;
   endif;
-  lim = nFt;                            // lo que se sale de su sitio esta roto, y no se dibuja: saldria cualquier cosa
-  if z > o;
-    lim = %min(lim : ft(X_GLYF) + z);
+  if not ttSitio(gid : o : lim);
+    ttMalo = *off;
+    return;
   endif;
-  o += ft(X_GLYF);
+  if o + 10 > lim;
+    return;
+  endif;
   nc = fs(o);
   ttHmtx(gid : i : j);
   ttPp = %si(ft(X_HMTX) = 0 : 0 : fs(o + 2) - j);
   if nc < 0;                            // compuesto
+    ttMalo = *off;
     o += 10;
     ttApunta = ttApunta or ttPorPuntos(o);
     n0 = ttPn;
     dow *on;
       fla = fw(o);
+      if o + ttPieza(fla) > lim;        // la pieza no cabe
+        ttMalo = *on;
+        return;
+      endif;
       g2 = fw(o + 2);
       i = fb(o + 4);                    // si va por puntos: este de lo que ya hay, con el j de la pieza
       j = fb(o + 5);
@@ -820,12 +865,15 @@ dcl-proc ttGlifo;
       n1 = ttPn;
       c1 = nCam;
       ttGlifo(g2 : %addr(m) : prof + 1);
+      if ttMalo;
+        return;
+      endif;
       if %bitand(fla : 512) = 0;        // las medidas son las suyas, no las de la pieza
         ttPp = pp;
       endif;
       if %bitand(fla : 2) = 0;
         if n0 + i >= n1 or n1 + j >= ttPn;
-          ttMalo = *on;                 // no existen: como FreeType, sin letra
+          ttMalo = *on;                 // no existen
           return;
         endif;
         v = vx(n0 + i + 1) - vx(n1 + j + 1);
@@ -836,13 +884,14 @@ dcl-proc ttGlifo;
           vy(i) = vy(i) + w;
         endfor;
       endif;
-      if %bitand(fla : 32) = 0 or o >= nFt or gPasos > 2000 or ttMalo;
+      if %bitand(fla : 32) = 0 or gPasos > 2000;
         leave;
       endif;
     enddo;
     return;
   endif;
   if nc = 0;
+    ttMalo = *off;
     return;
   endif;
   np = fw(o + 10 + 2 * (nc - 1)) + 1;
@@ -875,8 +924,12 @@ dcl-proc ttGlifo;
     if %bitand(f : 8) <> 0;
       k = 1 + fb(q);
       q += 1;
+      if i + k > np + 1;                // mas marcas que puntos: esta roto
+        libera(pB);
+        return;
+      endif;
     endif;
-    dow k > 0 and i <= np;
+    dow k > 0;
       mar(i) = f;
       i += 1;
       k -= 1;
@@ -912,11 +965,7 @@ dcl-proc ttGlifo;
     endif;
     y(i) = v;
   endfor;
-  w = 0;
-  for i = 1 to np;
-    w = %max(w : %max(%abs(x(i)) : %abs(y(i))));
-  endfor;
-  if q > lim or w > 32767;              // ni las coordenadas pueden pasar de 16 bits
+  if q > lim;                           // lo que se sale de su sitio esta roto, y no se dibuja: saldria cualquier cosa
     libera(pB);
     return;
   endif;
@@ -931,6 +980,7 @@ dcl-proc ttGlifo;
       endif;
     endif;
   endfor;
+  ttMalo = *off;
   i = 1;
   for j = 0 to nc - 1;
     k = fw(o + 10 + 2 * j) + 1;
