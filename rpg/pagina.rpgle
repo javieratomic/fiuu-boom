@@ -1639,7 +1639,7 @@ dcl-c MAXFMP 1100;
 dcl-c MAXHONDO 1000;                // formularios, mosaicos y mascaras, unos dentro de otros; si antes no se gasta la pila
 dcl-c PILAFORM 5242880;             // bytes de pila que pueden gastar: el hilo principal tiene 8 MB, y lo de dentro pide lo suyo
 dcl-c MUYHONDO 40;                  // los de mas adentro se cuentan: si son muchisimos, es una bomba y se para la pagina
-dcl-c MAXMUYH  100000;              // un formulario cuenta 4; un grupo o una mascara, mas, segun los pixeles
+dcl-c MAXMUYH  10000;               // un grupo o una mascara valen por varios, segun los pixeles
 dcl-s fmPila int(20) dim(MAXFMP);   // los formularios que se estan dibujando
 dcl-s fmN    int(10);
 dcl-s fmDeMas int(10);
@@ -1669,7 +1669,7 @@ end-proc;
 dcl-proc fmPeso;
   dcl-pi *n int(20);
   end-pi;
-  return %min(%div(aEnt64(ancho) * alto : 20000) : 100) * 10;
+  return %min(%div(aEnt64(ancho) * alto : 20000) : 100);
 end-proc;
 
 dcl-proc fmMuyHondo;             // apunta n en esa cuenta, si se esta tan adentro. *on si ya son demasiados
@@ -1704,7 +1704,7 @@ dcl-proc interpretaForm;
   dcl-s conCaja ind;
   dcl-s cabe  ind;
   cabe = not fmNoCabe(prof);
-  if fmMuyHondo(prof : %si(cabe : 4 : 100));
+  if fmMuyHondo(prof : %si(cabe : 1 : 10));
     return;
   elseif not cabe;                 // ese no se dibuja, y lo demas si
     cortes += 1;
