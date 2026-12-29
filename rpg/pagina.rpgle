@@ -828,8 +828,8 @@ end-proc;
 // ------------------------------------------------------------------ patrones y pintura
 
 dcl-c MAXTESELAS 20000;
-dcl-c MAXFORMA   2000;         // si hay que llevar su forma: se dibujan una a una
-dcl-c FO_GASTO   30000000;     // y lo que se lee en la pagina para dibujarlas asi: pasado eso, la forma es la opacidad
+dcl-c MAXFORMA   2000;         // si hay que llevar su forma, hasta estas se dibujan una a una en su sitio
+dcl-c FO_GASTO   30000000;     // y lo que se lee en la pagina para dibujarlas asi. Pasado eso, como las demas: se copia, con su forma
 dcl-s foGasto float(8);
 dcl-c MAXLOSAS   400000;       // si se pueden copiar unas de otras
 
@@ -891,6 +891,7 @@ dcl-proc mosaico;
   dcl-s foAnt pointer;
   dcl-s forma pointer inz(*null);
   dcl-s conForma ind;
+  dcl-s unaAuna ind;
   for i = 1 to moHay;
     if moPat(i) = pat;
       cortes += 1;
@@ -938,13 +939,14 @@ dcl-proc mosaico;
   u1 = cSuelo((u1 - %min(caja(1) : caja(3))) / px1);
   v0 = cTecho((v0 - %max(caja(2) : caja(4))) / py1);
   v1 = cSuelo((v1 - %min(caja(2) : caja(4))) / py1);
-  conForma = u1 >= u0 and v1 >= v0 and patronForma(pat : recursos) and (u1 - u0 + 1) * (v1 - v0 + 1) <= MAXFORMA and foGasto <= FO_GASTO;
-  if conForma;
+  conForma = u1 >= u0 and v1 >= v0 and patronForma(pat : recursos);
+  unaAuna = conForma and (u1 - u0 + 1) * (v1 - v0 + 1) <= MAXFORMA and foGasto <= FO_GASTO;
+  if unaAuna;
     libera(leeOperadores(pat : tam));
     foGasto += (u1 - u0 + 1) * (v1 - v0 + 1) * (tam + 100) * peso(pat : recursos : 0);
-    conForma = foGasto <= FO_GASTO;
+    unaAuna = foGasto <= FO_GASTO;
   endif;
-  chica = u1 >= u0 and v1 >= v0 and not conForma;
+  chica = u1 >= u0 and v1 >= v0 and not unaAuna;
   if chica;
     chica = esCeldilla(%addr(m) : px1 : py1 : %addr(caja) : (u1 - u0 + 1) * (v1 - v0 + 1));
   endif;
@@ -1048,7 +1050,7 @@ dcl-proc mosaico;
     limpio = apilaLimpio(*off);
   endif;
   if limpio;
-    lsDirecto = directo or conForma;
+    lsDirecto = directo or unaAuna;
     if numero(dato(pat : '/PaintType') : 1) = 2;
       for i = 1 to 3;
         g(G_RELL + i) = col(i);
@@ -2098,8 +2100,12 @@ dcl-proc enLinea;
   dcl-s t     int(10);
   dcl-s i     int(20);
   dcl-s pT    pointer;
+  dcl-s gasto int(20);
+  dcl-s letra ind;
   dcl-s visto int(20) dim(4) based(t3Num);
   ini = pos;
+  gasto = eiGasto;
+  letra = t3Dat <> *null and pBuf = t3Dat;
   if t3Dat <> *null and pBuf = t3Dat;    // la de un glifo Type3 ya visto
     if visto(2) = ini + 1;
       pos = visto(4);
@@ -2165,6 +2171,7 @@ dcl-proc enLinea;
   pos = i + 2;
   dic = anexa(pT : t);
   libera(pT);
+  eiDic = %si(eiDat = *null : -1 : dic);
   if t3Dat <> *null and pBuf = t3Dat;
     if visto(2) = 0;
       visto(2) = ini + 1;
@@ -2175,6 +2182,8 @@ dcl-proc enLinea;
   if dic >= 0 and oculto = 0;
     pintaImagen(dic : recursos);
   endif;
+  eiSuelta();
+  eiLetra = eiLetra or letra and (eiGasto > gasto or eiGasto > EI_TOPE);
 end-proc;
 
 // El contenido se puede ir leyendo mientras se descomprime (flatepar.rpgle), si lo ultimo de /Contents es un stream Flate
@@ -3559,15 +3568,21 @@ dcl-proc dibuja;
     lado int(10) value;
   end-pi;
   dcl-s bien ind;
+  dcl-s vez  int(10);
   papelAparte = *off;
-  papelPide = *off;
-  bien = dibujaUna(cual : lado);
-  if papelPide;
+  for vez = 1 to 3;
     papelPide = *off;
-    papelAparte = *on;
-    pError = *null;
+    fuPide = *off;
     bien = dibujaUna(cual : lado);
-  endif;
+    if fuPide;
+      vaciaFuentes();
+    elseif papelPide;
+      papelAparte = *on;
+    else;
+      leave;
+    endif;
+    pError = *null;
+  endfor;
   return bien;
 end-proc;
 
@@ -3590,10 +3605,12 @@ dcl-proc dibujaUna;
   dcl-s nueva ind;
   biAcaba();
   pImagen = *null;
+  fuPagina();
   fGasto = 0;
   tiGasto = 0;
   ufEmpieza();
   contornosDePagina();
+  eiPagina();
   liberaPendiente();
   if not fpVivo;
     fpSuelta(0);

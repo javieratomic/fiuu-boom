@@ -209,6 +209,7 @@ dcl-proc fCabe;                  // sitio para n bytes mas en fSal, con las mism
   return fSal <> *null;
 end-proc;
 
+dcl-s lzFin int(20);                   // los bytes que ha gastado hasta su marca, o 0 si no la hay
 dcl-proc fLzw aparte;                   // con sus tablas en la pila, que quien la llama puede volver a entrar
   dcl-pi *n;
     e      pointer value;
@@ -230,6 +231,7 @@ dcl-proc fLzw aparte;                   // con sus tablas en la pila, que quien 
   dcl-s ini    int(20);
   dcl-s iniAnt int(20) inz(0);
   dcl-s larAnt int(10) inz(0);
+  lzFin = 0;
   fEmpieza(n * 4);
   dow fSal <> *null;
     dow nb < ancho9;
@@ -243,6 +245,7 @@ dcl-proc fLzw aparte;                   // con sus tablas en la pila, que quien 
     cod = %bitand(%shr(bits : nb - ancho9) : %shl(1 : ancho9) - 1);
     nb -= ancho9;
     if cod = 257;
+      lzFin = i - 1;
       return;
     elseif cod = 256;
       ancho9 = 9;
@@ -683,6 +686,8 @@ dcl-proc esLista;
   return pieza(pPdf : nPdf : q) = T_ABREL;
 end-proc;
 
+dcl-s eiToca ind;            // la siguiente vez, su salida ya esta: se descomprimio para saber donde acababa (enlinea.rpgle)
+
 // Un filtro: devuelve datos nuevos (fTam) o *null
 dcl-proc aplica;
   dcl-pi *n pointer;
@@ -692,12 +697,23 @@ dcl-proc aplica;
     n      int(20) value;
   end-pi;
   dcl-s tam int(20);
+  dcl-s hecho ind;
+  hecho = eiToca;
+  eiToca = *off;
   fSal = *null;
-  if esNombre(nombre : '/FlateDecode') or esNombre(nombre : '/Fl');
-    fSal = descomprime(p : n : tam);
+  if hecho;
+    fSal = eiUsa(tam);
     fTam = tam;
+  endif;
+  if esNombre(nombre : '/FlateDecode') or esNombre(nombre : '/Fl');
+    if not hecho;
+      fSal = descomprime(p : n : tam);
+      fTam = tam;
+    endif;
   elseif esNombre(nombre : '/LZWDecode') or esNombre(nombre : '/LZW');
-    fLzw(p : n : entero(dato(parms : '/EarlyChange') : 1));
+    if not hecho;
+      fLzw(p : n : entero(dato(parms : '/EarlyChange') : 1));
+    endif;
   elseif esNombre(nombre : '/ASCIIHexDecode') or esNombre(nombre : '/AHx');
     fHexa(p : n);
   elseif esNombre(nombre : '/ASCII85Decode') or esNombre(nombre : '/A85');
@@ -707,7 +723,9 @@ dcl-proc aplica;
   elseif esNombre(nombre : '/BrotliDecode');
     fBrotli(p : n);
   elseif esNombre(nombre : '/CCITTFaxDecode') or esNombre(nombre : '/CCF');
-    fFax(p : n : parms);
+    if not hecho;
+      fFax(p : n : parms);
+    endif;
     if fSal = *null;
       falla('~imagen CCITT demasiado grande');
     endif;
@@ -889,7 +907,10 @@ dcl-proc leeStream;
     falla('~se esperaba un stream');
     return *null;
   endif;
-  p = streamHilos(dic : ini : tam : 0);
+  p = *null;
+  if dic <> eiDic;
+    p = streamHilos(dic : ini : tam : 0);
+  endif;
   if p <> *null;
     fGasto += tam;
     return p;
@@ -948,6 +969,7 @@ dcl-proc leeStream;
       fJpeg = *off;               // solo cuenta el ultimo: detras de un JPEG, otro filtro da otro tamano
       jxHay = *off;
     endif;
+    eiToca = i = 1 and dic = eiDic;
     nuevo = aplica(f : d : p : tam);
     inBlancos = *off;
     if propio;

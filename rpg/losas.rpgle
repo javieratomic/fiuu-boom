@@ -20,6 +20,7 @@ dcl-s lsPat    int(20) dim(LS_PATRONES);
 dcl-s lsRec    int(20) dim(LS_PATRONES);
 dcl-s lsM      float(8) dim(4096);           // la parte lineal de su matriz: 4 por patron
 dcl-s lsColor  float(8) dim(3072);           // y el color, si va dentro
+dcl-s lsForma  ind dim(LS_PATRONES);         // detras de cada una va su forma, un float(4) por pixel
 dcl-s lsHay    int(10);
 dcl-s lsTotal  int(20);
 dcl-s lsClave  int(20) dim(LS_HUECOS);       // 0, hueco libre
@@ -122,7 +123,7 @@ dcl-proc patronLosa;
   for i = 1 to lsN;
     if lsPat(i) = pat and lsRec(i) = recursos and lsM(4 * i - 3) = m(1) and lsM(4 * i - 2) = m(2)
        and lsM(4 * i - 1) = m(3) and lsM(4 * i) = m(4)
-       and lsColor(3 * i - 2) = t(1) and lsColor(3 * i - 1) = t(2) and lsColor(3 * i) = t(3);
+       and lsForma(i) = (pForma <> *null) and lsColor(3 * i - 2) = t(1) and lsColor(3 * i - 1) = t(2) and lsColor(3 * i) = t(3);
       return i;
     endif;
   endfor;
@@ -132,6 +133,7 @@ dcl-proc patronLosa;
   lsN += 1;
   lsPat(lsN) = pat;
   lsRec(lsN) = recursos;
+  lsForma(lsN) = pForma <> *null;
   copia(%addr(lsM) + (lsN - 1) * 32 : pM : 32);
   copia(%addr(lsColor) + (lsN - 1) * 24 : %addr(t) : 24);
   return lsN;
@@ -243,6 +245,8 @@ dcl-proc losaEncima;
   dcl-s fonP pointer;
   dcl-s fon  pointer;
   dcl-s f    pointer inz(*null);
+  dcl-s fo   pointer inz(*null);       // la forma, igual
+  dcl-s foAnt pointer;
   dcl-s re   int(10) dim(4);
   w = x1 - x0;
   if w <= 0 or y1 <= y0;
@@ -257,13 +261,21 @@ dcl-proc losaEncima;
     return;
   endif;
   p = reserva(w * (y1 - y0) * 16);
-  if p = *null;
+  if pForma <> *null;
+    fo = reserva(w * (y1 - y0) * 4);
+  endif;
+  if p = *null or (pForma <> *null and fo = *null);
     falla('no hay memoria para un patron');
+    libera(p);
+    libera(fo);
     return;
   endif;
   for y = y0 to y1 - 1;
     liVale(pCapa : y : x0 : x1);
     copia(p + (y - y0) * w * 16 : pCapa + (aEnt64(y) * ancho + x0) * 16 : w * 16);
+    if fo <> *null;
+      copia(fo + (y - y0) * w * 4 : pForma + (aEnt64(y) * ancho + x0) * 4 : w * 4);
+    endif;
   endfor;
   fonP = fondoPara;
   fon = pFondo;
@@ -272,6 +284,7 @@ dcl-proc losaEncima;
     if f = *null;
       falla('no hay memoria para un patron');
       libera(p);
+      libera(fo);
       return;
     endif;
     for y = y0 to y1 - 1;
@@ -280,14 +293,21 @@ dcl-proc losaEncima;
     pFondo = f;
     fondoPara = p;
   endif;
+  foAnt = pForma;
+  pForma = fo;
   dibujaLosa(p : %int(w) : y1 - y0 : tx - x0 : ty - y0 : *null);
+  pForma = foAnt;
   fondoPara = fonP;
   pFondo = fon;
   libera(f);
   for y = y0 to y1 - 1;
     copia(pCapa + (aEnt64(y) * ancho + x0) * 16 : p + (y - y0) * w * 16 : w * 16);
+    if fo <> *null;
+      copia(pForma + (aEnt64(y) * ancho + x0) * 4 : fo + (y - y0) * w * 4 : w * 4);
+    endif;
   endfor;
   libera(p);
+  libera(fo);
 end-proc;
 
 // ------------------------------------------------------------------ ponerlas
@@ -295,6 +315,20 @@ end-proc;
 dcl-s plP     pointer;           // la fila 0 de la capa en la tesela, y lo que mide de ancho
 dcl-s plW     int(20);
 dcl-s plTinte pointer;
+
+dcl-proc losaForma;              // la forma de n pixeles de una, sobre la de la capa
+  dcl-pi *n;
+    pD pointer value;
+    pO pointer value;
+    n  int(10) value;
+  end-pi;
+  dcl-s d float(4) dim(1) based(pD);
+  dcl-s o float(4) dim(1) based(pO);
+  dcl-s k int(10);
+  for k = 1 to n;
+    d(k) = d(k) * (1 - o(k)) + o(k);
+  endfor;
+end-proc;
 
 dcl-proc losaFila;               // una fila de ponLosa
   dcl-pi *n;
@@ -358,6 +392,11 @@ dcl-proc ponLosa;                // en la capa, con su esquina en (x, y) y dentr
   z = %min(x + w : r(3));
   i = %max(y : r(2));
   fin = %min(y + h : r(4));
+  if pForma <> *null and a < z;
+    for k = i to fin - 1;
+      losaForma(pForma + (aEnt64(k) * ancho + a) * 4 : p + aEnt64(w) * h * 16 + (aEnt64(k - y) * w + a - x) * 4 : z - a);
+    endfor;
+  endif;
   if a < z and aEnt64(z - a) * (fin - i) > 60000;          // grande: entre varios hilos
     plP = p + (a - x - aEnt64(y) * w) * 16;
     plW = w;
@@ -425,6 +464,8 @@ dcl-proc losas;
   dcl-s guarda ind;
   dcl-s pocas ind;
   dcl-s asoma ind;
+  dcl-s foAnt pointer;
+  dcl-s bytes int(20);           // por pixel
   dcl-s cual  int(10) inz(0);
   dcl-s clave int(20);
   dcl-s s     int(10);
@@ -448,6 +489,8 @@ dcl-proc losas;
   dcl-s x1    float(8) inz(-1e30);
   dcl-s y0    float(8) inz(1e30);
   dcl-s y1    float(8) inz(-1e30);
+  foAnt = pForma;
+  bytes = %si(pForma = *null : 16 : 20);
   ldDatos = datos;
   ldTam = tam;
   ldRec = recursos;
@@ -538,12 +581,16 @@ dcl-proc losas;
       by1 = %int(cSuelo(y + y0));
       w = %int(cTecho(x + x1)) - bx + 1;
       h = %int(cTecho(y + y1)) - by1 + 1;
-      p = reservaCeros(aEnt64(w) * h : 16);
+      p = reservaCeros(aEnt64(w) * h : bytes);
       if p = *null;
         falla('no hay memoria para un patron');
         return;
       endif;
+      if foAnt <> *null;
+        pForma = p + aEnt64(w) * h * 16;
+      endif;
       dibujaLosa(p : w : h : x - bx : y - by1 : *null);
+      pForma = foAnt;
       if pError <> *null;
         libera(p);
         return;
@@ -552,7 +599,7 @@ dcl-proc losas;
       if s > 0;
         s = sitioLosa(clave);    // dentro puede haber otro mosaico que haya guardado las suyas
       endif;
-      if s = 0 or lsHay >= LS_LLENO or lsTotal + aEnt64(w) * h * 16 > LS_BYTES;
+      if s = 0 or lsHay >= LS_LLENO or lsTotal + aEnt64(w) * h * bytes > LS_BYTES;
         libera(p);
         iter;
       endif;
@@ -565,7 +612,7 @@ dcl-proc losas;
       lsY(s) = by1;
       lsW(s) = w;
       lsH(s) = h;
-      lsTotal += aEnt64(w) * h * 16;
+      lsTotal += aEnt64(w) * h * bytes;
     endfor;
   endfor;
 end-proc;

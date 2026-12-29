@@ -1,33 +1,24 @@
 **FREE
 // Fiuu-Boom: donde acaban los datos de una imagen en linea con filtros (ISO 32000-2, 8.9.7). Entre ellos puede haber un EI
-// que no es el suyo. Manda el primer filtro, que es el de lo que esta escrito: se recorre hasta su final, sin guardar lo que sale.
+// que no es el suyo. Manda el primer filtro, que es el de lo que esta escrito: se recorre hasta su final.
 
-dcl-c EI_TOPE 67108864;       // lo que se recorre en balde entre todas las imagenes. De ahi en adelante, al primer EI
+dcl-c EI_TOPE 67108864;       // lo que se recorre en balde entre todas las de la pagina. De ahi en adelante, al primer EI
 dcl-c EI_UNA  67108864;       // lo que se descomprime de una para saber donde acaba
+dcl-c EI_LZW  65536;          // bytes de una LZW corta: lo que sale es, como mucho, mil veces mas
 dcl-s eiGasto int(20);
+dcl-s eiLetra ind;            // alguna de un glifo ha gastado, o se ha quedado sin mirar: en la pagina siguiente se mira otra vez
+
+// Para saber donde acaba una Flate, una LZW o una CCITT hay que descomprimirla. Lo que sale se guarda para dibujarla (aplica), y asi no
+// cuesta nada: solo es gasto si luego no se usa
+dcl-s eiDat   pointer;
+dcl-s eiTam   int(20);
+dcl-s eiDebe  int(20);        // lo que se ha apuntado de esa en eiGasto
+dcl-s eiDic   int(20) inz(-1);       // el stream que se ha hecho con ella
 
 dcl-s eiNoBuf pointer;        // en ese contenido, desde donde no hay ningun EI: no se busca otra vez con cada BI
 dcl-s eiNoTam int(20);
 dcl-s eiNoPos int(20);
 dcl-s eiPegado int(20);       // y desde donde no lo hay con un blanco delante
-dcl-s eiDuda ind;             // el que ha dado primerEi() puede no ser el de la imagen
-
-// Lo que sigue al EI que hay en i, es texto? Entre datos comprimidos no puede serlo por casualidad
-dcl-proc sigueTexto;
-  dcl-pi *n ind;
-    pBuf pointer value;
-    tam  int(20) value;
-    i    int(20) value;
-  end-pi;
-  dcl-s b uns(3) dim(1) based(pBuf);
-  dcl-s j int(20);
-  for j = i + 3 to %min(i + 26 : tam);
-    if not esBlanco(b(j)) and (b(j) < 32 or b(j) > 126);
-      return *off;
-    endif;
-  endfor;
-  return *on;
-end-proc;
 
 // El primer EI de un contenido desde ahi, o -1. Los datos empiezan en pos; si desde ya es su final, no hace falta el blanco
 dcl-proc primerEi;
@@ -48,19 +39,15 @@ dcl-proc primerEi;
   if desde >= eiNoPos;
     return -1;
   endif;
-  eiDuda = desde >= eiPegado;
   i = %si(desde >= eiPegado : tam : desde);
   dow i + 2 <= tam;
     if b(i + 1) = 69 and b(i + 2) = 73 and (i + 2 = tam or esBlanco(b(%min(i + 3 : tam))));
       if i = pos or esBlanco(b(%max(i : 1))) or desde > pos;
-        eiDuda = eiDuda or not sigueTexto(pBuf : tam : i);
         return i;
       endif;
-      eiDuda = eiDuda or sigueTexto(pBuf : tam : i);      // quiza sea ese, pegado a los datos
     endif;
     i += 1;
   enddo;
-  eiDuda = *on;
   eiPegado = %min(eiPegado : desde);
   i = desde;                     // hay quien pega EI a los datos
   dow i + 2 <= tam;
@@ -255,48 +242,271 @@ dcl-proc finJpeg;
   return *off;
 end-proc;
 
-// Sin la suma de detras, que no todos la ponen. En la memoria de la salida solo queda lo ultimo, que es la ventana
+dcl-proc eiSuelta;
+  libera(eiDat);
+  eiDat = *null;
+  eiDic = -1;
+end-proc;
+
+dcl-proc eiQueda;                      // n bytes ya sin filtro
+  dcl-pi *n;
+    p pointer value;
+    n int(20) value;
+  end-pi;
+  eiSuelta();
+  eiDat = p;
+  eiTam = n;
+  eiDebe = %shr(n : 2);
+  eiGasto += eiDebe;
+end-proc;
+
+dcl-proc eiUsa;                        // los de ese stream, si son de aplicarle su primer filtro. Pasan a ser de quien los pide
+  dcl-pi *n pointer;
+    tam int(20);
+  end-pi;
+  dcl-s p pointer;
+  p = eiDat;
+  tam = eiTam;
+  eiDat = *null;
+  eiDic = -1;
+  eiGasto -= eiDebe;
+  return p;
+end-proc;
+
+// Al empezar una pagina: que no dependa de lo que gastaron las de antes
+dcl-proc eiPagina;
+  dcl-s i int(10);
+  if eiLetra;
+    for i = 1 to nFu;
+      t3Olvida(i);
+    endfor;
+  endif;
+  if eiGasto > EI_TOPE;                // una mascara guardada puede llevar alguna cortada
+    suaveTira();
+  endif;
+  eiSuelta();
+  eiLetra = *off;
+  eiGasto = 0;
+end-proc;
+
+// Sin la suma de detras, que no todos la ponen. Primero, con lo que hay hasta cerca, que casi siempre es todo; si no acaba ahi, se
+// sigue. Devuelve el sitio de su EI, o -1 si vale el de cerca
 dcl-proc finFlate;
-  dcl-pi *n ind;
+  dcl-pi *n int(20);
     entrada pointer value;
     n       int(20) value;
-    i       int(20);
+    cerca   int(20) value;
   end-pi;
   dcl-s pE pointer;
   dcl-s e  int(20) dim(64) based(pE);
   dcl-s ep pointer dim(64) based(pE);
-  dcl-s pS pointer;
-  dcl-s k  int(20);
-  dcl-s sale int(20) inz(0);
-  dcl-s bien ind inz(*off);
-  i = 0;
-  if not fzZlib(entrada : n);
-    return *off;
+  dcl-s pA pointer inz(*null);         // como estaba al llegar a cerca
+  dcl-s epA pointer dim(64) based(pA);
+  dcl-s q  int(20) inz(-1);
+  dcl-s i  int(20);
+  dcl-s tam int(20);
+  dcl-s cap int(20);
+  if not fzZlib(entrada : %min(n : cerca));
+    return -1;
   endif;
   fzPrepara();
   pE = tomaBloque();
-  pS = tomaBloque();
-  if pE <> *null and pS <> *null;
-    fzEstrena(pE : entrada : n : 16);
-    ep(FZ_SAL) = pS;
-    e(FZ_TOPE) = BLOQUE - FZ_MARGEN;
-    dow e(FZ_EST) < 3 and sale < EI_UNA;
-      fzSigue(pE);
-      if e(FZ_EST) < 3 and e(FZ_TAM) > e(FZ_TOPE);
-        k = e(FZ_TAM) - FZ_VENTANA;
-        fzBaja(pS : 0 : k : FZ_VENTANA);
-        e(FZ_TAM) = FZ_VENTANA;
-        sale += k;
-      endif;
-    enddo;
-    eiGasto += %shr(sale : 2);
+  cap = %max(%min(cerca * 32 : 65536) : %min(cerca * 8 : EI_UNA)) + 2 * FZ_MARGEN;
+  if pE = *null;
+    return -1;
+  endif;
+  fzEstrena(pE : entrada : n : 16);
+  e(FZ_VISTO) = cerca;
+  ep(FZ_SAL) = reserva(cap);
+  if ep(FZ_SAL) = *null;
+    dejaBloque(pE);
+    return -1;
+  endif;
+  e(FZ_TOPE) = cap - FZ_MARGEN;
+  eiSigue(pE : cap);
+  if e(FZ_EST) < 3 and e(FZ_TAM) <= e(FZ_TOPE);        // le hace falta mas
+    pA = tomaBloque();
+    if pA <> *null;
+      copia(pA : pE : FZ_BYTES);
+      e(FZ_VISTO) = n;
+      eiSigue(pE : cap);
+    endif;
+  endif;
+  if e(FZ_EST) = 3;
     i = %shr(e(FZ_POS) * 8 - e(FZ_NB) + 7 : 3);
-    bien = e(FZ_EST) = 3 and i <= n;
-    i = %min(i : n);
+    if i <= n;
+      q = aquiEi(entrada : n : i + 4);
+      if q < 0;
+        q = aquiEi(entrada : n : i);
+      endif;
+    endif;
+  endif;
+  if pA <> *null and q < 0;            // no es de ahi: lo que hay hasta cerca, como si no hubiera mas
+    if e(FZ_EST) <> 3 or i > cerca;
+      tam = e(FZ_TAM);
+      eiGasto += %max(%min(e(FZ_POS) : n) - cerca : 0);
+      epA(FZ_SAL) = ep(FZ_SAL);        // puede haber cambiado de sitio
+      copia(pE : pA : FZ_BYTES);
+      eiGasto += %shr(%max(tam - e(FZ_TAM) : 0) : 2);
+      e(FZ_TOPE) = cap - FZ_MARGEN;
+      e(FZ_N) = cerca;
+      e(FZ_VISTO) = cerca;
+      eiSigue(pE : cap);
+    endif;
+  endif;
+  if e(FZ_EST) = 3 or e(FZ_EST) = 4 and e(FZ_TAM) > 0;
+    eiQueda(ep(FZ_SAL) : e(FZ_TAM));
+  else;
+    eiGasto += %shr(e(FZ_TAM) : 2);
+    libera(ep(FZ_SAL));
   endif;
   dejaBloque(pE);
-  dejaBloque(pS);
-  return bien;
+  dejaBloque(pA);
+  return q;
+end-proc;
+
+dcl-proc eiSigue;                      // hasta que acabe, falte entrada o salga demasiado. cap: lo que cabe
+  dcl-pi *n;
+    pE  pointer value;
+    cap int(20);
+  end-pi;
+  dcl-s e  int(20) dim(64) based(pE);
+  dcl-s ep pointer dim(64) based(pE);
+  dcl-s p  pointer;
+  dcl-s n  int(20);
+  dow e(FZ_EST) < 3;
+    fzSigue(pE);
+    if e(FZ_EST) < 3 and e(FZ_TAM) > e(FZ_TOPE);
+      if cap >= EI_UNA;
+        leave;
+      endif;
+      n = %min(cap * 16 : EI_UNA);
+      p = amplia(ep(FZ_SAL) : n);
+      if p = *null;
+        leave;
+      endif;
+      cap = n;
+      ep(FZ_SAL) = p;
+      e(FZ_TOPE) = cap - FZ_MARGEN;
+    elseif e(FZ_EST) = 1 or e(FZ_EST) = 2;
+      leave;                           // se ha parado por la entrada
+    endif;
+  enddo;
+end-proc;
+
+// Una CCITT con lo que hay en n bytes: en fSal, lo que sale. Acaba en su ultima fila, y detras puede traer su marca: seis finales de
+// linea, o dos en el grupo 4. entera: no le faltan datos; y devuelve donde esta el EI que lleva detras, o -1
+dcl-proc faxHasta;
+  dcl-pi *n int(20);
+    e   pointer value;
+    n   int(20) value;
+    mas int(20) value;                 // los que se pueden mirar para buscar el EI
+    dic int(20) value;
+    d   int(20) value;                 // sus /DecodeParms
+    entera ind;
+  end-pi;
+  dcl-s antes int(20);
+  dcl-s q     int(20);
+  dcl-s k     int(10);
+  antes = jbDic;
+  jbDic = dic;                         // de ahi saca fFax() el /Height
+  fFax(e : n : d);
+  jbDic = antes;
+  entera = faxFin and bxPos <= bxN;
+  if not entera;
+    return -1;
+  endif;
+  q = aquiEi(e : mas : %shr(bxPos + 7 : 3));
+  if q >= 0;
+    return q;
+  endif;
+  k = %int(entre(numero(dato(d : '/K') : 0) : -1 : 1));
+  if esVerdad(dato(d : '/EncodedByteAlign') : *off);
+    bxPos = %shr(bxPos + 7 : 3) * 8;
+  endif;
+  dow bxPos < bxN;
+    if bxMira(12) = 1;
+      bxPos += %si(k > 0 : 13 : 12);
+    elseif k >= 0 and bxMira(12) = 0;
+      bxPos += 1;                      // relleno
+    else;
+      leave;
+    endif;
+  enddo;
+  return aquiEi(e : mas : %min(%shr(bxPos + 7 : 3) : n));
+end-proc;
+
+dcl-proc finFax;                       // como finFlate()
+  dcl-pi *n int(20);
+    e     pointer value;
+    n     int(20) value;
+    cerca int(20) value;
+    dic   int(20) value;
+    d     int(20) value;
+  end-pi;
+  dcl-s filas int(20);
+  dcl-s q     int(20);
+  dcl-s p     pointer;
+  dcl-s tam   int(20);
+  dcl-s entera ind;
+  filas = numero(dato(d : '/Rows') : 0);
+  if filas <= 0;
+    filas = numero(clave2(dic : '/Height' : '/H') : 0);
+  endif;
+  if not (filas > 0) or not (filas * %int(entre(numero(dato(d : '/Columns') : 1728) : 1 : 1000000)) / 8.0 < EI_UNA);
+    return -1;
+  endif;
+  q = faxHasta(e : cerca : n : dic : d : entera);
+  if fSal = *null;
+    return -1;
+  endif;
+  if not entera;
+    p = fSal;
+    tam = fTam;
+    q = faxHasta(e : n : n : dic : d : entera);
+    if q >= 0;
+      libera(p);
+    else;
+      eiGasto += %shr(fTam : 2) + %max(%min(%shr(bxPos : 3) : n) - cerca : 0);
+      libera(fSal);
+      fSal = p;
+      fTam = tam;
+    endif;
+  endif;
+  eiQueda(fSal : fTam);
+  fSal = *null;
+  return q;
+end-proc;
+
+// Una LZW, igual. Si es corta y se va a dibujar se descomprime; si no, solo se recorre
+dcl-proc finLzwEi;
+  dcl-pi *n int(20);
+    e      pointer value;
+    n      int(20) value;
+    cerca  int(20) value;
+    pronto int(10) value;
+  end-pi;
+  dcl-s i int(20);
+  dcl-s q int(20) inz(-1);
+  if oculto = 0 and cerca <= EI_LZW;
+    fLzw(e : cerca : pronto);
+    if fSal <> *null;
+      eiQueda(fSal : fTam);
+      fSal = *null;
+      if lzFin > 0;
+        return aquiEi(e : n : lzFin);
+      endif;
+    endif;
+  endif;
+  if finLzw(e : n : pronto : i);
+    q = aquiEi(e : n : i);
+  endif;
+  if q < 0;
+    eiGasto += %max(%min(i : n) - cerca : 0);
+  else;
+    eiSuelta();                        // lo guardado se queda corto
+  endif;
+  return q;
 end-proc;
 
 // Si en i, tras los blancos que haya, hay un EI: su sitio, o -1
@@ -330,7 +540,6 @@ dcl-proc finEnLinea;
     recursos int(20) value;
   end-pi;
   dcl-s cabe int(20) inz(4611686018427387904);
-  dcl-s b    uns(3) dim(3) based(e);
   dcl-s f    int(20);
   dcl-s d    int(20);
   dcl-s i    int(20);
@@ -357,28 +566,14 @@ dcl-proc finEnLinea;
   if solo and (esNombre(f : '/RunLengthDecode') or esNombre(f : '/RL') or esNombre(f : '/ASCII85Decode') or esNombre(f : '/A85'));
     cabe = ocupaImagen(dic : recursos);
   endif;
+  d = clave2(dic : '/DecodeParms' : '/DP');
+  if esLista(d);
+    d = elemento(d : 1);
+  endif;
   if esNombre(f : '/FlateDecode') or esNombre(f : '/Fl');
-    if not eiDuda and n > 2;                  // recorrerlo cuesta tanto como leerlo: solo si puede hacer falta
-      if %bitand(b(3) : 6) <> 0;              // si empieza sin comprimir, dentro puede haber texto
-        return -1;
-      endif;
-    endif;
-    bien = finFlate(e : cerca : i);           // casi siempre es ese, y con poco por delante cuesta menos
-    if not bien;
-      bien = finFlate(e : n : i);
-    endif;
-    if bien;
-      q = aquiEi(e : n : i + 4);
-    endif;
+    return finFlate(e : n : cerca);
   elseif esNombre(f : '/LZWDecode') or esNombre(f : '/LZW');
-    if not eiDuda;
-      return -1;
-    endif;
-    d = clave2(dic : '/DecodeParms' : '/DP');
-    if esLista(d);
-      d = elemento(d : 1);
-    endif;
-    bien = finLzw(e : n : entero(dato(d : '/EarlyChange') : 1) : i);
+    return finLzwEi(e : n : cerca : entero(dato(d : '/EarlyChange') : 1));
   elseif esNombre(f : '/RunLengthDecode') or esNombre(f : '/RL');
     bien = finRachas(e : n : cabe : i);
   elseif esNombre(f : '/ASCIIHexDecode') or esNombre(f : '/AHx');
@@ -387,8 +582,10 @@ dcl-proc finEnLinea;
     bien = finAscii85(e : n : cabe : i);
   elseif esNombre(f : '/DCTDecode') or esNombre(f : '/DCT');
     bien = finJpeg(e : n : i);
+  elseif esNombre(f : '/CCITTFaxDecode') or esNombre(f : '/CCF');
+    return finFax(e : n : cerca : dic : d);
   endif;
-  if bien and q < 0;
+  if bien;
     q = aquiEi(e : n : i);
   endif;
   if q < 0;

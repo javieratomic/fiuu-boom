@@ -12,6 +12,7 @@ dcl-c CD_JUNTA  64.0;            // ...o viene a medir esto por esto, y toca a l
 dcl-c CD_MUCHAS 20000.0;         // y no tan pequena, si hay mas de estas
 
 dcl-s pCdSuma pointer;           // (cdW + 1) x (cdH + 1) sumas de r g b y alfa, en float(8)
+dcl-s pCdForma pointer;          // y las de su forma, si hay que llevarla (pForma): una por punto
 dcl-s cdW     int(10);
 dcl-s cdH     int(10);
 
@@ -19,6 +20,7 @@ dcl-s cdH     int(10);
 dcl-c CD_HUECOS 32;
 dcl-c CD_GUARDA 1048576;         // puntos que tiene la mayor que se guarda
 dcl-s cgSuma  pointer dim(CD_HUECOS);
+dcl-s cgForma pointer dim(CD_HUECOS);
 dcl-s cgPat   int(20) dim(CD_HUECOS);
 dcl-s cgRec   int(20) dim(CD_HUECOS);
 dcl-s cgW     int(10) dim(CD_HUECOS);
@@ -33,7 +35,9 @@ dcl-proc vaciaCeldillas;         // entre paginas
   dcl-s i int(10);
   for i = 1 to CD_HUECOS;
     libera(cgSuma(i));
+    libera(cgForma(i));
     cgSuma(i) = *null;
+    cgForma(i) = *null;
   endfor;
 end-proc;
 
@@ -138,6 +142,57 @@ dcl-proc cdCaja;                 // la media del rectangulo de centro (u, v) y l
   cdHasta(u : v : f : pR);
 end-proc;
 
+// La forma de esa misma media
+dcl-proc cfCaja;
+  dcl-pi *n float(8);
+    u  float(8) value;
+    v  float(8) value;
+    du float(8) value;
+    dv float(8) value;
+  end-pi;
+  u -= du / 2;
+  v -= dv / 2;
+  u -= cSuelo(u / cdW) * cdW;
+  v -= cSuelo(v / cdH) * cdH;
+  return (cfHasta(u + du : v + dv) - cfHasta(u : v + dv) - cfHasta(u + du : v) + cfHasta(u : v)) / (du * dv);
+end-proc;
+
+dcl-proc cfHasta;                // como cdHasta
+  dcl-pi *n float(8);
+    u float(8) value;
+    v float(8) value;
+  end-pi;
+  dcl-s a float(8);
+  dcl-s b float(8);
+  a = cSuelo(u / cdW);
+  b = cSuelo(v / cdH);
+  u -= a * cdW;
+  v -= b * cdH;
+  return a * b * cfEn(cdW : cdH) + a * cfEn(cdW : v) + b * cfEn(u : cdH) + cfEn(u : v);
+end-proc;
+
+dcl-proc cfEn;                   // como cdEn
+  dcl-pi *n float(8);
+    u float(8) value;
+    v float(8) value;
+  end-pi;
+  dcl-s x  int(10);
+  dcl-s y  int(10);
+  dcl-s fx float(8);
+  dcl-s fy float(8);
+  dcl-s p1 pointer;
+  dcl-s p2 pointer;
+  dcl-s s1 float(8) dim(2) based(p1);
+  dcl-s s2 float(8) dim(2) based(p2);
+  x = %int(entre(u : 0 : cdW - 1));
+  y = %int(entre(v : 0 : cdH - 1));
+  fx = u - x;
+  fy = v - y;
+  p1 = pCdForma + (aEnt64(y) * (cdW + 1) + x) * 8;
+  p2 = p1 + aEnt64(cdW + 1) * 8;
+  return (1 - fy) * (s1(1) * (1 - fx) + s1(2) * fx) + fy * (s2(1) * (1 - fx) + s2(2) * fx);
+end-proc;
+
 // De un paso muy largo, solo hace falta lo que se ve: si es menos que el paso, deja en ini y largo ese trozo, sin
 // repeticion. c0, cx y cy: la coordenada del patron en el pixel (0, 0) y lo que cambia con cada uno.
 dcl-proc cdVentana;
@@ -182,6 +237,8 @@ dcl-proc trozoSuma;
   dcl-s caja  float(8) dim(4) based(pCaja);
   dcl-s capa  pointer;
   dcl-s trozo pointer;
+  dcl-s forma pointer inz(*null);
+  dcl-s foAnt pointer;
   dcl-s pS    pointer;
   dcl-s pO    pointer;
   dcl-s ac    float(8) dim(4);
@@ -199,6 +256,7 @@ dcl-proc trozoSuma;
   dcl-s x     int(10);
   dcl-s y     int(10);
   pCdSuma = *null;
+  pCdForma = *null;
   // las que tocan el trozo
   u0 = cTecho((-mt(5) / mt(1) - %max(caja(1) : caja(3))) / px1 - 1e-9);
   u1 = cSuelo(((w - mt(5)) / mt(1) - %min(caja(1) : caja(3))) / px1 + 1e-9);
@@ -209,8 +267,14 @@ dcl-proc trozoSuma;
     return;
   endif;
   trozo = reservaCeros(aEnt64(w) * h : 16);
-  if trozo = *null;
+  foAnt = pForma;
+  if foAnt <> *null;
+    forma = reservaCeros(aEnt64(w) * h : 4);
+  endif;
+  if trozo = *null or (foAnt <> *null and forma = *null);
     falla('no hay memoria para un patron');
+    libera(trozo);
+    libera(forma);
     return;
   endif;
   todo(3) = w;
@@ -220,6 +284,7 @@ dcl-proc trozoSuma;
   hAn = alto;
   fiAn = finoPix;
   pCapa = trozo;
+  pForma = forma;
   ancho = w;
   alto = h;
   finoPix = fino;
@@ -237,19 +302,30 @@ dcl-proc trozoSuma;
   pCob = cobAn;
   pFila = filAn;
   pCapa = capa;
+  pForma = foAnt;
   ancho = wAn;
   alto = hAn;
   finoPix = fiAn;
   if pError = *null;
     pCdSuma = reservaCeros(aEnt64(w + 1) * (h + 1) : 32);
-    if pCdSuma = *null;
+    pCdForma = *null;
+    if forma <> *null;
+      pCdForma = reservaCeros(aEnt64(w + 1) * (h + 1) : 8);
+    endif;
+    if pCdSuma = *null or (forma <> *null and pCdForma = *null);
       falla('no hay memoria para un patron');
+      libera(pCdSuma);
+      libera(pCdForma);
+      pCdSuma = *null;
+      pCdForma = *null;
     endif;
   else;
-    pCdSuma = *null;             // la de un mosaico de dentro
+    pCdSuma = *null;             // las de un mosaico de dentro
+    pCdForma = *null;
   endif;
   if pCdSuma = *null;
     libera(trozo);
+    libera(forma);
     return;
   endif;
   for y = 0 to h - 1;
@@ -264,8 +340,12 @@ dcl-proc trozoSuma;
       pO = pO + 16;
       pS = pS + 32;
     endfor;
+    if forma <> *null;
+      sumaForma(pCdForma + aEnt64(y + 1) * (w + 1) * 8 : w : forma + aEnt64(y) * w * 4);
+    endif;
   endfor;
   libera(trozo);
+  libera(forma);
 end-proc;
 
 // Lo que hace falta para llenar la capa, que solo leen los hilos
@@ -289,6 +369,9 @@ dcl-proc cdFilas;                // hilo
   end-pi;
   dcl-s pO pointer;
   dcl-s o  float(4) dim(4) based(pO);
+  dcl-s pF pointer;
+  dcl-s fo float(4) dim(1) based(pF);
+  dcl-s af float(8) inz(0);
   dcl-s ac float(8) dim(4);
   dcl-s u  float(8);
   dcl-s v  float(8);
@@ -300,6 +383,9 @@ dcl-proc cdFilas;                // hilo
   dcl-s y  int(10);
   if cdLisa;
     cdEn(cdW : cdH : 1.0 / cdW / cdH : %addr(ac));
+    if pCdForma <> *null;
+      af = cfEn(cdW : cdH) / cdW / cdH;
+    endif;
   endif;
   dow *on;
     f = siguienteFila();
@@ -309,6 +395,22 @@ dcl-proc cdFilas;                // hilo
     for y = f to %min(f + rpGrano : rpFin) - 1;
       capaMarca(pCapa : y : cdX0 : cdX1);
       pO = pCapa + (aEnt64(y) * ancho + cdX0) * 16;
+      if pCdForma <> *null;
+        pF = pForma + aEnt64(y) * ancho * 4;
+        for x = cdX0 to cdX1 - 1;
+          if not cdLisa;
+            af = 0;
+            for i = 1 to cdPartes;
+              for j = 1 to cdPartes;
+                u = x + (i - 0.5) / cdPartes;
+                v = y + (j - 0.5) / cdPartes;
+                af += cfCaja(u * cdUx + v * cdVx + cdU0 : u * cdUy + v * cdVy + cdV0 : cdDu : cdDv) / (cdPartes * cdPartes);
+              endfor;
+            endfor;
+          endif;
+          fo(x + 1) = entre(af : 0 : 1);
+        endfor;
+      endif;
       for x = cdX0 to cdX1 - 1;
         if not cdLisa;
           ac(1) = 0;
@@ -405,10 +507,12 @@ dcl-proc celdilla;
     endif;
   endif;
   pCdSuma = *null;
+  pCdForma = *null;
   for i = 1 to %si(suya : 0 : CD_HUECOS);
     if cgSuma(i) <> *null and cgPat(i) = pat and cgRec(i) = recursos and cgW(i) = w and cgH(i) = h and cgFino(i) = fino
-       and cgR(i) = color(1) and cgG(i) = color(2) and cgB(i) = color(3);
+       and cgR(i) = color(1) and cgG(i) = color(2) and cgB(i) = color(3) and (cgForma(i) = *null) = (pForma = *null);
       pCdSuma = cgSuma(i);
+      pCdForma = cgForma(i);
       leave;
     endif;
   endfor;
@@ -421,7 +525,9 @@ dcl-proc celdilla;
     if not suya;
       cgToca = %rem(cgToca : CD_HUECOS) + 1;
       libera(cgSuma(cgToca));
+      libera(cgForma(cgToca));
       cgSuma(cgToca) = pCdSuma;
+      cgForma(cgToca) = pCdForma;
       cgPat(cgToca) = pat;
       cgRec(cgToca) = recursos;
       cgW(cgToca) = w;
@@ -454,8 +560,29 @@ dcl-proc celdilla;
   esperaObreros();
   if suya;
     libera(pCdSuma);
+    libera(pCdForma);
   endif;
   pCdSuma = *null;
+  pCdForma = *null;
+end-proc;
+
+dcl-proc sumaForma;              // una fila de pCdForma; delante esta la de encima
+  dcl-pi *n;
+    pS pointer value;
+    w  int(10) value;
+    pO pointer value;
+  end-pi;
+  dcl-s s  float(8) dim(1) based(pS);
+  dcl-s pA pointer;
+  dcl-s a  float(8) dim(1) based(pA);
+  dcl-s o  float(4) dim(1) based(pO);
+  dcl-s f  float(8) inz(0);
+  dcl-s x  int(10);
+  pA = pS - aEnt64(w + 1) * 8;
+  for x = 1 to w;
+    f += o(x);
+    s(x + 1) = a(x + 1) + f;
+  endfor;
 end-proc;
 
 dcl-proc sumaPunto;

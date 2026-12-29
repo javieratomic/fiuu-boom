@@ -3371,8 +3371,10 @@ def casos_knockout():
     agujero = lambda d: imagen(d, "/Mask " + d.flujo("/Subtype/Image/ImageMask true/Width 1/Height 1/BitsPerComponent 1", b"\x80", False))
     estampa = lambda d: "q 90 0 0 90 0 0 cm " + d.do(d.flujo("/Subtype/Image/ImageMask true/Width 1/Height 1/BitsPerComponent 1", b"\x80", False)) + "Q "
 
-    def patron(d):
-        q = d.flujo("/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 60 60]/XStep 60/YStep 60/Resources<</ExtGState<</H<</ca .5>>>>>>", f"/H gs {ns(*E)} rg 0 0 60 60 re f")
+    def patron(d, k=60, h=0, mas="", largo=0):       # celdas de k, o de k x h, con tantos operadores de sobra
+        h = h or k
+        q = d.flujo(f"/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 {k} {h}]/XStep {k}/YStep {h}/Resources<</ExtGState<</H<</ca .5{mas}>>>>>>",
+                    "q Q " * largo + f"/H gs {ns(*E)} rg 0 0 {k} {h} re f")
         return f"/Pattern cs /{d.res('Pattern', q)} scn 0 0 90 90 re f "
 
     def hondo(d):                            # tres, uno dentro de otro, y el del medio tambien knockout
@@ -3402,6 +3404,11 @@ def casos_knockout():
         ("una mascara de estampar que no deja pasar", igual(D), (estampa, None, 0)),
         ("un patron con opacidad en la celda", medio, (patron, None, 0)),
         ("un grupo con un patron con opacidad en la celda", medio, (patron, 0, 0)),
+        *((f"un patron con opacidad en {que}", v, (lambda d, a=a: patron(d, *a), None, 0)) for que, v, a in (
+            ("miles de celdas", medio, (1.6,)), ("miles de celdas en fila", medio, (90, .03)), ("miles de celdas de medio pixel", medio, (.25,)),
+            ("celdas de mucho contenido", medio, (45, 0, "", 900000)), ("celdas que se funden", igual((F + F * E) / 2), (45, 0, "/BM/Multiply")),
+            ("celdas de mucho contenido que se funden", igual((F + F * E) / 2), (45, 0, "/BM/Multiply", 900000)))),
+        ("un grupo con un patron con opacidad en miles de celdas", medio, (lambda d: patron(d, 1.6), 0, 0)),
         ("un grupo con relleno y trazo", medio, (f"/T gs {ns(*D)} rg {ns(*E)} RG 180 w 0 0 90 90 re B ", 0, 0)),
         ("un formulario sin grupo", medio, (lambda d: d.do(d.form(lleno(D) + "/H gs " + lleno(E), rec={"ExtGState": est})), None, 0)),
         ("un formulario sin grupo, en otro grupo", igual(((F + D) / 2 + E) / 2), (lambda d: d.do(d.form("/H gs " + lleno(D) + lleno(E), rec={"ExtGState": est})), 0, 0)))]
@@ -3522,6 +3529,26 @@ def casos_ei():
     g = io.BytesIO()
     Image.fromarray(np.arange(0, 256, 4, np.uint8).reshape(8, 8)).save(g, "JPEG", quality=95)
     g = g.getvalue()
+    z = dentro[" y operadores detras"]
+    pon("Flate a medias comprimida, con un EI dentro y operadores detras", guardado(z[12:], z[:12]), b"/F/Fl", z)
+    pon("Flate a medias comprimida y sin su suma, con un EI dentro y operadores detras", guardado(z[12:], z[:12])[:-4], b"/F/Fl", z)
+    # una fila de fax (T.4, de una dimension) que son esos operadores: 12 blancos, 9 negros, 51 blancos...
+    carreras = [12, 9, 51, 3, 27, 11, 33, 25, 158, 18, 13, 18, 1, 6, 652, 15, 20, 15, 20, 12, 26, 18, 13, 3, 1492, 7, 652, 7, 28, 3, 22, 3, 53, 10]
+    w = sum(carreras)                                         # 3456
+    con_ei, blanca = b" EI Q 1 0 0 rg 0 0 90 90 re f q \x40", bytes.fromhex("4da6cd40")
+    fila = np.packbits(np.repeat([1 - i % 2 for i in range(len(carreras))], carreras)).tobytes()
+    marca = int("000000000001" * 6, 2).to_bytes(9, "big")
+
+    def fax_en(z, h, mas, tras):
+        return (sello + b"BI /W %d/H %d/BPC 1/CS/G/F/CCF/DP<</K 0/Columns %d%s>> ID " % (w, h, w, mas) + z + tras + b" Q 0 1 0 rg 0 0 90 9 re f\n"
+                b"q 20 0 0 20 60 60 cm BI /W 1/H 1/BPC 8/CS/G ID \x80 EI Q")
+
+    def fax_fuera(d, z, h):
+        x = d.flujo(f"/Type/XObject/Subtype/Image/Width {w}/Height {h}/BitsPerComponent 1/ColorSpace/DeviceGray", z, False)
+        return sello + b(d.do(x)) + b"Q 0 1 0 rg 0 0 90 9 re f .50196 g 60 60 20 20 re f"
+    zf, sf = (blanca + con_ei * 3 + blanca) * 2, (b"\xff" * len(fila) + fila * 3 + b"\xff" * len(fila)) * 2
+    for nom, z, mas, tras in (("", zf, b"", b"\nEI"), (" y /Rows", zf, b"/Rows 10", b"\nEI"), (" y su marca", zf + marca, b"", b"\nEI"), (" y el suyo pegado", zf, b"", b"EI")):
+        casos.append((f"CCITT en linea, con un EI dentro{nom}", lambda d, a=(z, 10, b"/EncodedByteAlign true" + mas, tras): fax_en(*a), lambda d: fax_fuera(d, sf, 10)))
     com = b"\xff\xfe" + struct.pack(">H", len(trampa) + 2) + trampa
     for nom, s, tras in (("con un EI en un comentario", g[:2] + com + g[2:], b"\nEI"), ("con el EI pegado", g, b"EI"), ("sin su marca", g[:-2], b"\nEI")):
         casos.append((f"JPEG en linea, {nom}", lambda d, s=s, t=tras: linea(s, b"/F/DCT", t, cs=b"G"), lambda d: fuera(d, g, cs="Gray", k="/Filter/DCTDecode")))
@@ -4016,6 +4043,31 @@ def muchas_en_linea():
         return segundos(f, pre, 60, 1000, "12")
     t = [(la2(300), la2(200)) for _ in range(8)]
     return min(a for a, _ in t) / min(b for _, b in t)
+
+
+def tras_en_linea(que):
+    """Dos paginas: la primera gasta todo lo que se puede gastar en buscar donde acaban las imagenes en linea («vistas», «ocultas», «en una
+    letra»), o todas las fuentes que caben a la vez («fuentes»). La segunda sale como si fuera sola? 0 si es asi."""
+    flujo = lambda z, d=b"": b"<<%s/Length %d>>stream\n%s\nendstream" % (d, len(z), z)
+    dentro = b"\x80" * 12 + b" EI Q 1 0 0 rg 0 0 1 1 re f q " + b"\x90" * 149       # sin comprimir, con un EI dentro
+    z = b"\x78\x01\1" + struct.pack("<HH", len(dentro), 65535 - len(dentro)) + dentro + struct.pack(">I", zlib.adler32(dentro))
+    trampa = b"BI /W 8/H 8/BPC 8/CS/RGB/F/Fl ID " + z + b"\nEI"
+    ceros = zlib.compress(bytes(60 << 20), 9)
+    gordas = b"".join(b"q 1 0 0 1 %d 0 cm BI /W 1/H 1/BPC 8/CS/G/F/Fl ID %s\nEI Q %%\xff\xff\n" % (k, ceros) for k in range(6))
+    glifo = b"1000 0 d0 1000 0 0 1000 0 0 cm " + trampa
+    pinta = b"q 150 0 0 150 20 20 cm " + trampa + b" Q"
+    una, dos = {"vistas": (gordas, pinta), "ocultas": (b"/OC /O BDC " + gordas + b" EMC", pinta),
+                "en una letra": (b"/OC /O BDC " + gordas + b" EMC BT /F 150 Tf 20 20 Td (a) Tj ET", b"BT /F 150 Tf 20 20 Td (a) Tj ET"),
+                "fuentes": (b"BT " + b"".join(b"/F%d 1 Tf (a) Tj " % k for k in range(8200)) + b"ET", b"BT /F 150 Tf 20 20 Td (b) Tj ET")}[que]
+    letra = b"<</Type/Font/Subtype/Type3/FontBBox[0 0 1000 1000]/FontMatrix[.001 0 0 .001 0 0]/CharProcs<</a 7 0 R/b 10 0 R>>/Encoding<</Differences[97/a/b]>>/FirstChar 97/LastChar 98/Widths[1000 1000]/Resources<<>>>>"
+    pag = b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Resources<</Properties<</O 9 0 R>>/Font<</F 8 0 R %s>>>>/Contents %d 0 R>>"
+    muchas = range(8200) if que == "fuentes" else ()
+    objs = {1: b"<</Type/Catalog/Pages 2 0 R/OCProperties<</OCGs[9 0 R]/D<</OFF[9 0 R]>>>>>>", 2: b"<</Type/Pages/Kids[3 0 R 5 0 R]/Count 2>>",
+            3: pag % (b"".join(b"/F%d %d 0 R" % (k, 11 + k) for k in muchas), 4), 4: flujo(una), 5: pag % (b"", 6), 6: flujo(dos), 7: flujo(glifo), 8: letra,
+            9: b"<</Type/OCG/Name(o)>>", 10: flujo(b"1000 0 d0 0 0 1000 1000 re f"), **{11 + k: letra for k in muchas}}
+    f, pre = graba(objs, "tras_en_linea")
+    sola, tras = (p.ultima(os.environ.get("EXE", p.EXE), f, 300, pre, *ks) for ks in ("2", "12"))
+    return int(sola is None or tras is None or sola.min() == 255 or (tras != sola).any())
 
 
 def sin_ei(ei, dic=b"/F/RL"):
@@ -4973,6 +5025,10 @@ def propios():
     if gasta(b"BT /F 80 Tf 60 50 Td (LLL) Tj ET"):
         print("MAL una letra montada por sus instrucciones, tras una pagina en la que ya no se pudo montar")
         mal += 1
+    for que in ("vistas", "ocultas", "en una letra", "fuentes"):
+        if tras_en_linea(que):
+            print(f"MAL una pagina tras otra que lo gasta todo: {que}")
+            mal += 1
     k = cuantas(repetidas)
     if k > 2:
         print(f"MAL una letra cara y repetida, en una pagina sin instrucciones que gastar: {k:.1f} veces lo que una sola")
@@ -5068,7 +5124,7 @@ def propios():
         if k > tope:
             print(f"MAL un sombreado, {que}: {k:.2f} veces lo que lo mismo sin el, o sin true")
             mal += 1
-    print(f"propios: {len(casos) + 69} pruebas, {mal} mal")
+    print(f"propios: {len(casos) + 73} pruebas, {mal} mal")
     return mal
 
 

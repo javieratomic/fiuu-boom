@@ -307,6 +307,22 @@ dcl-proc t3Fija;
   return foT3m(fA);
 end-proc;
 
+dcl-proc t3Olvida;                      // lo que se vio de las imagenes en linea de esa fuente
+  dcl-pi *n;
+    f int(10) value;
+  end-pi;
+  dcl-s pN  pointer;
+  dcl-s num int(20) dim(1024) based(pN);
+  dcl-s c   int(10);
+  pN = foT3n(f);
+  if pN = *null;
+    return;
+  endif;
+  for c = 0 to 255;
+    num(4 * c + 2) = 0;
+  endfor;
+end-proc;
+
 // Programa del glifo c de la fuente Type3 activa. Se queda guardado: no hay que liberarlo.
 dcl-proc t3Programa;
   dcl-pi *n pointer;
@@ -356,6 +372,9 @@ dcl-proc t3Programa;
       t3Total -= tam;
       libera(pro(c + 1));
       pro(c + 1) = *null;
+      if fuFalta();
+        return *null;
+      endif;
       num(4 * c + 1) = -1;
       falla('~programas de glifo demasiado grandes');
       return *null;
@@ -416,6 +435,15 @@ dcl-proc contornoSitio;
     igual = igual and v(i) = cla(i);
   endfor;
   return s;
+end-proc;
+
+dcl-proc contornosFuera;
+  dcl-s i int(10);
+  nCo = 0;
+  coVez += 1;
+  for i = 1 to MAXCON * 10;
+    coClave(i) = 0;
+  endfor;
 end-proc;
 
 // Al empezar una pagina, fuera los que se quedaron sin colocar en la anterior: en esta puede haber para ellos
@@ -488,11 +516,7 @@ dcl-proc contornoDe;
     if n < MAXCONP / 4 and pError = *null;
       if nCo + n > MAXCONP;
         colaSinLetras();
-        nCo = 0;
-        coVez += 1;
-        for i = 1 to MAXCON * 10;
-          coClave(i) = 0;
-        endfor;
+        contornosFuera();
       endif;
       coPag(s + 1) = tiAgota;
       coHayPag = coHayPag or tiAgota;
