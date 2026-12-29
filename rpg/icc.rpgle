@@ -530,6 +530,15 @@ dcl-proc icDe;
   return k;
 end-proc;
 
+dcl-proc icOlvida;                     // los que no se han podido leer
+  dcl-s k int(10);
+  for k = 1 to MAXIC;
+    if icTipo(k) = IC_NADA;
+      icPos(k) = 0;
+    endif;
+  endfor;
+end-proc;
+
 // La tabla de un perfil pasada a RGB en una rejilla igual en todos los ejes: 17 por lado con 4 tintas, 33 con 3
 dcl-proc icRejilla;
   dcl-pi *n ind;

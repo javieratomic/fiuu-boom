@@ -385,6 +385,12 @@ dcl-proc suaveSuelta;
   suLibre(suN) = p;
 end-proc;
 
+dcl-proc suaveTira;                // ninguna guardada
+  dow suN > 0;
+    libera(suaveSaca(suN));
+  enddo;
+end-proc;
+
 dcl-proc suaveBusca;               // una de las guardadas que salio de esa clave, o *null
   dcl-pi *n pointer;
     pC   pointer value;

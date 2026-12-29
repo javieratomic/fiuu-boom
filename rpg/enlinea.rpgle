@@ -2,10 +2,11 @@
 // Fiuu-Boom: donde acaban los datos de una imagen en linea con filtros (ISO 32000-2, 8.9.7). Entre ellos puede haber un EI
 // que no es el suyo. Manda el primer filtro, que es el de lo que esta escrito: se recorre hasta su final.
 
-dcl-c EI_TOPE 67108864;       // lo que se recorre en balde entre todas las imagenes. De ahi en adelante, al primer EI
+dcl-c EI_TOPE 67108864;       // lo que se recorre en balde entre todas las de la pagina. De ahi en adelante, al primer EI
 dcl-c EI_UNA  67108864;       // lo que se descomprime de una para saber donde acaba
 dcl-c EI_LZW  65536;          // bytes de una LZW corta: lo que sale es, como mucho, mil veces mas
 dcl-s eiGasto int(20);
+dcl-s eiLetra ind;            // alguna de un glifo ha gastado, o se ha quedado sin mirar: en la pagina siguiente se mira otra vez
 
 // Para saber donde acaba una Flate, una LZW o una CCITT hay que descomprimirla. Lo que sale se guarda para dibujarla (aplica), y asi no
 // cuesta nada: solo es gasto si luego no se usa
@@ -270,6 +271,22 @@ dcl-proc eiUsa;                        // los de ese stream, si son de aplicarle
   eiDic = -1;
   eiGasto -= eiDebe;
   return p;
+end-proc;
+
+// Al empezar una pagina: que no dependa de lo que gastaron las de antes
+dcl-proc eiPagina;
+  dcl-s i int(10);
+  if eiLetra;
+    for i = 1 to nFu;
+      t3Olvida(i);
+    endfor;
+  endif;
+  if eiGasto > EI_TOPE;                // una mascara guardada puede llevar alguna cortada
+    suaveTira();
+  endif;
+  eiSuelta();
+  eiLetra = *off;
+  eiGasto = 0;
 end-proc;
 
 // Sin la suma de detras, que no todos la ponen. Primero, con lo que hay hasta cerca, que casi siempre es todo; si no acaba ahi, se

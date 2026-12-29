@@ -151,6 +151,7 @@ end-proc;
 dcl-s foProg   int(20) dim(MAXFU);     // de que stream salio su programa, mas uno; 0 = no se sabe
 dcl-s foProgVa ind dim(MAXFU);         // y si se entiende
 dcl-s foMapaS  int(20) dim(MAXFU);     // y lo mismo su /CIDToGIDMap
+dcl-s foPro    pointer dim(MAXFU);     // el programa que ha leido ella; foDat puede ser de otra, o empezar mas adentro
 
 // Programa incrustado de un descriptor. *off si no hay o no se entiende.
 dcl-proc incrustada;
@@ -198,6 +199,7 @@ dcl-proc incrustada;
     pError = *null;
     return *off;
   endif;
+  foPro(fA) = p;
   foProgVa(fA) = abreProg(p : tam);
   foProg(fA) = s + 1;
   return foProgVa(fA);
@@ -215,6 +217,11 @@ dcl-proc sueltaProg;                   // el de la fuente activa no vale: va a l
   libera(foNom(fA));
   foNom(fA) = *null;
   foDatN(fA) = *null;
+  for i = 1 to nFu;
+    if foPro(i) = foDat(fA);
+      foPro(i) = *null;
+    endif;
+  endfor;
   libera(foDat(fA));
   foDat(fA) = *null;
 end-proc;
@@ -1322,6 +1329,127 @@ dcl-proc fuenteGb;
   return anexa(p : largoC(p));
 end-proc;
 
+// Las fuentes y los programas de glifo se quedan de una pagina a otra, y tienen un tope. Si en una pagina no caben por lo que
+// dejaron las de antes, se suelta todo y se vuelve a empezar (dibuja): lo que sale no puede depender de ellas
+dcl-s fuAntes int(10);                 // las que habia al empezar la pagina
+dcl-s fuPide  ind;                     // hay que volver a empezar
+dcl-s fuTope  ind;                     // se ha apuntado que algo no se lee, y era por un tope: en otra pagina puede que si
+
+dcl-proc fuFalta;                      // no cabe algo. *on si es por las de antes
+  dcl-pi *n ind;
+  end-pi;
+  if fuAntes = 0;
+    fuTope = *on;
+    return *off;
+  endif;
+  fuPide = *on;
+  falla('hay que soltar las fuentes de otras paginas');
+  return *on;
+end-proc;
+
+dcl-proc fuPagina;                     // al empezar una
+  if fuTope or fGasto > MAXGASTO;
+    vaciaFuentes();
+    icOlvida();
+  endif;
+  fuAntes = nFu;
+end-proc;
+
+dcl-proc sueltaTabla;                  // lo que hay en esa tabla
+  dcl-pi *n;
+    pT pointer value;
+    n  int(10) value;
+    comun ind value;                   // lo mismo puede estar en varios sitios
+  end-pi;
+  dcl-s t pointer dim(1) based(pT);
+  dcl-s i int(10);
+  dcl-s j int(10);
+  for i = 1 to n;
+    if t(i) <> *null;
+      for j = i + 1 to %si(comun : n : 0);
+        if t(j) = t(i);
+          t(j) = *null;
+        endif;
+      endfor;
+      libera(t(i));
+      t(i) = *null;
+    endif;
+  endfor;
+end-proc;
+
+dcl-proc vaciaFuentes;
+  dcl-s i int(10);
+  for i = 1 to nFu;
+    if foT3p(i) <> *null;
+      sueltaTabla(foT3p(i) : 256 : *off);
+    endif;
+  endfor;
+  sueltaTabla(%addr(foT3p) : nFu : *off);
+  sueltaTabla(%addr(foT3n) : nFu : *off);
+  sueltaTabla(%addr(foT3m) : nFu : *off);
+  sueltaTabla(%addr(foPro) : nFu : *off);
+  sueltaTabla(%addr(foGid) : nFu : *off);
+  sueltaTabla(%addr(foAncho) : nFu : *off);
+  sueltaTabla(%addr(foVer) : nFu : *off);
+  sueltaTabla(%addr(foEsc) : nFu : *off);
+  sueltaTabla(%addr(foMapa) : nFu : *on);
+  sueltaTabla(%addr(foCmap) : nFu : *on);
+  sueltaTabla(%addr(foTab) : nFu : *on);
+  sueltaTabla(%addr(foLar) : nFu * 2 : *on);
+  sueltaTabla(%addr(foNom) : nFu : *on);
+  sueltaTabla(%addr(foT1g) : nFu : *on);
+  sueltaTabla(%addr(foT1s) : nFu : *on);
+  sueltaTabla(%addr(foT1e) : nFu : *on);
+  sueltaTabla(%addr(foFd) : nFu : *on);
+  for i = 1 to nFu;                    // lo del sistema (foDat, foEnt) y foUni son de todas
+    foPos(i) = 0;
+    foTipo(i) = 0;
+    foMal(i) = *null;
+    foCid(i) = *off;
+    foDat(i) = *null;
+    foTam(i) = 0;
+    foDw(i) = 0;
+    foVert(i) = *off;
+    foVy(i) = 0;
+    foW1(i) = 0;
+    foMapaN(i) = 0;
+    foCmapN(i) = 0;
+    foDic(i) = 0;
+    foNG(i) = 0;
+    foHmtx(i) = 0;
+    foDatN(i) = *null;
+    foUni(i) = *null;
+    foUniT(i) = *off;
+    foEnt(i) = *null;
+    foEntN(i) = 0;
+    foCm(i) = 0;
+    foEsp(i) = 0;
+    foEspL(i) = 0;
+    foEnc(i) = 0;
+    foProg(i) = 0;
+    foProgVa(i) = *off;
+    foMapaS(i) = 0;
+  endfor;
+  for i = 1 to nFu * 2;
+    foLarN(i) = 0;
+  endfor;
+  for i = 1 to nFu * 6;
+    foMat(i) = 0;
+  endfor;
+  for i = 1 to nFu * 16;
+    foT(i) = 0;
+  endfor;
+  nFu = 0;
+  t3Total = 0;
+  t3Dat = *null;
+  t3Num = *null;
+  tiFu = 0;
+  fuTope = *off;
+  elige(1);
+  fA = 0;
+  contornosFuera();
+end-proc;
+
 // Sitio de la fuente de ese diccionario, cargandola si hace falta; 0 = error
 dcl-proc fuenteDe;
   dcl-pi *n int(10);
@@ -1339,7 +1467,9 @@ dcl-proc fuenteDe;
     endif;
   endfor;
   if nFu >= MAXFU;
-    falla('~demasiadas fuentes');
+    if not fuFalta();
+      falla('~demasiadas fuentes');
+    endif;
     return 0;
   endif;
   nombresListos();

@@ -4045,6 +4045,31 @@ def muchas_en_linea():
     return min(a for a, _ in t) / min(b for _, b in t)
 
 
+def tras_en_linea(que):
+    """Dos paginas: la primera gasta todo lo que se puede gastar en buscar donde acaban las imagenes en linea («vistas», «ocultas», «en una
+    letra»), o todas las fuentes que caben a la vez («fuentes»). La segunda sale como si fuera sola? 0 si es asi."""
+    flujo = lambda z, d=b"": b"<<%s/Length %d>>stream\n%s\nendstream" % (d, len(z), z)
+    dentro = b"\x80" * 12 + b" EI Q 1 0 0 rg 0 0 1 1 re f q " + b"\x90" * 149       # sin comprimir, con un EI dentro
+    z = b"\x78\x01\1" + struct.pack("<HH", len(dentro), 65535 - len(dentro)) + dentro + struct.pack(">I", zlib.adler32(dentro))
+    trampa = b"BI /W 8/H 8/BPC 8/CS/RGB/F/Fl ID " + z + b"\nEI"
+    ceros = zlib.compress(bytes(60 << 20), 9)
+    gordas = b"".join(b"q 1 0 0 1 %d 0 cm BI /W 1/H 1/BPC 8/CS/G/F/Fl ID %s\nEI Q %%\xff\xff\n" % (k, ceros) for k in range(6))
+    glifo = b"1000 0 d0 1000 0 0 1000 0 0 cm " + trampa
+    pinta = b"q 150 0 0 150 20 20 cm " + trampa + b" Q"
+    una, dos = {"vistas": (gordas, pinta), "ocultas": (b"/OC /O BDC " + gordas + b" EMC", pinta),
+                "en una letra": (b"/OC /O BDC " + gordas + b" EMC BT /F 150 Tf 20 20 Td (a) Tj ET", b"BT /F 150 Tf 20 20 Td (a) Tj ET"),
+                "fuentes": (b"BT " + b"".join(b"/F%d 1 Tf (a) Tj " % k for k in range(8200)) + b"ET", b"BT /F 150 Tf 20 20 Td (b) Tj ET")}[que]
+    letra = b"<</Type/Font/Subtype/Type3/FontBBox[0 0 1000 1000]/FontMatrix[.001 0 0 .001 0 0]/CharProcs<</a 7 0 R/b 10 0 R>>/Encoding<</Differences[97/a/b]>>/FirstChar 97/LastChar 98/Widths[1000 1000]/Resources<<>>>>"
+    pag = b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Resources<</Properties<</O 9 0 R>>/Font<</F 8 0 R %s>>>>/Contents %d 0 R>>"
+    muchas = range(8200) if que == "fuentes" else ()
+    objs = {1: b"<</Type/Catalog/Pages 2 0 R/OCProperties<</OCGs[9 0 R]/D<</OFF[9 0 R]>>>>>>", 2: b"<</Type/Pages/Kids[3 0 R 5 0 R]/Count 2>>",
+            3: pag % (b"".join(b"/F%d %d 0 R" % (k, 11 + k) for k in muchas), 4), 4: flujo(una), 5: pag % (b"", 6), 6: flujo(dos), 7: flujo(glifo), 8: letra,
+            9: b"<</Type/OCG/Name(o)>>", 10: flujo(b"1000 0 d0 0 0 1000 1000 re f"), **{11 + k: letra for k in muchas}}
+    f, pre = graba(objs, "tras_en_linea")
+    sola, tras = (p.ultima(os.environ.get("EXE", p.EXE), f, 300, pre, *ks) for ks in ("2", "12"))
+    return int(sola is None or tras is None or sola.min() == 255 or (tras != sola).any())
+
+
 def sin_ei(ei, dic=b"/F/RL"):
     """Miles de imagenes en linea sin su EI, o con el pegado a los datos: no se busca con cada una hasta el final. Veces lo que tardan bien."""
     def con(ei):
@@ -5000,6 +5025,10 @@ def propios():
     if gasta(b"BT /F 80 Tf 60 50 Td (LLL) Tj ET"):
         print("MAL una letra montada por sus instrucciones, tras una pagina en la que ya no se pudo montar")
         mal += 1
+    for que in ("vistas", "ocultas", "en una letra", "fuentes"):
+        if tras_en_linea(que):
+            print(f"MAL una pagina tras otra que lo gasta todo: {que}")
+            mal += 1
     k = cuantas(repetidas)
     if k > 2:
         print(f"MAL una letra cara y repetida, en una pagina sin instrucciones que gastar: {k:.1f} veces lo que una sola")
@@ -5095,7 +5124,7 @@ def propios():
         if k > tope:
             print(f"MAL un sombreado, {que}: {k:.2f} veces lo que lo mismo sin el, o sin true")
             mal += 1
-    print(f"propios: {len(casos) + 69} pruebas, {mal} mal")
+    print(f"propios: {len(casos) + 73} pruebas, {mal} mal")
     return mal
 
 
