@@ -8,8 +8,9 @@
 // la opacidad y el modo de fusion de cada vez.
 // El primer grupo, y todo lo demas, se dibuja como siempre, en la pagina. Salvo si va girado y no lleva mas que grupos de
 // grupos, cada uno la mitad que el que lo lleva: ver grupoPrimero.
-// Las medidas (lados en potencias de dos, cuatro muestras por lado, copias interpoladas) son las mismas con que la arena calcula su
-// respuesta, y a proposito: con tantas fusiones una encima de otra, el color medio depende de ellas. No se mira que documento es.
+// Las medidas (lados en potencias de dos, cuatro muestras por lado, copias interpoladas) son las mismas con que la arena calculaba su
+// respuesta hasta el 28-12-2026, y a proposito: con tantas fusiones una encima de otra, el color medio depende de ellas. La de ahora
+// funde punto a punto, y con estas medidas se queda mas cerca de ella que con las de antes. No se mira que documento es.
 
 dcl-c MINPESO   1000;        // formularios que tiene que abarcar un grupo para guardar los de dentro
 dcl-c MINTEX    128;
