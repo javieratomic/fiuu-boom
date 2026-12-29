@@ -75,6 +75,7 @@ el RPG de IBM i:
 | `rpg/imagen.rpgle` | Imágenes y sus máscaras; las que se amplían poco y ocupan poco, suavizadas |
 | `rpg/imagenes.rpgle` | Rutas rápidas de imagen, la reserva de imágenes ya convertidas, /Matte y máscaras con patrón |
 | `rpg/directa.rpgle` | Imágenes derechas que ocupan un buen trozo de página: las de un bit sin convertir, las filas repetidas una vez, y directas a los bytes |
+| `rpg/rendijas.rpgle` | Imágenes de menos de un píxel de grueso, una pegada a otra: lo que tapa cada una se suma |
 | `rpg/gigante.rpgle` | Imágenes enormes: se reducen promediando por área mientras se descomprimen, sin guardarlas |
 | `rpg/fuentes.rpgle` | Programas de fuente: TrueType, CFF y Type 1 |
 | `rpg/pistas.rpgle` | Instrucciones de las TrueType: solo para las fuentes, casi todas chinas, que sin ellas dejan los trazos descolocados |
