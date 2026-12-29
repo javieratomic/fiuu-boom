@@ -3371,8 +3371,10 @@ def casos_knockout():
     agujero = lambda d: imagen(d, "/Mask " + d.flujo("/Subtype/Image/ImageMask true/Width 1/Height 1/BitsPerComponent 1", b"\x80", False))
     estampa = lambda d: "q 90 0 0 90 0 0 cm " + d.do(d.flujo("/Subtype/Image/ImageMask true/Width 1/Height 1/BitsPerComponent 1", b"\x80", False)) + "Q "
 
-    def patron(d):
-        q = d.flujo("/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 60 60]/XStep 60/YStep 60/Resources<</ExtGState<</H<</ca .5>>>>>>", f"/H gs {ns(*E)} rg 0 0 60 60 re f")
+    def patron(d, k=60, h=0, mas="", largo=0):       # celdas de k, o de k x h, con tantos operadores de sobra
+        h = h or k
+        q = d.flujo(f"/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 {k} {h}]/XStep {k}/YStep {h}/Resources<</ExtGState<</H<</ca .5{mas}>>>>>>",
+                    "q Q " * largo + f"/H gs {ns(*E)} rg 0 0 {k} {h} re f")
         return f"/Pattern cs /{d.res('Pattern', q)} scn 0 0 90 90 re f "
 
     def hondo(d):                            # tres, uno dentro de otro, y el del medio tambien knockout
@@ -3402,6 +3404,11 @@ def casos_knockout():
         ("una mascara de estampar que no deja pasar", igual(D), (estampa, None, 0)),
         ("un patron con opacidad en la celda", medio, (patron, None, 0)),
         ("un grupo con un patron con opacidad en la celda", medio, (patron, 0, 0)),
+        *((f"un patron con opacidad en {que}", v, (lambda d, a=a: patron(d, *a), None, 0)) for que, v, a in (
+            ("miles de celdas", medio, (1.6,)), ("miles de celdas en fila", medio, (90, .03)), ("miles de celdas de medio pixel", medio, (.25,)),
+            ("celdas de mucho contenido", medio, (45, 0, "", 900000)), ("celdas que se funden", igual((F + F * E) / 2), (45, 0, "/BM/Multiply")),
+            ("celdas de mucho contenido que se funden", igual((F + F * E) / 2), (45, 0, "/BM/Multiply", 900000)))),
+        ("un grupo con un patron con opacidad en miles de celdas", medio, (lambda d: patron(d, 1.6), 0, 0)),
         ("un grupo con relleno y trazo", medio, (f"/T gs {ns(*D)} rg {ns(*E)} RG 180 w 0 0 90 90 re B ", 0, 0)),
         ("un formulario sin grupo", medio, (lambda d: d.do(d.form(lleno(D) + "/H gs " + lleno(E), rec={"ExtGState": est})), None, 0)),
         ("un formulario sin grupo, en otro grupo", igual(((F + D) / 2 + E) / 2), (lambda d: d.do(d.form("/H gs " + lleno(D) + lleno(E), rec={"ExtGState": est})), 0, 0)))]
