@@ -1,5 +1,6 @@
 **FREE
-// Fiuu-Boom: imagenes de menos de un pixel de alto o de ancho, una pegada a la otra. Hay quien parte las suyas en tiras asi.
+// Fiuu-Boom: imagenes de menos de un pixel de alto o de ancho, una detras de otra. Hay quien parte las suyas en tiras asi, y cada
+// tira en trozos si por medio no hay nada.
 // Cada una tapa un trozo del pixel, y todos distintos: lo tapado se suma. Mezclandolas como si cada una cayera sobre todo el
 // pixel, entre tiras asomaria el fondo. Aqui se recuerda lo que las anteriores han dejado en cada pixel, y la siguiente
 // se pone de modo que salga
@@ -8,13 +9,15 @@
 // de nuevo: se sabe porque ya no esta como se dejo.
 
 dcl-c RJ_FINA   1.0;                   // menos de estos pixeles
-dcl-c RJ_CAMPOS 10;                    // de cada pixel: turno, fila (o columna), tapado, color sumado (3), como quedo (4)
+dcl-c RJ_CAMPOS 11;                    // de cada pixel: tira, fila (o columna), tapado, color sumado (3), como quedo (4), tapado por esa tira
 dcl-s rjVa    ind;                     // se esta pintando una
 dcl-s rjPie   ind;                     // va de pie: fina de ancho
-dcl-s rjTurno int(10);                 // las que van
-dcl-s rjIni   int(10);                 // la primera de las que estan pegadas
+dcl-s rjTurno int(10);                 // las tiras que van
+dcl-s rjIni   int(10);                 // la primera de las que no se pisan
+dcl-s rjPaso  int(10);                 // hacia donde van: 1, -1, o 0 si aun no se sabe
 dcl-s rjCapa  pointer;                 // donde se pinto la ultima,
-dcl-s rjCaja  float(8) dim(4);         // y su caja en pixeles: x0 y0 x1 y1
+dcl-s rjDe    float(8);                // y de donde a donde va su tira, en pixeles
+dcl-s rjA     float(8);
 dcl-s pRj     pointer;                 // cuatro filas (o columnas) de pixeles
 dcl-s rjLado  int(10);
 
@@ -25,7 +28,7 @@ dcl-proc rjEmpieza;
   dcl-s al    float(8);
   dcl-s tol   float(8);
   dcl-s pie   ind;
-  dcl-s sigue ind;
+  dcl-s paso  int(10);
   rjVa = *off;
   if g(G_FUSION) <> 0 or capaKo or apuntando or oculto > 0
      or not ((g(2) = 0 and g(3) = 0) or (g(1) = 0 and g(4) = 0));
@@ -52,21 +55,29 @@ dcl-proc rjEmpieza;
     endif;
   endif;
   tol = %min(0.1 : %min(an : al) / 4);
-  sigue = rjCapa <> *null and rjCapa = pCapa and pie = rjPie;
-  if sigue and pie;
-    sigue = %abs(c(2) - rjCaja(2)) < 0.1 and %abs(c(4) - rjCaja(4)) < 0.1
-            and (%abs(c(1) - rjCaja(3)) < tol or %abs(c(3) - rjCaja(1)) < tol);
-  elseif sigue;
-    sigue = %abs(c(1) - rjCaja(1)) < 0.1 and %abs(c(3) - rjCaja(3)) < 0.1
-            and (%abs(c(2) - rjCaja(4)) < tol or %abs(c(4) - rjCaja(2)) < tol);
+  if pie;                              // de donde a donde, a lo fino
+    c(2) = c(1);
+    c(4) = c(3);
   endif;
-  rjTurno += 1;
-  if not sigue;
-    rjIni = rjTurno;
+  if rjCapa <> pCapa or pie <> rjPie;
+    paso = 0;
+  elseif %abs(c(2) - rjDe) < tol and %abs(c(4) - rjA) < tol;
+    paso = 2;                          // otro trozo de la misma tira
+  else;                                // otra tira, sin pisar la anterior
+    paso = %si(c(2) > rjA - tol : 1 : %si(c(4) < rjDe + tol : -1 : 0));
+  endif;
+  if paso <> 2;
+    rjTurno += 1;
+    rjDe = c(2);
+    rjA = c(4);
+    if paso = 0 or paso = -rjPaso;     // desde el principio
+      rjIni = rjTurno;
+      paso = 0;
+    endif;
+    rjPaso = paso;
   endif;
   rjPie = pie;
   rjCapa = pCapa;
-  copia(%addr(rjCaja) : %addr(c) : 32);
   rjVa = *on;
 end-proc;
 
@@ -93,6 +104,7 @@ dcl-proc rjMezcla;
   dcl-s hay float(4);                  // lo que han tapado las anteriores
   dcl-s c   float(4);
   dcl-s vale ind;
+  dcl-s ya   float(4);                  // lo que ya ha tapado esta tira
   for x = a to z - 1;
     w = p(x + 1) * fil(4 * x + 4);
     if w <= 0;
@@ -104,7 +116,13 @@ dcl-proc rjMezcla;
     for k = 1 to 4;
       vale = vale and %abs(e(6 + k) - d(4 * x + k)) < 0.003;       // la capa puede haber pasado por bytes
     endfor;
+    ya = 0;
+    if vale and n(1) = rjTurno;          // otro trozo: si no caben los dos, es que se pisan
+      ya = e(11);
+      vale = ya + w < 0.01 + %min(rjA : fino + 1) - %max(rjDe : fino);
+    endif;
     if not vale;
+      ya = 0;
       for k = 3 to 6;
         e(k) = 0;
       endfor;
@@ -124,6 +142,7 @@ dcl-proc rjMezcla;
     d(4 * x + 4) = d(4 * x + 4) * (1 - f) + f;
     e(10) = d(4 * x + 4);
     e(3) = hay + w;
+    e(11) = ya + w;
     n(1) = rjTurno;
     n(2) = fino;
   endfor;

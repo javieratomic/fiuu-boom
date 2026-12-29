@@ -1173,7 +1173,7 @@ dcl-proc gzCarga;
   if gzW < 1 or gzH < 1 or gzW * gzH < GZMINPIX;
     return *off;
   endif;
-  esp = espacio(dato(im : '/ColorSpace') : recursos);
+  esp = perfilado(espacio(dato(im : '/ColorSpace') : recursos) : recursos);
   if esp <> E_RGB and esp <> E_GRIS;
     return *off;
   endif;

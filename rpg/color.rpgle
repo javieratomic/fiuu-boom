@@ -683,8 +683,8 @@ end-proc;
 // ------------------------------------------------------------------ espacios de color
 
 // /DefaultGray, /DefaultRGB y /DefaultCMYK de los recursos hacen de espacios de dispositivo (ISO 32000-2, 8.6.5.6), con los mismos
-// numeros. Solo cuentan los que cambian de tintas, Separation y DeviceN. Uno ICCBased o Cal* solo dice con mas precision que gris,
-// que RGB o que CMYK es: se queda el nuestro, como en los demas lectores. Lab, Indexed y Pattern no valen ahi, segun la norma.
+// numeros. En todo cuentan los que cambian de tintas, Separation y DeviceN. Uno ICCBased solo dice con mas precision que gris, que
+// RGB o que CMYK es: vale para las imagenes (perfilado), como en los demas lectores. Lab, Indexed y Pattern no valen ahi, segun la norma.
 dcl-c MAXDE 64;
 dcl-s deDic   int(20) inz(-1);          // los recursos de los que son deEsp
 dcl-s deEsp   int(20) dim(3);           // lo que hace de gris, de RGB y de CMYK, si deAlgo
@@ -769,6 +769,34 @@ dcl-proc espacioBajo;
     return q;
   endif;
   return sustituto(q : deDic);
+end-proc;
+
+// El perfil ICC con el que se lee una imagen de un espacio de dispositivo, si los recursos dicen uno; si no, el mismo
+dcl-proc perfilado;
+  dcl-pi *n int(20);
+    e        int(20) value;
+    recursos int(20) value;
+  end-pi;
+  dcl-s d int(20);
+  if e > E_GRIS or e < E_CMYK or recursos < 0;
+    return e;
+  endif;
+  d = dato(recursos : '/ColorSpace');
+  if d >= 0;
+    d = dato(d : %si(e = E_GRIS : '/DefaultGray' : %si(e = E_RGB : '/DefaultRGB' : '/DefaultCMYK')));
+  endif;
+  if d < 0;
+    return e;
+  elseif not esNombre(elemento(d : 1) : '/ICCBased');
+    return e;
+  endif;
+  d = espacio(d : -1);
+  if d >= 0;
+    if espComp(d) = %si(e = E_GRIS : 1 : -e);
+      return d;
+    endif;
+  endif;
+  return e;
 end-proc;
 
 dcl-proc esTinta;                       // Separation o DeviceN
@@ -876,11 +904,11 @@ dcl-proc espacioImagen;
     if pieza(pPdf : nPdf : e) = T_NOMBRE;
       e = espacioCorto(pPdf : tkIni : tkFin);
       if e <> E_NADA;
-        return sustituto(e : recursos);
+        return perfilado(sustituto(e : recursos) : recursos);
       endif;
     endif;
   endif;
-  return espacio(pos : recursos);
+  return perfilado(espacio(pos : recursos) : recursos);
 end-proc;
 
 // Los de dispositivo, y /Pattern: no se buscan en los recursos
