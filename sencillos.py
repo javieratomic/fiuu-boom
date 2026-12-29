@@ -3507,11 +3507,11 @@ def casos_tintas():
         k += f"/Function {fn(d, 1, escalon)}" if funcion else ""
         return f"/{d.res('Shading', d.flujo(k, z, False))} sh"
     escalon = "{ dup .3 lt { pop 1 0 0 } { .7 gt { 0 0 1 } { 0 1 0 } ifelse } ifelse }"
-    for tipo in (4, 5, 6, 7):
+    for tipo in (4, 5, 6, 7):           # los indices de una paleta no se interpolan: pasan a color, y se interpola el color (8.7.4.4)
+        casos.append((f"malla de tipo {tipo}, de una paleta", lambda d, t=tipo: malla(d, t, 1, "[/Indexed/DeviceRGB 255<" + "ff0000" * 80 + "00ff00" * 96 + "0000ff" * 80 + ">]", False), (128, 0, 128)))
         casos += [(f"malla de tipo {tipo}, {q}", lambda d, a=(tipo, n), c=c, f=f: malla(d, *a, c(d), f), V) for q, n, c, f in (
             ("de una tinta", 1, lambda d: f"[/Separation/T/DeviceRGB {fn(d, 1, escalon)}]", False),
             ("de una tinta en un DeviceN", 1, lambda d: f"[/DeviceN[/T]/DeviceRGB {fn(d, 1, escalon)}]", False),
-            ("de una paleta", 1, lambda d: "[/Indexed/DeviceRGB 255<" + "ff0000" * 80 + "00ff00" * 96 + "0000ff" * 80 + ">]", False),
             ("de dos tintas", 2, lambda d: f"[/DeviceN[/T/U]/DeviceRGB {fn(d, 2, '{ pop ' + escalon[1:])}]", False),
             ("de cinco tintas", 5, lambda d: f"[/DeviceN[/T/U/V/W/X]/DeviceRGB {fn(d, 5, '{ 1 exch sub 5 1 roll pop pop pop pop ' + escalon[1:])}]", False),
             ("con /Function", 1, lambda d: "", True))]

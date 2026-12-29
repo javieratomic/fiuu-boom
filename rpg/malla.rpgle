@@ -667,7 +667,7 @@ dcl-proc mallaCapa;
   dcl-s fo    float(4) dim(4);
   dcl-s col   int(20);
   dcl-s tintas ind;              // varias, que se interpolan
-  dcl-s suelta ind;              // o una sola (o un indice): su tabla hace de /Function
+  dcl-s suelta ind;              // o una sola: su tabla hace de /Function. Los indices no se interpolan (ISO 32000-2, 8.7.4.4)
   dcl-s guarda ind inz(*off);
   dcl-s n     int(10);
   tipo = entero(dato(sh : '/ShadingType') : 0);
@@ -691,7 +691,7 @@ dcl-proc mallaCapa;
   endif;
   mTinta = 0;
   mConFn = dato(sh : '/Function') >= 0;
-  suelta = not mConFn and mComp = 1 and (esTinta(mEsp) or esIndexado(mEsp));
+  suelta = not mConFn and mComp = 1 and esTinta(mEsp);
   tintas = not mConFn and mComp > 1 and aEnt64(%div(mComp + 2 : 3)) * ancho * alto * 16 <= CA_TODAS;
   if tintas;
     tintas = esTinta(mEsp);
@@ -748,11 +748,6 @@ dcl-proc mallaCapa;
       t(i) = mDec(5) + (i - 1) / 1023.0 * (mDec(6) - mDec(5));
     endfor;
     if suelta;
-      if esIndexado(mEsp);
-        for i = 1 to TANDA;
-          t(i) = cSuelo(t(i) + 0.5);     // el indice mas cercano
-        endfor;
-      endif;
       n = %si(aRgb(mEsp : pLote : pTabla : 0) : 1 : 0);
     else;
       n = fnColor(dato(sh : '/Function') : pLote : pLote + BYTESV);
@@ -784,6 +779,7 @@ dcl-proc mallaCapa;
     if fo(4) <> 0;
       mallaFondo(%addr(fo) : *on);
     endif;
+    guarda = tipo = 5;           // cuesta mas que una corriente: si se repite, que no se haga otra vez
   else;
     guarda = mallaPinta(tipo : tam : col);
   endif;

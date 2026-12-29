@@ -718,7 +718,7 @@ dcl-proc deHay;
         if cs >= 0;
           e = espacio(dato(cs : %si(k = 1 : '/DefaultGray' : %si(k = 2 : '/DefaultRGB' : '/DefaultCMYK'))) : -1);
           if esTinta(e);
-            if espComp(e) = %si(k = 1 : 1 : k + 1);
+            if espComp(e) = %si(k = 1 : 1 : k + 1) and espacio(elemento(e : 3) : -1) <> e;     // apoyado en si mismo, no vale
               deTres(i * 3 + k) = e;
             endif;
           endif;

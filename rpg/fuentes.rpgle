@@ -431,6 +431,35 @@ dcl-proc ttCara;                        // donde empieza esa fuente de la colecc
   return fl(12);
 end-proc;
 
+// Cuanto ocupa loca. Si el directorio dice menos de lo que piden los glifos de maxp, como FreeType: lo que piden, si cabe hasta la
+// tabla que venga detras, o hasta el final
+dcl-proc ttLoca;
+  dcl-pi *n int(20);
+    dir int(20) value;
+    l   int(20) value;
+  end-pi;
+  dcl-s a    int(20);
+  dcl-s o    int(20);
+  dcl-s i    int(20);
+  dcl-s pide int(20);
+  dcl-s cabe int(20) inz(-1);
+  a = ft(X_LOCA);
+  pide = (foNG(fA) + 1) * %si(ft(X_LOCL) <> 0 : 4 : 2);
+  if a <= 0 or l >= pide;
+    return l;
+  endif;
+  for i = 0 to fw(dir + 4) - 1;
+    o = fl(dir + 12 + i * 16 + 8) - a;
+    if o > 0 and (cabe < 0 or o < cabe);
+      cabe = o;
+    endif;
+  endfor;
+  if cabe < 0;
+    cabe = nFt - a;
+  endif;
+  return %si(pide <= cabe and a + pide <= nFt : pide : l);
+end-proc;
+
 dcl-s ttCmUni int(20);                  // cmap de Unicode de la ultima OpenType con CFF, en el fichero entero
 dcl-proc ttAbre;
   dcl-pi *n ind;
@@ -464,6 +493,9 @@ dcl-proc ttAbre;
   ponFt(X_GLYF : ttTabla(dir : clave('glyf') : l));
   ponFt(X_GLFL : l);
   ponFt(X_LOCA : ttTabla(dir : clave('loca') : l));
+  if i > 0;
+    l = ttLoca(dir : l);
+  endif;
   ponFt(X_LOCN : l);
   if i = 0;                             // sin maxp, los que digan los sitios
     foNG(fA) = %int(%div(l : 2 + 2 * ft(X_LOCL))) - 1;
