@@ -10,10 +10,12 @@
 
 dcl-c PT_LADO   28;          // puntos por lado de pixel: con 16, el fractal a 1008 px queda a 0,56 de la respuesta; con 28, a 0,38; con 48, a 0,30
 dcl-c PT_POCOS  5;           // con menos no compensa
-dcl-c PT_MIN    1024;        // de una textura
+dcl-c PT_MIN    1024;        // de una textura; la mitad, si todo mide menos de PT_CHICO pixeles
+dcl-c PT_CHICO  300;
 dcl-c PT_MAX    4096;        // de un lienzo, o de lo que dibuja grupos.rpgle
 dcl-c PT_GRANDE 4096;        // de las que se calculan aqui: con 8192 se tarda lo mismo, y ocupan el doble
 dcl-c PT_MITAD  2048;
+dcl-c PT_HOJA   1024;
 dcl-c PT_NODOS  128;
 dcl-c PT_COLOCA 2048;
 dcl-c PT_MASC   256;
@@ -24,6 +26,7 @@ dcl-c PT_TRABAJO 4500000000; // fusiones de un punto, entre todo lo de una pagin
 
 dcl-s ptDentro ind;                          // se esta con uno
 dcl-s ptS      int(10);                      // puntos por lado
+dcl-s ptMin    int(10);                      // PT_MIN o la mitad
 dcl-s ptAhora  int(10);                      // el grupo que se esta apuntando
 dcl-s ptNodos  int(10);
 dcl-s ptN      int(10);                      // colocaciones
@@ -227,7 +230,11 @@ dcl-proc ptLadoHoja;                         // de la textura de una hoja que mi
   dcl-pi *n int(10);
     px float(8) value;
   end-pi;
-  return %si(px * 8 <= PT_MITAD : PT_MITAD : PT_MAX);
+  dcl-s w int(10) inz(PT_HOJA);
+  dow w < PT_MAX and px * 24 > w;            // va suavizada: unos cuantos texeles por pixel bastan
+    w *= 2;
+  enddo;
+  return w;
 end-proc;
 
 // Apunta una copia, de w x h puntos y con esa caja, que m lleva al lienzo de ahora
@@ -484,9 +491,9 @@ dcl-proc ptLadoDe;                           // del lienzo de un grupo de px pix
   end-pi;
   px = %max(px : 0.001);
   if guarda;                                 // lo pequeno, con el doble de los puntos que se leen: casi no cuesta
-    return cTechoEnt(%max(%max(PT_MIN : %min(PT_MITAD : px * ptS * 2)) : px * ptS));
+    return cTechoEnt(%max(%max(ptMin : %min(PT_MITAD : px * ptS * 2)) : px * ptS));
   endif;
-  return cTechoEnt(%min(PT_MAX : %max(%max(PT_MIN : %min(PT_MITAD : px * 4)) : px * 2)));      // solo para sus mascaras
+  return cTechoEnt(%min(PT_MAX : %max(%max(ptMin : %min(PT_MITAD : px * 4)) : px * 2)));      // solo para sus mascaras
 end-proc;
 
 dcl-proc cTechoEnt;
@@ -960,6 +967,8 @@ dcl-proc ptGrupo;
   dcl-s area float(8);
   dcl-s k    int(10);
   dcl-s i    int(10);
+  dcl-s habia int(10);
+  dcl-s malas int(10);
   dcl-s fila0 int(10);
   dcl-s fila1 int(10);
   if ptDentro or enTextura or hoDentro or capaKo or apuntando or oculto > 0 or prEstado <> PR_NADA or (enTipo3 > 0 and sinColor)
@@ -998,6 +1007,7 @@ dcl-proc ptGrupo;
   area = %min((x1 - x0) * (y1 - y0) : px * py);
   area = %min(area : aEnt64(ptX1 - ptX0) * (fila1 - fila0));
   ptS = PT_LADO;
+  ptMin = %si(%max(px : py) < PT_CHICO : PT_MIN / 2 : PT_MIN);
   dow ptS > PT_POCOS and area * ptS * ptS * 3 > PT_TRABAJO - ptGasto;
     ptS -= 1;
   enddo;
@@ -1006,21 +1016,24 @@ dcl-proc ptGrupo;
   if ptPuntos > PT_TOTAL / 2 or ptN > PT_COLOCA / 2 or ptNodos > PT_NODOS / 2 or pmN > PT_MASC / 2;
     ptLimpia();
   endif;
+  habia = nTex;
+  malas = nHoNo;
   ptDentro = *on;
   ptAhora = 0;
   k = ptNodo(xo : recursos : prof : px : py : %addr(caja) : %addr(mf));
   ptDentro = *off;
-  if pError <> *null;
+  if grave();
     return *on;
-  elseif k = 0;
-    ptOlvida(xo);
+  elseif k = 0 or pError <> *null;
+    pError = *null;                          // si es de lo que se perdona, ya saldra al dibujarlo como antes
+    ptOlvida(xo : habia : malas);
     return *off;
   endif;
   dow ptS > PT_POCOS and area * ptS * ptS * (pnCoste(k) + 0.3) + ptGasto > PT_TRABAJO;
     ptS -= 1;
   enddo;
   if area * ptS * ptS * (pnCoste(k) + 0.3) + ptGasto > PT_TRABAJO;
-    ptOlvida(xo);
+    ptOlvida(xo : habia : malas);
     return *off;
   endif;
   ptGasto += area * ptS * ptS * (pnCoste(k) + 0.3);
@@ -1047,9 +1060,15 @@ end-proc;
 
 dcl-proc ptOlvida;                           // xo no se puede: que no se vuelva a mirar, y fuera lo que se haya hecho
   dcl-pi *n;
-    xo int(20) value;
+    xo    int(20) value;
+    habia int(10) value;                     // las texturas y las hojas malas que habia antes
+    malas int(10) value;
   end-pi;
   ptLimpia();
+  dow nTex > habia;
+    texturaFuera();
+  enddo;
+  nHoNo = malas;
   ptNoN = %int(%min(ptNoN + 1 : PT_NODOS));
   ptNo(ptNoN) = xo;
 end-proc;
