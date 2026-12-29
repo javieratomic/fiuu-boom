@@ -5008,6 +5008,28 @@ def propios():
                   "/Encoding<</Differences[97/a]>>/FirstChar 97/LastChar 97/Widths[1]>>")
         return f"BT /{d.res('Font', q)} 60 Tf 7 3 Td (a) Tj ET"
 
+    def tiras(d, q, junta=False):
+        n, g, an = {"de colores": (960, .0625, 80), "sueltas": (3, .2, 80)}.get(q, (601, .0999, 80.3))        # cuantas, su grueso y su largo
+        d.holgura = 9 if q == "de colores" else 6      # en la fila del borde no caben tantas de uno como de otro
+        fondo = "0 0 1 rg 0 0 90 90 re f "
+        col = "0 1 0 rg " if q != "translucidas" else f"/{d.res('ExtGState', '<</ca .5>>')} gs 0 1 0 rg "
+        if junta:
+            caja = f"{ns(5.1, 5.1, n * g, an)} re f" if q in ("de pie", "giradas") else f"{ns(5.1, 5.1, an, n * g)} re f"
+            if q == "sueltas":               # separadas, cada una da solo lo que tapa
+                return fondo + col + " ".join(f"5.1 {5.1 + i * 20} {an} {g} re f" for i in range(n))
+            return fondo + ("0 .5 .5 rg " if q == "de colores" else col) + caja
+        if q == "de estampar":
+            x = d.res("XObject", d.flujo("/Subtype/Image/Width 8/Height 1/ImageMask true/BitsPerComponent 1", b"\0", False))
+        else:
+            x = d.res("XObject", d.flujo("/Subtype/Image/Width 2/Height 2/BitsPerComponent 8/ColorSpace/DeviceRGB", bytes([0, 255, 0]) * 4, False))
+        y = d.res("XObject", d.flujo("/Subtype/Image/Width 2/Height 2/BitsPerComponent 8/ColorSpace/DeviceRGB", bytes([0, 0, 255]) * 4, False)) if q == "de colores" else x
+        s = fondo + col
+        for i in range(n)[::-1 if q == "de arriba abajo" else 1]:
+            z = 5.1 + i * (20 if q == "sueltas" else g)
+            m = {"de pie": f"{g} 0 0 {an} {z:.4f} 5.1", "giradas": f"0 {an} {-g} 0 {z + g:.4f} 5.1"}.get(q, f"{an} 0 0 {g} 5.1 {z:.4f}")
+            s += f"q {m} cm /{(x, y)[i % 2]} Do Q "
+        return s
+
     def rampa(d, q, foto):
         m = "1.2 .4 -.4 1.2 40 5" if q == "girada" else "1.75 0 0 1.75 1.25 1.25"
         marco = f"q {m} cm 3.2 0 43.6 50 re W n "       # sin la media muestra de cada lado, que es lisa
@@ -5060,6 +5082,12 @@ def propios():
         ("recortes seguidos sobre un fondo", lambda d: recortes12(range(12)), lambda d: recortes12([11])),
         ("raya dentro de una caja", lambda d: "0 .5 0 rg 5 5 80 80 re 10 45.1 70 0 re f", lambda d: "0 .5 0 rg 5 5 80 80 re f"),
         ("nombre que no esta en la fuente", lambda d: notdef(d, "noesta"), lambda d: "0 g 7 8 24 36 re f"),      # la caja de su .notdef
+        # el modo del texto no cuenta en una Type3: se ve igual en todos, y no recorta. El invisible, aparte (texto.rpgle)
+        *((f"Type3 con {t} Tr", lambda d, t=t: "0 .5 0 rg " + letra(d, "1 0 0 0 1 1 d1 0 0 1 1 re f", "").replace("BT", f"BT {t} Tr") + " 0 0 1 rg 70 70 15 15 re f",
+           lambda d: "0 .5 0 rg 7 3 60 60 re f 0 0 1 rg 70 70 15 15 re f") for t in (0, 1, 2, 4, 5, 6, 7)),
+        ("texto que no se ve, en una fuente corriente", lambda d: f"0 1 0 rg 0 0 90 90 re f 0 g BT 3 Tr /{d.res('Font', d.obj('<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>'))} 60 Tf 20 20 Td (HOLA) Tj ET", (0, 255, 0)),
+        # imagenes de menos de un pixel, una pegada a otra: entre ellas no asoma el fondo, ni engordan por fuera
+        *((f"imagenes finas {q}", lambda d, q=q: tiras(d, q), lambda d, q=q: tiras(d, q, True)) for q in ("tumbadas", "de pie", "de arriba abajo", "giradas", "translucidas", "de estampar", "de colores", "sueltas")),
         # una rampa de 8 muestras con /Interpolate: como el degradado, sin escalones
         *((f"imagen que se suaviza, {q}", lambda d, q=q: rampa(d, q, True), lambda d, q=q: rampa(d, q, False)) for q in ("recta", "girada", "con opacidad")),
         # la misma imagen de un bit, ya convertida por haberse pintado antes girada, y recien leida

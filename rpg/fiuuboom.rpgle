@@ -54,6 +54,7 @@ ctl-opt main(main);
 /copy imagen.rpgle
 /copy imagenes.rpgle
 /copy directa.rpgle
+/copy rendijas.rpgle
 /copy gigante.rpgle
 /copy nombres.rpgle
 /copy fuentes.rpgle
