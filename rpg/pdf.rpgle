@@ -565,6 +565,7 @@ dcl-s dlHay   int(20);
 dcl-s dlPasos int(20);          // huecos ocupados con los que se ha topado
 dcl-s dlDeMas int(20);          // los de apuntar: con claves hechas para chocar son muchisimos, y ya no se apunta nada
 dcl-s dlLlena ind;
+dcl-s dlVez   int(20);          // las veces que se ha vaciado
 dcl-s dlSal   uns(20);          // distinta cada vez, para que nadie pueda preparar claves que choquen. Lo que se encuentra es lo mismo
 dcl-s dlFiltro ind dim(4096);   // de que diccionarios puede haber algo
 
@@ -736,11 +737,18 @@ dcl-proc dlOlvida;              // al rehacer las tablas: las listas de capas ap
   dlHay = 0;
   dlDeMas = 0;
   dlLlena = *off;
+  dlVez += 1;
   reloj(0 : %addr(ahora));
   dlSal = ahora(1) * 1000003 + ahora(2);
   for i = 1 to 4096;
     dlFiltro(i) = *off;
   endfor;
+end-proc;
+
+dcl-proc dlHueco;               // antes de apuntar algo nuevo: si ya hay mucho, se empieza de cero, y lo que se use se vuelve a apuntar
+  if dlLlena or dlHay > %div(DL_TOPE : 8);
+    dlOlvida();
+  endif;
 end-proc;
 
 dcl-proc dlMira;                // en que estado esta ese diccionario: 0 si no se sabe nada
@@ -774,10 +782,12 @@ dcl-proc dlApunta;              // se han mirado n bytes de dic: a la segunda se
   t = %int(dlMira(dic));
   if t > 1;
     return;
-  elseif t = 0;
+  endif;
+  dlHueco();
+  if dlMira(dic) = 0;
     cabe = dlPon(dic : 0 : 1);
     dlFiltro(%int(%bitand(dic : 4095)) + 1) = cabe or dlFiltro(%int(%bitand(dic : 4095)) + 1);
-    if not cabe or n < DL_ENORME;
+    if not cabe or t = 0 and n < DL_ENORME;
       return;
     endif;
   endif;
@@ -861,11 +871,11 @@ dcl-proc dato;
         endif;
         return -1;
       endif;
-      if esTexto(pPdf : tkIni : tkFin : 'endobj') or esTexto(pPdf : tkIni : tkFin : 'stream');
-        return -1;
-      endif;
       sueltas += 1;
-      if sueltas > DL_SUELTAS;         // no se cierra: es otra cosa
+      if sueltas > DL_SUELTAS or esTexto(pPdf : tkIni : tkFin : 'endobj') or esTexto(pPdf : tkIni : tkFin : 'stream');
+        if q - dic > DL_LARGO;         // no se cierra: tampoco se lee cada vez
+          dlApunta(dic : q - dic);
+        endif;
         return -1;
       endif;
       iter;                            // una pieza suelta donde iba una clave: un nombre con espacios, por ejemplo
@@ -881,6 +891,9 @@ dcl-proc dato;
       return q;
     endif;
     if not saltaValor(q);
+      if q - dic > DL_LARGO;
+        dlApunta(dic : q - dic);
+      endif;
       return -1;
     endif;
   enddo;

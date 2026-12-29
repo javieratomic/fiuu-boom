@@ -228,7 +228,7 @@ end-proc;
 // sitio no haga falta sigue hecha, y la misma mascara puesta miles de veces no se vuelve a dibujar.
 dcl-c SU_CABE 192;
 dcl-c SU_CLAVE 64;           // donde va eso: SU_NUM numeros, y si el primero es 0, no se sabe
-dcl-c SU_NUM 14;
+dcl-c SU_NUM 15;
 dcl-c SU_TOPE 134217728;     // bytes de las guardadas
 dcl-c SU_MAX  16;            // y cuantas, si alguna se repite. Si no, dos
 dcl-s suLibre pointer dim(SU_MAX);          // delante, la que hace mas que se solto
@@ -238,7 +238,9 @@ dcl-s suVistas int(20) dim(256);   // resumen de las claves de las ultimas dibuj
 dcl-s suAntes int(10) dim(4);      // la caja de la ultima que se ha pedido: nada, si es nueva
 dcl-s cortes  int(20);             // lo que se ha dejado sin dibujar por ir dentro de si mismo o demasiado hondo: en otro sitio puede salir
 
-dcl-proc suaveClave;               // todo lo que decide una mascara. Lo hondo que va no: si por eso le falta algo, no se guarda (cortes)
+// Todo lo que decide una mascara. Donde se pide, solo si por eso le falta algo (cortes): entonces no vale para otro sitio, y va en el
+// ultimo numero (suaveDonde). Con un 0, esta entera
+dcl-proc suaveClave;
   dcl-pi *n;
     sm       int(20) value;
     recursos int(20) value;
@@ -256,6 +258,41 @@ dcl-proc suaveClave;               // todo lo que decide una mascara. Lo hondo q
   endfor;
   cla(13) = grAlfa;
   cla(14) = %si(enTextura : 1 : 0) + %si(rehecho : 2 : 0);
+  cla(15) = 0;
+end-proc;
+
+dcl-proc suaveDonde;               // dentro de que se esta: lo hondo que se va, y los formularios, patrones y letras que hay a medias
+  dcl-pi *n float(8);
+    prof int(10) value;
+  end-pi;
+  dcl-s v int(20) dim(7);
+  v(1) = prof;
+  v(2) = nMias;
+  v(3) = nCaViva + nCaMas;
+  v(4) = enTipo3;
+  v(5) = esHondo;
+  v(6) = resumen(%addr(fmPila) : fmN * 8);
+  v(7) = resumen(%addr(moPat) : moHay * 8);
+  return %bitand(resumen(%addr(v) : 56) : 4503599627370495) + 1;
+end-proc;
+
+dcl-proc suaveEsa;                 // esa mascara salio de esa clave: entera, o cortada en este mismo sitio
+  dcl-pi *n ind;
+    p    pointer value;
+    pC   pointer value;
+    prof int(10) value;
+  end-pi;
+  dcl-s cla float(8) dim(SU_NUM) based(p);
+  p += SU_CLAVE;
+  if compara(p : pC : (SU_NUM - 1) * 8) <> 0;
+    return *off;
+  elseif cla(SU_NUM) = 0;
+    return *on;
+  elseif cla(SU_NUM) <> suaveDonde(prof);
+    return *off;
+  endif;
+  cortes += 1;                     // a lo que la lleva dentro tambien le falta
+  return *on;
 end-proc;
 
 dcl-proc suaveTope;                // cuantas se guardan de n bytes
@@ -350,7 +387,8 @@ end-proc;
 
 dcl-proc suaveBusca;               // una de las guardadas que salio de esa clave, o *null
   dcl-pi *n pointer;
-    pC pointer value;
+    pC   pointer value;
+    prof int(10) value;
   end-pi;
   dcl-s i int(10);
   dcl-s h int(20);
@@ -358,7 +396,7 @@ dcl-proc suaveBusca;               // una de las guardadas que salio de esa clav
   dcl-s c int(10) dim(8) based(p);
   for i = suN downto 1;
     p = suLibre(i);
-    if c(7) = ancho and c(8) = alto and compara(p + SU_CLAVE : pC : SU_NUM * 8) = 0;
+    if c(7) = ancho and c(8) = alto and suaveEsa(p : pC : prof);
       return suaveSaca(i) + SU_CABE;
     endif;
   endfor;

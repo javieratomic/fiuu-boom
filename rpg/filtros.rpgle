@@ -782,6 +782,7 @@ dcl-proc sitioStream;
   endif;
   ini = sitioStreamDe(dic : largo);
   if ini >= 0 and dic < nFich and (ini - dic > DL_LARGO or largo > DL_LARGO and largoMal(dic : largo));
+    dlHueco();
     if dlPon(dic : -3 : largo) and dlPon(dic : -2 : ini);
       dlFiltro(%int(%bitand(dic : 4095)) + 1) = *on;
     endif;

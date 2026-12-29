@@ -51,12 +51,13 @@ dcl-proc enLista;                // esta ese objeto en la lista?
   dcl-s i int(10);
   dcl-s v int(20);
   dcl-s cabe ind inz(*on);
-  dcl-s antes ind;
+  dcl-s antes int(20);
   if lista < 0 or pos < 0;
     return *off;
   endif;
-  antes = rehecho;
   if dlMira(lista) = 0;              // la primera vez se apuntan todos: hay planos con miles de capas (dlPon, en pdf.rpgle)
+    dlHueco();
+    antes = dlVez;
     for i = 1 to 1000000;
       v = elemento(lista : i);
       if v < 0 or not cabe;
@@ -64,7 +65,7 @@ dcl-proc enLista;                // esta ese objeto en la lista?
       endif;
       cabe = dlPon(lista : v + 1 : 1);
     endfor;
-    if rehecho = antes and dlPon(lista : 0 : %si(cabe : 2 : 3));     // si por el camino se rehacen las tablas, no estan todos
+    if dlVez = antes and dlPon(lista : 0 : %si(cabe : 2 : 3));     // si por el camino se vacia la tabla, no estan todos
       dlFiltro(%int(%bitand(lista : 4095)) + 1) = *on;
     endif;
   endif;
@@ -564,7 +565,7 @@ dcl-proc aplicaGs;
   v = dato(gs : '/SMask');
   if v >= 0 and pSuave(nivel) <> *null and prEstado <> PR_MIRA;
     suaveClave(v : recursos : %addr(cla));
-    if compara(pSuave(nivel) - SU_CABE + SU_CLAVE : %addr(cla) : SU_NUM * 8) = 0;
+    if suaveEsa(pSuave(nivel) - SU_CABE : %addr(cla) : prof);
       return;                    // es la que hay puesta
     endif;
   endif;
@@ -651,7 +652,7 @@ dcl-proc mascaraSuave;
   endif;
   if not apuntando;              // si es otra vez la misma, ya esta hecha
     suaveClave(sm : recursos : %addr(cla));
-    pM = suaveBusca(%addr(cla));
+    pM = suaveBusca(%addr(cla) : prof);
     if pM <> *null;
       pSuave(nivel) = pM;
       suaveMio(nivel) = *on;
@@ -813,7 +814,10 @@ dcl-proc mascaraSuave;
     den(4) = alto;
   endif;
   copia(pM - SU_CABE + 8 : %si(suLf <> 0 and not hecha : %addr(vis) : %addr(den)) : 16);
-  if pError = *null and cortes = cortAnt;
+  if pError = *null;
+    if cortes <> cortAnt;
+      cla(SU_NUM) = suaveDonde(prof);
+    endif;
     copia(pM - SU_CABE + SU_CLAVE : %addr(cla) : SU_NUM * 8);
   endif;
   pSuave(nivel) = pM;
