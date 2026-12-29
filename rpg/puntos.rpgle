@@ -20,6 +20,7 @@ dcl-c PT_NODOS  128;
 dcl-c PT_COLOCA 2048;
 dcl-c PT_MASC   256;
 dcl-c PT_HONDO  12;          // grupos sin textura, uno dentro de otro
+dcl-c PT_CARO   8;           // fusiones por punto desde las que un grupo grande tambien se guarda
 dcl-c PT_LOSA   64;          // pixeles de la pagina que se hacen seguidos
 dcl-c PT_TOTAL  60000000;    // puntos guardados
 dcl-c PT_TRABAJO 4500000000; // fusiones de un punto, entre todo lo de una pagina
@@ -45,6 +46,8 @@ dcl-s pnPrim   int(10) dim(PT_NODOS);        // lo que coloca
 dcl-s pnUlt    int(10) dim(PT_NODOS);
 dcl-s pnEscX   float(8) dim(PT_NODOS);       // pixeles de la pagina por punto del lienzo
 dcl-s pnEscY   float(8) dim(PT_NODOS);
+dcl-s pnPx     float(8) dim(PT_NODOS);       // para que tamano se hizo, en pixeles
+dcl-s pnPy     float(8) dim(PT_NODOS);
 dcl-s pnCoste  float(8) dim(PT_NODOS);       // fusiones por punto
 dcl-s pnHondo  int(10) dim(PT_NODOS);        // cuantos sin textura hay de aqui abajo
 dcl-s pkSig    int(10) dim(PT_COLOCA);
@@ -370,8 +373,7 @@ dcl-proc ptNodo;
   w = ptLadoDe(px : guarda);
   h = ptLadoDe(py : guarda);
   for i = 1 to ptNodos;
-    if pnXo(i) = xo and pnListo(i) and pnRec(i) = rec1 and pnTinta(i) = sinColor and pnW(i) >= 0.9 * w and pnW(i) <= 2 * w
-       and pnH(i) >= 0.9 * h and pnH(i) <= 2 * h;
+    if pnXo(i) = xo and pnListo(i) and pnRec(i) = rec1 and pnTinta(i) = sinColor and ptSirve(pnPx(i) : px) and ptSirve(pnPy(i) : py);
       if mismoEstado(pnEstado(i));
         return i;
       endif;
@@ -399,6 +401,8 @@ dcl-proc ptNodo;
   pnSuya(k) = *off;
   pnPrim(k) = 0;
   pnUlt(k) = 0;
+  pnPx(k) = px;
+  pnPy(k) = py;
   pnEscX(k) = px / lw;
   pnEscY(k) = py / lh;
   pnCoste(k) = 0;
@@ -460,6 +464,11 @@ dcl-proc ptNodo;
   if pError <> *null;
     return 0;
   endif;
+  if vale and not guarda and pnCoste(k) > PT_CARO and %max(px : py) * PT_POCOS <= PT_GRANDE;
+    guarda = *on;                            // calcularlo cada vez que se lee cuesta mas que tenerlo con menos puntos
+    w = cTechoEnt(%min(px * ptS : PT_GRANDE));
+    h = cTechoEnt(%min(py * ptS : PT_GRANDE));
+  endif;
   if vale and guarda;
     vale = ptHaz(k : w : h);
     if not vale;
@@ -482,6 +491,18 @@ dcl-proc ptNodo;
   endif;
   pnListo(k) = *on;
   return k;
+end-proc;
+
+dcl-proc ptSirve;                            // lo hecho para hecho pixeles, vale para px?
+  dcl-pi *n ind;
+    hecho float(8) value;
+    px    float(8) value;
+  end-pi;
+  dcl-s poco float(8);
+  poco = ptMin / (2.0 * ptS);                // hasta aqui todo mide lo mismo (ptLadoDe)
+  hecho = %max(hecho : poco);
+  px = %max(px : poco);
+  return hecho >= 0.9 * px and hecho <= 2.1 * px;
 end-proc;
 
 dcl-proc ptLadoDe;                           // del lienzo de un grupo de px pixeles
@@ -517,10 +538,10 @@ dcl-proc ptHaz;                              // los puntos de un grupo ya apunta
   dcl-s n int(20);
   n = w;
   n = n * h;
-  ptGasto += n * (pnCoste(k) + 0.2);
-  if ptPuntos + n > PT_TOTAL or ptGasto > PT_TRABAJO / 2;
+  if ptPuntos + n > PT_TOTAL or n * (pnCoste(k) + 0.2) > PT_TRABAJO / 8 or ptGasto > PT_TRABAJO / 2;
     return *off;
   endif;
+  ptGasto += n * (pnCoste(k) + 0.2);
   pnTex(k) = reserva(aEnt64(ptBloques(w)) * ptBloques(h) * 256);
   if pnTex(k) = *null;
     return *off;
