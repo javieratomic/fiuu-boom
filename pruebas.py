@@ -66,11 +66,12 @@ def genera(semilla, rondas):
     return fijo
 
 
-def dibuja(pdf, lado, exe=EXE, nombre="x", limite=60):
+def dibuja(pdf, lado, exe=EXE, nombre="x", limite=60, pags=("1",)):
     pre = os.path.join(TMP, nombre)
-    if os.path.exists(pre + "_p1.ppm"):
-        os.remove(pre + "_p1.ppm")
-    p = subprocess.Popen([exe, pdf, str(lado), pre, "1"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    f = f"{pre}_p{pags[-1]}.ppm"
+    if os.path.exists(f):
+        os.remove(f)
+    p = subprocess.Popen([exe, pdf, str(lado), pre, *pags], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         sale, _ = p.communicate(timeout=limite)
     except subprocess.TimeoutExpired:
@@ -79,7 +80,7 @@ def dibuja(pdf, lado, exe=EXE, nombre="x", limite=60):
         p.kill()
         p.communicate()
         raise
-    return p.returncode, sale.decode("latin1"), ppm(pre + "_p1.ppm") if os.path.exists(pre + "_p1.ppm") else None
+    return p.returncode, sale.decode("latin1"), ppm(f) if os.path.exists(f) else None
 
 
 FIJA = os.name == "nt" or hasattr(os, "sched_setaffinity")       # macOS no deja elegir nucleos

@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+import types
 from concurrent.futures import ThreadPoolExecutor
 
 import pruebas as p
@@ -12,17 +13,23 @@ if __name__ == "__main__":
     out = os.path.join(p.TMP, "conforme")
     subprocess.run([sys.executable, os.path.join(p.ARENA, "conforme.py"), "todos", "--semilla", semilla, "--out", out],
                    capture_output=True, check=True)
-    man = json.load(open(os.path.join(out, "objetivos.json")))["objetivos"]
+    datos = json.load(open(os.path.join(out, "objetivos.json")))
+    man, tambien = datos["objetivos"], datos.get("tambien", {})
     import conforme as arena_conforme       # el de la arena: pruebas.py pone su carpeta delante
+    if os.name == "nt":
+        sys.modules.setdefault("fcntl", types.ModuleType("fcntl"))      # Windows no lo tiene, y aqui no hace falta
     import conformidad
+    fallos = getattr(arena_conforme, "conforme_fallos", None)
     nombres = sys.argv[2:] or list(dict(arena_conforme.PRUEBAS))     # todas, tambien las que no son de un color
 
     def una(n):
         pdf = next(os.path.join(out, f) for f in os.listdir(out) if f.endswith(".pdf") and f[:-4].endswith(n))
+        pags = [str(x) for x in (fallos.PAGINAS.get(n, [1]) if fallos else [1])]        # se juzga la ultima
+        zonas = fallos.ZONAS.get(n) if fallos else None
         res = []
         for exe in (p.EXE, p.UB):
             try:
-                rc, sal, img = p.dibuja(pdf, 1008, exe, n + os.path.basename(exe)[:11])
+                rc, sal, img = p.dibuja(pdf, 1008, exe, n + os.path.basename(exe)[:11], pags=pags)
             except subprocess.TimeoutExpired:
                 res.append((False, "cuelgue"))
                 continue
@@ -36,8 +43,11 @@ if __name__ == "__main__":
                 continue
             h, w, _ = img.shape
             c = img[h // 4:h - h // 4, w // 4:w - w // 4].reshape(-1, 3).mean(axis=0)
-            d = abs(c - man[n]).mean()
-            res.append((d <= 16, f"dif {d:.1f}  sale {c.round().astype(int).tolist()} y debe ser {man[n]}"))
+            if zonas:
+                c = conformidad.color_zonas(img, zonas)
+            debe = min([man[n], *tambien.get(n, [])], key=lambda o: abs(c - o).mean())
+            d = abs(c - debe).mean()
+            res.append((d <= 16, f"dif {d:.1f}  sale {c.round().astype(int).tolist()} y debe ser {debe}"))
         return n, res
     with ThreadPoolExecutor(4) as ex:
         todos = list(ex.map(una, nombres))
