@@ -11,6 +11,7 @@
 // Las medidas (lados en potencias de dos, cuatro muestras por lado, copias interpoladas) son las mismas con que la arena calculaba su
 // respuesta hasta el 28-12-2026, y a proposito: con tantas fusiones una encima de otra, el color medio depende de ellas. La de ahora
 // funde punto a punto, y con estas medidas se queda mas cerca de ella que con las de antes. No se mira que documento es.
+// Los que llevan dentro modos de fusion no lineales van antes por puntos.rpgle, que tambien lo hace asi, y aqui solo si alli no se puede.
 
 dcl-c MINPESO   1000;        // formularios que tiene que abarcar un grupo para guardar los de dentro
 dcl-c MINTEX    128;

@@ -2808,6 +2808,16 @@ def casos_grupos():
         fuera = {"una fusion y opacidad": ".9 .95 .97 rg 0 0 90 90 re f " + d.gs("<</BM/Multiply/ca .6>>"), "un recorte": "45 3 m 90 45 l 45 88 l 0 45 l h W n "}.get(que, "")
         return "q 0 0 90 90 re W n " + fuera + gira + y + "Q " + (gira + ".3 0 0 .3 5 60 cm " + y + "Q " if que == "otra vez en la pagina" else "") + "Q "
 
+    def rayas(d, giro):
+        """Rayas blancas y negras menores que un pixel, y encima las mismas corridas una raya, con Difference: en cada punto sale blanco.
+        Fundiendo los grises medios saldria negro."""
+        d.holgura = 24                         # las orillas de las rayas van suavizadas
+        r = d.form("0 g 0 0 90 90 re f 1 g " + "".join(f"{10 * i} 0 5 90 re " for i in range(9)) + "f", mas=G)
+        x = d.form("/X Do /D gs 1 0 0 1 5 0 cm /X Do", "10 10 80 80", G, {"XObject": {"X": r}, "ExtGState": {"D": "<</BM/Difference>>"}})
+        for _ in range(6):
+            x = d.form("".join(f"q .5 0 0 .5 {i} {j} cm /X Do Q " for i in (5, 40) for j in (5, 40)), "10 10 80 80", G, {"XObject": {"X": x}})
+        return "0 .6 0 rg 0 0 90 90 re f 1 g 10 10 70 70 re f q 10 10 70 70 re W n " + ("1.3 .4 -.4 1.3 4.5 -31.5" if giro else "1.1 0 0 1.1 -4.5 -4.5") + f" cm {d.do(x)} Q"
+
     def fondo(d, que):
         """Un grupo aislado y con un recorte de forma libre, sin capa y con ella: la pide una fusion que no se usa"""
         dentro = "1 0 0 rg 0 0 60 60 re f 0 .5 0 rg 30 30 60 60 re f .3 w 0 0 1 RG 0 0 m 90 90 l S"
@@ -2838,6 +2848,8 @@ def casos_grupos():
         ("lo que un recorte no deja ver no tapa el papel", recorte_y_papel, (128, 51, 26)),
         ("un grupo con un formulario sin datos dentro", sin_datos, (255, 0, 0)),
         *((f"un patron con {q} dentro de una hoja", lambda d, q=q: repetidos(d, q, False), lambda d, q=q: repetidos(d, q, True)) for q in ("un formulario", "un grupo", "miles de formularios")),
+        *((f"rayas menores que un pixel con Difference, en grupos que se repiten{', girados' if q else ''}", lambda d, q=q: rayas(d, q),
+           lambda d: "0 .6 0 rg 0 0 90 90 re f 1 g 10 10 70 70 re f") for q in (False, True)),
         ("un grupo aislado con un recorte", lambda d: fondo(d, True), lambda d: fondo(d, False)),
         *((f"un grupo girado que repite mucho, con {q}", lambda d, q=q: girado(d, q, 3), lambda d, q=q: girado(d, q, 1)) for q in (
             "otros grupos y nada mas", "su /Matrix", "algo pintado", "una imagen debajo", "varios grupos distintos", "uno no aislado dentro", "/K", "un recorte dentro",
