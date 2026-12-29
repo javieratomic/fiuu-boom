@@ -682,6 +682,107 @@ end-proc;
 
 // ------------------------------------------------------------------ espacios de color
 
+// /DefaultGray, /DefaultRGB y /DefaultCMYK de los recursos hacen de espacios de dispositivo (ISO 32000-2, 8.6.5.6), con los mismos
+// numeros. Solo cuentan los que cambian de tintas, Separation y DeviceN. Uno ICCBased o Cal* solo dice con mas precision que gris,
+// que RGB o que CMYK es: se queda el nuestro, como en los demas lectores. Lab, Indexed y Pattern no valen ahi, segun la norma.
+dcl-c MAXDE 64;
+dcl-s deDic   int(20) inz(-1);          // los recursos de los que son deEsp
+dcl-s deEsp   int(20) dim(3);           // lo que hace de gris, de RGB y de CMYK, si deAlgo
+dcl-s deAlgo  ind;
+dcl-s deDisp  ind;                      // el ultimo espacio() ha dado con el nombre de uno de dispositivo
+dcl-s deRec   int(20) dim(MAXDE);       // recursos ya mirados (mas 1), y sus tres
+dcl-s deTres  int(20) dim(192);
+
+// Pone los de esos recursos. *off si no hay ninguno
+dcl-proc deHay;
+  dcl-pi *n ind;
+    recursos int(20) value;
+  end-pi;
+  dcl-s antes ind;
+  dcl-s cs  int(20);
+  dcl-s e   int(20);
+  dcl-s i   int(10);
+  dcl-s k   int(10);
+  if recursos = deDic;
+    return deAlgo;
+  endif;
+  antes = deAlgo;
+  deDic = recursos;
+  deAlgo = *off;
+  if recursos >= 0;
+    i = %int(%rem(recursos : MAXDE));
+    if deRec(i + 1) <> recursos + 1;
+      cs = dato(recursos : '/ColorSpace');
+      for k = 1 to 3;
+        deTres(i * 3 + k) = -1 - k;
+        if cs >= 0;
+          e = espacio(dato(cs : %si(k = 1 : '/DefaultGray' : %si(k = 2 : '/DefaultRGB' : '/DefaultCMYK'))) : -1);
+          if esTinta(e);
+            if espComp(e) = %si(k = 1 : 1 : k + 1);
+              deTres(i * 3 + k) = e;
+            endif;
+          endif;
+        endif;
+      endfor;
+      deRec(i + 1) = recursos + 1;
+    endif;
+    for k = 1 to 3;
+      deEsp(k) = deTres(i * 3 + k);
+      deAlgo = deAlgo or deEsp(k) >= 0;
+    endfor;
+  endif;
+  if antes or deAlgo;                   // lo guardado de otros espacios podia pasar por estos
+    for i = 1 to MAXCOL;
+      cvN(i) = 0;
+    endfor;
+    for i = 1 to MAXEJES;
+      ejFn(i) = 0;
+    endfor;
+    maSh = -1;
+  endif;
+  return deAlgo;
+end-proc;
+
+// El que hace de e, uno de dispositivo, con esos recursos; o el mismo
+dcl-proc sustituto;
+  dcl-pi *n int(20);
+    e        int(20) value;
+    recursos int(20) value;
+  end-pi;
+  if e > E_GRIS or e < E_CMYK;
+    return e;
+  elseif not deHay(recursos);
+    return e;
+  endif;
+  return deEsp(-1 - e);
+end-proc;
+
+// El espacio en el que se apoya e (la base de un Indexed, el alternativo de una tinta). El de uno que ya sustituye no se cambia
+dcl-proc espacioBajo;
+  dcl-pi *n int(20);
+    e   int(20) value;
+    pos int(20) value;
+  end-pi;
+  dcl-s q int(20);
+  q = espacio(pos : -1);
+  if not deAlgo or not deDisp or e = deEsp(1) or e = deEsp(2) or e = deEsp(3);
+    return q;
+  endif;
+  return sustituto(q : deDic);
+end-proc;
+
+dcl-proc esTinta;                       // Separation o DeviceN
+  dcl-pi *n ind;
+    e int(20) value;
+  end-pi;
+  dcl-s t int(20);
+  if e < 0;
+    return *off;
+  endif;
+  t = elemento(e : 1);
+  return esNombre(t : '/Separation') or esNombre(t : '/DeviceN');
+end-proc;
+
 // Espacio de color de un valor. Los nombres de dispositivo valen por si mismos; los cortos, solo si no estan en los recursos
 dcl-proc espacio;
   dcl-pi *n int(20);
@@ -692,6 +793,10 @@ dcl-proc espacio;
   dcl-s ini int(20);
   dcl-s fin int(20);
   dcl-s vez int(10);
+  if recursos >= 0;
+    deHay(recursos);
+  endif;
+  deDisp = *off;
   for vez = 1 to 8;                     // [/DeviceRGB], [[/DeviceRGB]]...: puede volver al principio
     if pos < 0;
       return E_NADA;
@@ -700,18 +805,24 @@ dcl-proc espacio;
     if pieza(pPdf : nPdf : q) = T_NOMBRE;
       q = espacioNombre(pPdf : tkIni : tkFin);
       if q <> E_NADA;
-        return q;
+        deDisp = *on;
+        return %si(recursos >= 0 : sustituto(q : recursos) : q);
       endif;
       ini = tkIni;
       fin = tkFin;
       q = espacio(recurso(recursos : '/ColorSpace' : pPdf : ini : fin) : -1);
+      if deDisp and recursos >= 0;
+        return sustituto(q : recursos);
+      endif;
       return %si(q <> E_NADA : q : espacioCorto(pPdf : ini : fin));
     elseif not esLista(pos);
       return E_NADA;
     elseif elemento(pos : 2) < 0 and not esNombre(elemento(pos : 1) : '/CalRGB');
       pos = elemento(pos : 1);
     else;
-      return espacioLista(pos);
+      q = espacioLista(pos);
+      deDisp = *off;
+      return q;
     endif;
   endfor;
   return E_NADA;
@@ -765,7 +876,7 @@ dcl-proc espacioImagen;
     if pieza(pPdf : nPdf : e) = T_NOMBRE;
       e = espacioCorto(pPdf : tkIni : tkFin);
       if e <> E_NADA;
-        return e;
+        return sustituto(e : recursos);
       endif;
     endif;
   endif;
@@ -977,7 +1088,7 @@ dcl-proc aRgb;
   endif;
   bien = *off;
   if esIndexado(e);
-    cl = espacio(elemento(e : 2) : -1);
+    cl = espacioBajo(e : elemento(e : 2));
     n = espComp(cl);
     max1 = %int(entre(numero(elemento(e : 3) : 0) : 0 : 255));
     pP = leeCadena(elemento(e : 4) : tam);
@@ -1002,7 +1113,7 @@ dcl-proc aRgb;
       bien = aRgb(cl : pT : pRgb : prof + 1);
     endif;
   elseif esNombre(cl : '/Separation') or esNombre(cl : '/DeviceN');
-    cl = espacio(elemento(e : 3) : -1);
+    cl = espacioBajo(e : elemento(e : 3));
     if fnColor(elemento(e : 4) : pIn : pT) = espComp(cl);
       bien = aRgb(cl : pT : pRgb : prof + 1);
     endif;
@@ -1199,6 +1310,26 @@ dcl-proc ponColor;
     colorApunta(e : pC : n : %addr(g) + base * 8);
   endif;
   lote = TANDA;
+end-proc;
+
+// Los de g, rg y k: el de dispositivo, o el que hace de el
+dcl-proc ponDispositivo;
+  dcl-pi *n;
+    base     int(10) value;
+    e        int(20) value;
+    recursos int(20) value;
+    pC       pointer value;
+    n        int(10) value;
+  end-pi;
+  e = sustituto(e : recursos);
+  if e >= 0;
+    if tintaNinguna(e);
+      ponEspacio(base : e);
+      return;
+    endif;
+  endif;
+  g(base + C_ESP) = e;
+  ponColor(base : pC : n);
 end-proc;
 
 // Un espacio cuyas tintas son todas /None: lo que se pinta con el no se ve
