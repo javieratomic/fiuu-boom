@@ -29,6 +29,7 @@ dcl-c PR_NADA   0;
 dcl-c PR_MIRA   1;           // que lleva? No se dibuja
 dcl-c PR_APUNTA 2;           // se apunta lo que coloca
 dcl-c PR_NO     3;           // no vale
+dcl-c PR_PUNTOS 4;           // se apunta para puntos.rpgle
 dcl-c PR_VECES  8;
 dcl-c PR_NIVELES 4;          // grupos dentro de grupos que tiene que llevar
 dcl-s prEstado  int(10);     // si lo que se interpreta es el contenido del de grupoPrimero
@@ -209,6 +210,7 @@ dcl-s nHoNo    int(10);
 
 dcl-proc vaciaTexturas;      // entre paginas
   dcl-s i int(10);
+  ptVacia();
   for i = 1 to hayForms;
     libera(fcDatos(i));
   endfor;
@@ -834,6 +836,9 @@ dcl-proc sueltaMascara;
     tam int(20) value;
   end-pi;
   dcl-s i int(10);
+  if ptGuarda(p : tam);
+    return;
+  endif;
   for i = 1 to gcN;
     if p <> *null and (gcSua(i) = p or gcRec(i) = p);
       if gcNSuelta < TOPECO;
