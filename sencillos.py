@@ -3428,6 +3428,90 @@ def casos_knockout():
 
 
 # ------------------------------------------------------------------ casos propios, sin PDFium
+def casos_tintas():
+    """/DefaultGray, /DefaultRGB y /DefaultCMYK con tintas, y mallas en las que se interpola la tinta y no el color."""
+    V, L = (0, 255, 0), "0 0 90 90 re f"
+    fn = lambda d, n, c: d.flujo(f"/FunctionType 4/Domain[{'0 1 ' * n}]/Range[0 1 0 1 0 1]", c)
+    lejos = "".join(f".5 g {100 + k % 7} {100 + k // 7 % 9} 1 1 re f\n" for k in range(40000))     # da para los hilos
+
+    def con(d, c, mas=None, cs=None, solo=("Gray", "RGB", "CMYK")):
+        """El gris, la b o la k, de verde."""
+        z = {"Gray": f"[/Separation/A/DeviceRGB {fn(d, 1, '{ 0 exch 0 }')}]", "RGB": f"[/DeviceN[/A/B/C]/DeviceRGB {fn(d, 3, '{ exch pop exch pop 0 exch 0 }')}]",
+             "CMYK": f"[/DeviceN[/A/B/C/D]/DeviceRGB {fn(d, 4, '{ 4 1 roll pop pop pop 0 exch 0 }')}]"}
+        return d.do(d.form(c, rec={"ColorSpace": {**{"Default" + q: z[q] for q in solo}, **(cs or {})}, **(mas or {})}))
+
+    def imagen(d, cs, z):
+        return {"XObject": {"I": d.flujo(f"/Subtype/Image/Width 1/Height 1/BitsPerComponent 8/ColorSpace {cs}", z, False)}}
+    pinta, casos = "90 0 0 90 0 0 cm /I Do", []
+    for q, g, x, z in (("Gray", "g", "1", "ff"), ("RGB", "rg", "1 0 1", "ff00ff"), ("CMYK", "k", "0 0 0 1", "000000ff")):
+        dev, z = "/Device" + q, bytes.fromhex(z)
+        eje = f"<</ShadingType 2/ColorSpace{dev}/Coords[0 0 90 0]/Function<</FunctionType 2/Domain[0 1]/C0[{x}]/C1[{x}]/N 1>>>>"
+        casos += [(f"/Default{q}, {k}", (lambda d, c=c, m=m, cs=cs: con(d, c, m and m(d), cs)), V) for k, c, m, cs in (
+            (g, f"{x} {g} {L}", None, None), (g.upper(), f"{x} {g.upper()} 90 w 0 45 m 90 45 l S", None, None),
+            ("cs", f"{dev} cs {x} sc {L}", None, None), ("CS", f"{dev} CS {x} SC 90 w 0 45 m 90 45 l S", None, None),
+            ("cs con un nombre", f"/N cs {x} sc {L}", None, {"N": dev}), ("entre mucho dibujo", f"{lejos}{x} {g} {L} {lejos}", None, None),
+            ("imagen", pinta, lambda d, dev=dev, z=z: imagen(d, dev, z), None), ("paleta", pinta, lambda d, dev=dev, z=z: imagen(d, f"[/Indexed{dev} 0<{z.hex()}>]", b"\0"), None),
+            ("imagen en linea", f"90 0 0 90 0 0 cm BI /W 1/H 1/BPC 8/CS /{'G' if q == 'Gray' else q}/F/AHx ID {z.hex()}> EI", None, None),
+            ("sombreado", "/S sh", lambda d, e=eje: {"Shading": {"S": e}}, None),
+            ("patron sin color", f"/P cs {x} /Q scn {L}", lambda d: {"Pattern": {"Q": d.flujo("/PatternType 1/PaintType 2/TilingType 1/BBox[0 0 9 9]/XStep 9/YStep 9/Resources<<>>", "0 0 9 9 re f")}},
+             {"P": f"[/Pattern{dev}]"}))]
+    color = "[/CalRGB<</WhitePoint[.95 1 1.09]/Gamma[3 3 3]>>]"
+    casos += [
+        ("el alternativo de una tinta tambien pasa por /DefaultRGB", lambda d: con(d, f"/T cs 1 scn {L}", None, {"T": f"[/Separation/T/DeviceRGB {fn(d, 1, '{ dup 0 exch }')}]"}), V),
+        ("/DefaultRGB no se sustituye a si mismo", lambda d: con(d, f"1 0 1 rg {L}", solo=("RGB",)), V),
+        ("/DefaultRGB no pasa a un formulario con otros recursos", lambda d: con(d, "/F Do", {"XObject": {"F": d.form(f".2 .4 .6 rg {L}")}}), (51, 102, 153)),
+        ("y al volver de el sigue valiendo", lambda d: con(d, f"/F Do 1 0 1 rg {L}", {"XObject": {"F": d.form(f".2 .4 .6 rg {L}")}}), V),
+        ("/DefaultRGB CalRGB, como sin el", lambda d: d.do(d.form(f".2 .4 .6 rg {L}", rec={"ColorSpace": {"DefaultRGB": color}})), (51, 102, 153)),
+        ("/DefaultRGB con otras tintas de las que hacen falta", lambda d: d.do(d.form(f".2 .4 .6 rg {L}", rec={"ColorSpace": {
+            "DefaultRGB": f"[/Separation/A/DeviceRGB {fn(d, 1, '{ 0 exch 0 }')}]"}})), (51, 102, 153)),
+    ]
+
+    # de lado a lado va la primera tinta de 0 a 1, y las demas al reves: en el centro, verde, y en los bordes no
+    def malla(d, tipo, n, cs, funcion=False):
+        alto = 255 if cs[:9] == "[/Indexed" else 1
+        cs = "/DeviceRGB" if funcion else cs
+        pon = lambda x, y: bytes((255 * x, 255 * y))
+        col = lambda x: bytes([255 * x] + [255 - 255 * x] * (n - 1))
+        if tipo < 6:
+            pts = ((0, 0), (1, 0), (0, 1), (1, 0), (0, 1), (1, 1)) if tipo == 4 else ((0, 0), (1, 0), (0, 1), (1, 1))
+            z = b"".join((b"\0" if tipo == 4 else b"") + pon(x, y) + col(x) for x, y in pts)
+        else:
+            t = [0, 1 / 3, 2 / 3, 1]
+            borde = [(0, y) for y in t] + [(x, 1) for x in t[1:]] + [(1, y) for y in t[2::-1]] + [(x, 0) for x in t[2:0:-1]]
+            borde += [(1 / 3, 1 / 3), (1 / 3, 2 / 3), (2 / 3, 2 / 3), (2 / 3, 1 / 3)] * (tipo == 7)
+            z = b"\0" + b"".join(bytes((round(255 * x), round(255 * y))) for x, y in borde) + col(0) * 2 + col(1) * 2
+        k = f"/ShadingType {tipo}/ColorSpace{cs}/BitsPerCoordinate 8/BitsPerComponent 8/BitsPerFlag 8/VerticesPerRow 2/Decode[0 90 0 90{f' 0 {alto}' * n}]"
+        k += f"/Function {fn(d, 1, escalon)}" if funcion else ""
+        return f"/{d.res('Shading', d.flujo(k, z, False))} sh"
+    escalon = "{ dup .3 lt { pop 1 0 0 } { .7 gt { 0 0 1 } { 0 1 0 } ifelse } ifelse }"
+    for tipo in (4, 5, 6, 7):
+        casos += [(f"malla de tipo {tipo}, {q}", lambda d, a=(tipo, n), c=c, f=f: malla(d, *a, c(d), f), V) for q, n, c, f in (
+            ("de una tinta", 1, lambda d: f"[/Separation/T/DeviceRGB {fn(d, 1, escalon)}]", False),
+            ("de una tinta en un DeviceN", 1, lambda d: f"[/DeviceN[/T]/DeviceRGB {fn(d, 1, escalon)}]", False),
+            ("de una paleta", 1, lambda d: "[/Indexed/DeviceRGB 255<" + "ff0000" * 80 + "00ff00" * 96 + "0000ff" * 80 + ">]", False),
+            ("de dos tintas", 2, lambda d: f"[/DeviceN[/T/U]/DeviceRGB {fn(d, 2, '{ pop ' + escalon[1:])}]", False),
+            ("de cinco tintas", 5, lambda d: f"[/DeviceN[/T/U/V/W/X]/DeviceRGB {fn(d, 5, '{ 1 exch sub 5 1 roll pop pop pop pop ' + escalon[1:])}]", False),
+            ("con /Function", 1, lambda d: "", True))]
+    for ancho, q in ((30, "se ve el fondo donde no llega"), (90, "el fondo no la tapa")):      # el fondo, de verde o de rojo
+        def patron(d, ancho=ancho):
+            t = fn(d, 2, "{ pop " + escalon[1:])
+            z = b"".join(bytes((0, x, y, c, 255 - c)) for x, y, c in ((0, 0, 0), (255, 0, 255), (0, 255, 0), (255, 0, 255), (0, 255, 0), (255, 255, 255)))
+            k = f"/ShadingType 4/ColorSpace[/DeviceN[/T/U]/DeviceRGB {t}]/BitsPerCoordinate 8/BitsPerComponent 8/BitsPerFlag 8/Decode[0 {ancho} 0 90 0 1 0 1]"
+            m = d.flujo(k + f"/Background[{'.5 0' if ancho < 90 else '0 0'}]", z, False)
+            return d.do(d.form(f"/Pattern cs /P scn {L}", rec={"Pattern": {"P": f"<</PatternType 2/Shading {m}>>"}}))
+        casos.append((f"malla de dos tintas en un patron: {q}", patron, V))
+    for tipo, x in ((1, "/Domain[0 1 0 1]/Matrix[90 0 0 90 0 0]"), (2, "/Coords[0 0 90 0]"), (3, "/Coords[0 45 0 0 45 90]")):
+        for q, n, c in (("una tinta", 1, "{ pop }"), ("dos tintas", 2, "{ pop dup 1 exch sub }")):
+            def eje(d, tipo=tipo, x=x, n=n, c=c):
+                dom = "0 1 0 1" if tipo == 1 else "0 1"
+                c = c if tipo == 1 else c.replace("pop ", "") if n > 1 else "{ }"
+                g = d.flujo(f"/FunctionType 4/Domain[{dom}]/Range[{'0 1 ' * n}]", c)
+                t = fn(d, n, "{ pop " + escalon[1:] if n > 1 else escalon)
+                return "/" + d.res("Shading", f"<</ShadingType {tipo}/ColorSpace[/DeviceN[{'/T/U'[:2 * n]}]/DeviceRGB {t}]{x}/Function {g}>>") + " sh"
+            casos.append((f"sombreado de tipo {tipo}, de {q}", eje, V))
+    return casos
+
+
 def casos_cortos():
     """Los nombres cortos (/G, /RGB, /CMYK) solo son de dispositivo en las imagenes en linea; en lo demas, antes los de los recursos."""
     V = (0, 255, 0)
@@ -5110,7 +5194,7 @@ def propios():
         *((f"un mosaico {q} dentro de un recorte pequeno", lambda d, k=k: consigo(d, k), (0, 255, 0)) for q, k in (("que se rellena consigo mismo", 1), ("que se rellena con otro, y ese con el", 2))),
         *((f"de un recorte {q} no se sale nada", lambda d, x=x: f"0 0 1 rg 0 0 90 90 re f q {x} W n 1 0 0 rg -5 -5 100 100 re f Q", lambda d, x=x: f"0 0 1 rg 0 0 90 90 re f 1 0 0 rg {x} f") for q, x in (
             ("curvo", "45 0 m 105 0 105 90 45 90 c -15 90 -15 0 45 0 c h"), ("triangular", "0 0 m 90 0 l 45 90 l h"))),
-    ] + casos_web() + casos_grupos() + casos_letras() + casos_halo() + casos_cortos() + casos_ei() + casos_fichero() + casos_cruces() + casos_sin_capa() + casos_knockout()
+    ] + casos_web() + casos_grupos() + casos_letras() + casos_halo() + casos_cortos() + casos_tintas() + casos_ei() + casos_fichero() + casos_cruces() + casos_sin_capa() + casos_knockout()
     casos += casos_sombras() + casos_repetidos() + casos_ovalos()
     os.makedirs(SAL, exist_ok=True)
     mal = 0

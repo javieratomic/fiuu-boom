@@ -54,7 +54,7 @@ dcl-proc imRecursos;
   end-pi;
   dcl-s e int(20);
   dcl-s q int(20);
-  if im >= nFich;                      // en linea
+  if im >= nFich or deHay(recursos);   // en linea, o con otros espacios de dispositivo
     return recursos;
   endif;
   e = clave2(im : '/ColorSpace' : '/CS');
@@ -1059,7 +1059,7 @@ dcl-proc imQuitaMatte;
   dcl-s k   int(10);
   dcl-s bien ind;
   if esIndexado(esp);
-    esp = espacio(elemento(esp : 2) : -1);
+    esp = espacioBajo(esp : elemento(esp : 2));
     n = espComp(esp);
   endif;
   if n < 1 or numeros(matte : %addr(m) : MAXCOMP) <> n;

@@ -698,7 +698,10 @@ dcl-proc mascaraSuave;
       g(G_REC + k) = vis(k);
     endfor;
     if luzM and dato(sm : '/BC') >= 0;
-      esp = espacio(dato(dato(form : '/Group') : '/CS') : recursos);
+      esp = espacio(dato(dato(form : '/Group') : '/CS') : -1);       // en un grupo se funde: ahi no hay tintas que valgan
+      if esp = E_NADA;
+        esp = espacio(dato(dato(form : '/Group') : '/CS') : recursos);
+      endif;
       k = numeros(dato(sm : '/BC') : %addr(comp) : MAXCOMP);
       if esp = E_NADA;
         esp = E_GRIS;
@@ -2814,13 +2817,13 @@ dcl-proc contenido;
         base = G_TRAZ;
       endif;
       if not sinColor;
-        g(base + C_ESP) = E_RGB;
+        v = E_RGB;
         if cl = c_g or cl = c_Gmay;
-          g(base + C_ESP) = E_GRIS;
+          v = E_GRIS;
         elseif cl = c_k or cl = c_Kmay;
-          g(base + C_ESP) = E_CMYK;
+          v = E_CMYK;
         endif;
-        ponColor(base : %addr(num) : nNum);
+        ponDispositivo(base : v : recursos : %addr(num) : nNum);
       endif;
     elseif cl = c_cs or cl = c_CmaySmay;
       base = G_RELL;
@@ -2835,7 +2838,11 @@ dcl-proc contenido;
           v = espacio(deEsp : -1);
           if v = E_NADA;
             v = espacioCorto(pBuf : nomIni : nomFin);
+          elseif deDisp;
+            v = sustituto(v : recursos);
           endif;
+        else;
+          v = sustituto(v : recursos);
         endif;
         if v = E_NADA;                // PDFium se queda con el que hubiera
           avisa('un espacio de color que no esta o mal escrito');
@@ -2875,6 +2882,7 @@ dcl-proc contenido;
           endif;
         endif;
       elseif nNum > 0;           // sin numeros no dice nada
+        deHay(recursos);
         ponColor(base : %addr(num) : nNum);
       endif;
 
@@ -3028,7 +3036,7 @@ dcl-proc contenido;
     lista = -1;
     if lim < TUB_SIN;                 // lo que sigue mira hacia delante sin limite: solo con todo el contenido
       if pos >= vez and nCam = 0 and corte = 0 and not enTex and reEstado = 0 and not apuntando;
-        if hoja or not menudoVale(suelo);
+        if hoja or deHay(recursos) or not menudoVale(suelo);
           vez = pos + 65536;
         else;
           meCapasDe(recursos : *null : 0);
@@ -3042,14 +3050,22 @@ dcl-proc contenido;
       endif;
     endif;
     if pos >= vez and nCam = 0 and corte = 0 and not enTex and reEstado = 0 and not apuntando and not hoja and prEstado = PR_NADA;
-      vez = menudo(pBuf : tam : pos : recursos : suelo);
-      marcasMas(nMarca : %addr(marca));
+      if deHay(recursos);        // los atajos no miran los recursos para rg y g
+        vez = TUB_SIN;
+      else;
+        vez = menudo(pBuf : tam : pos : recursos : suelo);
+        marcasMas(nMarca : %addr(marca));
+      endif;
     endif;
     if nCam >= largo and not apuntando;              // un camino larguisimo: lo que falta, entre todos (camino.rpgle)
       largo = caLee(pBuf : tam : pos);
     endif;
     if reEstado = 2 and pos >= taSigue and nCam = 0 and corte = 0;    // muchos recortes seguidos (tandas.rpgle)
-      taLee(pBuf : tam : pos);
+      if deHay(recursos);
+        taSigue = TUB_SIN;
+      else;
+        taLee(pBuf : tam : pos);
+      endif;
     endif;
   enddo;
   if prof = 0 and (meHay > 0 or meTu);
