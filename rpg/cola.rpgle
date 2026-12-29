@@ -1290,7 +1290,7 @@ dcl-proc formDirecto;
   endif;
   n = quN;
   if rfRepite(xo : recursos : prof);
-    fmMuyHondo(prof : %div(%max(quN - n : 0) : 8));
+    fmMuyHondo(prof : %max(quN - n : 0));
     return;
   endif;
   copia(%addr(est) : pG : NE * 8);

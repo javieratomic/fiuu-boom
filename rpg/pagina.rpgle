@@ -667,7 +667,7 @@ dcl-proc mascaraSuave;
   endif;
   pM = suavePide(n * 4);
   copia(%addr(era) : %addr(suAntes) : 16);
-  if pM = *null or prof > MAXHONDO;
+  if pM = *null or fmNoCabe(prof);
     cortes += 1;
     suaveSuelta(pM);
     falla('~mascara suave no soportada');
@@ -920,7 +920,7 @@ dcl-proc mosaico;
   if not invierte(%addr(m) : %addr(inv));
     return *null;                  // aplastado: no se ve
   endif;
-  if prof > MAXHONDO or moHay >= MAXMOSAICO;
+  if fmNoCabe(prof) or moHay >= MAXMOSAICO;
     cortes += 1;
     falla('~patron de mosaico no soportado');
     return *null;
@@ -1312,7 +1312,7 @@ dcl-proc patronSolo;
   dcl-s v0    float(8) inz(1e30);
   dcl-s v1    float(8) inz(-1e30);
   if g(G_RELL + C_PAT) < 0 or nCam < 4 or nCam > 5 or g(G_RELL + C_ALFA) <> 1 or g(G_FUSION) <> 0 or capaKo or sinColor
-     or pRecorte(nivel) <> *null or pSuave(nivel) <> *null or moHay >= MAXMOSAICO or prof > MAXHONDO
+     or pRecorte(nivel) <> *null or pSuave(nivel) <> *null or moHay >= MAXMOSAICO or fmNoCabe(prof)
      or g(G_REC + 1) > 0 or g(G_REC + 2) > 0 or g(G_REC + 3) < ancho or g(G_REC + 4) < alto;
     return *off;
   endif;
@@ -1635,18 +1635,41 @@ end-proc;
 
 // ------------------------------------------------------------------ formularios y grupos
 
-dcl-c MAXFMP 128;
-dcl-c MAXHONDO 100;                 // formularios, mosaicos y mascaras, unos dentro de otros
+dcl-c MAXFMP 1100;
+dcl-c MAXHONDO 1000;                // formularios, mosaicos y mascaras, unos dentro de otros; si antes no se gasta la pila
+dcl-c PILAFORM 5242880;             // bytes de pila que pueden gastar: el hilo principal tiene 8 MB, y lo de dentro pide lo suyo
 dcl-c MUYHONDO 40;                  // los de mas adentro se cuentan: si son muchisimos, es una bomba y se para la pagina
-dcl-c MAXMUYH  10000;               // un grupo o una mascara valen por varios, segun los pixeles
+dcl-c MAXMUYH  100000;              // un formulario cuenta 4; un grupo o una mascara, mas, segun los pixeles
 dcl-s fmPila int(20) dim(MAXFMP);   // los formularios que se estan dibujando
 dcl-s fmN    int(10);
 dcl-s fmDeMas int(10);
+dcl-s fmPie   int(20);              // la pila, al empezar la pagina
+
+// Por donde va la pila de este hilo. Siempre desde aqui: un compilador que vigila la memoria puede tener las variables de cada
+// procedimiento en otro sitio, y las de uno solo se pueden comparar
+dcl-proc pilaVa aparte;
+  dcl-pi *n int(20);
+  end-pi;
+  dcl-s p  pointer;
+  dcl-s pN pointer;
+  dcl-s n  int(20) based(pN);
+  p = %addr(p);
+  pN = %addr(p);
+  return n;
+end-proc;
+
+// Demasiado adentro para dibujar otro formulario, mosaico o mascara?
+dcl-proc fmNoCabe;
+  dcl-pi *n ind;
+    prof int(10) value;
+  end-pi;
+  return prof > MAXHONDO or fmN >= MAXFMP or %abs(fmPie - pilaVa()) > PILAFORM;
+end-proc;
 
 dcl-proc fmPeso;
   dcl-pi *n int(20);
   end-pi;
-  return %min(%div(aEnt64(ancho) * alto : 20000) : 100);
+  return %min(%div(aEnt64(ancho) * alto : 20000) : 100) * 10;
 end-proc;
 
 dcl-proc fmMuyHondo;             // apunta n en esa cuenta, si se esta tan adentro. *on si ya son demasiados
@@ -1679,9 +1702,11 @@ dcl-proc interpretaForm;
   dcl-s tam   int(20);
   dcl-s i     int(10);
   dcl-s conCaja ind;
-  if fmMuyHondo(prof : %si(prof > MAXHONDO or fmN >= MAXFMP : 10 : 1));
+  dcl-s cabe  ind;
+  cabe = not fmNoCabe(prof);
+  if fmMuyHondo(prof : %si(cabe : 4 : 100));
     return;
-  elseif prof > MAXHONDO or fmN >= MAXFMP;   // ese no se dibuja, y lo demas si
+  elseif not cabe;                 // ese no se dibuja, y lo demas si
     cortes += 1;
     falla('~formularios demasiado anidados');
     return;
@@ -2765,9 +2790,7 @@ dcl-proc contenido;
 
     // --- estado
     elseif cl = c_q;
-      if nivel < MAXESTADO - 512;
-        apila();
-      else;
+      if qDeMas > 0 or not apilaQ(suelo);
         qDeMas += 1;                 // no caben: se cuentan, para que cuadren sus Q
         avisa('demasiados q anidados');
       endif;
@@ -2775,7 +2798,7 @@ dcl-proc contenido;
       if qDeMas > 0;
         qDeMas -= 1;
       elseif nivel > suelo;
-        desapila();
+        desapilaQ();
       endif;
     elseif cl = c_cm and nNum >= 6;
       multiplica(%addr(num) + (nNum - 6) * 8 : %addr(g) : %addr(g));
@@ -3599,6 +3622,7 @@ dcl-proc dibuja;
   dcl-s bien ind;
   dcl-s vez  int(10);
   papelAparte = *off;
+  fmPie = pilaVa();
   for vez = 1 to 3;
     papelPide = *off;
     fuPide = *off;

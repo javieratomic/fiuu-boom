@@ -1,7 +1,7 @@
 **FREE
 // Fiuu-Boom: estado grafico, capas, caminos, rasterizador y composicion.
 
-dcl-c MAXESTADO 65536;
+dcl-c MAXESTADO 262144;
 dcl-c NE        64;          // numeros por nivel de estado
 
 // Que hay en cada sitio del estado
@@ -22,10 +22,14 @@ dcl-c C_ESP     4;
 dcl-c C_PAT     5;
 dcl-c C_ALFA    6;
 
-dcl-s estados  float(8) dim(4194304);       // MAXESTADO * NE; solo ocupa lo que se usa
+dcl-s estados  float(8) dim(16777216);      // MAXESTADO * NE; solo ocupa lo que se usa
 dcl-s nivel    int(10);
 dcl-s pG       pointer;
 dcl-s g        float(8) dim(NE) based(pG);
+// Muchos q seguidos sin cambiar nada entre ellos se cuentan, sin gastar un nivel en cada uno. Los de menos adentro no: hay quien
+// mira los niveles (menudo.rpgle, entre otros), y ahi no estorban
+dcl-c Q_HONDO  512;
+dcl-s qIguales int(20) dim(MAXESTADO);      // cuantos mas hay en este nivel, iguales al de debajo
 dcl-s pRecorte pointer dim(MAXESTADO);      // mascara de recorte (uns(3) por pixel) o *null
 dcl-s esMio    ind dim(MAXESTADO);          // la creo este nivel: la puede cambiar y la libera
 dcl-c MAXMASC  512;          // cada una ocupa como la pagina: no tantas como niveles
@@ -38,7 +42,7 @@ dcl-s suaveMio ind dim(MAXESTADO);
 // las filas y columnas de los bordes. De cada nivel, ocho numeros: 1 si su mascara es asi; sus pixeles x0 y0 x1 y1; y lo que
 // dejan pasar (de 0 a 255) la columna de la izquierda, las de dentro y la de la derecha, de ocho en ocho bits, en la fila de
 // arriba, en las de dentro y en la de abajo.
-dcl-s czCaja   int(10) dim(524288);    // MAXESTADO * 8
+dcl-s czCaja   int(10) dim(2097152);   // MAXESTADO * 8
 // Y como todas las filas de dentro son iguales, de esas mascaras solo se escriben tres filas: la de arriba, la siguiente y la de
 // abajo. Quien las lea pide la fila con czFila(), o llama antes a czEntera() si la quiere entera.
 dcl-s czDueno  int(10) dim(MAXESTADO);      // el nivel que puso la mascara
@@ -75,7 +79,52 @@ dcl-proc apila;
   endif;
   esMio(nivel) = *off;
   suaveMio(nivel) = *off;
+  qIguales(nivel) = 0;
   return *on;
+end-proc;
+
+// Un q del contenido que empezo en el nivel suelo. *off si no cabe
+dcl-proc apilaQ;
+  dcl-pi *n ind;
+    suelo int(10) value;
+  end-pi;
+  dcl-s a uns(20) dim(NE) based(pG);          // los bits: un -0 no es un 0
+  dcl-s p pointer;
+  dcl-s b uns(20) dim(NE) based(p);
+  dcl-s i int(10);
+  if nivel > Q_HONDO and nivel > suelo and reEstado = 0;
+    if not esMio(nivel) and not suaveMio(nivel) and pRecorte(nivel) = pRecorte(nivel - 1) and pSuave(nivel) = pSuave(nivel - 1)
+       and (apN = 0 or apNivel(%max(apN : 1)) < nivel);
+      p = pG - 512;
+      i = 1;
+      dow i <= NE;
+        if a(i) <> b(i);
+          leave;
+        endif;
+        i += 1;
+      enddo;
+      if i > NE;
+        qIguales(nivel) = qIguales(nivel) + 1;
+        return *on;
+      endif;
+    endif;
+  endif;
+  if nivel >= MAXESTADO - 512;                // lo que falta, para los demas
+    return *off;
+  endif;
+  return apila();
+end-proc;
+
+// Y su Q
+dcl-proc desapilaQ;
+  dcl-s n int(20);
+  n = qIguales(nivel);
+  desapila();
+  if n > 0;                                   // sigue en ese nivel, como estaba al entrar
+    if apila();
+      qIguales(nivel) = n - 1;
+    endif;
+  endif;
 end-proc;
 
 dcl-proc desapila;
