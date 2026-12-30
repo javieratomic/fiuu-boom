@@ -36,11 +36,11 @@ dcl-proc cmNum;                       // numero de 7 bits por byte, los bajos pr
   dcl-s v int(20) inz(0);
   dcl-s k int(10) inz(0);
   dow b(cmPos + 1) >= 128;
-    v += %shl(%bitand(b(cmPos + 1) : 127) : k);
+    v += %shl(aEnt64(%bitand(b(cmPos + 1) : 127)) : k);
     k += 7;
     cmPos += 1;
   enddo;
-  v += %shl(b(cmPos + 1) : k);
+  v += %shl(aEnt64(b(cmPos + 1)) : k);
   cmPos += 1;
   return v;
 end-proc;
