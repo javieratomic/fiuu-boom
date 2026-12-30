@@ -431,6 +431,27 @@ dcl-proc ttCara;                        // donde empieza esa fuente de la colecc
   return fl(12);
 end-proc;
 
+dcl-proc ttLocaVa;                      // se entiende loca con ese formato (0 corto): los sitios suben, y el ultimo cabe en glyf
+  dcl-pi *n ind;
+    f int(20) value;
+  end-pi;
+  dcl-s i int(20);
+  dcl-s v int(20);
+  dcl-s u int(20) inz(0);
+  for i = 0 to foNG(fA);
+    if f = 0;
+      v = 2 * fw(ft(X_LOCA) + 2 * i);
+    else;
+      v = fl(ft(X_LOCA) + 4 * i);
+    endif;
+    if v < u;
+      return *off;
+    endif;
+    u = v;
+  endfor;
+  return u > 0 and u <= ft(X_GLFL);
+end-proc;
+
 // Cuanto ocupa loca. Si el directorio dice menos de lo que piden los glifos de maxp, como FreeType: lo que piden, si cabe hasta la
 // tabla que venga detras, o hasta el final
 dcl-proc ttLoca;
@@ -494,7 +515,14 @@ dcl-proc ttAbre;
   ponFt(X_GLFL : l);
   ponFt(X_LOCA : ttTabla(dir : clave('loca') : l));
   if i > 0;
+    pl = 1 - %min(ft(X_LOCL) : 1);      // head puede mentir con el formato: si por lo que ocupa parece el otro, y el suyo no va
+    if ft(X_LOCA) > 0 and l <> (foNG(fA) + 1) * (4 - 2 * pl) and l >= (foNG(fA) + 1) * (2 + 2 * pl);
+      if not ttLocaVa(1 - pl) and ttLocaVa(pl);
+        ponFt(X_LOCL : pl);
+      endif;
+    endif;
     l = ttLoca(dir : l);
+    foNG(fA) = %int(%max(foNG(fA) : %min(%div(l : %si(ft(X_LOCL) <> 0 : 4 : 2)) - 1 : 65535)));     // y maxp, con cuantos hay
   endif;
   ponFt(X_LOCN : l);
   if i = 0;                             // sin maxp, los que digan los sitios
@@ -526,6 +554,8 @@ dcl-proc ttAbre;
       elseif pl = 1;
         ponFt(X_C10 : l);
       elseif pl = 0 and en <> 5;        // la 5 es la de las variantes: no lleva de codigo a glifo
+        ponFt(X_COT : l);
+      elseif pl <> 0 and pl <> 3 and ft(X_COT) = 0;     // de otra plataforma: si no hay mas
         ponFt(X_COT : l);
       endif;
     endfor;
@@ -568,6 +598,28 @@ dcl-proc ttCmap;                        // glifo de un codigo en una subtabla
     if c >= fw(t + 6) and c < fw(t + 6) + fw(t + 8);
       return %int(fw(t + 10 + 2 * (c - fw(t + 6))));
     endif;
+  elseif f = 10;
+    if c >= fl(t + 12) and c < fl(t + 12) + fl(t + 16);
+      return %int(fw(t + 20 + 2 * (c - fl(t + 12))));
+    endif;
+  elseif f = 2 and c < 65536;           // de uno y dos bytes: el primero dice con que tramo va el segundo
+    n = fw(t + 6 + 2 * %shr(c : 8));    // ocho veces cual
+    if c < 256;
+      n = 0;
+      if fw(t + 6 + 2 * c) <> 0;        // es de los que piden otro
+        return 0;
+      endif;
+    elseif n = 0;
+      return 0;
+    endif;
+    a = t + 518 + n;                    // primero, cuantos, desplazamiento y donde
+    b = %bitand(c : 255) - fw(a);
+    if b >= 0 and b < fw(a + 2);
+      g1 = fw(a + 6 + fw(a + 6) + 2 * b);
+      if g1 > 0;
+        return %int(%bitand(g1 + fw(a + 4) : 65535));
+      endif;
+    endif;
   elseif f = 4 and c < 65536;
     n = %div(fw(t + 6) : 2);
     a = 0;
@@ -590,7 +642,10 @@ dcl-proc ttCmap;                        // glifo de un codigo en una subtabla
         return %int(%bitand(g1 + fw(t + 16 + 4 * n + 2 * a) : 65535));
       endif;
     endif;
-  elseif f = 12;
+  elseif f = 12 or f = 13 or f = 8;
+    if f = 8;
+      t += 8192;                        // delante, un bit por cada 65536
+    endif;
     a = 0;
     b = %min(fl(t + 12) : %div(nFt : 12));
     dow a < b;
@@ -602,6 +657,9 @@ dcl-proc ttCmap;                        // glifo de un codigo en una subtabla
       endif;
     enddo;
     if a < fl(t + 12) and fl(t + 16 + 12 * a) <= c;
+      if f = 13;                        // todo el tramo, al mismo
+        return %int(%bitand(fl(t + 16 + 12 * a + 8) : 16777215));
+      endif;
       return %int(%bitand(fl(t + 16 + 12 * a + 8) + c - fl(t + 16 + 12 * a) : 16777215));
     endif;
   endif;
@@ -1020,11 +1078,13 @@ dcl-proc ttGlifo;
   i = 1;
   for j = 0 to nc - 1;
     k = fw(o + 10 + 2 * j) + 1;
-    if k > np or k < i;
+    if k > np;
       leave;
     endif;
-    ttContorno(pB : pX : pY : i : k);
-    i = k + 1;
+    if k >= i;                          // puede no tener ningun punto
+      ttContorno(pB : pX : pY : i : k);
+      i = k + 1;
+    endif;
   endfor;
   libera(pB);
 end-proc;
@@ -1275,6 +1335,20 @@ dcl-proc realCff;
   return m;
 end-proc;
 
+dcl-proc cffMatriz;                     // /FontMatrix de un diccionario. *off si no la trae, o si es de ceros
+  dcl-pi *n ind;
+    o  int(20) value;
+    l  int(20) value;
+    pM pointer value;
+  end-pi;
+  dcl-s m float(8) dim(6) based(pM);
+  dcl-s i int(10);
+  for i = 1 to 6;
+    m(i) = dicCff(o : l : 1207 : i : 0);
+  endfor;
+  return m(1) <> 0 or m(2) <> 0;
+end-proc;
+
 dcl-proc cffAbre;
   dcl-pi *n ind;
   end-pi;
@@ -1286,6 +1360,7 @@ dcl-proc cffAbre;
   dcl-s su   int(20);
   dcl-s i    int(10);
   dcl-s m    float(8) dim(6);
+  dcl-s em   float(8);
   nom = fb(2);
   top = ixFin(nom);
   ponFt(X_STR : ixFin(top));
@@ -1300,25 +1375,20 @@ dcl-proc cffAbre;
   ponFt(X_ROS : dicCff(o : l : 1230 : 3 : -1) >= 0);
   ponFt(X_FDA : dicEnt(o : l : 1236 : 1 : 0));
   ponFt(X_FDS : dicEnt(o : l : 1237 : 1 : 0));
-  for i = 1 to 6;
-    foMat((fA - 1) * 6 + i) = dicCff(o : l : 1207 : i : 0);
-  endfor;
-  if foMat((fA - 1) * 6 + 1) = 0 and foMat((fA - 1) * 6 + 2) = 0;
+  em = foMat((fA - 1) * 6 + 1);         // dentro de una OpenType, la de head
+  if cffMatriz(o : l : %addr(m));
+    copia(%addr(foMat) + (fA - 1) * 48 : %addr(m) : 48);
+  elseif em = 0;
     foMat((fA - 1) * 6 + 1) = 0.001;
     foMat((fA - 1) * 6 + 4) = 0.001;
   endif;
-  if ft(X_FDA) > 0;                     // la matriz de verdad puede estar en el FD
+  if ft(X_FDA) > 0;                     // la matriz de verdad puede estar en el FD: aqui la del primero
     pr = ixDato(ft(X_FDA) : 0 : su);
-    if pr > 0;
-      if dicCff(pr : su : 1207 : 1 : 0) <> 0;
-        for i = 1 to 6;
-          m(i) = dicCff(pr : su : 1207 : i : 0);
-        endfor;
-        if dicCff(o : l : 1207 : 1 : 0) <> 0;
-          multiplica(%addr(m) : %addr(foMat) + (fA - 1) * 48 : %addr(m));
-        endif;
-        copia(%addr(foMat) + (fA - 1) * 48 : %addr(m) : 48);
+    if pr > 0 and cffMatriz(pr : su : %addr(m));
+      if dicCff(o : l : 1207 : 1 : 0) <> 0 or dicCff(o : l : 1207 : 2 : 0) <> 0;
+        multiplica(%addr(m) : %addr(foMat) + (fA - 1) * 48 : %addr(m));
       endif;
+      copia(%addr(foMat) + (fA - 1) * 48 : %addr(m) : 48);
     endif;
   endif;
   pr = dicEnt(o : l : 18 : 2 : 0);
@@ -1565,6 +1635,7 @@ dcl-s cGuardo ind;                      // y si alguno lo ha hecho
 dcl-s cGira float(8) dim(64);
 dcl-s cPis  int(10);                    // pistas (hints) vistas
 dcl-s cFin  ind;
+dcl-s cPieza ind;                       // se dibuja una pieza de una letra con acento
 dcl-s cLsu  int(20);                    // subrutinas locales de este glifo
 dcl-s cAnch ind;                        // ya paso la anchura
 dcl-s cAncho float(8);                  // la que dice el programa del ultimo glifo, en sus unidades
@@ -1725,6 +1796,7 @@ dcl-proc cffPrograma;
   dcl-s x  float(8);
   dcl-s y  float(8);
   dcl-s an float(8);
+  dcl-s roto ind;
   if prof > 10;
     cFin = *on;
     return;
@@ -1905,10 +1977,14 @@ dcl-proc cffPrograma;
         z = %int(entre(cPila(cN) : 0 : 255));
         cN = 0;
         gCierra();
-        if prof < 5;
+        if not cPieza;                  // las piezas no llevan otras
           an = cAncho;                  // la suya: las piezas traen otra
-          cffLetra(%int(n) : 0 : 0 : prof);
-          cffLetra(%int(z) : x : y : prof);
+          roto = cRoto;
+          cPieza = *on;
+          cffLetra(%int(n) : 0 : 0);
+          cffLetra(%int(z) : x : y);
+          cPieza = *off;
+          cRoto = roto;
           cAncho = an;
         endif;
       endif;
@@ -1951,17 +2027,52 @@ dcl-proc cffLetra;                      // una letra de StandardEncoding, despla
     c    int(10) value;
     x    float(8) value;
     y    float(8) value;
-    prof int(10) value;
   end-pi;
   dcl-s gid int(10);
   gid = cffPorNombre(nombreEn(2 : c));
   if gid > 0;
-    cffGlifo(gid : x : y : prof + 5);
+    cffGlifo(gid : x : y);
   endif;
 end-proc;
 
-// En una CFF por CID, las subrutinas de cada FD: cuales son sale de dos diccionarios, que se leen una vez
+// En una CFF por CID, las subrutinas de cada FD: cuales son sale de dos diccionarios, que se leen una vez. Detras, si no todos los
+// FD tienen la misma /FontMatrix, lo que va de la de cada uno a la del primero, que es la de la fuente
 dcl-s foFd pointer dim(MAXFU);
+dcl-s cGiro pointer;                    // la del FD de este glifo, o *null
+
+dcl-proc fdGiros;                       // la apunta en pV; *off si son todas iguales
+  dcl-pi *n ind;
+    pV pointer value;
+  end-pi;
+  dcl-s m   float(8) dim(6);
+  dcl-s m0  float(8) dim(6);
+  dcl-s v   float(8) dim(6);
+  dcl-s o   int(20);
+  dcl-s l   int(20);
+  dcl-s i   int(20);
+  dcl-s k   int(20);
+  dcl-s hay ind inz(*off);
+  for i = 0 to 255;
+    o = ixDato(ft(X_FDA) : i : l);
+    if o = 0 or not cffMatriz(o : l : %addr(m));
+      o = ixDato(ixFin(fb(2)) : 0 : l); // sin ella: la de arriba, o la corriente; con las dos, se multiplican
+      for k = 1 to 6;
+        m(k) = %si(k = 1 or k = 4 : %si(dicCff(o : l : 1207 : 1 : 0) <> 0 or dicCff(o : l : 1207 : 2 : 0) <> 0 : 1.0 : 0.001) : 0.0);
+      endfor;
+    endif;
+    if i = 0;
+      copia(%addr(m0) : %addr(m) : 48);
+      if not invierte(%addr(m) : %addr(v));
+        return *off;
+      endif;
+    endif;
+    for k = 1 to 6;
+      hay = hay or (i < ixN(ft(X_FDA)) and m(k) <> m0(k));
+    endfor;
+    multiplica(%addr(m) : %addr(v) : pV + i * 48);
+  endfor;
+  return hay;
+end-proc;
 
 dcl-proc fdDe;                          // el FD de un glifo, segun /FDSelect
   dcl-pi *n int(20);
@@ -2018,7 +2129,10 @@ dcl-proc fdSubrutinas;                  // las del FD de un glifo; 0 si no tiene
     gid int(20) value;
   end-pi;
   dcl-s p   pointer;
-  dcl-s sub int(20) dim(257) based(p);  // la primera, 1 si /FDSelect va en orden y 2 si no; luego, por FD, donde estan + 1
+  dcl-s sub int(20) dim(258) based(p);  // la primera, 1 si /FDSelect va en orden y 2 si no; luego, por FD, donde estan + 1; y si
+                                        // detras van las matrices
+  dcl-s pV  pointer;
+  dcl-s gir ind;
   dcl-s fd  int(20);
   dcl-s o   int(20);
   dcl-s l   int(20);
@@ -2026,15 +2140,29 @@ dcl-proc fdSubrutinas;                  // las del FD de un glifo; 0 si no tiene
   dcl-s su  int(20) inz(0);
   p = foFd(fA);
   if p = *null;
-    p = reservaCeros(257 : 8);
+    pV = reserva(256 * 48);
+    gir = pV <> *null;
+    if gir;
+      gir = fdGiros(pV);
+    endif;
+    p = reservaCeros(%si(gir : 258 + 1536 : 258) : 8);
     if p = *null;
+      libera(pV);
       falla('~no hay memoria para una fuente');
       return 0;
     endif;
+    if gir;
+      sub(258) = 1;
+      copia(p + 258 * 8 : pV : 256 * 48);
+    endif;
+    libera(pV);
     foFd(fA) = p;
     sub(1) = %si(fdEnOrden() : 1 : 2);
   endif;
   fd = fdDe(gid : sub(1) = 1);
+  if sub(258) > 0;
+    cGiro = p + 258 * 8 + fd * 48;
+  endif;
   if sub(fd + 2) = 0;
     o = ixDato(ft(X_FDA) : fd : l);
     if o > 0;
@@ -2052,11 +2180,12 @@ dcl-proc cffGlifo;
     gid  int(10) value;
     x    float(8) value;
     y    float(8) value;
-    prof int(10) value;
   end-pi;
   dcl-s o  int(20);
   dcl-s l  int(20);
   dcl-s n0 int(20);
+  dcl-s m  float(8) dim(6);
+  cGiro = *null;
   cLsu = ft(X_LSU);
   if ft(X_FDA) > 0;                     // cada glifo, con las subrutinas de su FD
     cLsu = fdSubrutinas(gid);
@@ -2070,14 +2199,21 @@ dcl-proc cffGlifo;
   cFin = *off;
   cAnch = *off;
   cRoto = *off;
-  if cGuardo and prof = 0;               // cada glifo empieza sin nada guardado
+  if cGuardo;               // cada glifo empieza sin nada guardado
     llena(%addr(cGuarda) : 0 : 256);
     cGuardo = *off;
   endif;
   n0 = nCam;
+  if cGiro <> *null;                    // su FD lleva otra matriz que el primero
+    copia(%addr(m) : %addr(matG) : 48);
+    multiplica(cGiro : %addr(matG) : %addr(matG));
+  endif;
   gMueve(x : y);
-  cffPrograma(o : l : prof);
+  cffPrograma(o : l : 0);
   gCierra();
+  if cGiro <> *null;
+    copia(%addr(matG) : %addr(m) : 48);
+  endif;
   if cRoto;
     nCam = n0;
   endif;
@@ -2613,7 +2749,8 @@ dcl-proc contorno;
       ttDesplaza(n : -ttPp : 0);
     endif;
   elseif foTipo(fA) = FU_CFF;
-    cffGlifo(gid : 0 : 0 : 0);
+    cPieza = *off;
+    cffGlifo(gid : 0 : 0);
   elseif foTipo(fA) = FU_T1;
     t1Glifo(gid : 0 : 0 : 0);
   endif;

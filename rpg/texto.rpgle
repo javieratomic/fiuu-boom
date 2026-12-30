@@ -232,6 +232,18 @@ dcl-proc abreProg;
     tam int(20) value;
   end-pi;
   dcl-s mag  int(20);
+  dcl-s d    uns(3) dim(1) based(p);
+  dcl-s i    int(20) inz(1);
+  dcl-s k    int(20);
+  dow i < %min(tam : 1024) and (d(i) = 32 or d(i) = 10 or d(i) = 13 or d(i) = 9);     // blancos delante: se quitan
+    i += 1;
+  enddo;
+  if i > 1;
+    tam -= i - 1;
+    for k = 1 to tam;
+      d(k) = d(k + i - 1);
+    endfor;
+  endif;
   foDat(fA) = p;
   foTam(fA) = tam;
   elige(fA);
@@ -246,6 +258,9 @@ dcl-proc abreProg;
   elseif fb(0) = 1 and fb(2) <= 16;
     foTipo(fA) = FU_CFF;
     return cffAbre();
+  elseif fw(4) > 0 and fw(4) < 256 and 12 + 16 * fw(4) <= tam;     // otra version, pero con su directorio de tablas
+    foTipo(fA) = FU_TT;
+    return ttAbre();
   endif;
   return *off;
 end-proc;
