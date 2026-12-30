@@ -21,6 +21,7 @@ dcl-s txCapa  pointer;       // la del objeto, o *null
 dcl-s txP     pointer dim(5);          // lo que habia al empezarla: capa, forma, fondo y de quien; y el fondo que hay que soltar
 dcl-s txKo    ind;
 dcl-s txSuma  ind;
+dcl-s txHay   ind;           // y ya se ha buscado su fondo
 
 dcl-c TX_JUNTOS 524288;      // puntos de un camino: con mas, a la capa
 
@@ -232,8 +233,8 @@ dcl-proc txAbre;
   end-pi;
   dcl-s capa   pointer;
   dcl-s forma  pointer inz(*null);
-  dcl-s propio ind inz(*off);
   if txCapa <> *null;
+    txFondo(recursos);
     return *on;
   endif;
   if apuntando;
@@ -256,20 +257,58 @@ dcl-proc txAbre;
   txP(5) = *null;
   txKo = capaKo;
   txSuma = capaSuma;
-  if g(G_FUSION) <> 0 or usaFusion(recursos : 0) > UF_NO;
-    colaAparta(g(G_REC + 1) : g(G_REC + 2) : g(G_REC + 3) : g(G_REC + 4));
-    fondoDentro(capa : propio);
-    colaJunta();
-    if propio;
-      txP(5) = pFondo;
-    endif;
-  endif;
   pCapa = capa;
   capaKo = *on;
   capaSuma = *off;
   pForma = forma;
   txCapa = capa;
+  txHay = *off;
+  txFondo(recursos);
   return *on;
+end-proc;
+
+// Lo que hay debajo del objeto. Dentro de un grupo no aislado es una copia de la pagina entera: solo si algo se funde, o
+// si es una Type 3, que lleva dentro cualquier cosa
+dcl-proc txFondo;
+  dcl-pi *n;
+    recursos int(20) value;
+  end-pi;
+  dcl-s capa   pointer;
+  dcl-s forma  pointer;
+  dcl-s propio ind inz(*off);
+  dcl-s f      int(10);
+  if txHay;
+    return;
+  endif;
+  if g(G_FUSION) = 0;
+    f = %int(g(G_TF));
+    if f < 1;
+      return;
+    elseif foTipo(f) <> FU_T3 and g(G_RELL + C_PAT) < 0 and g(G_TRAZ + C_PAT) < 0;
+      return;
+    elseif usaFusion(recursos : 0) = UF_NO;
+      return;
+    endif;
+  endif;
+  txHay = *on;
+  franjasVuelca();
+  gcVuelca();
+  capa = pCapa;
+  forma = pForma;
+  pCapa = txP(1);                      // como si se empezara ahora: lo de debajo no ha cambiado
+  pForma = txP(2);
+  capaKo = txKo;
+  capaSuma = txSuma;
+  colaAparta(g(G_REC + 1) : g(G_REC + 2) : g(G_REC + 3) : g(G_REC + 4));
+  fondoDentro(capa : propio);
+  colaJunta();
+  if propio;
+    txP(5) = pFondo;
+  endif;
+  pCapa = capa;
+  pForma = forma;
+  capaKo = *on;
+  capaSuma = *off;
 end-proc;
 
 // Se acaba el objeto, o viene algo que no es suyo

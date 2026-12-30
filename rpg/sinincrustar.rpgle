@@ -393,6 +393,7 @@ dcl-proc cuCarga;                     // el CMap de ese nombre, en lugar del que
     nom pointer value options(*string);
   end-pi;
   libera(foCmap(fA));
+  apCm = *null;
   foCmap(fA) = *null;
   foCmapN(fA) = 0;
   cmCarga(col : cmNumero(col : nom : 0 : largoC(nom)));
@@ -462,6 +463,7 @@ dcl-proc cuUnicode;                   // tabla de una coleccion; *null si no hay
     endif;
   endfor;
   libera(foCmap(fA));
+  apCm = *null;
   foCmap(fA) = aP;
   foCmapN(fA) = aN;
   foVert(fA) = aV;
