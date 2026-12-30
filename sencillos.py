@@ -5580,6 +5580,9 @@ def propios():
          lambda d: d.gs("<</ca .6>>") + "0 .3 .6 rg 7 33 60 .5 re f"),
         # a caballo del borde de un recorte o de un formulario: la fila o la columna que se ve
         *((f"rayas de menos de un pixel en el borde de un {q}", lambda d, q=q: orilla(d, q, True), lambda d, q=q: orilla(d, q, False)) for q in ("recorte", "formulario", "formulario que no acaba en un pixel")),
+        # con numeros enteros, en masa van por un molde. De cada cien, 99 caen fuera: las que se repiten en el sitio taparian el fallo
+        ("rayas de menos de un pixel, cientos y con numeros enteros", *(lambda d, w=w: "0 .3 .6 rg .1 0 0 .1 0 0 cm " + "".join(
+            f"{9 * (i % 100 != 50)}050 {10 + i // 100 * 10}{w} re f\n" for i in range(800)) for w in ("1 800 2", "0 800 5"))),
         # una blanca pegada a otra de color, en el mismo pixel: no la borra
         ("raya de menos de un pixel, con una blanca al lado", lambda d: "0 .3 .6 rg 5 45.05 80 .2 re f 1 g 5 45.25 80 .2 re f", lambda d: "0 .3 .6 rg 5 45 80 .5 re f " + d.gs("<</ca .4>>") + "1 g 5 45 80 .5 re f"),
         ("rayas de menos de un pixel entre dos", lambda d: "0 .3 .6 rg 5 44.9 80 .2 re f 44.8 50 .4 30 re f", lambda d: "0 .3 .6 rg 5 45 80 .5 re f 44.5 50 .5 30 re f"),
