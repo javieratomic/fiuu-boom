@@ -1,6 +1,6 @@
 **FREE
 // Fiuu-Boom: perfiles ICC (ICC.1:2010) de los espacios /ICCBased: grises con su curva, RGB de matriz y curvas,
-// y tablas de color (mft1, mft2 y mAB) de 3 o 4 componentes. Los que dan lo mismo que sRGB, y los que no se
+// y tablas de color (mft1, mft2 y mAB), tambien las de grises. Los que dan lo mismo que sRGB, y los que no se
 // entienden, siguen siendo el espacio de dispositivo con esos componentes.
 
 dcl-c MAXIC   256;
@@ -384,7 +384,7 @@ dcl-proc icAbre;             // mira de que clase es el perfil k y lo deja listo
   aS(7) = 0.0719453;
   aS(8) = -0.2289914;
   aS(9) = 1.4052427;
-  if n = 1;
+  if n = 1 and icMarca(1093812784) < 0;                    // sin A2B0, que va antes que la curva
     icEt(4 * k - 3) = icMarca(1800688195);                 // kTRC
     icTipo(k) = IC_GRIS;
     if icEt(4 * k - 3) < 0 or ic32(20) <> 1482250784;
@@ -606,7 +606,7 @@ dcl-proc icLote;
   dcl-s u   float(8);
   dcl-s igual ind;
   n = icN(k);
-  if lote > 256 and icTipo(k) = IC_TABLA;
+  if lote > 256 and icTipo(k) = IC_TABLA and n > 1;
     if icRejilla(k);
       pR = icRej(k);
     endif;

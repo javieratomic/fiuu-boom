@@ -1143,7 +1143,7 @@ def perfiles():
     return ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
 
 
-def icc(clase, cs, tags):
+def icc(clase, cs, tags, pcs=None):
     """Un perfil ICC v2 (v4 si lleva mAB) con esas etiquetas."""
     def s15(*v):
         return b"".join(struct.pack(">i", round(x * 65536)) for x in v)
@@ -1153,7 +1153,7 @@ def icc(clase, cs, tags):
         t += bytes(-len(t) % 4)
         tab += k.encode() + struct.pack(">II", o + len(cue), len(t))
         cue += t
-    pcs = b"Lab " if any(k == "A2B0" for k, _ in tags) else b"XYZ "
+    pcs = pcs or (b"Lab " if any(k == "A2B0" for k, _ in tags) else b"XYZ ")
     v4 = any(t[:4] == b"mAB " for _, t in tags)
     cab = struct.pack(">I", o + len(cue)) + b"none" + (b"\4\x20\0\0" if v4 else b"\2\x40\0\0") + clase + cs + pcs
     cab += struct.pack(">6H", 2026, 1, 1, 0, 0, 0) + b"acsp" + bytes(28) + s15(.9642, 1, .8249)
@@ -1187,6 +1187,10 @@ def perfil(cual):
     if cual in ("adobe", "vuelta"):
         g = curva(2.2) if cual == "adobe" else curva([(i / 20) ** 1.8 for i in range(21)])
         return icc(b"mntr", b"RGB ", [w] + [(k + "XYZ", xyz(*v)) for k, v in zip("rgb", pri[cual])] + [(k + "TRC", g) for k in "rgb"])
+    if cual == "tabla1":              # del negro al azul de sRGB, a XYZ
+        v = b"".join(struct.pack(">H", round(x * 32768)) for x in (0, 0, 0, .1431, .0606, .7141))
+        t = b"mft2" + bytes(4) + bytes([1, 3, 2, 0]) + b"".join(struct.pack(">i", x << 16) for x in (1, 0, 0, 0, 1, 0, 0, 0, 1)) + struct.pack(">HH", 2, 2)
+        return icc(b"scnr", b"GRAY", [w, ("A2B0", t + struct.pack(">HH", 0, 65535) + v + struct.pack(">HH", 0, 65535) * 3)], b"XYZ ")
     if cual[:4] == "gris":
         return icc(b"mntr", b"GRAY", [w, ("kTRC", curva(float(cual[4:])))])
     if cual[:4] == "cmyk":
@@ -5318,6 +5322,13 @@ def propios():
         casos.append((f"ICC de matriz, {k}", lambda d, k=k: f"/{d.res('ColorSpace', '[/ICCBased ' + d.flujo('/N 3', perfil('vuelta')) + ']')} cs .5 0 0 scn 0 0 90 90 re f" if k == "cs" else
                       img(d, 1, 1, 8, "[/ICCBased " + d.flujo("/N 3", perfil("vuelta")) + "]", b"\x80\0\0"), (0, 0, v)))
     casos.append(("ICC de grises", lambda d: f"/{d.res('ColorSpace', '[/ICCBased ' + d.flujo('/N 1', perfil('gris1.0')) + ']')} cs .5 scn 0 0 90 90 re f", (188, 188, 188)))
+    def comillas(d, cmap):           # U+2018, 2019, 201C y 201D: en UniJIS-UCS2-H son otros CID que en UTF-16
+        q = d.obj("<</Type/Font/Subtype/CIDFontType0/BaseFont/KozMinPro-Regular/CIDSystemInfo<</Registry(Adobe)/Ordering(Japan1)/Supplement 4>>/DW 1000/FontDescriptor "
+                  + d.obj("<</Type/FontDescriptor/FontName/KozMinPro-Regular/Flags 6/Ascent 880/Descent -120/CapHeight 740/StemV 86/ItalicAngle 0/FontBBox[0 0 1000 1000]>>") + ">>")
+        q = d.obj(f"<</Type/Font/Subtype/Type0/BaseFont/KozMinPro-Regular/Encoding/{cmap}/DescendantFonts[{q}]>>")
+        return f"0 g BT /{d.res('Font', q)} 40 Tf 5 5 Td <20182019> Tj 0 40 Td <201C201D> Tj ET 75 5 9 9 re f"
+    casos.append(("comillas japonesas sin fuente", lambda d: comillas(d, "UniJIS-UCS2-H"), lambda d: comillas(d, "UniJIS-UTF16-H")))
+    casos.append(("ICC de grises con tabla", lambda d: f"/{d.res('ColorSpace', '[/ICCBased ' + d.flujo('/N 1', perfil('tabla1')) + ']')} cs 1 scn 0 0 90 90 re f", (0, 0, 255)))
 
     def cm(d, tablas):
         t = truetype(tablas, False)
