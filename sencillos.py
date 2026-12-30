@@ -1232,6 +1232,36 @@ def perfil(cual):
     return icc(b"scnr", b"RGB ", [w, ("A2B0", t)])
 
 
+def declara(p, et, tam):
+    """El mismo perfil, con otro tamano declarado en esa etiqueta; los datos, los mismos."""
+    j = next(j for j in range(132, 132 + 12 * struct.unpack(">I", p[128:132])[0], 12) if p[j:j + 4] == et.encode())
+    return p[:j + 8] + struct.pack(">I", tam) + p[j + 12:]
+
+
+def declarados():
+    """Perfiles ICC con el tamano de una etiqueta mal declarado, junto a lo que tienen que pintar."""
+    casos = []
+
+    def conperfil(d, nc, p):
+        return f"/{d.res('ColorSpace', f'[/ICCBased {d.flujo(chr(47) + f'N {nc}', p)}]' if p else {1: '/DeviceGray', 3: '/DeviceRGB', 4: '/DeviceCMYK'}[nc])} cs {ns(*[.3, .7, .2, .1][:nc])} scn 0 0 90 90 re f"
+    w = ("wtpt", xyz(.9642, 1, .8249))
+    gris = icc(b"mntr", b"GRAY", [w, ("kTRC", curva([(i / 20) ** 3 for i in range(21)]))])
+    dos = icc(b"mntr", b"GRAY", [w, ("kTRC", curva(3.)), ("A2B0", perfil("tabla1")[-80:])], b"XYZ ")
+    assert dos[-80:-76] == b"mft2"
+    for q, nc, p, et, tam, igual in (                 # con los datos enteros, un tamano de menos no estorba; el que se sale del perfil quita la etiqueta
+            ("kTRC de 8", 1, gris, "kTRC", 8, gris), ("bTRC de 28", 3, perfil("vuelta"), "bTRC", 28, perfil("vuelta")),
+            ("A2B0 de grises por la mitad", 1, perfil("tabla1"), "A2B0", 40, perfil("tabla1")),
+            ("A2B0 de RGB por la mitad", 3, perfil("mab"), "A2B0", 2000, perfil("mab")),
+            ("A2B0 de CMYK por la mitad", 4, perfil("cmyk2"), "A2B0", 1916, perfil("cmyk2")),
+            ("kTRC fuera del perfil", 1, gris, "kTRC", 5000, None), ("bTRC fuera del perfil", 3, perfil("vuelta"), "bTRC", 5000, None),
+            ("A2B0 de grises fuera del perfil", 1, perfil("tabla1"), "A2B0", 5000, None),
+            ("A2B0 de RGB fuera del perfil", 3, perfil("mab"), "A2B0", 1 << 20, None),
+            ("A2B0 de CMYK fuera del perfil", 4, perfil("cmyk2"), "A2B0", 0xffffffff, None),
+            ("A2B0 fuera del perfil, con kTRC", 1, dos, "A2B0", 5000, icc(b"mntr", b"GRAY", [w, ("kTRC", curva(3.))]))):
+        casos.append((f"ICC, tamano declarado: {q}", lambda d, nc=nc, p=p, et=et, tam=tam: conperfil(d, nc, declara(p, et, tam)), lambda d, nc=nc, igual=igual: conperfil(d, nc, igual)))
+    return casos
+
+
 def espacio(d, cual=None):
     """(escrito, componentes, etiqueta, /Decode de fabrica)"""
     r = d.r
@@ -5504,6 +5534,7 @@ def propios():
     for q in ("cortada", "de un punto", "con la curva cortada", "mAB cortada"):    # no valen: DeviceGray
         casos.append((f"ICC de grises, tabla {q}" if q[0] != "c" or q == "cortada" else "ICC de grises " + q,
                       lambda d, q=q: f"/{d.res('ColorSpace', '[/ICCBased ' + d.flujo('/N 1', perfil('mala ' + q)) + ']')} cs .5 scn 0 0 90 90 re f", (128, 128, 128)))
+    casos += declarados()
     casos.append(("ICC de grises con tabla", lambda d: f"/{d.res('ColorSpace', '[/ICCBased ' + d.flujo('/N 1', perfil('tabla1')) + ']')} cs 1 scn 0 0 90 90 re f", (0, 0, 255)))
 
     def cm(d, tablas):

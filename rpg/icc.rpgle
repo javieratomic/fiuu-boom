@@ -65,19 +65,24 @@ dcl-proc icFijo;             // s15Fixed16
   return v / 65536.0;
 end-proc;
 
-dcl-s icFin   int(20);       // donde acaba la ultima etiqueta que se ha buscado, o el perfil, si esta cortado
-
-dcl-proc icMarca;            // donde empieza una etiqueta (4 letras, como numero), o -1
+// Donde empieza una etiqueta (4 letras, como numero); -1 si no esta y -2 si esta y no se puede leer. La que se sale del
+// perfil, o del tamano que dice su cabecera, es como si no estuviera. Si cabe, su tamano no dice cuanto ocupa: los hay
+// que declaran de menos con los datos enteros, y esos se miden contra el final del perfil
+dcl-proc icMarca;
   dcl-pi *n int(20);
     m int(20) value;
   end-pi;
   dcl-s i int(20);
   dcl-s o int(20);
+  dcl-s t int(20);
   for i = 0 to %min(ic32(128) : 200) - 1;
     if ic32(132 + 12 * i) = m;
       o = ic32(136 + 12 * i);
-      icFin = %min(o + ic32(140 + 12 * i) : nIc);
-      return %si(o >= 128 and o + 12 <= nIc : o : -1);
+      t = ic32(140 + 12 * i);
+      if o < 128 or t = 0 or o + t > %min(ic32(0) : nIc);
+        return -1;
+      endif;
+      return %si(t >= 8 and o + 12 <= nIc : o : -2);
     endif;
   endfor;
   return -1;
@@ -168,19 +173,24 @@ dcl-proc icLargo;            // lo que ocupa una curva, hasta la siguiente
   return %div(n + 3 : 4) * 4;
 end-proc;
 
-dcl-proc icCaben;            // estan enteras las n curvas seguidas que empiezan en o, antes de icFin?
+dcl-proc icCaben;            // estan enteras las n curvas seguidas que empiezan en o?
   dcl-pi *n ind;
     o int(20) value;
     n int(10) value;
   end-pi;
   dcl-s i int(10);
+  dcl-s j int(10);
   for i = 1 to n;
-    if o + 12 > icFin or (ic32(o) <> 1668641398 and (ic32(o) <> 1885434465 or ic16(o + 8) > 4));
+    if o < 0 or o + 12 > nIc or (ic32(o) <> 1668641398 and (ic32(o) <> 1885434465 or ic16(o + 8) > 4));
       return *off;
     endif;
+    j = %si(ic32(o) = 1668641398 : %rem(ic32(o + 8) : 2) * 2 : 0);     // lo que la redondea a cuatro puede faltar
     o += icLargo(o);
+    if o - j > nIc;
+      return *off;
+    endif;
   endfor;
-  return o - 3 <= icFin;     // a la ultima le puede faltar lo que la redondea a cuatro
+  return *on;
 end-proc;
 
 dcl-proc icEntera;           // esta entera la tabla de n componentes que empieza en o? De un solo punto por lado no es una tabla
@@ -203,7 +213,7 @@ dcl-proc icEntera;           // esta entera la tabla de n componentes que empiez
     for i = 1 to n;
       mem = mem * icByte(o + 10);
     endfor;
-    return mem * by + %si(by = 1 : 48 + 256 * (n + 3) : 52 + 2 * (n * ic16(o + 48) + 3 * ic16(o + 50))) <= icFin - o;
+    return mem * by + %si(by = 1 : 48 + 256 * (n + 3) : 52 + 2 * (n * ic16(o + 48) + 3 * ic16(o + 50))) <= nIc - o;
   endif;
   c = ic32(o + 24);
   if c > 0;
@@ -215,14 +225,14 @@ dcl-proc icEntera;           // esta entera la tabla de n componentes que empiez
       endif;
       mem = mem * icByte(o + c + i - 1);
     endfor;
-    if (by <> 1 and by <> 2) or c + 20 + mem > icFin - o;
+    if (by <> 1 and by <> 2) or c + 20 + mem > nIc - o;
       return *off;
     endif;
   elseif n <> 3;
     return *off;
   endif;
   return (ic32(o + 28) = 0 or icCaben(o + ic32(o + 28) : n)) and (c = 0 or ic32(o + 20) = 0 or icCaben(o + ic32(o + 20) : 3))
-         and (ic32(o + 16) = 0 or ic32(o + 16) + 48 <= icFin - o) and (ic32(o + 12) = 0 or icCaben(o + ic32(o + 12) : 3));
+         and (ic32(o + 16) = 0 or ic32(o + 16) + 48 <= nIc - o) and (ic32(o + 12) = 0 or icCaben(o + ic32(o + 12) : 3));
 end-proc;
 
 // Un color por una tabla (etiqueta en o), a XYZ relativo a D50
@@ -444,7 +454,7 @@ dcl-proc icAbre;             // mira de que clase es el perfil k y lo deja listo
   aS(7) = 0.0719453;
   aS(8) = -0.2289914;
   aS(9) = 1.4052427;
-  if n = 1 and icMarca(1093812784) < 0;                    // sin A2B0, que va antes que la curva
+  if n = 1 and icMarca(1093812784) = -1;                   // sin A2B0, que va antes que la curva
     icEt(4 * k - 3) = icMarca(1800688195);                 // kTRC
     icTipo(k) = IC_GRIS;
     if icEt(4 * k - 3) < 0 or ic32(20) <> 1482250784 or not icCaben(%max(icEt(4 * k - 3) : 0) : 1);
@@ -452,7 +462,7 @@ dcl-proc icAbre;             // mira de que clase es el perfil k y lo deja listo
     endif;
   else;
     o = icMarca(1093812784);                               // A2B0
-    if o >= 0;
+    if o <> -1;
       t = ic32(o);
       if icByte(o + 8) <> n or icByte(o + 9) <> 3 or (t <> 1832993312 and t <> 1835430961 and t <> 1835430962);
         return IC_NADA;
@@ -470,7 +480,7 @@ dcl-proc icAbre;             // mira de que clase es el perfil k y lo deja listo
           return IC_NADA;
         endif;
         o = icMarca(%si(j = 1 : 1918392666 : %si(j = 2 : 1733843290 : 1649957210)));    // rXYZ gXYZ bXYZ
-        if o < 0 or icEt(4 * k - 4 + j) < 0;
+        if o < 0 or o + 20 > nIc;
           return IC_NADA;
         endif;
         for i = 0 to 2;
