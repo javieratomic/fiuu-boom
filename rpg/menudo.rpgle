@@ -2012,7 +2012,7 @@ dcl-proc meRaya;
   if not esRaya(x0 : y0 : x1 : y1);
     return *off;
   endif;
-  rayaEngorda(x0 : y0 : x1 : y1);
+  rayaEngorda(x0 : y0 : x1 : y1 : p(P_EST));
   x(1) = x0;
   y(1) = y0;
   x(2) = x1;
@@ -2166,8 +2166,6 @@ dcl-proc meRellena;          // el camino entero. *off si no se sabe
     parImpar ind value;
     solo ind value;            // no se traza ademas
   end-pi;
-  dcl-s pE pointer;
-  dcl-s e  float(8) dim(NE) based(pE);
   dcl-s pI pointer;
   dcl-s pM pointer;
   dcl-s pX pointer;
@@ -2210,9 +2208,8 @@ dcl-proc meRellena;          // el camino entero. *off si no se sabe
         return *on;
       endif;
     else;
-      pE = p(P_EST);
-      if solo and e(G_RELL + C_ALFA) = 1 and finoPix = 1;
-        if esPelo(p(P_TX) : p(P_TY) : k);
+      if solo and peloVale(p(P_EST));
+        if esPelo(p(P_TX) : p(P_TY) : k : p(P_EST));
           k = 4;
           s = 1;
         endif;

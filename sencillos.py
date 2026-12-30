@@ -5400,6 +5400,16 @@ def propios():
                 s += f"{ns(x, y, w, h)} re " + ("" if como in ("juntas", "f*") else "f " if como != "menudas" else f"f {ns(0, .3, .6)} rg ")
         return s + ("f" if como == "juntas" else ("f*" if cero else "f") if como == "f*" else "")
 
+    def liso(d):
+        return d.flujo("/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 200 200]/XStep 200/YStep 200/Resources<<>>", "0 .3 .6 rg 0 0 200 200 re f")
+
+    def orilla(d, donde, finas):
+        """Una raya centrada en cada lado de una caja de 10 a 80, o de un pelo mas."""
+        z = 80.05 if donde[-5:] == "pixel" else 80
+        s = "0 .3 .6 rg " + (f"9.8 0 .4 90 re f 0 9.8 90 .4 re f {z - .2} 0 .4 90 re f 0 {z - .2} 90 .4 re f" if finas else
+                             "10 0 .5 90 re f 0 10 90 .5 re f 79.5 0 .5 90 re f 0 79.5 90 .5 re f")
+        return f"q 10 10 70 70 re W n {s} Q" if donde == "recorte" else d.do(d.form(s, f"10 10 {z} {z}"))
+
     def multiplica(d, donde):
         """Un grupo no aislado con amarillo multiplicado, sobre cian: verde."""
         bm = {"ExtGState": {"G": "<</BM/Multiply>>"}}
@@ -5563,6 +5573,16 @@ def propios():
         *((f"rayas de menos de un pixel, {q}", lambda d, q=q: rayas(q, True, .2), lambda d, q=q: rayas(q, False)) for q in ("sueltas", "en masa", "menudas")),
         ("raya de menos de un pixel, con puntos de mas", lambda d: "0 .3 .6 rg 5 45.1 m 45 45.1 l 85 45.1 l 85 45.3 l 45 45.3 l 5 45.3 l h f", lambda d: "0 .3 .6 rg 5 45 80 .5 re f"),
         ("raya de menos de un pixel, translucida", lambda d: d.gs("<</ca .5>>") + "5 45.1 80 .2 re f 60 60 9 9 re f", lambda d: d.gs("<</ca .5>>") + "60 60 9 9 re f " + d.gs("<</ca .2>>") + "5 45 80 .5 re f"),
+        # un patron podria no tener nada justo en la fila elegida: se queda en lo que tapa. En una Type 3, tambien
+        ("raya de menos de un pixel, con un patron", lambda d: f"/Pattern cs /{d.res('Pattern', liso(d))} scn 5 45.1 80 .25 re f 0 g 60 60 9 9 re f",
+         lambda d: "0 g 60 60 9 9 re f " + d.gs("<</ca .5>>") + "0 .3 .6 rg 5 45 80 .5 re f"),
+        ("raya de menos de un pixel, en una Type3", lambda d: "0 .3 .6 rg " + letra(d, "1 0 0 0 1 1 d1 0 .5 1 .005 re f", ""),
+         lambda d: d.gs("<</ca .6>>") + "0 .3 .6 rg 7 33 60 .5 re f"),
+        # a caballo del borde de un recorte o de un formulario: la fila o la columna que se ve
+        *((f"rayas de menos de un pixel en el borde de un {q}", lambda d, q=q: orilla(d, q, True), lambda d, q=q: orilla(d, q, False)) for q in ("recorte", "formulario", "formulario que no acaba en un pixel")),
+        # una blanca pegada a otra de color, en el mismo pixel: no la borra
+        ("raya de menos de un pixel, con una blanca al lado", lambda d: "0 .3 .6 rg 5 45.05 80 .2 re f 1 g 5 45.25 80 .2 re f", lambda d: "0 .3 .6 rg 5 45 80 .5 re f " + d.gs("<</ca .4>>") + "1 g 5 45 80 .5 re f"),
+        ("rayas de menos de un pixel entre dos", lambda d: "0 .3 .6 rg 5 44.9 80 .2 re f 44.8 50 .4 30 re f", lambda d: "0 .3 .6 rg 5 45 80 .5 re f 44.5 50 .5 30 re f"),
         # la celda pinta algo y encima un mosaico con huecos: por ellos se ve lo de la celda, y no la pagina
         *((f"mosaico con huecos en una celda, sobre {q}", lambda d, q=q: huecos(d, q, True), lambda d, q=q: huecos(d, q, False))
           for q in ("un color", "otro mosaico", "un color de mas afuera", "nada")),
