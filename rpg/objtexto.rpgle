@@ -26,6 +26,21 @@ dcl-s txHay   ind;           // y ya se ha buscado su fondo
 dcl-s txForma pointer inz(*null);      // la forma de la capa de una letra, limpia, para la siguiente del mismo objeto. Con las medidas
                                        // de la capa de ahora: contenido() la aparta, que lo de dentro de una letra puede ir a otras
 
+// Una letra Type 3 de varias piezas que solo son rellenos lisos se sabe de antemano que caja ocupa. Entonces su capa y su forma son un
+// trozo de memoria del tamano de esa caja, el mismo de una letra a otra, y asi no se recorren mas que sus pixeles. Las filas siguen
+// separadas como en la pagina: basta con correr el puntero para que todo lo demas pinte ahi con las coordenadas de siempre. Entre
+// letra y letra esta a cero. No es ninguna de las de capaDeGrupo, asi que nadie apunta sus tramos
+dcl-c TX_LOSA 33554432;                // bytes: con mas, una capa normal
+dcl-c TX_PIEZAS 12;                    // rellenos: con 16 contenido() los pinta de otra manera (masa.rpgle)
+dcl-s txLoCapa  pointer inz(*null);
+dcl-s txLoForma pointer inz(*null);
+dcl-s txLoN     int(20) inz(0);        // pixeles que caben
+dcl-s txLoQue   int(10) inz(0);        // de la letra que se va a pintar: 0 no se sabe su caja, 1 si, 2 cae fuera
+dcl-s txLoX0    int(10);
+dcl-s txLoY0    int(10);
+dcl-s txLoX1    int(10);
+dcl-s txLoY1    int(10);
+
 dcl-c TX_JUNTOS 524288;      // puntos de un camino: con mas, a la capa
 // Un camino con miles de letras tarda bastante mas que ellas por separado, asi que si ninguna pisa a otra se pinta por tandas. De
 // cada letra, donde empieza en el camino y su caja; y para mirarlo, una rejilla con las que tocan cada cuadro
@@ -684,8 +699,174 @@ dcl-proc txVarias;
   return *off;
 end-proc;
 
+// La caja en la pagina de una letra Type 3 de varias piezas, si no son mas que rellenos lisos (txLoQue). Ante la duda, no
+dcl-proc txMide;
+  dcl-pi *n;
+    pBuf pointer value;
+    tam  int(20) value;
+    pM   pointer value;                // de glifo a usuario
+  end-pi;
+  dcl-s b    uns(3) dim(1) based(pBuf);
+  dcl-s num  float(8) dim(6);
+  dcl-s m    float(8) dim(54);         // las matrices de los q
+  dcl-s pA   pointer;
+  dcl-s a    float(8) dim(6) based(pA);
+  dcl-s n    int(10) inz(0);
+  dcl-s nq   int(10) inz(0);
+  dcl-s nPin int(10) inz(0);
+  dcl-s pos  int(20) inz(0);
+  dcl-s i    int(20);
+  dcl-s cl   int(20);
+  dcl-s t    int(10);
+  dcl-s k    int(10);
+  dcl-s hay  ind inz(*off);            // hay un punto desde el que seguir
+  dcl-s x0   float(8) inz(1e30);
+  dcl-s y0   float(8) inz(1e30);
+  dcl-s x1   float(8) inz(-1e30);
+  dcl-s y1   float(8) inz(-1e30);
+  dcl-s x    float(8);
+  dcl-s y    float(8);
+  txLoQue = 0;
+  if tam > 4096 or ptDentro or apuntando or g(G_RELL + C_PAT) >= 0;
+    return;
+  endif;
+  pA = %addr(m);
+  multiplica(pM : %addr(g) : pA);
+  dow pos < tam;
+    t = pieza(pBuf : tam : pos);
+    if t = T_FIN;
+      leave;
+    elseif t = T_NUMERO;
+      if n = 6;
+        return;
+      endif;
+      n += 1;
+      num(n) = tkNum;
+      iter;
+    elseif t <> T_PALABRA or tkFin - tkIni > 2;
+      return;
+    endif;
+    cl = 0;
+    for i = tkIni + 1 to tkFin;
+      cl = cl * 256 + b(i);
+    endfor;
+    k = 0;                             // cuantos puntos trae
+    if (cl = c_m and n = 2) or (cl = c_l and n = 2 and hay);
+      k = 1;
+    elseif cl = c_c and n = 6 and hay;
+      k = 3;
+    elseif (cl = c_v or cl = c_y) and n = 4 and hay;
+      k = 2;
+    elseif cl = c_re and n = 4;
+      num(5) = num(1) + num(3);
+      num(6) = num(2);
+      num(3) = num(5);
+      num(4) = num(2) + num(4);
+      x = num(1) * a(1) + num(4) * a(3) + a(5);
+      y = num(1) * a(2) + num(4) * a(4) + a(6);
+      x0 = %min(x0 : x);
+      x1 = %max(x1 : x);
+      y0 = %min(y0 : y);
+      y1 = %max(y1 : y);
+      k = 3;
+    elseif cl = c_h and n = 0;
+      iter;
+    elseif (cl = c_f or cl = c_Fmay or cl = c_fast) and n = 0;
+      nPin += 1;
+      hay = *off;
+      if nPin > TX_PIEZAS;
+        return;
+      endif;
+    elseif cl = c_q and n = 0;
+      if nq = 8;
+        return;
+      endif;
+      nq += 1;
+      copia(pA + 48 : pA : 48);
+      pA += 48;
+    elseif cl = c_Qmay and n = 0 and nq > 0;
+      nq -= 1;
+      pA -= 48;
+    elseif cl = c_cm and n = 6;
+      multiplica(%addr(num) : pA : pA);
+    elseif not ((cl = c_g and n = 1) or (cl = c_rg and n = 3) or (cl = c_k and n = 4) or (cl = c_d0 and n = 2) or (cl = c_d1 and n = 6));
+      return;
+    endif;
+    for i = 1 to k;
+      x = num(2 * i - 1) * a(1) + num(2 * i) * a(3) + a(5);
+      y = num(2 * i - 1) * a(2) + num(2 * i) * a(4) + a(6);
+      x0 = %min(x0 : x);
+      x1 = %max(x1 : x);
+      y0 = %min(y0 : y);
+      y1 = %max(y1 : y);
+      hay = *on;
+    endfor;
+    n = 0;
+  enddo;
+  if not (x0 > -1e9 and y0 > -1e9 and x1 < 1e9 and y1 < 1e9 and x0 <= x1 and y0 <= y1);
+    return;
+  endif;
+  // lo que no llega a un pixel se puede ensanchar: dos de margen
+  txLoX0 = %int(entre(%max(cSuelo(x0) - 2 : cSuelo(g(G_REC + 1))) : 0 : ancho));
+  txLoY0 = %int(entre(%max(cSuelo(y0) - 2 : cSuelo(g(G_REC + 2))) : 0 : alto));
+  txLoX1 = %int(entre(%min(cTecho(x1) + 2 : cTecho(g(G_REC + 3))) : 0 : ancho));
+  txLoY1 = %int(entre(%min(cTecho(y1) + 2 : cTecho(g(G_REC + 4))) : 0 : alto));
+  txLoQue = %si(txLoX0 < txLoX1 and txLoY0 < txLoY1 : 1 : 2);
+end-proc;
+
 // Las letras de un objeto se tapan unas a otras, pero lo de dentro de una letra se dibuja como siempre (ISO 32000-2, 9.3.8): si son
 // varias cosas, van a una capa que no es knockout, y es la capa la que tapa. *off si no se puede
+dcl-proc txLosa;                       // la capa y la forma de la letra, si se sabe su caja. *off, y txLoQue = 0, si no
+  dcl-pi *n ind;
+    pV pointer value;
+  end-pi;
+  dcl-s v pointer dim(8) based(pV);
+  dcl-s n int(20);
+  dcl-s o int(20);
+  dcl-s i int(10);
+  if txLoQue <> 1;
+    return *off;
+  endif;
+  txLoQue = 0;
+  n = aEnt64(txLoY1 - txLoY0 - 1) * ancho + txLoX1 - txLoX0;
+  if n * 20 > TX_LOSA;
+    return *off;
+  endif;
+  if n > txLoN;
+    libera(txLoCapa);
+    libera(txLoForma);
+    txLoN = %min(n * 2 : %div(TX_LOSA : 20));
+    txLoCapa = reservaCeros(txLoN : 16);
+    txLoForma = reservaCeros(txLoN : 4);
+    if txLoCapa = *null or txLoForma = *null;
+      libera(txLoCapa);
+      libera(txLoForma);
+      txLoCapa = *null;
+      txLoForma = *null;
+      txLoN = 0;
+      return *off;
+    endif;
+  endif;
+  o = aEnt64(txLoY0) * ancho + txLoX0;
+  v(1) = txLoCapa - o * 16;
+  v(2) = txLoForma - o * 4;
+  if v(1) = liCapa or v(1) = pCapa;    // corrido, el puntero podria ser el de otra capa, y se tomarian una por otra
+    return *off;
+  endif;
+  for i = 1 to nCaViva;
+    if caViva(i) = v(1);
+      return *off;
+    endif;
+  endfor;
+  for i = 1 to nCaMas;
+    if caMas(i) = v(1);
+      return *off;
+    endif;
+  endfor;
+  txLoQue = 1;
+  return *on;
+end-proc;
+
 dcl-proc txDentro;
   dcl-pi *n ind;
     pV pointer value;              // ocho punteros, para lo que habia
@@ -694,18 +875,20 @@ dcl-proc txDentro;
   dcl-s nada ind inz(*off);
   franjasVuelca();
   gcVuelca();
-  v(2) = txForma;
-  txForma = *null;
-  if v(2) = *null;
-    v(2) = formaNueva();
-  endif;
-  if v(2) = *null;
-    return *off;
-  endif;
-  v(1) = capaDeGrupo();
-  if v(1) = *null;
-    libera(v(2));
-    return *off;
+  if not txLosa(pV);
+    v(2) = txForma;
+    txForma = *null;
+    if v(2) = *null;
+      v(2) = formaNueva();
+    endif;
+    if v(2) = *null;
+      return *off;
+    endif;
+    v(1) = capaDeGrupo();
+    if v(1) = *null;
+      libera(v(2));
+      return *off;
+    endif;
   endif;
   v(3) = pCapa;
   v(4) = pForma;
@@ -727,6 +910,7 @@ dcl-proc txFuera;
   end-pi;
   dcl-s v pointer dim(8) based(pV);
   dcl-s y int(10);
+  dcl-s o int(20);
   franjasVuelca();
   gcVuelca();
   pCapa = v(3);
@@ -735,6 +919,20 @@ dcl-proc txFuera;
   fondoPara = v(6);
   capaKo = v(7) <> *null;
   capaSuma = v(8) <> *null;
+  if txLoQue = 1;
+    if apila();
+      encoge(txLoX0 : txLoY0 : txLoX1 : txLoY1);
+      txPon(v(1) : v(2));
+      desapila();
+    endif;
+    for y = txLoY0 to txLoY1 - 1;
+      o = aEnt64(y - txLoY0) * ancho;
+      llena(txLoCapa + o * 16 : 0 : (txLoX1 - txLoX0) * 16);
+      llena(txLoForma + o * 4 : 0 : (txLoX1 - txLoX0) * 4);
+    endfor;
+    txLoQue = 0;
+    return;
+  endif;
   txPon(v(1) : v(2));
   if txForma = *null and apila();
     txForma = v(2);

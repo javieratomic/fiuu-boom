@@ -1896,9 +1896,20 @@ dcl-proc glifoTipo3;
     uno = txVarias(datos : tam : recursos);
   endif;
   if uno;
+    txMide(datos : tam : pM);
+    if txLoQue = 2;                              // cae fuera
+      quVeces += 1;                              // en otro sitio se veria: esto no se puede repetir (rfGuarda)
+      t3Dat = tdAnt;
+      t3Num = tnAnt;
+      elige(f);
+      return;
+    endif;
     uno = txDentro(%addr(suyo));
   endif;
   if apila();
+    if uno and txLoQue = 1;
+      encoge(txLoX0 : txLoY0 : txLoX1 : txLoY1);
+    endif;
     multiplica(pM : %addr(g) : %addr(g));
     enTipo3 += 1;
     if g(G_RELL + C_PAT) >= 0 and g(G_RELL) = 0;     // heredado en una textura (texturaDe): el del texto no cambia de sitio
