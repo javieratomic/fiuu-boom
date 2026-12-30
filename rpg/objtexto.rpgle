@@ -24,6 +24,16 @@ dcl-s txSuma  ind;
 dcl-s txHay   ind;           // y ya se ha buscado su fondo
 
 dcl-c TX_JUNTOS 524288;      // puntos de un camino: con mas, a la capa
+// Un camino con miles de letras tarda bastante mas que ellas por separado, asi que si ninguna pisa a otra se pinta por tandas. De
+// cada letra, donde empieza en el camino y su caja; y para mirarlo, una rejilla de la pagina con las que tocan cada cuadro
+dcl-c TX_LETRAS 16384;
+dcl-c TX_TANDA  48;
+dcl-c TX_CUADRO 32;          // pixeles
+dcl-s txIni   int(10) dim(TX_LETRAS);
+dcl-s txLe    int(10);       // letras apuntadas, o -1 si no caben
+dcl-s txCaja  float(4) dim(65536);     // x0 y0 x1 y1 de cada una
+dcl-s txSig   int(10) dim(65536);      // de cada letra, la anterior de sus cuadros: hasta cuatro
+dcl-s txRej   int(10) dim(65536);
 
 // Con este estado, lo de dentro de un objeto de texto se junta? borde: tambien se traza
 dcl-proc txVale;
@@ -87,6 +97,116 @@ dcl-proc txMira;
   return *off;
 end-proc;
 
+// La letra del camino que hay: donde va a empezar y lo que ocupa
+dcl-proc txApunta;
+  dcl-s cx float(8) dim(1) based(pCx);
+  dcl-s cy float(8) dim(1) based(pCy);
+  dcl-s i  int(10);
+  dcl-s x0 float(8);
+  dcl-s y0 float(8);
+  dcl-s x1 float(8);
+  dcl-s y1 float(8);
+  if txN = 0;
+    txLe = 0;
+  endif;
+  if txLe < 0 or nCam < 1;
+    return;
+  elseif txLe = TX_LETRAS;
+    txLe = -1;
+    return;
+  endif;
+  x0 = cx(1);
+  x1 = x0;
+  y0 = cy(1);
+  y1 = y0;
+  for i = 2 to nCam;
+    x0 = %min(x0 : cx(i));
+    x1 = %max(x1 : cx(i));
+    y0 = %min(y0 : cy(i));
+    y1 = %max(y1 : cy(i));
+  endfor;
+  txLe += 1;
+  txIni(txLe) = %int(txN);
+  txCaja(4 * txLe - 3) = x0;
+  txCaja(4 * txLe - 2) = y0;
+  txCaja(4 * txLe - 1) = x1;
+  txCaja(4 * txLe) = y1;
+end-proc;
+
+// Sitio para n puntos en el camino
+dcl-proc txSitio;
+  dcl-pi *n ind;
+    n int(10) value;
+  end-pi;
+  dcl-s p pointer;
+  if n <= capCam;
+    return *on;
+  endif;
+  p = amplia(pCx : aEnt64(n) * 16);
+  pCx = %si(p = *null : pCx : p);
+  if p <> *null;
+    p = amplia(pCy : aEnt64(n) * 16);
+    pCy = %si(p = *null : pCy : p);
+  endif;
+  if p <> *null;
+    p = amplia(pCm : aEnt64(n) * 2);
+    pCm = %si(p = *null : pCm : p);
+  endif;
+  if p <> *null;
+    capCam = n * 2;
+  endif;
+  return p <> *null;
+end-proc;
+
+// Ninguna letra pisa a otra? Solo con letras pequenas, que toquen cuatro cuadros como mucho
+dcl-proc txSueltas;
+  dcl-pi *n ind;
+  end-pi;
+  dcl-s i  int(10);
+  dcl-s j  int(10);
+  dcl-s k  int(10);
+  dcl-s q  int(10);
+  dcl-s x  int(10);
+  dcl-s y  int(10);
+  dcl-s a  int(10);
+  dcl-s b  int(10);
+  if txLe <= 2 * TX_TANDA;
+    return *off;
+  endif;
+  a = %div(ancho : TX_CUADRO) + 1;
+  b = %div(alto : TX_CUADRO) + 1;
+  if aEnt64(a) * b > 65536;
+    return *off;
+  endif;
+  llena(%addr(txRej) : 0 : aEnt64(a) * b * 4);
+  for i = 1 to txLe;
+    if not (txCaja(4 * i - 1) - txCaja(4 * i - 3) < TX_CUADRO and txCaja(4 * i) - txCaja(4 * i - 2) < TX_CUADRO);
+      return *off;
+    endif;
+    for k = 0 to 3;
+      txSig(4 * i - 3 + k) = 0;
+      x = %int(entre(txCaja(4 * i - 3 + %bitand(k : 1) * 2) : 0 : ancho - 1));
+      y = %int(entre(txCaja(4 * i - 2 + %bitand(k : 2)) : 0 : alto - 1));
+      q = %div(y : TX_CUADRO) * a + %div(x : TX_CUADRO) + 1;
+      j = txRej(q);
+      if %div(j - 1 : 4) + 1 = i and j > 0;      // ese cuadro ya lo ha apuntado
+        iter;
+      endif;
+      txSig(4 * i - 3 + k) = j;
+      txRej(q) = 4 * i - 3 + k;
+      dow j > 0;
+        b = %div(j - 1 : 4) + 1;
+        if txCaja(4 * i - 3) < txCaja(4 * b - 1) and txCaja(4 * b - 3) < txCaja(4 * i - 1)
+           and txCaja(4 * i - 2) < txCaja(4 * b) and txCaja(4 * b - 2) < txCaja(4 * i);
+          return *off;
+        endif;
+        j = txSig(j);
+      enddo;
+    endfor;
+  endfor;
+  return *on;
+end-proc;
+
 // El camino que hay, con lo juntado. *off si no cabe
 dcl-proc txJunta;
   dcl-pi *n ind;
@@ -106,6 +226,7 @@ dcl-proc txJunta;
     endif;
     txCab = (txN + nCam) * 2;
   endif;
+  txApunta();
   copia(txX + txN * 8 : pCx : nCam * 8);
   copia(txY + txN * 8 : pCy : nCam * 8);
   copia(txM + txN : pCm : nCam);
@@ -182,6 +303,13 @@ dcl-proc txVuelca;
   dcl-s cap int(20);
   dcl-s oc  int(10);
   dcl-s e   float(8) dim(NE);
+  dcl-s todo pointer dim(3);
+  dcl-s cuantos int(10);
+  dcl-s capTodo int(20);
+  dcl-s n2  int(10);
+  dcl-s nLe int(10);
+  dcl-s i   int(10);
+  dcl-s k   int(10);
   if txN = 0;
     return;
   endif;
@@ -197,6 +325,11 @@ dcl-proc txVuelca;
   pCx = txX;
   pCy = txY;
   pCm = txM;
+  todo(1) = pCx;
+  todo(2) = pCy;
+  todo(3) = pCm;
+  cuantos = %int(txN);
+  capTodo = txCab;
   nCam = txN;
   capCam = txCab;
   txX = *null;                         // un mosaico puede llevar su texto
@@ -204,7 +337,34 @@ dcl-proc txVuelca;
   txM = *null;
   txN = 0;
   txCab = 0;
-  if fin or txAbre(recursos);
+  if fin and txCapa = *null and g(G_RELL + C_PAT) < 0 and txSueltas();
+    nLe = txLe;
+    pCx = *null;                       // cada tanda, en un camino suyo: quien pinta puede querer mas sitio
+    pCy = *null;
+    pCm = *null;
+    capCam = 0;
+    for i = 1 to nLe by TX_TANDA;
+      k = txIni(i);
+      n2 = %si(i + TX_TANDA > nLe : cuantos : txIni(%min(i + TX_TANDA : nLe))) - k;
+      nCam = 0;
+      if not txSitio(n2);
+        falla('no hay memoria para un texto');
+        leave;
+      endif;
+      copia(pCx : todo(1) + aEnt64(k) * 8 : aEnt64(n2) * 8);
+      copia(pCy : todo(2) + aEnt64(k) * 8 : aEnt64(n2) * 8);
+      copia(pCm : todo(3) + k : n2);
+      nCam = n2;
+      pintaCamino(3 : *off : recursos : prof);
+    endfor;
+    libera(pCx);
+    libera(pCy);
+    libera(pCm);
+    pCx = todo(1);
+    pCy = todo(2);
+    pCm = todo(3);
+    capCam = %int(capTodo);
+  elseif fin or txAbre(recursos);
     txPinta(3 : *off : recursos : prof);
   endif;
   if txX = *null;                      // se queda para el siguiente
