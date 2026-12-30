@@ -147,7 +147,7 @@ dcl-proc sustituta;
   endif;
   for i = 1 to 6;              // no esta: otra que sirva, antes que quedarse sin texto
     ttEstilo = est;
-    hay = fuSistema(rutaReserva(fam : i));
+    hay = fuConPeso(rutaReserva(fam : i) : %bitand(est : 1) = 1);
     ttEstilo = -1;
     if hay;
       return *on;
