@@ -62,31 +62,167 @@ dcl-proc rutaCjk;
     negra ind value;
     vez   int(10) value;
   end-pi;
-  if serif;
-    if vez = 1;
-      return '/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc';
-    endif;
-    if vez = 2;
-      return '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc';
-    endif;
-    if vez = 3;
-      return '/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf';
-    endif;
-    if vez = 4;
-      return '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc';
-    endif;
+  dcl-s r pointer dim(8);
+  dcl-s i int(10);
+  for i = 1 to 8;
+    r(i) = *null;
+  endfor;
+  if serif and negra;
+    r(1) = '/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc';
+    r(2) = '/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc';
+    r(3) = '/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc';
+    r(4) = '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc';
+    r(5) = '/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf';
+    r(6) = '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc';
+  elseif serif;
+    r(1) = '/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc';
+    r(2) = '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc';
+    r(3) = '/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf';
+    r(4) = '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc';
+  elseif negra;
+    r(1) = '/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc';
+    r(2) = '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc';
+    r(3) = '/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc';
+    r(4) = '/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf';
+    r(5) = '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc';
+  else;
+    r(1) = '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc';
+    r(2) = '/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc';
+    r(3) = '/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf';
+    r(4) = '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc';
+  endif;
+  return r(vez);
+end-proc;
+
+// Fuente para una escritura que no esta en las de siempre (escritura(), en sinincrustar.rpgle): candidata vez. Puede no estar una y si
+// la siguiente: *null no quiere decir que no haya mas
+dcl-proc rutaEscritura;
+  dcl-pi *n pointer;
+    k     int(10) value;
+    negra ind value;
+    vez   int(10) value;
+  end-pi;
+  dcl-s r pointer dim(46);
+  dcl-s c pointer dim(4);
+  dcl-s i int(10);
+  for i = 1 to 46;
+    r(i) = *null;
+  endfor;
+  for i = 1 to 4;
+    c(i) = *null;
+  endfor;
+  r(1) = '/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf'; // devanagari
+  r(2) = '/usr/share/fonts/truetype/lohit-devanagari/Lohit-Devanagari.ttf';
+  r(3) = '/usr/share/fonts/truetype/noto/NotoSansBengali-Regular.ttf'; // bengali
+  r(4) = '/usr/share/fonts/truetype/lohit-bengali/Lohit-Bengali.ttf';
+  r(5) = '/usr/share/fonts/truetype/noto/NotoSansGurmukhi-Regular.ttf'; // gurmukhi
+  r(6) = '/usr/share/fonts/truetype/lohit-punjabi/Lohit-Gurmukhi.ttf';
+  r(7) = '/usr/share/fonts/truetype/noto/NotoSansGujarati-Regular.ttf'; // gujarati
+  r(8) = '/usr/share/fonts/truetype/lohit-gujarati/Lohit-Gujarati.ttf';
+  r(9) = '/usr/share/fonts/truetype/noto/NotoSansOriya-Regular.ttf'; // oriya
+  r(11) = '/usr/share/fonts/truetype/noto/NotoSansTamil-Regular.ttf'; // tamil
+  r(12) = '/usr/share/fonts/truetype/lohit-tamil/Lohit-Tamil.ttf';
+  r(13) = '/usr/share/fonts/truetype/noto/NotoSansTelugu-Regular.ttf'; // telugu
+  r(14) = '/usr/share/fonts/truetype/lohit-telugu/Lohit-Telugu.ttf';
+  r(15) = '/usr/share/fonts/truetype/noto/NotoSansKannada-Regular.ttf'; // canares
+  r(16) = '/usr/share/fonts/truetype/lohit-kannada/Lohit-Kannada.ttf';
+  r(17) = '/usr/share/fonts/truetype/noto/NotoSansMalayalam-Regular.ttf'; // malabar
+  r(18) = '/usr/share/fonts/truetype/lohit-malayalam/Lohit-Malayalam.ttf';
+  r(19) = '/usr/share/fonts/truetype/noto/NotoSansSinhala-Regular.ttf'; // cingales
+  r(21) = '/usr/share/fonts/truetype/noto/NotoSansThai-Regular.ttf'; // tailandes
+  r(23) = '/usr/share/fonts/truetype/noto/NotoSansLao-Regular.ttf'; // lao
+  r(25) = '/usr/share/fonts/truetype/noto/NotoSerifTibetan-Regular.ttf'; // tibetano
+  r(27) = '/usr/share/fonts/truetype/noto/NotoSansMyanmar-Regular.ttf'; // birmano
+  r(29) = '/usr/share/fonts/truetype/noto/NotoSansGeorgian-Regular.ttf'; // georgiano
+  r(31) = '/usr/share/fonts/truetype/noto/NotoSansArmenian-Regular.ttf'; // armenio
+  r(33) = '/usr/share/fonts/truetype/noto/NotoSansEthiopic-Regular.ttf'; // etiope
+  r(35) = '/usr/share/fonts/truetype/noto/NotoSansKhmer-Regular.ttf'; // jemer
+  r(37) = '/usr/share/fonts/truetype/noto/NotoSansCherokee-Regular.ttf'; // cheroqui
+  r(39) = '/usr/share/fonts/truetype/noto/NotoSansCanadianAboriginal-Regular.ttf'; // silabas de Canada
+  r(41) = '/usr/share/fonts/truetype/noto/NotoSansMongolian-Regular.ttf'; // mongol
+  r(43) = '/usr/share/fonts/truetype/noto/NotoSansHebrew-Regular.ttf'; // hebreo
+  r(45) = '/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf'; // arabe
+  if negra;
+    r(1) = '/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf';
+    r(3) = '/usr/share/fonts/truetype/noto/NotoSansBengali-Bold.ttf';
+    r(5) = '/usr/share/fonts/truetype/noto/NotoSansGurmukhi-Bold.ttf';
+    r(7) = '/usr/share/fonts/truetype/noto/NotoSansGujarati-Bold.ttf';
+    r(9) = '/usr/share/fonts/truetype/noto/NotoSansOriya-Bold.ttf';
+    r(11) = '/usr/share/fonts/truetype/noto/NotoSansTamil-Bold.ttf';
+    r(13) = '/usr/share/fonts/truetype/noto/NotoSansTelugu-Bold.ttf';
+    r(15) = '/usr/share/fonts/truetype/noto/NotoSansKannada-Bold.ttf';
+    r(17) = '/usr/share/fonts/truetype/noto/NotoSansMalayalam-Bold.ttf';
+    r(19) = '/usr/share/fonts/truetype/noto/NotoSansSinhala-Bold.ttf';
+    r(21) = '/usr/share/fonts/truetype/noto/NotoSansThai-Bold.ttf';
+    r(23) = '/usr/share/fonts/truetype/noto/NotoSansLao-Bold.ttf';
+    r(27) = '/usr/share/fonts/truetype/noto/NotoSansMyanmar-Bold.ttf';
+    r(29) = '/usr/share/fonts/truetype/noto/NotoSansGeorgian-Bold.ttf';
+    r(31) = '/usr/share/fonts/truetype/noto/NotoSansArmenian-Bold.ttf';
+    r(33) = '/usr/share/fonts/truetype/noto/NotoSansEthiopic-Bold.ttf';
+    r(35) = '/usr/share/fonts/truetype/noto/NotoSansKhmer-Bold.ttf';
+    r(37) = '/usr/share/fonts/truetype/noto/NotoSansCherokee-Bold.ttf';
+    r(39) = '/usr/share/fonts/truetype/noto/NotoSansCanadianAboriginal-Bold.ttf';
+    r(43) = '/usr/share/fonts/truetype/noto/NotoSansHebrew-Bold.ttf';
+    r(45) = '/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf';
+    r(25) = '/usr/share/fonts/truetype/noto/NotoSerifTibetan-Bold.ttf';
+    r(2) = '/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf';
+    r(4) = '/usr/share/fonts/truetype/noto/NotoSansBengali-Regular.ttf';
+    r(6) = '/usr/share/fonts/truetype/noto/NotoSansGurmukhi-Regular.ttf';
+    r(8) = '/usr/share/fonts/truetype/noto/NotoSansGujarati-Regular.ttf';
+    r(10) = '/usr/share/fonts/truetype/noto/NotoSansOriya-Regular.ttf';
+    r(12) = '/usr/share/fonts/truetype/noto/NotoSansTamil-Regular.ttf';
+    r(14) = '/usr/share/fonts/truetype/noto/NotoSansTelugu-Regular.ttf';
+    r(16) = '/usr/share/fonts/truetype/noto/NotoSansKannada-Regular.ttf';
+    r(18) = '/usr/share/fonts/truetype/noto/NotoSansMalayalam-Regular.ttf';
+    r(20) = '/usr/share/fonts/truetype/noto/NotoSansSinhala-Regular.ttf';
+    r(22) = '/usr/share/fonts/truetype/noto/NotoSansThai-Regular.ttf';
+    r(24) = '/usr/share/fonts/truetype/noto/NotoSansLao-Regular.ttf';
+    r(28) = '/usr/share/fonts/truetype/noto/NotoSansMyanmar-Regular.ttf';
+    r(30) = '/usr/share/fonts/truetype/noto/NotoSansGeorgian-Regular.ttf';
+    r(32) = '/usr/share/fonts/truetype/noto/NotoSansArmenian-Regular.ttf';
+    r(34) = '/usr/share/fonts/truetype/noto/NotoSansEthiopic-Regular.ttf';
+    r(36) = '/usr/share/fonts/truetype/noto/NotoSansKhmer-Regular.ttf';
+    r(38) = '/usr/share/fonts/truetype/noto/NotoSansCherokee-Regular.ttf';
+    r(40) = '/usr/share/fonts/truetype/noto/NotoSansCanadianAboriginal-Regular.ttf';
+    r(44) = '/usr/share/fonts/truetype/noto/NotoSansHebrew-Regular.ttf';
+    r(46) = '/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf';
+    r(26) = '/usr/share/fonts/truetype/noto/NotoSerifTibetan-Regular.ttf';
+  endif;
+  c(1) = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';
+  c(2) = '/usr/share/fonts/truetype/freefont/FreeSans.ttf';
+  c(3) = '/usr/share/fonts/truetype/freefont/FreeSerif.ttf';
+  if vez > 6 or k < 1 or k > 23;
     return *null;
+  elseif vez > 2;
+    return c(vez - 2);
   endif;
-  if vez = 1;
-    return '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc';
+  return r(2 * k - 2 + vez);
+end-proc;
+
+// Otra cualquiera para una familia de rutaFuente, si falta la suya: candidata vez, de 1 a 6
+dcl-proc rutaReserva;
+  dcl-pi *n pointer;
+    familia int(10) value;
+    vez     int(10) value;
+  end-pi;
+  dcl-s r pointer dim(8);
+  dcl-s i int(10);
+  for i = 1 to 8;
+    r(i) = *null;
+  endfor;
+  if familia = 3;
+    r(1) = '/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf';
+    r(2) = '/usr/share/fonts/truetype/freefont/FreeMono.ttf';
+    r(3) = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';
+  elseif familia = 2;
+    r(1) = '/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf';
+    r(2) = '/usr/share/fonts/truetype/freefont/FreeSerif.ttf';
+    r(3) = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';
+  else;
+    r(1) = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';
+    r(2) = '/usr/share/fonts/truetype/freefont/FreeSans.ttf';
   endif;
-  if vez = 2;
-    return '/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf';
-  endif;
-  if vez = 3;
-    return '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc';
-  endif;
-  return *null;
+  return r(vez);
 end-proc;
 
 // Fuente de simbolos: 1 Symbol, 2 ZapfDingbats, 3 Wingdings, 4 Webdings. La primera (vez = 1) es la propia; las demas, por Unicode

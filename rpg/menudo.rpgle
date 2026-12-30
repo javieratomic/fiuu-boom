@@ -2724,6 +2724,8 @@ dcl-proc meTexto;
   dcl-s an  float(8) dim(256) based(pA);
   dcl-s gi  int(10) dim(256) based(pI2);
   dcl-s ec  float(8) dim(256) based(pX);
+  dcl-s pRe pointer;
+  dcl-s re  uns(10) dim(256) based(pRe);
   dcl-s m   float(8) dim(4);             // de texto a pixeles, parte lineal
   dcl-s l   float(8) dim(4);             // de em a pixeles
   dcl-s le  float(8) dim(4);             // con la letra estirada
@@ -2768,6 +2770,7 @@ dcl-proc meTexto;
   pA = foAncho(f);
   pI2 = foGid(f);
   pX = foEsc(f);
+  pRe = foReU(f);
   if pA = *null or pI2 = *null;
     return *off;
   endif;
@@ -2799,6 +2802,11 @@ dcl-proc meTexto;
     c = b(i + 1);
     if c = 92 or c = 13;
       return *off;                       // con barras o saltos de linea: que la descifre el general
+    endif;
+    if pRe <> *null;
+      if re(c + 1) > 0;
+        return *off;                     // puede ser de otra fuente (deReserva)
+      endif;
     endif;
     pQ = gli(c + 1);
     if pQ = *null;
