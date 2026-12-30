@@ -4926,6 +4926,123 @@ def casos_cuentas():
     ]
 
 
+def cff_mano(gl, subs=(), fds=None, sids=None):
+    """CFF escrita byte a byte. gl: programas de los glifos, sin contar .notdef; fds: por cada FD, su /FontMatrix (el glifo k lleva el FD k % 2)."""
+    def ix(v):
+        o = [1]
+        for x in v:
+            o.append(o[-1] + len(x))
+        return struct.pack(">HB", len(v), 2) + b"".join(struct.pack(">H", x) for x in o) + b"".join(v) if v else b"\0\0"
+
+    def en(*v):
+        return b"".join(b"\x1d" + struct.pack(">i", x) for x in v)
+    gl = [b"\x8b\x16\x0e", *gl]
+    m = len(gl)
+    chs = b"\0" + b"".join(struct.pack(">H", x) for x in sids or range(1, m))
+    pr = en(6) + b"\x13" if subs else b""
+    a = [0] * 5
+    for _ in range(2):
+        top = (en(391, 392, 0) + b"\x0c\x1e" if fds else b"") + en(a[0]) + b"\x0f" + en(a[1]) + b"\x11"
+        top += en(a[2]) + b"\x0c\x24" + en(a[3]) + b"\x0c\x25" if fds else en(len(pr), a[4]) + b"\x12"
+        o = b"\1\0\4\2" + ix([b"X"]) + ix([top]) + ix([b"Adobe", b"Identity"]) + ix([])
+        fd = [b"".join(b"\x1e" + bytes.fromhex((x + "f").ljust(len(x) // 2 * 2 + 2, "f")) for x in f) + b"\x0c\x07" + en(0, 0) + b"\x12" for f in fds or ()]
+        for k, x in enumerate((chs, ix(gl), ix(fd), b"\0" + bytes(i % 2 for i in range(m)), pr + (ix(subs) if subs else b""))):
+            a[k] = len(o)
+            o += x
+    return o
+
+
+def tabla(t, nom, hace):
+    """La fuente t, con esa tabla cambiada."""
+    k = struct.unpack(">H", t[4:6])[0]
+    ts = {t[12 + 16 * i:16 + 16 * i].decode(): struct.unpack(">II", t[20 + 16 * i:28 + 16 * i]) for i in range(k)}
+    ts = {c: t[a:a + l] for c, (a, l) in ts.items()}
+    ts[nom] = hace(ts[nom])
+    o, z = b"", b""
+    for c in ts:
+        o += struct.pack(">4sIII", c.encode(), 0, 12 + 16 * k + len(z), len(ts[c]))
+        z += ts[c] + b"\0" * (-len(ts[c]) % 4)
+    return t[:12] + o + z
+
+
+def casos_mienten():
+    """Fuentes incrustadas con rarezas, o que mienten sobre si mismas: la rara y la sencilla."""
+    def nu(*v):
+        return b"".join(b"\x1c" + struct.pack(">h", x) if isinstance(x, int) else x for x in v)
+
+    def pone(prog, clase, clave="FontFile3", cid=True, st="", cods=None, enc=""):
+        def x(d):
+            fd = descriptor(d, 4, clave, prog, st)
+            if cid:
+                h = d.obj(f"<</Type/Font/Subtype/{clase}/BaseFont/X/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>/FontDescriptor {fd}/DW 700>>")
+                ft = f"<</Type/Font/Subtype/Type0/BaseFont/X/Encoding/Identity-H/DescendantFonts[{h}]>>"
+            else:
+                ft = f"<</Type/Font/Subtype/{clase}/BaseFont/X/FontDescriptor {fd}/FirstChar 0/LastChar 255/Widths[{'700 ' * 256}]{enc}>>"
+            return f"BT /{d.res('Font', d.obj(ft))} 40 Tf 5 30 Td <{cods}> Tj ET"
+        return x
+
+    def ele(k=1, num=lambda x: nu(x)):                   # una ele de 600 de alto
+        q = [(100, 0, 21), (400, 0, 5), (0, 150, 5), (-250, 0, 5), (0, 450, 5), (-150, 0, 5)]
+        return b"".join(num(a * k) + num(c * k) + bytes([op]) for a, c, op in q)
+    o9 = b"\x0e"
+    bien = pone(cff_mano([ele() + o9] * 2), "CIDFontType0", cods="00010002")
+    r = [("cada FD con su /FontMatrix", pone(cff_mano([ele(2) + o9, ele() + o9], fds=[["a001", "0", "0", "a001", "0", "0"], ["a0005", "0", "0", "a0005", "0", "0"]]), "CIDFontType0", cods="00010002"), bien)]
+    cu = [lambda x: nu(x, 5, b"\x0c\x14", 5, b"\x0c\x15"), lambda x: nu(7, 9, x, 3, 1, b"\x0c\x1e\x0c\x12\x0c\x12"), lambda x: nu(x, 9, 3, 8, b"\x0c\x16"),
+          lambda x: nu(x, 4, 4, b"\x0c\x0f\x0c\x18"), lambda x: nu(x, 0, b"\x0c\x05\x0c\x18"), lambda x: nu(x, 2, 3, b"\x0c\x03\x0c\x18"), lambda x: nu(x, 0, 3, b"\x0c\x04\x0c\x18")]
+    r += [(f"cuentas en un glifo, {k}", pone(cff_mano([ele(1, c) + o9] * 2), "CIDFontType0", cods="00010002"), bien) for k, c in enumerate(cu)]
+    # con acento (endchar de cuatro numeros), y las piezas al fondo de ocho subrutinas
+    ac = nu(200, 650, b"\x15", 100, 0, b"\5", 0, 100, b"\5", -100, 0, b"\5")
+    su = [ele() + b"\x0b", ac + b"\x0b"] + [nu(k - 107, b"\x0a\x0b") for k in range(14)]
+    ju = nu(150, 60, 65, 194) + o9
+    r.append(("letra con acento, y sus piezas en subrutinas hondas", pone(cff_mano([ju, nu(14 - 107) + b"\x0a\x0e", nu(15 - 107) + b"\x0a\x0e"], su, sids=[1, 34, 125]), "CIDFontType0", cods="0001"),
+              pone(cff_mano([ju, ele() + o9, ac + o9], sids=[1, 34, 125]), "CIDFontType0", cods="0001")))
+    # OpenType de 2000 unidades sin /FontMatrix
+    z = cff_mano([ele(2) + o9] * 2)
+    he = struct.pack(">IIIIHH", 65536, 0, 0, 0x5f0f3cf5, 0, 2000) + b"\0" * 32
+    ot = b"OTTO\0\2" + b"\0" * 6 + struct.pack(">4sIII", b"CFF ", 0, 44, len(z)) + struct.pack(">4sIII", b"head", 0, 44 + len(z), len(he)) + z + he
+    r.append(("OpenType sin /FontMatrix", pone(ot, "CIDFontType0", cods="00010002", st="/Subtype/OpenType"), bien))
+    t = truetype(((3, 1, None),))
+    orden, _, nom = datos()
+    g = {ord(c): orden.index(x) for c, x in nom.items() if ord(c) < 256}
+    hola = "".join(f"{g[ord(c)]:04X}" for c in "Hg")
+    tt = {"clase": "CIDFontType2", "clave": "FontFile2", "cods": hola}
+    si = {"clase": "TrueType", "clave": "FontFile2", "cods": "4867", "cid": False}
+
+    def lo(l, larga):                                    # la de prueba es corta
+        return b"".join(struct.pack(">I" if larga else ">H", x * (2 if larga else 1)) for x, in struct.iter_unpack(">H", l))
+
+    def head(k):
+        return lambda x: x[:50] + struct.pack(">H", k) + x[52:]
+    f = tabla(t, "loca", lambda x: lo(x, True))
+    r += [("loca larga, y head dice corta", pone(tabla(f, "head", head(0)), **tt), pone(t, **tt)),
+          ("loca corta, y head dice larga", pone(tabla(t, "head", head(1)), **tt), pone(t, **tt)),
+          ("maxp con menos glifos", pone(tabla(t, "maxp", lambda x: x[:4] + b"\0\2" + x[6:]), **tt), pone(t, **tt)),
+          ("otra version de sfnt", pone(b"typ1" + t[4:], **tt), pone(t, **tt)), ("blancos delante de la fuente", pone(b"\r\n" + t, **tt), pone(t, **tt))]
+
+    def cm(b_, pl=1, en=0):
+        return pone(tabla(t, "cmap", lambda x: struct.pack(">HHHHI", 0, 1, pl, en, 12) + b_), **si)
+    a, w = min(g), max(g)
+    fila = b"".join(struct.pack(">H", g.get(c, 0)) for c in range(a, w + 1))
+    tr = struct.pack(">I", len(g)) + b"".join(struct.pack(">III", c, c, g[c]) for c in sorted(g))
+    sen = cm(struct.pack(">HHH", 0, 262, 0) + bytes(g.get(c, 0) for c in range(256)))
+    r += [("cmap de formato 2", cm(struct.pack(">HHH", 2, 0, 0) + b"\0" * 512 + struct.pack(">HHHH", a, w - a + 1, 0, 2) + fila), sen),
+          ("cmap de formato 8", cm(struct.pack(">HHII", 8, 0, 0, 0) + b"\0" * 8192 + tr), sen),
+          ("cmap de formato 10", cm(struct.pack(">HHIIII", 10, 0, 0, 0, a, w - a + 1) + fila), sen),
+          ("cmap de formato 13", cm(struct.pack(">HHII", 13, 0, 0, 0) + tr), sen),
+          ("cmap de otra plataforma", cm(struct.pack(">HHH", 0, 262, 0) + bytes(g.get(c, 0) for c in range(256)), 7), sen)]
+    # un contorno sin puntos entre otros dos: en el sitio de la H, dos cuadros escritos a mano
+    v = []
+    tabla(t, "loca", lambda x: (v.append(x), x)[1])
+    a = 2 * struct.unpack(">H", v[0][2 * g[72]:2 * g[72] + 2])[0]
+
+    def cuadros(*fin):
+        y = struct.pack(">5h", len(fin), 0, 0, 650, 200) + struct.pack(f">{len(fin)}H", *fin) + b"\0\0" + bytes([0x37, 0x37, 0x37, 0x27] * 2)
+        y += bytes([0, 200, 0, 200, 250, 200, 0, 200]) + bytes([0, 0, 200, 0, 200, 0, 200, 0])
+        return pone(tabla(t, "glyf", lambda x: x[:a] + y + x[a + len(y):]), **tt)
+    r.append(("un contorno sin puntos", cuadros(3, 3, 7), cuadros(3, 7)))
+    return r
+
+
 def propios():
     """Un caso por cada fallo corregido: (nombre, celda, celda que tiene que salir igual o color del centro de la celda)."""
     r = random.Random(7)
@@ -5318,7 +5435,7 @@ def propios():
         *((f"de un recorte {q} no se sale nada", lambda d, x=x: f"0 0 1 rg 0 0 90 90 re f q {x} W n 1 0 0 rg -5 -5 100 100 re f Q", lambda d, x=x: f"0 0 1 rg 0 0 90 90 re f 1 0 0 rg {x} f") for q, x in (
             ("curvo", "45 0 m 105 0 105 90 45 90 c -15 90 -15 0 45 0 c h"), ("triangular", "0 0 m 90 0 l 45 90 l h"))),
     ] + casos_web() + casos_grupos() + casos_letras() + casos_halo() + casos_cortos() + casos_tintas() + casos_ei() + casos_fichero() + casos_cruces() + casos_sin_capa() + casos_knockout()
-    casos += casos_sombras() + casos_repetidos() + casos_ovalos() + casos_cuentas()
+    casos += casos_sombras() + casos_repetidos() + casos_ovalos() + casos_cuentas() + casos_mienten()
     os.makedirs(SAL, exist_ok=True)
     mal = 0
     for i, (nom, x, y) in enumerate(casos):
