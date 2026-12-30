@@ -2211,8 +2211,9 @@ dcl-proc meRellena;          // el camino entero. *off si no se sabe
       endif;
     else;
       pE = p(P_EST);
-      if k = 4 and solo and e(G_RELL + C_ALFA) = 1 and finoPix = 1;
-        if esPelo(p(P_TX) : p(P_TY));
+      if solo and e(G_RELL + C_ALFA) = 1 and finoPix = 1;
+        if esPelo(p(P_TX) : p(P_TY) : k);
+          k = 4;
           s = 1;
         endif;
       endif;

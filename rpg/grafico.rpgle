@@ -1153,26 +1153,40 @@ end-proc;
 // filas se quedaria en un gris que casi no se ve. Los que no son largos siguen con el area que cubren.
 dcl-c PELO_LARGO 4;
 
-dcl-proc esPelo;             // las cuatro esquinas, en pixeles; si lo es, deja en ellas las de la raya, en el sentido positivo
+dcl-c PELO_PUNTOS 8;         // puede traer algun punto de mas en los lados
+
+dcl-proc esPelo;             // los n vertices, en pixeles; si lo es, deja en los cuatro primeros los de la raya, en el sentido positivo
   dcl-pi *n ind;
     pX pointer value;
     pY pointer value;
+    n  int(20) value;
   end-pi;
-  dcl-s x  float(8) dim(4) based(pX);
-  dcl-s y  float(8) dim(4) based(pY);
-  dcl-s x0 float(8);
-  dcl-s x1 float(8);
-  dcl-s y0 float(8);
-  dcl-s y1 float(8);
-  if not ((x(1) = x(2) and y(2) = y(3) and x(3) = x(4) and y(4) = y(1))
-          or (y(1) = y(2) and x(2) = x(3) and y(3) = y(4) and x(4) = x(1)));
+  dcl-s x  float(8) dim(8) based(pX);
+  dcl-s y  float(8) dim(8) based(pY);
+  dcl-s x0 float(8) inz(1e30);
+  dcl-s x1 float(8) inz(-1e30);
+  dcl-s y0 float(8) inz(1e30);
+  dcl-s y1 float(8) inz(-1e30);
+  dcl-s a  float(8) inz(0);
+  dcl-s i  int(20);
+  dcl-s j  int(20);
+  if n < 4 or n > PELO_PUNTOS;
     return *off;
   endif;
-  x0 = %min(x(1) : x(3));
-  x1 = %max(x(1) : x(3));
-  y0 = %min(y(1) : y(3));
-  y1 = %max(y(1) : y(3));
-  if %min(x1 - x0 : y1 - y0) >= 1 or %max(x1 - x0 : y1 - y0) < PELO_LARGO;
+  j = n;
+  for i = 1 to n;
+    if x(i) <> x(j) and y(i) <> y(j);          // un lado torcido
+      return *off;
+    endif;
+    x0 = %min(x0 : x(i));
+    x1 = %max(x1 : x(i));
+    y0 = %min(y0 : y(i));
+    y1 = %max(y1 : y(i));
+    a += (x(j) - x(1)) * (y(i) - y(1)) - (x(i) - x(1)) * (y(j) - y(1));
+    j = i;
+  endfor;
+  if %min(x1 - x0 : y1 - y0) >= 1 or %max(x1 - x0 : y1 - y0) < PELO_LARGO
+     or %abs(%abs(a) / 2 - (x1 - x0) * (y1 - y0)) > 0.000001 * (x1 - x0) * (y1 - y0);      // no llena su caja
     return *off;
   endif;
   rayaEngorda(x0 : y0 : x1 : y1);
@@ -1193,26 +1207,28 @@ dcl-proc peloSolo;           // si todo el camino es eso, las aristas son las de
   dcl-s cx float(8) dim(1) based(pCx);
   dcl-s cy float(8) dim(1) based(pCy);
   dcl-s cm uns(3) dim(1) based(pCm);
-  dcl-s x  float(8) dim(4);
-  dcl-s y  float(8) dim(4);
+  dcl-s x  float(8) dim(8);
+  dcl-s y  float(8) dim(8);
   dcl-s i  int(10);
-  if nAri <> 2 or nCam < 4 or nCam > 5 or finoPix <> 1;
+  dcl-s n  int(10);
+  if nAri < 2 or nCam < 4 or nCam > PELO_PUNTOS + 1 or finoPix <> 1;
     return;
   endif;
-  if nCam = 5 and (cx(5) <> cx(1) or cy(5) <> cy(1));
+  n = nCam;
+  if cx(n) = cx(1) and cy(n) = cy(1) and cm(n) <> 1;
+    n -= 1;                  // vuelve al principio
+  endif;
+  if n > PELO_PUNTOS;
     return;
   endif;
-  for i = 1 to 4;
+  for i = 1 to n;
     if i > 1 and cm(i) = 1;
       return;
     endif;
     x(i) = entre(cx(i) * g(1) + cy(i) * g(3) + g(5) : -1e9 : 1e9);      // como arista()
     y(i) = entre(cx(i) * g(2) + cy(i) * g(4) + g(6) : -1e9 : 1e9);
   endfor;
-  if nCam = 5 and cm(5) = 1;
-    return;
-  endif;
-  if esPelo(%addr(x) : %addr(y));
+  if esPelo(%addr(x) : %addr(y) : n);
     nAri = ariPon(pAri : x(1) : y(1) : x(4) : y(4));
     nAri += ariPon(pAri + nAri * 40 : x(3) : y(3) : x(2) : y(2));
     ariX0 = x(1);

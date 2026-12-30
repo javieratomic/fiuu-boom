@@ -5545,6 +5545,7 @@ def propios():
         *((f"grupo que multiplica, {q}", lambda d, q=q: multiplica(d, q), (0, 255, 0)) for q in ("con recursos heredados", "en el XObject 60", "en un mosaico")),
         *((f"rayas sin ancho, {q}", lambda d, q=q: rayas(q, True), lambda d, q=q: rayas(q, False)) for q in ("sueltas", "en masa", "menudas", "juntas", "f*")),
         *((f"rayas de menos de un pixel, {q}", lambda d, q=q: rayas(q, True, .2), lambda d, q=q: rayas(q, False)) for q in ("sueltas", "en masa", "menudas")),
+        ("raya de menos de un pixel, con puntos de mas", lambda d: "0 .3 .6 rg 5 45.1 m 45 45.1 l 85 45.1 l 85 45.3 l 45 45.3 l 5 45.3 l h f", lambda d: "0 .3 .6 rg 5 45 80 .5 re f"),
         ("raya de menos de un pixel, translucida", lambda d: d.gs("<</ca .5>>") + "5 45.1 80 .2 re f 60 60 9 9 re f", lambda d: d.gs("<</ca .5>>") + "60 60 9 9 re f " + d.gs("<</ca .2>>") + "5 45 80 .5 re f"),
         # la celda pinta algo y encima un mosaico con huecos: por ellos se ve lo de la celda, y no la pagina
         *((f"mosaico con huecos en una celda, sobre {q}", lambda d, q=q: huecos(d, q, True), lambda d, q=q: huecos(d, q, False))
