@@ -117,7 +117,7 @@ dcl-proc sustituta;
   dcl-s i    int(10);
   nom = dato(dic : '/BaseFont');
   marcas = aInt(numero(dato(dato(dic : '/FontDescriptor') : '/Flags') : 0));
-  if contiene(nom : 'Courier') or contiene(nom : 'Mono') or %bitand(marcas : 1) <> 0;
+  if contiene(nom : 'Courier') or (contiene(nom : 'Mono') and not contiene(nom : 'Monotype')) or %bitand(marcas : 1) <> 0;
     fam = 3;
   elseif contiene(nom : 'Helvetica') or contiene(nom : 'Arial');
     fam = 1;

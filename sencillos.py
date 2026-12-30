@@ -4270,8 +4270,7 @@ def grupos_de_grupos(que):
         c = [f"{i / 9:.2f} .4 .7 rg {i * 9} 20 90 90 re f {copias(i)}" for i in range(9)]
         f, pre = hace([" ".join(f"q /D gs .95 0 0 .95 {i} {9 - i} cm /G{i} Do Q" for i in range(9)), *c], 1000)
         saca = lambda uno: p.ultima(os.environ.get("EXE", p.EXE), f, 600, pre, "1", un_hilo=uno, limite=150)
-        x = saca(False)
-        y = next((y for y in (saca(True) for _ in range(3)) if y is not None), None)         # si el nucleo esta ocupado, puede no acabar a tiempo
+        x, y = (next((z for z in (saca(uno) for _ in range(3)) if z is not None), None) for uno in (False, True))    # con el equipo ocupado, puede no acabar a tiempo
         return math.inf if x is None or y is None else np.abs(x.astype(int) - y).max()
     esquina = "q /D gs .3 0 0 .3 {0} {0} cm /F Do Q "
     en_medio = lambda c: "0 .4 .9 rg 0 0 200 200 re f " + esquina.format(0) + c + esquina.format(140)
@@ -5084,6 +5083,7 @@ def casos_del_sistema():
     for que in ("Times-Roman", "Arial,Bold"):
         for dif, x in (("200/uni0E3F", "una suelta"), (todas + " 200/uni0E3F", "una suelta tras todas las latinas"), (todas + " 200/uni30A2/uni0915/uni10D0", "tres sueltas")):
             casos.append((f"{que} con {x} que no tiene", lambda d, a=(que, dif): latina(d, *a), lambda d, q=que: latina(d, q)))
+    casos.append(("Monotype no es de paso fijo", lambda d: latina(d, "MonotypeCorsiva"), lambda d: latina(d, "Arial")))
     ascii_ = "<0003> <0061> <0020>"
     casos.append(("Type0 cuyo /ToUnicode explica la fuente entera, y solo latinas", lambda d: type0(d, ascii_ + "\n<1000> <5000> <4E00>\n<6000> <6050> <3041>", "003500440047"),
                   lambda d: type0(d, ascii_, "003500440047")))
