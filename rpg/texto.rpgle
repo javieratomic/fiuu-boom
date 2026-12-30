@@ -1520,7 +1520,7 @@ dcl-proc textoMueve;
   copia(%addr(mTm) : %addr(mTlm) : 48);
 end-proc;
 
-// Anade el camino actual al que recortara en ET
+// Anade el camino actual al que recortara en ET. Sin contornos (nada, o solo espacios) no se recorta (ISO 32000-1, 9.3.6)
 dcl-proc guardaRecorte;
   dcl-s p1 pointer;
   dcl-s p2 pointer;
@@ -1886,9 +1886,6 @@ dcl-proc muestra2;
     else;
       pintaCamino(3 : *off : recursos : prof);
     endif;
-  endif;
-  if modo >= 4 and foTipo(f) <> FU_T3;     // en una Type 3 el modo no cuenta
-    rHay = *on;
   endif;
   nCam = 0;
 end-proc;
