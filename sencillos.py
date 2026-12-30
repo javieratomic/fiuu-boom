@@ -5480,11 +5480,11 @@ def propios():
             c += f"q {caja} re W n {2 * lado:.4f} 0 0 {2 * lado:.4f} {x - .3 * lado:.4f} {y - .3 * lado:.4f} cm {im}Q " if "caja" in q else f"q {lado:.4f} 0 0 {lado:.4f} {x:.4f} {y:.4f} cm {im}Q "
         return c
 
-    def mal_dicho(d):
+    def mal_dicho(d, dec=""):
         from PIL import Image
         g = io.BytesIO()
         Image.new("CMYK", (16, 16), (255, 0, 0, 0)).save(g, "JPEG", quality=100)
-        return f"90 0 0 90 0 0 cm {d.do(d.flujo('/Subtype/Image/Width 16/Height 16/BitsPerComponent 8/ColorSpace/DeviceRGB/Filter/DCTDecode', g.getvalue(), False))}"
+        return f"90 0 0 90 0 0 cm {d.do(d.flujo('/Subtype/Image/Width 16/Height 16/BitsPerComponent 8/ColorSpace/DeviceRGB/Filter/DCTDecode' + dec, g.getvalue(), False))}"
 
     def rampa(d, q, foto):
         m = "1.2 .4 -.4 1.2 40 5" if q == "girada" else "1.75 0 0 1.75 1.25 1.25"
@@ -5548,6 +5548,7 @@ def propios():
         # una imagen partida en trozos que no caen en pixeles: por las juntas no asoma el fondo
         *((f"trozos de imagen {q}", lambda d, q=q: trozos(d, q, 7), lambda d, q=q: trozos(d, q, 1)) for q in ("recortados por su caja", "de estampar", "con mascara")),
         ("un JPEG CMYK de Adobe, al reves, que el PDF dice que es RGB", mal_dicho, lambda d: "1 0 0 0 k 0 0 90 90 re f"),
+        ("y con el /Decode de siempre", lambda d: mal_dicho(d, "/Decode[0 1 0 1 0 1]"), lambda d: "1 0 0 0 k 0 0 90 90 re f"),
         # una rampa de 8 muestras con /Interpolate: como el degradado, sin escalones
         *((f"imagen que se suaviza, {q}", lambda d, q=q: rampa(d, q, True), lambda d, q=q: rampa(d, q, False)) for q in ("recta", "girada", "con opacidad")),
         # la misma imagen de un bit, ya convertida por haberse pintado antes girada, y recien leida

@@ -602,7 +602,12 @@ dcl-proc imLee;
   // En un JPEG 2000, la norma no quiere que se mire /Decode; pero Acrobat los escribe, y los demas les hacen caso si el PDF
   // trae tambien su espacio de color. Con indices que no son de 8 bits no vale: ya no estan en la escala de sus muestras
   if not (fJpeg and jxHay) or (esp <> E_RGB and dato(im : '/ColorSpace') >= 0 and (jxBits = 8 or not esIndexado(esp)));
-    numeros(clave2(im : '/Decode' : '/D') : %addr(dec) : 2 * n);
+    k0 = %int(numeros(clave2(im : '/Decode' : '/D') : %addr(dec) : 2 * n));
+    if reves and k0 >= 2 and k0 < 2 * n;         // es para los colores que cree el PDF: sobre lo que ya hay que darle la vuelta
+      for c = 2 * n downto 1;
+        dec(c) = 1 - dec(%si(c <= k0 : c : 2 - %rem(c : 2)));
+      endfor;
+    endif;
   endif;
   if imMascaraDe(im : '/SMask') >= 0 and esp <> E_RGB and esp <> E_GRIS and not esIndexado(esp);
     conMatte = numeros(dato(imMascaraDe(im : '/SMask') : '/Matte') : %addr(mat) : MAXCOMP) = n;
