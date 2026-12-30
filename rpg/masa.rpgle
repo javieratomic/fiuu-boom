@@ -323,6 +323,13 @@ dcl-proc msApunta;
   raya = esRaya(x0 : y0 : x1 : y1);
   if raya;
     rayaEngorda(x0 : y0 : x1 : y1);
+  elseif nv = 4 and g(G_RELL + C_ALFA) = 1 and finoPix = 1;
+    if esPelo(%addr(qx) : %addr(qy));
+      x0 = qx(1);
+      y0 = qy(1);
+      x1 = qx(3);
+      y1 = qy(3);
+    endif;
   endif;
   if raya or nv = 4 and ((qx(1) = qx(2) and qy(2) = qy(3) and qx(3) = qx(4) and qy(4) = qy(1))
                  or (qy(1) = qy(2) and qx(2) = qx(3) and qy(3) = qy(4) and qx(4) = qx(1)));

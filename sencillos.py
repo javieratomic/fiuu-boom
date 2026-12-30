@@ -5358,8 +5358,8 @@ def propios():
                   f"/FontDescriptor {descriptor(d, 32, 'FontFile3', cff_a_mano(), '/Subtype/Type1C')}>>")
         return f"0 g BT /{d.res('Font', q)} 60 Tf 4 8 Td (A) Tj ET"
 
-    def rayas(como, cero):
-        """Rellenos sin ancho o sin alto: a 2 pixeles por punto, cada uno tapa el pixel entero por el que pasa."""
+    def rayas(como, cero, grueso=0):
+        """Rellenos sin ancho o sin alto, o de menos de un pixel: a 2 pixeles por punto, cada uno tapa el pixel entero por el que pasa."""
         s = "0 .3 .6 rg "
         cajas = [(5, y + .1, 80, 0) for y in range(4, 86, 6)] + [(x + .1, 5, 0, 80) for x in range(6, 86, 8)]
         if como in ("sueltas", "f*"):
@@ -5368,6 +5368,8 @@ def propios():
             for x, y, w, h in cajas:
                 if not cero:             # el pixel, escrito a mano
                     x, y, w, h = (x, y - .1, w, .5) if h == 0 else (x - .1, y, .5, h)
+                elif grueso:
+                    w, h = w or grueso, h or grueso
                 s += f"{ns(x, y, w, h)} re " + ("" if como in ("juntas", "f*") else "f " if como != "menudas" else f"f {ns(0, .3, .6)} rg ")
         return s + ("f" if como == "juntas" else ("f*" if cero else "f") if como == "f*" else "")
 
@@ -5450,8 +5452,8 @@ def propios():
         col = "0 1 0 rg " if q != "translucidas" else f"/{d.res('ExtGState', '<</ca .5>>')} gs 0 1 0 rg "
         if junta:
             caja = f"{ns(5.1, 5.1, n * g, an)} re f" if q in ("de pie", "giradas") else f"{ns(5.1, 5.1, an, n * g)} re f"
-            if q == "sueltas":               # separadas, cada una da solo lo que tapa
-                return fondo + col + " ".join(f"5.1 {5.1 + i * 20} {an} {g} re f" for i in range(n))
+            if q == "sueltas":               # separadas, cada una da solo lo que tapa. En un camino solo, que de una en una son rayas de un pixel
+                return fondo + col + " ".join(f"5.1 {5.1 + i * 20} {an} {g} re" for i in range(n)) + " f"
             return fondo + ("0 .5 .5 rg " if q == "de colores" else col) + caja
         if q == "de estampar":
             x = d.res("XObject", d.flujo("/Subtype/Image/Width 8/Height 1/ImageMask true/BitsPerComponent 1", b"\0", False))
@@ -5531,6 +5533,8 @@ def propios():
                 "{ " + "dup " * 90 + "".join(f"91 index 7 mul cvi 41 mod {i + 1} lt {{ pop 1 }} {{ " for i in range(40)) + "pop 1 " + "} ifelse " * 40 + "0 exch 0 }") + ">>")) + " sh", (0, 255, 0)),
         *((f"grupo que multiplica, {q}", lambda d, q=q: multiplica(d, q), (0, 255, 0)) for q in ("con recursos heredados", "en el XObject 60", "en un mosaico")),
         *((f"rayas sin ancho, {q}", lambda d, q=q: rayas(q, True), lambda d, q=q: rayas(q, False)) for q in ("sueltas", "en masa", "menudas", "juntas", "f*")),
+        *((f"rayas de menos de un pixel, {q}", lambda d, q=q: rayas(q, True, .2), lambda d, q=q: rayas(q, False)) for q in ("sueltas", "en masa", "menudas")),
+        ("raya de menos de un pixel, translucida", lambda d: d.gs("<</ca .5>>") + "5 45.1 80 .2 re f 60 60 9 9 re f", lambda d: d.gs("<</ca .5>>") + "60 60 9 9 re f " + d.gs("<</ca .2>>") + "5 45 80 .5 re f"),
         # la celda pinta algo y encima un mosaico con huecos: por ellos se ve lo de la celda, y no la pagina
         *((f"mosaico con huecos en una celda, sobre {q}", lambda d, q=q: huecos(d, q, True), lambda d, q=q: huecos(d, q, False))
           for q in ("un color", "otro mosaico", "un color de mas afuera", "nada")),
