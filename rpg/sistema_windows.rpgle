@@ -216,10 +216,14 @@ dcl-proc rutaCjk;
   elseif col = 4;
     r(1) = 'C:/Windows/Fonts/malgun.ttf';
     r(2) = 'C:/Windows/Fonts/gulim.ttc';
-  elseif col = 2 and serif;
+  elseif col = 2 and serif;                      // sin MingLiU, antes la JhengHei: la SimSun dibuja los caracteres como en China
     r(1) = 'C:/Windows/Fonts/mingliu.ttc';
-    r(2) = 'C:/Windows/Fonts/simsun.ttc';
-    r(3) = 'C:/Windows/Fonts/msjh.ttc';
+    r(2) = 'C:/Windows/Fonts/msjh.ttc';
+    r(3) = 'C:/Windows/Fonts/simsun.ttc';
+    if negra;
+      r(2) = 'C:/Windows/Fonts/msjhbd.ttc';
+      r(4) = 'C:/Windows/Fonts/msjh.ttc';
+    endif;
   elseif col = 2 and negra;
     r(1) = 'C:/Windows/Fonts/msjhbd.ttc';
     r(2) = 'C:/Windows/Fonts/msjh.ttc';
