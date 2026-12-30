@@ -4930,7 +4930,12 @@ def casos_objeto_texto():
         return c + (f"BT {f} 40 Tf 5 40 Td (B) Tj 15 0 Td (O) Tj ET" if junto else f"BT {f} 40 Tf 5 40 Td (B) Tj ET BT {f} 40 Tf 20 40 Td (O) Tj ET")
     casos = [(f"letras montadas {k}, {q}", lambda d, x=x, g=g: fondo + d.gs(g(d)) + x(d), lambda d, x=x, g=g: grupo(d, g(d), x))
              for k, x in textos.items() for q, g in (("con /ca", lambda d: "<</ca .5/CA .5>>"), ("con Multiply", lambda d: "<</BM/Multiply>>"), ("con una mascara suave", suave))]
-    casos += [("un objeto de texto que cambia de opacidad", lambda d: cambia(d, True), lambda d: cambia(d, False)),
+
+    def ais(d, junto):                   # con /AIS la opacidad es forma: de la letra de debajo queda la mitad, como en un grupo knockout
+        g, c = "<</ca .5/AIS true>>", textos["entre cadenas"](d)
+        return fondo + (d.gs(g) + c if junto else d.do(d.form("/A gs " + c, mas="/Group<</S/Transparency/K true>>", rec={"Font": d.rec["Font"], "ExtGState": {"A": g}})))
+    casos += [("letras montadas con /AIS", lambda d: ais(d, True), lambda d: ais(d, False)),
+              ("un objeto de texto que cambia de opacidad", lambda d: cambia(d, True), lambda d: cambia(d, False)),
               ("/TK true y /TK false", lambda d: sueltas(d, True), lambda d: sueltas(d, False))]
     return casos + [(f"7 Tr {k} no recorta", lambda d, c=c: f"BT {tt(d)} 30 Tf 7 Tr 5 50 Td {c} ET 0 1 0 rg 0 0 90 90 re f", (0, 255, 0)) for k, c in (("con solo espacios", "(  ) Tj"), ("sin letras", "() Tj"))]
 

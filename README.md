@@ -80,6 +80,7 @@ el RPG de IBM i:
 | `rpg/fuentes.rpgle` | Programas de fuente: TrueType, CFF y Type 1 |
 | `rpg/pistas.rpgle` | Instrucciones de las TrueType: solo para las fuentes, casi todas chinas, que sin ellas dejan los trazos descolocados |
 | `rpg/texto.rpgle` | Codificaciones, CMaps, Type0, Type3 y operadores de texto |
+| `rpg/objtexto.rpgle` | Texto que se transparenta: cada objeto `BT`..`ET` se funde como una sola cosa (`/TK`) |
 | `rpg/letras.rpgle` | Lo que se guarda de las fuentes: glifos por nombre, programas de Type3 y contornos |
 | `rpg/sinincrustar.rpgle`, `rpg/cmaps.rpgle` | CMaps predefinidos y fuentes que no vienen en el PDF: chinas, japonesas, coreanas, de símbolos y otras del sistema (los datos, generados) |
 | `rpg/nombres.rpgle` | Nombres de glifos (generado) |

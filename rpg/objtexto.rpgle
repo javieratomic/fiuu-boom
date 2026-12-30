@@ -122,7 +122,7 @@ dcl-proc txLetra;
   end-pi;
   dcl-s i int(10);
   dcl-s igual ind inz(*on);
-  if modo = 0;
+  if modo = 0 and g(G_AIS) = 0;        // con /AIS la opacidad es forma, y lo de debajo no se quita del todo
     if txN > 0;
       igual = lado = txLado and txN < TX_JUNTOS;
       for i = 1 to 46;                 // la matriz, el recorte, la fusion, /AIS y el relleno
@@ -146,7 +146,7 @@ dcl-proc txLetra;
   endif;
   txVuelca(*off : recursos : prof);
   if txAbre(recursos);
-    txPinta(%si(modo = 2 : 3 : 0) : *on : recursos : prof);
+    txPinta(%si(modo <> 1 : 3 : 0) : modo <> 0 : recursos : prof);
   endif;
 end-proc;
 
