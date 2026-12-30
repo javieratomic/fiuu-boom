@@ -4946,6 +4946,14 @@ def casos_nombres():
         fd = descriptor(d, 4, "FontFile2", prog, f"/Length1 {len(prog)}")
         h = d.obj(f"<</Type/Font/Subtype/CIDFontType2/BaseFont/X/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>/FontDescriptor {fd}/DW 1000/CIDToGIDMap/Identity>>")
         return d.res("Font", d.obj(f"<</Type/Font/Subtype/Type0/BaseFont/X/Encoding {d.flujo('/Type/CMap/CMapName/X' + dic, cmap)}/DescendantFonts[{h}]>>"))
+
+    def adobe(d, nombre, col, *cids):          # un CMap de los de Adobe: los CID que salen, a las cajas
+        prog, m = tt([], p3), bytearray(2 * max(cids) + 2)
+        for i, c in enumerate(cids):
+            m[2 * c:2 * c + 2] = P("H", i + 1)
+        fd = descriptor(d, 4, "FontFile2", prog, f"/Length1 {len(prog)}")
+        h = d.obj(f"<</Type/Font/Subtype/CIDFontType2/BaseFont/X/CIDSystemInfo<</Registry(Adobe)/Ordering({col})/Supplement 6>>/FontDescriptor {fd}/DW 1000/CIDToGIDMap {d.flujo('', bytes(m))}>>")
+        return d.res("Font", d.obj(f"<</Type/Font/Subtype/Type0/BaseFont/X/Encoding/{nombre}/DescendantFonts[{h}]>>"))
     pon = lambda f, t="(AB)": f"0 g BT /{f} 32 Tf 5 30 Td {t} Tj ET"
     abc, aac = dx(("A", 0, 0), ("B", 1, 0)), dx(("C", 0, 0), ("B", 1, 0))
     acento = "/Encoding<</Differences[65/Aacute/B]>>"
@@ -4969,6 +4977,8 @@ def casos_nombres():
         ("mu con la letra griega", lambda d: pon(simple(d, tt([((3, 10), P("HHIIII", 10, 0, 22, 0, 0x3BC, 1) + P("H", 3)), ((1, 0), c0)], p3), "mu", "B")), lambda d: aac),
         *((f"codigo que no esta en ningun espacio{q}", lambda d, m=m: pon(cid(d, "begincmap " + esp2 + m), "<4181208242>"), lambda d: dx(("A", 0, 0), ("C", 2, 0))) for q, m in ((" y pocos tramos", "1 begincidchar <8242> 3 endcidchar\n"), (" y muchos", largo))),
         *((f"notdefrange{q}", lambda d, m=m: pon(cid(d, "begincmap " + esp2 + m + "1 beginnotdefrange <40> <50> 3 endnotdefrange\n"), "<4445>"), lambda d: dx(("C", 0, 0), ("C", 1, 0))) for q, m in (("", ""), (" y muchos tramos", largo))),
+        ("codigos de cuatro bytes de UniJIS-UTF16-H", lambda d: pon(adobe(d, "UniJIS-UTF16-H", "Japan1", 13706, 1352), "<D842DFB75BB6>"), lambda d: abc),
+        ("codigos de cuatro bytes de CNS-EUC-H", lambda d: pon(adobe(d, "CNS-EUC-H", "CNS1", 603, 1077), "<8EA1A7A98EA1C9AD>"), lambda d: abc),
         ("/WMode 0 en un CMap que usa otro vertical", lambda d: pon(cid(d, "begincmap " + esp2, "/WMode 0/UseCMap/Identity-V")), lambda d: abc),
     ]
     return casos
