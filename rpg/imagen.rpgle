@@ -1173,7 +1173,7 @@ end-proc;
 
 dcl-s imPuesta ind;            // la ultima se ha pintado, y es opaca
 
-// Una imagen derecha y opaca llega hasta el borde de los pixeles que toca (ISO 32000-2, 10.7.5): sus bordes no se funden con el fondo
+// Una imagen derecha llega hasta el borde de los pixeles que toca (ISO 32000-2, 10.7.5): entre los trozos de una partida no asoma el fondo
 dcl-proc ajustaImagen;
   dcl-pi *n ind;
     im     int(20) value;
@@ -1183,7 +1183,7 @@ dcl-proc ajustaImagen;
   dcl-s x1 float(8);
   dcl-s y0 float(8);
   dcl-s y1 float(8);
-  if g(2) <> 0 or g(3) <> 0 or pImA <> *null or apuntando or enTextura or hoDentro or ptDentro or esVerdad(clave2(im : '/ImageMask' : '/IM') : *off)
+  if g(2) <> 0 or g(3) <> 0 or apuntando or enTextura or hoDentro or ptDentro or t3Dat <> *null
      or %abs(g(1)) < 1 or %abs(g(4)) < 1 or %abs(g(5)) > 500000 or %abs(g(6)) > 500000 or %abs(g(1)) > 100000 or %abs(g(4)) > 100000;
     return *off;
   endif;
@@ -1207,6 +1207,8 @@ dcl-proc pintaImagen;
   dcl-s sua pointer;
   dcl-s ajustada ind;
   dcl-s antes float(8) dim(6);
+  dcl-s corte pointer;
+  dcl-s caja  float(8) dim(4);
   imPuesta = *off;
   if not invierte(%addr(g) : %addr(imInv));
     return;                  // aplastada: no se ve
@@ -1247,6 +1249,17 @@ dcl-proc pintaImagen;
       fuAlfa = g(G_RELL + C_ALFA);
       nCam = 0;
       ajustada = ajustaImagen(im : %addr(antes));
+      corte = pRecorte(nivel);
+      if ajustada and corte <> *null and czCaja(nivel * 8 - 7) = 1;      // y si la corta una caja, igual: hasta el borde del pixel
+        copia(%addr(caja) : %addr(g) + G_REC * 8 : 32);
+        g(G_REC + 1) = %max(caja(1) : czCaja(nivel * 8 - 6));
+        g(G_REC + 2) = %max(caja(2) : czCaja(nivel * 8 - 5));
+        g(G_REC + 3) = %min(caja(3) : czCaja(nivel * 8 - 4));
+        g(G_REC + 4) = %min(caja(4) : czCaja(nivel * 8 - 3));
+        pRecorte(nivel) = *null;
+      else;
+        corte = *null;
+      endif;
       rectangulo(0 : 0 : 1 : 1);
       aristasRelleno();
       imSuave = imVaSuave(im);
@@ -1265,6 +1278,10 @@ dcl-proc pintaImagen;
       imSuave = *off;
       nCam = 0;
       imPuesta = pError = *null and pImA = *null;
+      if corte <> *null;
+        pRecorte(nivel) = corte;
+        copia(%addr(g) + G_REC * 8 : %addr(caja) : 32);
+      endif;
       if ajustada;
         copia(%addr(g) : %addr(antes) : 48);
         invierte(%addr(g) : %addr(imInv));

@@ -5191,9 +5191,25 @@ def propios():
             s += f"q {m} cm /{(x, y)[i % 2]} Do Q "
         return s
 
+    def trozos(d, q, n):
+        k = "/Subtype/Image/Width 1/Height 1/BitsPerComponent "
+        if q == "de estampar":
+            im = d.do(d.flujo(k + "1/ImageMask true", b"\0", False))
+        elif q == "con mascara":
+            im = d.do(d.flujo(k + "8/ColorSpace/DeviceRGB/SMask " + d.flujo(k + "8/ColorSpace/DeviceGray", b"\xff", False), bytes((200, 30, 60)), False))
+        else:
+            im = d.do(d.flujo(k + "8/ColorSpace/DeviceRGB", bytes((200, 30, 60)), False))
+        lado, c = 79.3 / n, "0 .5 .2 rg "
+        for i in range(n * n):
+            x, y = 5.3 + lado * (i % n), 5.3 + lado * (i // n)
+            caja = f"{x:.4f} {y:.4f} {lado:.4f} {lado:.4f}"
+            c += f"q {caja} re W n {2 * lado:.4f} 0 0 {2 * lado:.4f} {x - .3 * lado:.4f} {y - .3 * lado:.4f} cm {im}Q " if "caja" in q else f"q {lado:.4f} 0 0 {lado:.4f} {x:.4f} {y:.4f} cm {im}Q "
+        return c
+
     def rampa(d, q, foto):
         m = "1.2 .4 -.4 1.2 40 5" if q == "girada" else "1.75 0 0 1.75 1.25 1.25"
-        marco = f"q {m} cm 3.2 1 43.6 48 re W n "       # sin la media muestra de cada lado, que es lisa, ni el borde, que va a pixeles enteros
+        # sin la media muestra de cada lado, que es lisa, ni el borde; y si va recta, el recorte en pixeles enteros
+        marco = f"q {m} cm 3.2 1 43.6 48 re W n " if q == "girada" else f"q 7 4 76 83 re W n {m} cm "
         if foto:
             x = np.broadcast_to((np.arange(8) * 25 + 20).astype(np.uint8), (8, 8)).tobytes()
             k = "/Subtype/Image/Width 8/Height 8/BitsPerComponent 8/ColorSpace/DeviceGray/Interpolate true"
@@ -5249,6 +5265,8 @@ def propios():
         ("texto que no se ve, en una fuente corriente", lambda d: f"0 1 0 rg 0 0 90 90 re f 0 g BT 3 Tr /{d.res('Font', d.obj('<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>'))} 60 Tf 20 20 Td (HOLA) Tj ET", (0, 255, 0)),
         # imagenes de menos de un pixel, una pegada a otra: entre ellas no asoma el fondo, ni engordan por fuera
         *((f"imagenes finas {q}", lambda d, q=q: tiras(d, q), lambda d, q=q: tiras(d, q, True)) for q in ("tumbadas", "de pie", "de arriba abajo", "giradas", "translucidas", "de estampar", "de colores", "sueltas")),
+        # una imagen partida en trozos que no caen en pixeles: por las juntas no asoma el fondo
+        *((f"trozos de imagen {q}", lambda d, q=q: trozos(d, q, 7), lambda d, q=q: trozos(d, q, 1)) for q in ("recortados por su caja", "de estampar", "con mascara")),
         # una rampa de 8 muestras con /Interpolate: como el degradado, sin escalones
         *((f"imagen que se suaviza, {q}", lambda d, q=q: rampa(d, q, True), lambda d, q=q: rampa(d, q, False)) for q in ("recta", "girada", "con opacidad")),
         # la misma imagen de un bit, ya convertida por haberse pintado antes girada, y recien leida
