@@ -4564,6 +4564,23 @@ def recortes_rellenos():
     return min(t(True) for _ in range(3)) / min(t(False) for _ in range(3))
 
 
+def letras_fuera():
+    """Muchisimas letras translucidas en pocos objetos de texto, casi todas fuera de la pagina: no se miran todas con todas. Cuantas veces lo
+    que tardan opacas."""
+    c = b"/G gs " + (b"BT /F 1 Tf 30 Tc 1 40 Td (" + b"x" * 16000 + b") Tj ET\n") * 12
+    t = lambda ca: min(tarda_a(1000, "letras_fuera", c, b"/ExtGState<</G<</ca %s>>>>/Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>" % ca, 90, b"") for _ in range(3))
+    return t(b".5") / t(b"1")
+
+
+def letras_de_piezas():
+    """Una pagina de letras Type 3 translucidas de dos piezas, cada una por su capa. Cuantas veces lo que tardan opacas."""
+    c = b"/G gs BT /F 1.5 Tf 1.5 TL 1 85 Td " + (b"(" + b"a" * 55 + b") Tj T* ") * 50 + b"ET"
+    z = b"1 0 0 0 1 1 d1 0 0 .6 .6 re f .3 .3 .6 .6 re f"
+    f = (b"<</Type/Font/Subtype/Type3/FontBBox[0 0 1 1]/FontMatrix[1 0 0 1 0 0]/CharProcs<</a 6 0 R>>/Encoding<</Differences[97/a]>>/FirstChar 97/LastChar 97/Widths[1]>>")
+    t = lambda ca: min(tarda_a(1000, "letras_de_piezas", c, b"/ExtGState<</G<</ca %s>>>>/Font<</F 5 0 R>>" % ca, 90, b"", f, b"<</Length %d>>stream\n%s\nendstream" % (len(z), z)) for _ in range(3))
+    return t(b".5") / t(b"1")
+
+
 def capas_marcadas():
     """Muchas marcas de contenido opcional: si se ve una capa se decide una vez. Cuantas veces lo que tarda sin marcas."""
     n = 30
@@ -5037,6 +5054,28 @@ def casos_objeto_texto():
     casos += [("letras montadas con /AIS", lambda d: ais(d, True), lambda d: ais(d, False)),
               ("un objeto de texto que cambia de opacidad", lambda d: cambia(d, True), lambda d: cambia(d, False)),
               ("/TK true y /TK false", lambda d: sueltas(d, True), lambda d: sueltas(d, False))]
+
+    def giradas(d, *gira):               # dos cajas que se pisan, cada una dibujada hacia un lado
+        def caja(al_reves):
+            v = [(0, 600), (500, 0), (0, -600)] if al_reves else [(500, 0), (0, 600), (-500, 0)]
+            return b"".join(b"\x1c" + struct.pack(">h", x) for x in (100, 0)) + b"\x15" + b"".join(b"\x1c" + struct.pack(">h", a) + b"\x1c" + struct.pack(">h", b_) + b"\5" for a, b_ in v) + b"\x0e"
+        fd = descriptor(d, 4, "FontFile3", cff_mano([caja(x) for x in gira]))
+        h = d.obj(f"<</Type/Font/Subtype/CIDFontType0/BaseFont/X/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>/FontDescriptor {fd}/DW 700>>")
+        f = d.res("Font", d.obj(f"<</Type/Font/Subtype/Type0/BaseFont/X/Encoding/Identity-H/DescendantFonts[{h}]>>"))
+        return fondo + d.gs("<</ca .5>>") + f".8 0 .2 rg BT /{f} 60 Tf -20 Tc 5 20 Td <00010002> Tj ET"
+    casos += [(f"dos letras montadas, y {q} dibujada al reves", lambda d, g=g: giradas(d, *g), lambda d: giradas(d, False, False)) for q, g in (("la primera", (True, False)), ("la segunda", (False, True)))]
+
+    def piezas(d, gs, dentro, junto):    # una letra Type 3 de dos cosas es lo mismo que esas cosas dibujadas en la pagina; y la de encima la tapa
+        c = f"1 0 0 rg 0 0 .6 .6 re f {'/G gs ' if dentro else ''}0 0 1 rg .3 .3 .6 .6 re f"
+        d.rec.setdefault("ExtGState", {})["G"] = dentro or "<<>>"
+        if not junto:
+            return fondo + d.gs(gs) + f"q 60 0 0 60 10 20 cm {c} Q"
+        f = d.res("Font", d.obj(f"<</Type/Font/Subtype/Type3/FontBBox[0 0 1 1]/FontMatrix[1 0 0 1 0 0]/Resources<</ExtGState<</G {dentro or '<<>>'}>>>>/CharProcs<</a {d.flujo('', '1 0 d0 ' + c)}>>"
+                                "/Encoding<</Differences[97/a]>>/FirstChar 97/LastChar 97/Widths[1]>>"))
+        return fondo + d.gs(gs) + f"BT /{f} 60 Tf 10 20 Td (a) Tj 0 0 Td (a) Tj ET"
+    casos += [(f"Type 3 de dos piezas, {q}", lambda d, a=a, b_=b_: piezas(d, a, b_, True), lambda d, a=a, b_=b_: piezas(d, a, b_, False)) for q, a, b_ in (
+        ("con /ca", "<</ca .5>>", ""), ("la segunda con otro /ca", "<</ca .99>>", "<</ca .5>>"), ("la segunda con Multiply", "<</ca .5>>", "<</BM/Multiply>>"),
+        ("con Multiply", "<</BM/Multiply>>", ""))]
     return casos + [(f"7 Tr {k} no recorta", lambda d, c=c: f"BT {tt(d)} 30 Tf 7 Tr 5 50 Td {c} ET 0 1 0 rg 0 0 90 90 re f", (0, 255, 0)) for k, c in (("con solo espacios", "(  ) Tj"), ("sin letras", "() Tj"))]
 
 
@@ -5748,6 +5787,14 @@ def propios():
     if k > 2:
         print(f"MAL miles de caminos que recortan y se rellenan: {k:.1f} veces lo que por separado")
         mal += 1
+    k = cuantas(letras_fuera)
+    if k > 40:
+        print(f"MAL muchisimas letras translucidas fuera de la pagina: {k:.1f} veces lo que opacas")
+        mal += 1
+    k = cuantas(letras_de_piezas)
+    if k > 40:
+        print(f"MAL letras Type 3 translucidas de dos piezas: {k:.1f} veces lo que opacas")
+        mal += 1
     k = cuantas(capas_marcadas)
     if k > 5:
         print(f"MAL muchas marcas de contenido opcional: {k:.1f} veces lo que sin marcas")
@@ -5778,7 +5825,7 @@ def propios():
         if k > tope:
             print(f"MAL un sombreado, {que}: {k:.2f} veces lo que lo mismo sin el, o sin true")
             mal += 1
-    print(f"propios: {len(casos) + 78} pruebas, {mal} mal")
+    print(f"propios: {len(casos) + 80} pruebas, {mal} mal")
     return mal
 
 
