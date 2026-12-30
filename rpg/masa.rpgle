@@ -322,7 +322,15 @@ dcl-proc msApunta;
   nF += 1;
   raya = esRaya(x0 : y0 : x1 : y1);
   if raya;
-    rayaEngorda(x0 : y0 : x1 : y1);
+    rayaEngorda(x0 : y0 : x1 : y1 : %addr(g));
+  elseif peloVale(%addr(g));
+    if esPelo(%addr(qx) : %addr(qy) : nv : %addr(g));
+      raya = *on;
+      x0 = qx(1);
+      y0 = qy(1);
+      x1 = qx(3);
+      y1 = qy(3);
+    endif;
   endif;
   if raya or nv = 4 and ((qx(1) = qx(2) and qy(2) = qy(3) and qx(3) = qx(4) and qy(4) = qy(1))
                  or (qy(1) = qy(2) and qx(2) = qx(3) and qy(3) = qy(4) and qx(4) = qx(1)));
@@ -737,7 +745,7 @@ dcl-proc msLee;
              and nF < MS_FIGS and nPun + 8 <= MS_PUNTOS;
             v = %abs(xb - xa);
             w1 = %abs(yb - ya);
-            if not ((v < 0.02 or w1 < 0.02) and (v > 0.5 or w1 > 0.5));
+            if not ((v < 1 or w1 < 1) and (v > 0.5 or w1 > 0.5));      // puede ser una raya
               nF += 1;
               fig(nF) = MF_CAJA;
               p(2 * nPun + 1) = %min(xa : xb);

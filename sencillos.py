@@ -1143,7 +1143,7 @@ def perfiles():
     return ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
 
 
-def icc(clase, cs, tags):
+def icc(clase, cs, tags, pcs=None):
     """Un perfil ICC v2 (v4 si lleva mAB) con esas etiquetas."""
     def s15(*v):
         return b"".join(struct.pack(">i", round(x * 65536)) for x in v)
@@ -1153,7 +1153,7 @@ def icc(clase, cs, tags):
         t += bytes(-len(t) % 4)
         tab += k.encode() + struct.pack(">II", o + len(cue), len(t))
         cue += t
-    pcs = b"Lab " if any(k == "A2B0" for k, _ in tags) else b"XYZ "
+    pcs = pcs or (b"Lab " if any(k == "A2B0" for k, _ in tags) else b"XYZ ")
     v4 = any(t[:4] == b"mAB " for _, t in tags)
     cab = struct.pack(">I", o + len(cue)) + b"none" + (b"\4\x20\0\0" if v4 else b"\2\x40\0\0") + clase + cs + pcs
     cab += struct.pack(">6H", 2026, 1, 1, 0, 0, 0) + b"acsp" + bytes(28) + s15(.9642, 1, .8249)
@@ -1187,6 +1187,23 @@ def perfil(cual):
     if cual in ("adobe", "vuelta"):
         g = curva(2.2) if cual == "adobe" else curva([(i / 20) ** 1.8 for i in range(21)])
         return icc(b"mntr", b"RGB ", [w] + [(k + "XYZ", xyz(*v)) for k, v in zip("rgb", pri[cual])] + [(k + "TRC", g) for k in "rgb"])
+    if cual == "tabla1":              # del negro al azul de sRGB, a XYZ
+        v = b"".join(struct.pack(">H", round(x * 32768)) for x in (0, 0, 0, .1431, .0606, .7141))
+        t = b"mft2" + bytes(4) + bytes([1, 3, 2, 0]) + b"".join(struct.pack(">i", x << 16) for x in (1, 0, 0, 0, 1, 0, 0, 0, 1)) + struct.pack(">HH", 2, 2)
+        return icc(b"scnr", b"GRAY", [w, ("A2B0", t + struct.pack(">HH", 0, 65535) + v + struct.pack(">HH", 0, 65535) * 3)], b"XYZ ")
+    if cual[:5] == "mala ":
+        s16 = lambda *v: struct.pack(f">{len(v)}H", *v)
+        t = lambda g, *n: b"mft2" + bytes(4) + bytes([1, 3, g, 0]) + b"".join(struct.pack(">i", x << 16) for x in (1, 0, 0, 0, 1, 0, 0, 0, 1)) + s16(*n)
+        rampa = s16(0, 65535)
+        if cual == "mala con la curva cortada":
+            return icc(b"mntr", b"GRAY", [w, ("kTRC", curva([(i / 20) ** 3 for i in range(21)])[:-20])])
+        if cual == "mala mAB cortada":
+            b3, a1 = curva([0, 1]) * 3, curva([0, 1])
+            m = b"mAB " + bytes(4) + b"\1\3\0\0" + struct.pack(">5I", 32, 0, 0, 32 + len(b3), 32 + len(b3) + 56)
+            return icc(b"scnr", b"GRAY", [w, ("A2B0", m + b3 + bytes([9]) + bytes(15) + b"\2\0\0\0" + s16(*range(0, 54000, 3000)))])
+        if cual == "mala de un punto":
+            return icc(b"scnr", b"GRAY", [w, ("A2B0", t(1, 2, 2) + rampa + s16(9000, 2000, 30000) + rampa * 3)], b"XYZ ")
+        return icc(b"scnr", b"GRAY", [w, ("A2B0", t(33, 2, 2) + rampa + s16(*range(0, 60000, 1000)))], b"XYZ ")
     if cual[:4] == "gris":
         return icc(b"mntr", b"GRAY", [w, ("kTRC", curva(float(cual[4:])))])
     if cual[:4] == "cmyk":
@@ -5398,6 +5415,16 @@ def propios():
         casos.append((f"ICC de matriz, {k}", lambda d, k=k: f"/{d.res('ColorSpace', '[/ICCBased ' + d.flujo('/N 3', perfil('vuelta')) + ']')} cs .5 0 0 scn 0 0 90 90 re f" if k == "cs" else
                       img(d, 1, 1, 8, "[/ICCBased " + d.flujo("/N 3", perfil("vuelta")) + "]", b"\x80\0\0"), (0, 0, v)))
     casos.append(("ICC de grises", lambda d: f"/{d.res('ColorSpace', '[/ICCBased ' + d.flujo('/N 1', perfil('gris1.0')) + ']')} cs .5 scn 0 0 90 90 re f", (188, 188, 188)))
+    def comillas(d, cmap):           # U+2018, 2019, 201C y 201D: en UniJIS-UCS2-H son otros CID que en UTF-16
+        q = d.obj("<</Type/Font/Subtype/CIDFontType0/BaseFont/KozMinPro-Regular/CIDSystemInfo<</Registry(Adobe)/Ordering(Japan1)/Supplement 4>>/DW 1000/FontDescriptor "
+                  + d.obj("<</Type/FontDescriptor/FontName/KozMinPro-Regular/Flags 6/Ascent 880/Descent -120/CapHeight 740/StemV 86/ItalicAngle 0/FontBBox[0 0 1000 1000]>>") + ">>")
+        q = d.obj(f"<</Type/Font/Subtype/Type0/BaseFont/KozMinPro-Regular/Encoding/{cmap}/DescendantFonts[{q}]>>")
+        return f"0 g BT /{d.res('Font', q)} 40 Tf 5 5 Td <20182019> Tj 0 40 Td <201C201D> Tj ET 75 5 9 9 re f"
+    casos.append(("comillas japonesas sin fuente", lambda d: comillas(d, "UniJIS-UCS2-H"), lambda d: comillas(d, "UniJIS-UTF16-H")))
+    for q in ("cortada", "de un punto", "con la curva cortada", "mAB cortada"):    # no valen: DeviceGray
+        casos.append((f"ICC de grises, tabla {q}" if q[0] != "c" or q == "cortada" else "ICC de grises " + q,
+                      lambda d, q=q: f"/{d.res('ColorSpace', '[/ICCBased ' + d.flujo('/N 1', perfil('mala ' + q)) + ']')} cs .5 scn 0 0 90 90 re f", (128, 128, 128)))
+    casos.append(("ICC de grises con tabla", lambda d: f"/{d.res('ColorSpace', '[/ICCBased ' + d.flujo('/N 1', perfil('tabla1')) + ']')} cs 1 scn 0 0 90 90 re f", (0, 0, 255)))
 
     def cm(d, tablas):
         t = truetype(tablas, False)
@@ -5438,8 +5465,8 @@ def propios():
                   f"/FontDescriptor {descriptor(d, 32, 'FontFile3', cff_a_mano(), '/Subtype/Type1C')}>>")
         return f"0 g BT /{d.res('Font', q)} 60 Tf 4 8 Td (A) Tj ET"
 
-    def rayas(como, cero):
-        """Rellenos sin ancho o sin alto: a 2 pixeles por punto, cada uno tapa el pixel entero por el que pasa."""
+    def rayas(como, cero, grueso=0):
+        """Rellenos sin ancho o sin alto, o de menos de un pixel: a 2 pixeles por punto, cada uno tapa el pixel entero por el que pasa."""
         s = "0 .3 .6 rg "
         cajas = [(5, y + .1, 80, 0) for y in range(4, 86, 6)] + [(x + .1, 5, 0, 80) for x in range(6, 86, 8)]
         if como in ("sueltas", "f*"):
@@ -5448,8 +5475,20 @@ def propios():
             for x, y, w, h in cajas:
                 if not cero:             # el pixel, escrito a mano
                     x, y, w, h = (x, y - .1, w, .5) if h == 0 else (x - .1, y, .5, h)
+                elif grueso:
+                    w, h = w or grueso, h or grueso
                 s += f"{ns(x, y, w, h)} re " + ("" if como in ("juntas", "f*") else "f " if como != "menudas" else f"f {ns(0, .3, .6)} rg ")
         return s + ("f" if como == "juntas" else ("f*" if cero else "f") if como == "f*" else "")
+
+    def liso(d):
+        return d.flujo("/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 200 200]/XStep 200/YStep 200/Resources<<>>", "0 .3 .6 rg 0 0 200 200 re f")
+
+    def orilla(d, donde, finas):
+        """Una raya centrada en cada lado de una caja de 10 a 80, o de un pelo mas."""
+        z = 80.05 if donde[-5:] == "pixel" else 80
+        s = "0 .3 .6 rg " + (f"9.8 0 .4 90 re f 0 9.8 90 .4 re f {z - .2} 0 .4 90 re f 0 {z - .2} 90 .4 re f" if finas else
+                             "10 0 .5 90 re f 0 10 90 .5 re f 79.5 0 .5 90 re f 0 79.5 90 .5 re f")
+        return f"q 10 10 70 70 re W n {s} Q" if donde == "recorte" else d.do(d.form(s, f"10 10 {z} {z}"))
 
     def multiplica(d, donde):
         """Un grupo no aislado con amarillo multiplicado, sobre cian: verde."""
@@ -5530,8 +5569,8 @@ def propios():
         col = "0 1 0 rg " if q != "translucidas" else f"/{d.res('ExtGState', '<</ca .5>>')} gs 0 1 0 rg "
         if junta:
             caja = f"{ns(5.1, 5.1, n * g, an)} re f" if q in ("de pie", "giradas") else f"{ns(5.1, 5.1, an, n * g)} re f"
-            if q == "sueltas":               # separadas, cada una da solo lo que tapa
-                return fondo + col + " ".join(f"5.1 {5.1 + i * 20} {an} {g} re f" for i in range(n))
+            if q == "sueltas":               # separadas, cada una da solo lo que tapa. En un camino solo, que de una en una son rayas de un pixel
+                return fondo + col + " ".join(f"5.1 {5.1 + i * 20} {an} {g} re" for i in range(n)) + " f"
             return fondo + ("0 .5 .5 rg " if q == "de colores" else col) + caja
         if q == "de estampar":
             x = d.res("XObject", d.flujo("/Subtype/Image/Width 8/Height 1/ImageMask true/BitsPerComponent 1", b"\0", False))
@@ -5611,6 +5650,22 @@ def propios():
                 "{ " + "dup " * 90 + "".join(f"91 index 7 mul cvi 41 mod {i + 1} lt {{ pop 1 }} {{ " for i in range(40)) + "pop 1 " + "} ifelse " * 40 + "0 exch 0 }") + ">>")) + " sh", (0, 255, 0)),
         *((f"grupo que multiplica, {q}", lambda d, q=q: multiplica(d, q), (0, 255, 0)) for q in ("con recursos heredados", "en el XObject 60", "en un mosaico")),
         *((f"rayas sin ancho, {q}", lambda d, q=q: rayas(q, True), lambda d, q=q: rayas(q, False)) for q in ("sueltas", "en masa", "menudas", "juntas", "f*")),
+        *((f"rayas de menos de un pixel, {q}", lambda d, q=q: rayas(q, True, .2), lambda d, q=q: rayas(q, False)) for q in ("sueltas", "en masa", "menudas")),
+        ("raya de menos de un pixel, con puntos de mas", lambda d: "0 .3 .6 rg 5 45.1 m 45 45.1 l 85 45.1 l 85 45.3 l 45 45.3 l 5 45.3 l h f", lambda d: "0 .3 .6 rg 5 45 80 .5 re f"),
+        ("raya de menos de un pixel, translucida", lambda d: d.gs("<</ca .5>>") + "5 45.1 80 .2 re f 60 60 9 9 re f", lambda d: d.gs("<</ca .5>>") + "60 60 9 9 re f " + d.gs("<</ca .2>>") + "5 45 80 .5 re f"),
+        # un patron podria no tener nada justo en la fila elegida: se queda en lo que tapa. En una Type 3, tambien
+        ("raya de menos de un pixel, con un patron", lambda d: f"/Pattern cs /{d.res('Pattern', liso(d))} scn 5 45.1 80 .25 re f 0 g 60 60 9 9 re f",
+         lambda d: "0 g 60 60 9 9 re f " + d.gs("<</ca .5>>") + "0 .3 .6 rg 5 45 80 .5 re f"),
+        ("raya de menos de un pixel, en una Type3", lambda d: "0 .3 .6 rg " + letra(d, "1 0 0 0 1 1 d1 0 .5 1 .005 re f", ""),
+         lambda d: d.gs("<</ca .6>>") + "0 .3 .6 rg 7 33 60 .5 re f"),
+        # a caballo del borde de un recorte o de un formulario: la fila o la columna que se ve
+        *((f"rayas de menos de un pixel en el borde de un {q}", lambda d, q=q: orilla(d, q, True), lambda d, q=q: orilla(d, q, False)) for q in ("recorte", "formulario", "formulario que no acaba en un pixel")),
+        # con numeros enteros, en masa van por un molde. De cada cien, 99 caen fuera: las que se repiten en el sitio taparian el fallo
+        ("rayas de menos de un pixel, cientos y con numeros enteros", *(lambda d, w=w: "0 .3 .6 rg .1 0 0 .1 0 0 cm " + "".join(
+            f"{9 * (i % 100 != 50)}050 {10 + i // 100 * 10}{w} re f\n" for i in range(800)) for w in ("1 800 2", "0 800 5"))),
+        # una blanca pegada a otra de color, en el mismo pixel: no la borra
+        ("raya de menos de un pixel, con una blanca al lado", lambda d: "0 .3 .6 rg 5 45.05 80 .2 re f 1 g 5 45.25 80 .2 re f", lambda d: "0 .3 .6 rg 5 45 80 .5 re f " + d.gs("<</ca .4>>") + "1 g 5 45 80 .5 re f"),
+        ("rayas de menos de un pixel entre dos", lambda d: "0 .3 .6 rg 5 44.9 80 .2 re f 44.8 50 .4 30 re f", lambda d: "0 .3 .6 rg 5 45 80 .5 re f 44.5 50 .5 30 re f"),
         # la celda pinta algo y encima un mosaico con huecos: por ellos se ve lo de la celda, y no la pagina
         *((f"mosaico con huecos en una celda, sobre {q}", lambda d, q=q: huecos(d, q, True), lambda d, q=q: huecos(d, q, False))
           for q in ("un color", "otro mosaico", "un color de mas afuera", "nada")),

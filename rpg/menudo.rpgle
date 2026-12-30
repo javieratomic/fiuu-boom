@@ -2012,7 +2012,7 @@ dcl-proc meRaya;
   if not esRaya(x0 : y0 : x1 : y1);
     return *off;
   endif;
-  rayaEngorda(x0 : y0 : x1 : y1);
+  rayaEngorda(x0 : y0 : x1 : y1 : p(P_EST));
   x(1) = x0;
   y(1) = y0;
   x(2) = x1;
@@ -2164,6 +2164,7 @@ dcl-proc meRellena;          // el camino entero. *off si no se sabe
   dcl-pi *n ind;
     pC pointer value;
     parImpar ind value;
+    solo ind value;            // no se traza ademas
   end-pi;
   dcl-s pI pointer;
   dcl-s pM pointer;
@@ -2207,6 +2208,12 @@ dcl-proc meRellena;          // el camino entero. *off si no se sabe
         return *on;
       endif;
     else;
+      if solo and peloVale(p(P_EST));
+        if esPelo(p(P_TX) : p(P_TY) : k : p(P_EST));
+          k = 4;
+          s = 1;
+        endif;
+      endif;
       return mePoligono(pC : k : s);
     endif;
   else;
@@ -3471,7 +3478,7 @@ dcl-proc meTramo;
         endif;
       elseif cl <> c_n;
         if cl <> c_Smay and cl <> c_s;
-          bien = bien and meRellena(pC : cl = c_fast or cl = c_Bmayast or cl = c_bast);
+          bien = bien and meRellena(pC : cl = c_fast or cl = c_Bmayast or cl = c_bast : cl = c_f or cl = c_Fmay or cl = c_fast);
         endif;
         if cl <> c_f and cl <> c_Fmay and cl <> c_fast;
           if cl <> c_Smay and cl <> c_s and (e(G_TRAZ + C_ALFA) < 1 or meModo <> 0 or meSua <> *null);

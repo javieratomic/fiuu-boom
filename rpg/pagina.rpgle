@@ -1481,6 +1481,8 @@ dcl-proc pintaCamino;
         if rayasFinas();
           par = *off;                // si no, donde se cruzan dos quedaria un hueco
         endif;
+      elseif rellena <> 3 and not traza and fuente = F_LISO;      // un patron o un sombreado podria no tener nada en esa fila
+        peloSolo();
       endif;
       if fuente = F_SOMBRA and shTipo = 1 and not shHayCaja;     // solo lo que ocupa el camino
         encoge(cSuelo(entre(ariX0 : 0 : ancho)) : cSuelo(entre(ariY0 : 0 : alto)) :

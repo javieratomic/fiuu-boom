@@ -366,7 +366,7 @@ end-proc;
 dcl-proc cuPon;                       // los tramos del CMap UTF-16 cargado, al reves
   dcl-pi *n;
     pU    pointer value;
-    raros ind value;                  // solo los radicales y las formas de compatibilidad, que van despues
+    raros ind value;                  // solo los que comparten CID con otro mas corriente, que van despues
   end-pi;
   dcl-s u  uns(10) dim(65536) based(pU);
   dcl-s p  pointer;
@@ -385,7 +385,8 @@ dcl-proc cuPon;                       // los tramos del CMap UTF-16 cargado, al 
           v = 65536 + %shl(%bitand(%shr(c : 16) : 1023) : 10) + %bitand(c : 1023);
         endif;
         if d > 0 and d < 65536;
-          if u(d + 1) = 0 and raros = ((v >= 11904 and v <= 12255) or (v >= 63744 and v <= 64255) or v = 160 or v = 173);
+          if u(d + 1) = 0 and raros = ((v >= 11904 and v <= 12255) or (v >= 63744 and v <= 64255) or v = 160 or v = 173
+                                      or v = 699 or v = 700);     // las comillas que son letras
             u(d + 1) = v;
           endif;
         endif;
@@ -446,6 +447,11 @@ dcl-proc cuUnicode;                   // tabla de una coleccion; *null si no hay
   endif;
   cuPon(pU : *off);
   cuPon(pU : *on);
+  if col = CO_JAPAN1;                  // las comillas anchas y alguna mas solo salen en el de dos bytes
+    cuCarga(col : 'UniJIS-UCS2-H');
+    cuPon(pU : *off);
+    cuPon(pU : *on);
+  endif;
   // las letras latinas estrechas no salen en UTF-16: son las de un byte de las codificaciones de siempre
   if col = CO_GB1;
     cuCarga(col : 'GBK-EUC-H');

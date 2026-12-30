@@ -1133,19 +1133,172 @@ dcl-proc esRaya inline;      // lo es un subcamino que ocupa eso, en pixeles?
   return (x1 - x0 < RAYA or y1 - y0 < RAYA) and (x1 - x0 > 0.5 or y1 - y0 > 0.5);
 end-proc;
 
+dcl-c RAYA_ASOMA 0.004;      // lo que tiene que entrar en un pixel para que se note
+
+// El pixel de una que va de a hasta b: el del centro. Si cae justo entre dos, el de arriba o el de la izquierda, como PDFium; y si
+// ese ya no se ve, porque ahi acaba el recorte (de r0 a r1), el ultimo que toca de los que se ven.
+dcl-proc rayaPixel;
+  dcl-pi *n float(8);
+    a  float(8) value;
+    b  float(8) value;
+    r0 float(8) value;
+    r1 float(8) value;
+  end-pi;
+  dcl-s p float(8);
+  p = %si(b - a < RAYA : cSuelo((a + b) / 2) : cTecho((a + b) / 2 - RAYA) - 1);
+  if r1 > r0 and b - r0 > RAYA_ASOMA and r1 - a > RAYA_ASOMA;
+    p = entre(p : r0 : r1 - 1);
+  endif;
+  return p;
+end-proc;
+
+dcl-proc rayaPasa;           // lo que deja pasar un borde del recorte (ver czCaja): 0 izquierda, 1 derecha, 2 arriba, 3 abajo
+  dcl-pi *n int(10);
+    borde int(10) value;
+  end-pi;
+  if borde = 0;
+    return %bitand(czCaja(nivel * 8 - 1) : 255);
+  elseif borde = 1;
+    return %shr(czCaja(nivel * 8 - 1) : 16);
+  endif;
+  return %bitand(%shr(czCaja(nivel * 8 - %si(borde = 2 : 2 : 0)) : 8) : 255);
+end-proc;
+
 dcl-proc rayaEngorda;        // y el pixel que le toca a lo ancho
   dcl-pi *n;
     x0 float(8);
     y0 float(8);
     x1 float(8);
     y1 float(8);
+    pE pointer value;          // el estado: su recorte
   end-pi;
-  if x1 - x0 < y1 - y0;
-    x0 = cSuelo((x0 + x1) / 2);
-    x1 = x0 + 1;
+  dcl-s e  float(8) dim(NE) based(pE);
+  dcl-s r0 float(8);
+  dcl-s r1 float(8);
+  dcl-s d  int(10);            // 1 si va tumbada: mandan el y0 y el y1 del recorte
+  dcl-s a  float(8);
+  dcl-s b  float(8);
+  d = %si(x1 - x0 < y1 - y0 : 0 : 1);
+  a = %si(d = 0 : x0 : y0);
+  b = %si(d = 0 : x1 : y1);
+  r0 = e(G_REC + 1 + d);
+  r1 = e(G_REC + 3 + d);
+  if pRecorte(nivel) <> *null and czCaja(nivel * 8 - 7) = 1;      // en un borde que deja pasar menos de medio pixel, casi no se veria
+    if r1 - r0 > 1 and r0 = czCaja(nivel * 8 - 6 + d) and rayaPasa(d * 2) < 128 and b - r0 - 1 > RAYA_ASOMA;
+      r0 += 1;
+    endif;
+    if r1 - r0 > 1 and r1 = czCaja(nivel * 8 - 4 + d) and rayaPasa(d * 2 + 1) < 128 and r1 - 1 - a > RAYA_ASOMA;
+      r1 -= 1;
+    endif;
+  endif;
+  a = rayaPixel(a : b : r0 : r1);
+  if d = 0;
+    x0 = a;
+    x1 = a + 1;
   else;
-    y0 = cSuelo((y0 + y1) / 2);
-    y1 = y0 + 1;
+    y0 = a;
+    y1 = a + 1;
+  endif;
+end-proc;
+
+// Lo mismo con un rectangulo recto que va solo, mas estrecho que un pixel y largo: la raya de una tabla. A medias entre dos
+// filas se quedaria en un gris que casi no se ve. Los que no son largos siguen con el area que cubren.
+dcl-c PELO_LARGO 4;
+
+dcl-c PELO_PUNTOS 8;         // puede traer algun punto de mas en los lados
+
+// No se ensanchan las que se transparentan, ni las de una letra Type 3 (PDFium tampoco). Ni las blancas: en muchas tablas va una
+// pegada a la de color, y si le toca el mismo pixel la borraria
+dcl-proc peloVale inline;
+  dcl-pi *n ind;
+    pE pointer value;          // el estado
+  end-pi;
+  dcl-s e float(8) dim(NE) based(pE);
+  return e(G_RELL + C_ALFA) = 1 and finoPix = 1 and enTipo3 = 0
+         and %min(e(G_RELL + 1) : %min(e(G_RELL + 2) : e(G_RELL + 3))) < 0.99;
+end-proc;
+
+dcl-proc esPelo;             // los n vertices, en pixeles; si lo es, deja en los cuatro primeros los de la raya, en el sentido positivo
+  dcl-pi *n ind;
+    pX pointer value;
+    pY pointer value;
+    n  int(20) value;
+    pE pointer value;
+  end-pi;
+  dcl-s x  float(8) dim(8) based(pX);
+  dcl-s y  float(8) dim(8) based(pY);
+  dcl-s x0 float(8) inz(1e30);
+  dcl-s x1 float(8) inz(-1e30);
+  dcl-s y0 float(8) inz(1e30);
+  dcl-s y1 float(8) inz(-1e30);
+  dcl-s a  float(8) inz(0);
+  dcl-s i  int(20);
+  dcl-s j  int(20);
+  if n < 4 or n > PELO_PUNTOS;
+    return *off;
+  endif;
+  j = n;
+  for i = 1 to n;
+    if x(i) <> x(j) and y(i) <> y(j);          // un lado torcido
+      return *off;
+    endif;
+    x0 = %min(x0 : x(i));
+    x1 = %max(x1 : x(i));
+    y0 = %min(y0 : y(i));
+    y1 = %max(y1 : y(i));
+    a += (x(j) - x(1)) * (y(i) - y(1)) - (x(i) - x(1)) * (y(j) - y(1));
+    j = i;
+  endfor;
+  if %min(x1 - x0 : y1 - y0) >= 1 or %max(x1 - x0 : y1 - y0) < PELO_LARGO
+     or %abs(%abs(a) / 2 - (x1 - x0) * (y1 - y0)) > 0.000001 * (x1 - x0) * (y1 - y0);      // no llena su caja
+    return *off;
+  endif;
+  rayaEngorda(x0 : y0 : x1 : y1 : pE);
+  x(1) = x0;
+  y(1) = y0;
+  x(2) = x1;
+  y(2) = y0;
+  x(3) = x1;
+  y(3) = y1;
+  x(4) = x0;
+  y(4) = y1;
+  return *on;
+end-proc;
+
+dcl-proc peloSolo;           // si todo el camino es eso, las aristas son las de la raya
+  dcl-pi *n;
+  end-pi;
+  dcl-s cx float(8) dim(1) based(pCx);
+  dcl-s cy float(8) dim(1) based(pCy);
+  dcl-s cm uns(3) dim(1) based(pCm);
+  dcl-s x  float(8) dim(8);
+  dcl-s y  float(8) dim(8);
+  dcl-s i  int(10);
+  dcl-s n  int(10);
+  if nAri < 2 or nCam < 4 or nCam > PELO_PUNTOS + 1 or not peloVale(%addr(g));
+    return;
+  endif;
+  n = nCam;
+  if cx(n) = cx(1) and cy(n) = cy(1) and cm(n) <> 1;
+    n -= 1;                  // vuelve al principio
+  endif;
+  if n > PELO_PUNTOS;
+    return;
+  endif;
+  for i = 1 to n;
+    if i > 1 and cm(i) = 1;
+      return;
+    endif;
+    x(i) = entre(cx(i) * g(1) + cy(i) * g(3) + g(5) : -1e9 : 1e9);      // como arista()
+    y(i) = entre(cx(i) * g(2) + cy(i) * g(4) + g(6) : -1e9 : 1e9);
+  endfor;
+  if esPelo(%addr(x) : %addr(y) : n : %addr(g));
+    nAri = ariPon(pAri : x(1) : y(1) : x(4) : y(4));
+    nAri += ariPon(pAri + nAri * 40 : x(3) : y(3) : x(2) : y(2));
+    ariX0 = x(1);
+    ariX1 = x(2);
+    ariY0 = y(1);
+    ariY1 = y(4);
   endif;
 end-proc;
 
@@ -1181,7 +1334,7 @@ dcl-proc rayasFinas;
             cv1 = %max(cv1 : y1);
           endif;
         elseif i > 1 and esRaya(x0 : y0 : x1 : y1);
-          rayaEngorda(x0 : y0 : x1 : y1);
+          rayaEngorda(x0 : y0 : x1 : y1 : %addr(g));
           if x1 <= cu0 or x0 >= cu1 or y1 <= cv0 or y0 >= cv1;
             if nAri + 2 > capAri;
               p = *null;
