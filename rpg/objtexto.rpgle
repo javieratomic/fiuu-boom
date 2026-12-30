@@ -23,12 +23,15 @@ dcl-s txKo    ind;
 dcl-s txSuma  ind;
 dcl-s txHay   ind;           // y ya se ha buscado su fondo
 
+dcl-s txForma pointer inz(*null);      // la forma de la capa de una letra, limpia, para la siguiente del mismo objeto. Con las medidas
+                                       // de la capa de ahora: contenido() la aparta, que lo de dentro de una letra puede ir a otras
+
 dcl-c TX_JUNTOS 524288;      // puntos de un camino: con mas, a la capa
 // Un camino con miles de letras tarda bastante mas que ellas por separado, asi que si ninguna pisa a otra se pinta por tandas. De
-// cada letra, donde empieza en el camino y su caja; y para mirarlo, una rejilla de la pagina con las que tocan cada cuadro
+// cada letra, donde empieza en el camino y su caja; y para mirarlo, una rejilla con las que tocan cada cuadro
 dcl-c TX_LETRAS 16384;
 dcl-c TX_TANDA  48;
-dcl-c TX_CUADRO 32;          // pixeles
+dcl-c TX_CUADROS 256;
 dcl-s txIni   int(10) dim(TX_LETRAS);
 dcl-s txLe    int(10);       // letras apuntadas, o -1 si no caben
 dcl-s txCaja  float(4) dim(65536);     // x0 y0 x1 y1 de cada una
@@ -50,7 +53,8 @@ dcl-proc txVale;
   return txTodo;
 end-proc;
 
-// Hay algun gs que transparente entre pos y el ET? El primer ET, BT o el final de lo leido
+// Hay algun gs que transparente entre pos y el ET? El primer ET, BT o el final de lo leido, sin contar lo que vaya en una cadena, en un
+// comentario o en un nombre. Con una imagen (BI), que ahi no puede ir, el objeto se acaba
 dcl-proc txMira;
   dcl-pi *n ind;
     pBuf     pointer value;
@@ -62,6 +66,8 @@ dcl-proc txMira;
   dcl-s i  int(20);
   dcl-s j  int(20);
   dcl-s v  int(20);
+  dcl-s c  int(10);
+  dcl-s hondo int(10);
   if usaFusion(recursos : 0) = UF_NO;
     if not usaOpacidad(recursos);
       return *off;
@@ -69,11 +75,33 @@ dcl-proc txMira;
   endif;
   i = pos + 1;                         // b(i) es la primera de las dos letras
   dow i < tam;
-    if b(i + 1) = 84 and (b(i) = 69 or b(i) = 66);         // ET, BT
-      if esBlanco(b(i - 1)) or esDelim(b(i - 1));
-        return *off;
+    c = b(i);
+    if c = 40;                               // (cadena), como en pieza()
+      hondo = 1;
+      dow i < tam and hondo > 0;
+        i += 1;
+        c = b(i);
+        if c = 92;
+          i += 1;
+        elseif c = 40;
+          hondo += 1;
+        elseif c = 41;
+          hondo -= 1;
+        endif;
+      enddo;
+    elseif c = 37;                           // % comentario
+      dow i < tam and b(i) <> 10 and b(i) <> 13;
+        i += 1;
+      enddo;
+    elseif (b(i + 1) = 84 and (c = 69 or c = 66)) or (c = 66 and b(i + 1) = 73);         // ET, BT, BI
+      if (esBlanco(b(i - 1)) or esDelim(b(i - 1))) and b(i - 1) <> 47;
+        if i + 2 > tam;
+          return *off;
+        elseif esBlanco(b(i + 2)) or esDelim(b(i + 2));
+          return *off;
+        endif;
       endif;
-    elseif b(i) = 103 and b(i + 1) = 115 and esBlanco(b(i - 1));       // gs
+    elseif c = 103 and b(i + 1) = 115 and esBlanco(b(i - 1));       // gs
       j = i - 1;
       dow j > pos and esBlanco(b(j));
         j -= 1;
@@ -158,7 +186,7 @@ dcl-proc txSitio;
   return p <> *null;
 end-proc;
 
-// Ninguna letra pisa a otra? Solo con letras pequenas, que toquen cuatro cuadros como mucho
+// Ninguna letra pisa a otra? Con una rejilla sobre lo que ocupan todas, de cuadros en los que cabe la mayor: tocan cuatro como mucho
 dcl-proc txSueltas;
   dcl-pi *n ind;
   end-pi;
@@ -168,26 +196,41 @@ dcl-proc txSueltas;
   dcl-s q  int(10);
   dcl-s x  int(10);
   dcl-s y  int(10);
-  dcl-s a  int(10);
   dcl-s b  int(10);
+  dcl-s x0 float(8) inz(1e30);
+  dcl-s y0 float(8) inz(1e30);
+  dcl-s x1 float(8) inz(-1e30);
+  dcl-s y1 float(8) inz(-1e30);
+  dcl-s w  float(8) inz(1e-9);
+  dcl-s h  float(8) inz(1e-9);
+  dcl-s quedan int(20);
   if txLe <= 2 * TX_TANDA;
     return *off;
   endif;
-  a = %div(ancho : TX_CUADRO) + 1;
-  b = %div(alto : TX_CUADRO) + 1;
-  if aEnt64(a) * b > 65536;
-    return *off;
-  endif;
-  llena(%addr(txRej) : 0 : aEnt64(a) * b * 4);
   for i = 1 to txLe;
-    if not (txCaja(4 * i - 1) - txCaja(4 * i - 3) < TX_CUADRO and txCaja(4 * i) - txCaja(4 * i - 2) < TX_CUADRO);
+    if not (txCaja(4 * i - 1) - txCaja(4 * i - 3) < 1e9 and txCaja(4 * i) - txCaja(4 * i - 2) < 1e9);     // ni infinitos ni NaN
       return *off;
     endif;
+    x0 = %min(x0 : txCaja(4 * i - 3));
+    y0 = %min(y0 : txCaja(4 * i - 2));
+    x1 = %max(x1 : txCaja(4 * i - 1));
+    y1 = %max(y1 : txCaja(4 * i));
+    w = %max(w : txCaja(4 * i - 1) - txCaja(4 * i - 3));
+    h = %max(h : txCaja(4 * i) - txCaja(4 * i - 2));
+  endfor;
+  if not (x1 - x0 < 1e9 and y1 - y0 < 1e9);
+    return *off;
+  endif;
+  w = %max(w * 1.001 : (x1 - x0) / (TX_CUADROS - 1));
+  h = %max(h * 1.001 : (y1 - y0) / (TX_CUADROS - 1));
+  llena(%addr(txRej) : 0 : 262144);
+  quedan = 64 * aEnt64(txLe);            // si se amontonan en unos pocos cuadros, no merece la pena mirarlas
+  for i = 1 to txLe;
     for k = 0 to 3;
       txSig(4 * i - 3 + k) = 0;
-      x = %int(entre(txCaja(4 * i - 3 + %bitand(k : 1) * 2) : 0 : ancho - 1));
-      y = %int(entre(txCaja(4 * i - 2 + %bitand(k : 2)) : 0 : alto - 1));
-      q = %div(y : TX_CUADRO) * a + %div(x : TX_CUADRO) + 1;
+      x = %int(entre((txCaja(4 * i - 3 + %bitand(k : 1) * 2) - x0) / w : 0 : TX_CUADROS - 1));
+      y = %int(entre((txCaja(4 * i - 2 + %bitand(k : 2)) - y0) / h : 0 : TX_CUADROS - 1));
+      q = y * TX_CUADROS + x + 1;
       j = txRej(q);
       if %div(j - 1 : 4) + 1 = i and j > 0;      // ese cuadro ya lo ha apuntado
         iter;
@@ -200,11 +243,36 @@ dcl-proc txSueltas;
            and txCaja(4 * i - 2) < txCaja(4 * b) and txCaja(4 * b - 2) < txCaja(4 * i);
           return *off;
         endif;
+        quedan -= 1;
+        if quedan < 0;
+          return *off;
+        endif;
         j = txSig(j);
       enddo;
     endfor;
   endfor;
   return *on;
+end-proc;
+
+// Hacia donde gira el camino de una letra: lo dice su area. Las hay al reves de lo que manda su clase de fuente, y pisando a otra
+// dejarian un hueco
+dcl-proc txGiro;
+  dcl-pi *n int(10);
+  end-pi;
+  dcl-s cx float(8) dim(1) based(pCx);
+  dcl-s cy float(8) dim(1) based(pCy);
+  dcl-s cm uns(3) dim(1) based(pCm);
+  dcl-s i  int(10);
+  dcl-s j  int(10) inz(1);               // donde empieza el contorno
+  dcl-s a  float(8) inz(0);
+  for i = 2 to nCam;
+    if cm(i) = 1;
+      j = i;
+    else;
+      a += (cx(i - 1) - cx(j)) * (cy(i) - cy(j)) - (cx(i) - cx(j)) * (cy(i - 1) - cy(j));
+    endif;
+  endfor;
+  return %si(a < 0 : -1 : 1);
 end-proc;
 
 // El camino que hay, con lo juntado. *off si no cabe
@@ -238,13 +306,14 @@ end-proc;
 dcl-proc txLetra;
   dcl-pi *n;
     modo     int(10) value;          // 0 relleno, 1 borde, 2 los dos
-    lado     int(10) value;
     recursos int(20) value;
     prof     int(10) value;
   end-pi;
   dcl-s i int(10);
+  dcl-s lado int(10);
   dcl-s igual ind inz(*on);
   if modo = 0 and g(G_AIS) = 0;        // con /AIS la opacidad es forma, y lo de debajo no se quita del todo
+    lado = txGiro();
     if txN > 0;
       igual = lado = txLado and txN < TX_JUNTOS;
       for i = 1 to 46;                 // la matriz, el recorte, la fusion, /AIS y el relleno
@@ -471,6 +540,47 @@ dcl-proc txFondo;
   capaSuma = *off;
 end-proc;
 
+// Deja el recorte rectangular en lo que se ha pintado en una capa, si se sabe: con muchas a la vez no se apunta (capaDeGrupo). *off si nada
+dcl-proc txEncoge;
+  dcl-pi *n ind;
+    capa pointer value;
+  end-pi;
+  dcl-s x0 int(10);
+  dcl-s y0 int(10);
+  dcl-s x1 int(10);
+  dcl-s y1 int(10);
+  x0 = %int(entre(cSuelo(g(G_REC + 1)) : 0 : ancho));
+  y0 = %int(entre(cSuelo(g(G_REC + 2)) : 0 : alto));
+  x1 = %int(entre(cTecho(g(G_REC + 3)) : x0 : ancho));
+  y1 = %int(entre(cTecho(g(G_REC + 4)) : y0 : alto));
+  capaCaja(capa : x0 : y0 : x1 : y1);
+  encoge(x0 : y0 : x1 : y1);
+  return x0 < x1 and y0 < y1;
+end-proc;
+
+// Pone una capa del objeto donde va, con su forma
+dcl-proc txPon;
+  dcl-pi *n;
+    capa  pointer value;
+    forma pointer value;
+  end-pi;
+  if apila();
+    pSuave(nivel) = *null;
+    g(G_FUSION) = 0;
+    g(G_AIS) = 0;
+    if txEncoge(capa);
+      fuente = F_CAPA;
+      pFuCapa = capa;
+      pFuForma = forma;
+      fuAlfa = 1;
+      pintaTodo();
+    endif;
+    desapila();
+  endif;
+  pFuCapa = *null;
+  pFuForma = *null;
+end-proc;
+
 // Se acaba el objeto, o viene algo que no es suyo
 dcl-proc txCierra;
   dcl-pi *n;
@@ -498,21 +608,11 @@ dcl-proc txCierra;
   capaSuma = txSuma;
   oc = oculto;
   oculto = 0;
-  if apila();
-    pSuave(nivel) = *null;
-    g(G_FUSION) = 0;
-    g(G_AIS) = 0;
-    fuente = F_CAPA;
-    pFuCapa = capa;
-    pFuForma = forma;
-    fuAlfa = 1;
-    pintaTodo();
-    desapila();
-  endif;
+  txPon(capa : forma);
   oculto = oc;
-  pFuCapa = *null;
-  pFuForma = *null;
   libera(forma);
+  libera(txForma);
+  txForma = *null;
   capaSuelta(capa);
 end-proc;
 
@@ -527,4 +627,125 @@ dcl-proc txSigue;
          or cl = c_CmaySmay or cl = c_sc or cl = c_scn or cl = c_SmayCmay or cl = c_SmayCmayNmay or cl = c_gs or cl = c_w
          or cl = c_Jmay or cl = c_j or cl = c_Mmay or cl = c_d or cl = c_ri or cl = c_i or cl = c_BmayMmayCmay or cl = c_BmayDmayCmay
          or cl = c_EmayMmayCmay or cl = c_MmayPmay or cl = c_DmayPmay;
+end-proc;
+
+// El programa de una letra Type 3 pinta mas de una cosa? Ante la duda, que si
+dcl-proc txVarias;
+  dcl-pi *n ind;
+    pBuf     pointer value;
+    tam      int(20) value;
+    recursos int(20) value;
+  end-pi;
+  dcl-s b    uns(3) dim(1) based(pBuf);
+  dcl-s pos  int(20) inz(0);
+  dcl-s i    int(20);
+  dcl-s fin  int(20);
+  dcl-s cl   int(20);
+  dcl-s t    int(10);
+  dcl-s hay  ind inz(*off);
+  dcl-s nIni int(20) inz(0);
+  dcl-s nFin int(20) inz(0);
+  dow pos < tam;
+    t = pieza(pBuf : tam : pos);
+    if t = T_FIN;
+      leave;
+    elseif t = T_NOMBRE;
+      nIni = tkIni;
+      nFin = tkFin;
+    elseif t = T_PALABRA and tkFin - tkIni <= 2;
+      cl = 0;
+      for i = tkIni + 1 to tkFin;
+        cl = cl * 256 + b(i);
+      endfor;
+      if apPinta(cl);
+        if hay or cl = c_Tmayj or cl = c_TmayJmay or cl = c_comilla or cl = c_comillas;
+          return *on;
+        endif;
+        if cl = c_Dmayo;
+          if not esNombre(dato(recurso(recursos : '/XObject' : pBuf : nIni : nFin) : '/Subtype') : '/Image');
+            return *on;
+          endif;
+        elseif cl = c_BmayImay;            // los datos de la imagen no se leen: lo que siga a su EI. Si hay mas de uno, o es otra
+          fin = -1;                        // imagen o son sus datos
+          for i = pos to tam - 2;
+            if b(i + 1) = 69 and b(i + 2) = 73;
+              if fin >= 0;
+                return *on;
+              endif;
+              fin = i + 2;
+            endif;
+          endfor;
+          pos = %si(fin < 0 : tam : fin);
+        endif;
+        hay = *on;
+      endif;
+    endif;
+  enddo;
+  return *off;
+end-proc;
+
+// Las letras de un objeto se tapan unas a otras, pero lo de dentro de una letra se dibuja como siempre (ISO 32000-2, 9.3.8): si son
+// varias cosas, van a una capa que no es knockout, y es la capa la que tapa. *off si no se puede
+dcl-proc txDentro;
+  dcl-pi *n ind;
+    pV pointer value;              // ocho punteros, para lo que habia
+  end-pi;
+  dcl-s v pointer dim(8) based(pV);
+  dcl-s nada ind inz(*off);
+  franjasVuelca();
+  gcVuelca();
+  v(2) = txForma;
+  txForma = *null;
+  if v(2) = *null;
+    v(2) = formaNueva();
+  endif;
+  if v(2) = *null;
+    return *off;
+  endif;
+  v(1) = capaDeGrupo();
+  if v(1) = *null;
+    libera(v(2));
+    return *off;
+  endif;
+  v(3) = pCapa;
+  v(4) = pForma;
+  v(5) = pFondo;
+  v(6) = fondoPara;
+  v(7) = %si(capaKo : pV : *null);
+  v(8) = %si(capaSuma : pV : *null);
+  fondoDentro(v(1) : nada);
+  pCapa = v(1);
+  pForma = v(2);
+  capaKo = *on;
+  capaSuma = *on;
+  return *on;
+end-proc;
+
+dcl-proc txFuera;
+  dcl-pi *n;
+    pV pointer value;
+  end-pi;
+  dcl-s v pointer dim(8) based(pV);
+  dcl-s y int(10);
+  franjasVuelca();
+  gcVuelca();
+  pCapa = v(3);
+  pForma = v(4);
+  pFondo = v(5);
+  fondoPara = v(6);
+  capaKo = v(7) <> *null;
+  capaSuma = v(8) <> *null;
+  txPon(v(1) : v(2));
+  if txForma = *null and apila();
+    txForma = v(2);
+    if txEncoge(v(1));
+      for y = %int(g(G_REC + 2)) to %int(g(G_REC + 4)) - 1;
+        llena(txForma + (aEnt64(y) * ancho + %int(g(G_REC + 1))) * 4 : 0 : %int(g(G_REC + 3) - g(G_REC + 1)) * 4);
+      endfor;
+    endif;
+    desapila();
+  else;
+    libera(v(2));
+  endif;
+  capaSuelta(v(1));
 end-proc;
