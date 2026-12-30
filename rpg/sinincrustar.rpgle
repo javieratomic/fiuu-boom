@@ -22,6 +22,10 @@ dcl-s foCm    int(20) dim(MAXFU);
 dcl-s foHm    int(20) dim(MAXFU);     // y donde estan sus anchuras, cuantas son, y las unidades
 dcl-s foHmN   int(10) dim(MAXFU);
 dcl-s foHmU   int(10) dim(MAXFU);
+dcl-s foRe    int(10) dim(MAXFU);     // sus letras que falten, de otra (deReserva): 1 si, + 2 con serifa, + 4 negrita; 0 no
+dcl-s foReU   pointer dim(MAXFU);     // uns(10) dim(256): en una simple, las que le faltan, por su codigo; o *null
+dcl-s foReC   int(10) dim(MAXFU);     // de que coleccion toma las chinas, mas dos; 0, sin mirar
+dcl-s reFu    int(10) dim(648);       // las de reserva ya cargadas; 0, sin probar, y -1, no la hay
 dcl-s foTab   pointer dim(MAXFU);     // uns(5): CID de cada codigo de 2 bytes, y detras los de 1
 dcl-s foEsp   int(10) dim(MAXFU);     // cuantos espacios de codigos tiene el CMap
 dcl-s foEspL  int(10) dim(MAXFU);     // y cuantos de tres o cuatro bytes
@@ -564,14 +568,6 @@ dcl-proc cuDelPdf;
   return pU;
 end-proc;
 
-dcl-proc cuIgual;                     // sus codigos ya son Unicode, todos: no dice que letras se usan
-  dcl-pi *n ind;
-    pU pointer value;
-  end-pi;
-  dcl-s u uns(10) dim(65536) based(pU);
-  return u(2305) = 2304 and u(8193) = 8192 and u(20481) = 20480;
-end-proc;
-
 dcl-proc cuDeSiempre;                 // los 98 primeros glifos de casi cualquier TrueType: el ASCII desde el 3
   dcl-pi *n pointer;
   end-pi;
@@ -825,113 +821,141 @@ dcl-proc escritura;
     return 1;                          // mas devanagari
   elseif u >= 12352 and u < 12544;
     return ES_KANA;
-  elseif u >= 11904 and u < 12256 or u >= 13312 and u < 40960 or u >= 63744 and u < 64256 or u >= 131072 and u < 205744;
+  elseif u >= 65382 and u < 65440;
+    return ES_KANA;
+  elseif u >= 11904 and u < 12352 or u >= 12688 and u < 40960 or u >= 65072 and u < 65104 or u >= 65280 and u < 65520 or
+         u >= 63744 and u < 64256 or u >= 131072 and u < 205744;
     return ES_HAN;
   endif;
   return 0;
 end-proc;
 
-// De los n Unicode de pU, cuantos no tiene la fuente activa. En pCu, de que escrituras son; en total, cuantos hay
-dcl-proc sinLetra;
+// De que coleccion son las letras chinas de la fuente f: con kana, japonesa; con hangul, coreana. -1, no tiene de ninguna
+dcl-proc coleccionDe;
   dcl-pi *n int(10);
-    pU    pointer value;
-    n     int(20) value;
-    pCu   pointer value;
-    total int(10);
+    f int(10) value;
   end-pi;
-  dcl-s u    uns(10) dim(65536) based(pU);
-  dcl-s cu   int(10) dim(27) based(pCu);
-  dcl-s i    int(20);
-  dcl-s k    int(10);
-  dcl-s mal  int(10) inz(0);
-  total = 0;
-  for k = 1 to 27;
-    cu(k) = 0;
-  endfor;
-  for i = 1 to n;
-    if u(i) > 32 and (u(i) < 57344 or u(i) >= 63744);      // los de uso privado no son de nadie
-      total += 1;
-      if gidUnicode(u(i)) = 0;
-        mal += 1;
+  dcl-s pU pointer;
+  dcl-s u  uns(10) dim(65536) based(pU);
+  dcl-s i  int(20);
+  dcl-s k  int(10);
+  dcl-s han int(20) inz(0);
+  dcl-s cor int(20) inz(0);
+  if foReC(f) = 0;
+    pU = %si(foCid(f) : foUni(f) : foReU(f));
+    for i = 1 to %si(foCid(f) : 65536 : 256);
+      if u(i) >= 4352;
         k = escritura(u(i));
-        cu(k + 1) += 1;
-      endif;
-    endif;
-  endfor;
-  return mal;
-end-proc;
-
-// Si la fuente del sistema que ha puesto sustituta() no tiene la escritura de esas letras, otra que la tenga
-dcl-proc porEscritura;
-  dcl-pi *n;
-    dic   int(20) value;
-    pU    pointer value;
-    n     int(20) value;
-    serif ind value;
-    negra ind value;
-  end-pi;
-  dcl-s cu    int(10) dim(27);
-  dcl-s otra  int(10) dim(27);
-  dcl-s total int(10);
-  dcl-s mal   int(10);
-  dcl-s i     int(10);
-  dcl-s k     int(10) inz(0);
-  mal = sinLetra(pU : n : %addr(cu) : total);
-  if mal * 3 <= total;                 // por una letra suelta no se cambian las demas
-    return;
-  endif;
-  for i = 1 to ES_HAN;
-    if cu(i + 1) > %si(k = 0 : 0 : cu(k + 1));
-      k = i;
-    endif;
-  endfor;
-  if k = 0;
-    return;
-  endif;
-  if k >= ES_HANGUL;
-    if k = ES_HAN and cu(ES_KANA + 1) > 0;
-      k = ES_KANA;                     // con kana, es japones
-    endif;
-    if fuCjk(%si(k = ES_HANGUL : CO_KOREA1 : %si(k = ES_KANA : CO_JAPAN1 : CO_GB1)) : serif : negra);
-      if sinLetra(pU : n : %addr(otra) : total) < mal;
-        return;
-      endif;
-    endif;
-  else;
-    for i = 1 to 6;
-      if fuConPeso(rutaEscritura(k : negra : i) : negra);
-        if sinLetra(pU : n : %addr(otra) : total) < mal;
-          return;
+        if k = ES_KANA;
+          leave;
         endif;
+        cor += %si(k = ES_HANGUL : 1 : 0);
+        han += %si(k = ES_HAN : 1 : 0);
       endif;
     endfor;
+    foReC(f) = 2 + %si(k = ES_KANA : CO_JAPAN1 : %si(cor > han : CO_KOREA1 : %si(han > 0 : CO_GB1 : -1)));
   endif;
-  sustituta(dic);                      // ninguna mejor: la que estaba
+  return foReC(f) - 2;
 end-proc;
 
-dcl-proc porNombres;                   // lo mismo para una fuente simple, con los nombres de su /Encoding
+// La letra u, que la fuente f no tiene, en otra del sistema que si: queda activa, y devuelve el glifo; 0, ninguna, y sigue la que
+// estaba. Las demas letras no cambian de fuente. Cada una de reserva ocupa un sitio como si fuera del PDF, y es de todas
+dcl-proc deReserva;
+  dcl-pi *n int(10);
+    f int(10) value;
+    u int(20) value;
+  end-pi;
+  dcl-s k     int(10);
+  dcl-s col   int(10);
+  dcl-s i     int(10);
+  dcl-s s     int(10);
+  dcl-s gid   int(10);
+  dcl-s hay   ind;
+  dcl-s serif ind;
+  dcl-s negra ind;
+  dcl-s antes int(10);
+  antes = fA;
+  serif = %bitand(foRe(f) : 2) <> 0;
+  negra = %bitand(foRe(f) : 4) <> 0;
+  k = escritura(u);
+  if k = ES_HAN or k = 0 and u >= 8448 and u < 11904;      // un simbolo, solo si es de una fuente china, japonesa o coreana
+    col = coleccionDe(f);
+    if col < 0;
+      return 0;
+    endif;
+    k = ES_HAN;
+  elseif k = ES_KANA;
+    col = CO_JAPAN1;
+  elseif k = ES_HANGUL;
+    col = CO_KOREA1;
+  elseif k = 0;
+    return 0;
+  endif;
+  for i = 1 to 6;
+    if k >= ES_HANGUL;
+      if i > 4;
+        leave;
+      endif;
+      s = 23 + %si(i = 1 : col : %si(i <= col : i - 1 : i));       // la suya y, despues, las otras tres
+    else;
+      s = k;
+    endif;
+    s = (s - 1) * 24 + %si(serif and k >= ES_HANGUL : 12 : 0) + %si(negra : 6 : 0) + %si(k >= ES_HANGUL : 1 : i);
+    if reFu(s) = 0;
+      if nFu >= MAXFU;
+        fuFalta();
+        leave;
+      endif;
+      nFu += 1;
+      foPos(nFu) = -1;                 // de ningun diccionario
+      foDic(nFu) = -1;
+      elige(nFu);
+      if k >= ES_HANGUL;
+        hay = fuCjk(%div(s - 1 : 24) - 22 : serif : negra);
+      else;
+        hay = fuConPeso(rutaEscritura(k : negra : i) : negra);
+      endif;
+      reFu(s) = %si(hay : nFu : -1);
+    endif;
+    if reFu(s) > 0;
+      elige(reFu(s));
+      gid = gidUnicode(u);
+      if gid > 0;
+        return gid;
+      endif;
+    endif;
+  endfor;
+  elige(antes);
+  return 0;
+end-proc;
+
+// En una fuente simple, las letras que nombra su /Encoding y la del sistema no tiene
+dcl-proc porNombres;
   dcl-pi *n;
     dic  int(20) value;
     pNom pointer value;
   end-pi;
   dcl-s nom pointer dim(256) based(pNom);
-  dcl-s u   uns(10) dim(256);
+  dcl-s pU  pointer;
+  dcl-s u   uns(10) dim(256) based(pU);
   dcl-s i   int(10);
-  dcl-s hay ind inz(*off);
+  dcl-s c   int(20);
   for i = 1 to 256;
-    u(i) = 0;
     if nom(i) <> *null;
-      u(i) = %max(aUnicode(nom(i)) : 0);
-    endif;
-    if escritura(u(i)) = 0;            // las de siempre vienen de la tabla de partida: no dicen nada
-      u(i) = 0;
-    else;
-      hay = *on;
+      c = aUnicode(nom(i));
+      if c >= 1328 and gidUnicode(c) = 0;
+        if pU = *null;
+          pU = reservaCeros(256 : 4);
+          if pU = *null;
+            return;
+          endif;
+          foReU(fA) = pU;
+          foRe(fA) = 1 + %si(negrita(dic) : 4 : 0);
+        endif;
+        u(i) = c;
+      endif;
     endif;
   endfor;
-  if hay;
-    porEscritura(dic : %addr(u) : 256 : *off : negrita(dic));
-  endif;
 end-proc;
 
 dcl-proc negrita;                      // el PDF dice que esa fuente lo es
@@ -984,8 +1008,8 @@ dcl-proc cidSistema;
       return *off;
     endif;
     foUni(fA) = cuDelPdf(dato(dic : '/ToUnicode'));
-    if foUni(fA) <> *null and not cuIgual(foUni(fA));
-      porEscritura(des : foUni(fA) : 65536 : serif : negra);
+    if foUni(fA) <> *null;
+      foRe(fA) = 1 + %si(serif : 2 : 0) + %si(negra : 4 : 0);
     endif;
     foUniT(fA) = *on;
     if foUni(fA) = *null and familiaPropia(nom) = 0 and not contiene(nom : 'Arial')

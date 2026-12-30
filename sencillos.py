@@ -5035,6 +5035,32 @@ def casos_del_sistema():
         if not primera("yumindb.ttf"):           # engordada como un trazo de tres centesimas de em
             casos.append(("y su negrita, que el sistema no tiene", lambda d: koz(d, "KozMinPro-Regular-Acro,Bold", "\u53e3\u65e5", 60),
                           lambda d: "1.2 w 0 j 10 M " + dentro(d, min_, "\u53e3\u65e5", "2 Tr")[0]))
+
+    # por una letra que no tenga la del sistema, las demas no cambian de fuente
+    def latina(d, que, dif="", txt="(Rag)"):
+        q = d.obj(f"<</Type/Font/Subtype/Type1/BaseFont/{que}/Encoding<</Type/Encoding/BaseEncoding/WinAnsiEncoding/Differences[{dif}]>>>>")
+        return f"BT /{d.res('Font', q)} 40 Tf 4 30 Td {txt} Tj ET"
+
+    def type0(d, tramos, txt):
+        tu = d.flujo("", f"begincmap 1 begincodespacerange <0000> <FFFF> endcodespacerange {tramos.count(chr(10)) + 1} beginbfrange\n{tramos}\nendbfrange endcmap")
+        h = d.obj(f"<</Type/Font/Subtype/CIDFontType2/BaseFont/ArialUnicodeMS{ID.format('Identity', 0)}/FontDescriptor {descriptor(d, 32)}/DW 700>>")
+        q = d.obj(f"<</Type/Font/Subtype/Type0/BaseFont/ArialUnicodeMS/Encoding/Identity-H/DescendantFonts[{h}]/ToUnicode {tu}>>")
+        return f"BT /{d.res('Font', q)} 40 Tf 4 30 Td <{txt}> Tj ET"
+    todas = "/".join(["65", *map(chr, range(65, 91))]) + " " + "/".join(["97", *map(chr, range(97, 123))])
+    for que in ("Times-Roman", "Arial,Bold"):
+        for dif, x in (("200/uni0E3F", "una suelta"), (todas + " 200/uni0E3F", "una suelta tras todas las latinas"), (todas + " 200/uni30A2/uni0915/uni10D0", "tres sueltas")):
+            casos.append((f"{que} con {x} que no tiene", lambda d, a=(que, dif): latina(d, *a), lambda d, q=que: latina(d, q)))
+    ascii_ = "<0003> <0061> <0020>"
+    casos.append(("Type0 cuyo /ToUnicode explica la fuente entera, y solo latinas", lambda d: type0(d, ascii_ + "\n<1000> <5000> <4E00>\n<6000> <6050> <3041>", "003500440047"),
+                  lambda d: type0(d, ascii_, "003500440047")))
+    thai = primera("LeelawUI.ttf")
+    if thai:
+        an = dentro(Doc(random.Random(1)), thai, "\u0e01")[1][0]
+        ra = 40 * (1479 + 1139) / 2048           # lo que mide Ra en Arial
+        casos.append(("latinas y una tailandesa en la misma cadena, cada una de su fuente", lambda d: latina(d, "Helvetica", "200/uni0E01", "(Ra\\310g)"),
+                      lambda d: latina(d, "Helvetica", "", f"[(Ra) {n(-an)} (g)]").replace("Tj", "TJ") + f" q 1 0 0 1 {n(ra)} 0 cm {dentro(d, thai, chr(0xe01))[0]} Q"))
+        casos.append(("lo mismo en una Type0", lambda d: type0(d, ascii_ + "\n<0200> <0200> <0E01>", "003502000047"),
+                      lambda d: type0(d, ascii_, "003500030047") + " " + type0(d, "<0200> <0200> <0E01>", "0200").replace("4 30 Td", "32 30 Td")))
     return casos
 
 
