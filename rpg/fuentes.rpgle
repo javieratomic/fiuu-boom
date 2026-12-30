@@ -453,6 +453,31 @@ end-proc;
 
 dcl-s ttEstilo int(10) inz(-1);         // cual se quiere de una coleccion: 1 negrita, 2 cursiva, 3 las dos; -1 la primera
 
+dcl-s ttPeso   int(10) inz(0);          // o la de peso mas parecido: 400 normal, 700 negrita; 0, da igual
+dcl-s ttPesoYa int(10) inz(0);          // el de la que se ha abierto asi
+dcl-s foGorda  ind dim(MAXFU);          // negrita que el sistema no tiene: se engordan sus letras
+
+dcl-proc ttPesoDe;                      // peso de la fuente cuyo directorio esta ahi
+  dcl-pi *n int(10);
+    dir int(20) value;
+  end-pi;
+  dcl-s t int(20);
+  dcl-s l int(20);
+  dcl-s p int(20) inz(0);
+  t = ttTabla(dir : clave('OS/2') : l);
+  if t > 0;
+    p = fw(t + 4);
+  endif;
+  if p < 100 or p > 1000;               // no lo dice, o en otra escala
+    t = ttTabla(dir : clave('head') : l);
+    p = 400;
+    if t > 0;
+      p += 300 * %bitand(fw(t + 44) : 1);
+    endif;
+  endif;
+  return %int(p);
+end-proc;
+
 dcl-proc ttCara;                        // donde empieza esa fuente de la coleccion; si no esta, la primera
   dcl-pi *n int(20);
   end-pi;
@@ -468,6 +493,17 @@ dcl-proc ttCara;                        // donde empieza esa fuente de la colecc
         return d;
       endif;
     endfor;
+  elseif ttPeso > 0;
+    t = fl(12);
+    l = 10000;
+    for i = 0 to %min(fl(8) : 64) - 1;
+      d = %abs(ttPesoDe(fl(12 + 4 * i)) - ttPeso);
+      if d < l;
+        l = d;
+        t = fl(12 + 4 * i);
+      endif;
+    endfor;
+    return t;
   endif;
   return fl(12);
 end-proc;
@@ -538,6 +574,9 @@ dcl-proc ttAbre;
     dir = ttCara();
   endif;
   ponFt(X_DIR : dir);
+  if ttPeso > 0;
+    ttPesoYa = ttPesoDe(dir);
+  endif;
   t = ttTabla(dir : clave('head') : l);
   upm = 1000;
   if t > 0;
@@ -2895,6 +2934,8 @@ dcl-proc contorno;
   end-pi;
   dcl-s m float(8) dim(6);
   dcl-s n int(20);
+  dcl-s n0 int(20);
+  n0 = nCam;
   gAbierto = *off;
   tiAgota = *off;
   gPasos = 0;
@@ -2905,6 +2946,9 @@ dcl-proc contorno;
     m(4) = 1;
     if ft(X_PIS) > 0;
       if tiGlifo(gid);
+        if foGorda(fA);
+          engorda(n0);
+        endif;
         return;
       endif;
       gPasos = 0;
@@ -2927,6 +2971,157 @@ dcl-proc contorno;
     t1Glifo(gid : 0 : 0 : 0);
   endif;
   gCierra();
+  if foGorda(fA);
+    engorda(n0);
+  endif;
+end-proc;
+
+// Normal, en em y de largo 1, a la izquierda de un trozo de camino que mide (dx, dy) ya colocado
+dcl-proc normalEm;
+  dcl-pi *n;
+    dx float(8) value;
+    dy float(8) value;
+    pE pointer value;
+    de float(8) value;
+    nx float(8);
+    ny float(8);
+  end-pi;
+  dcl-s e float(8) dim(4) based(pE);
+  dcl-s x float(8);
+  dcl-s y float(8);
+  dcl-s l float(8);
+  x = (dx * e(4) - dy * e(3)) / de;
+  y = (dy * e(1) - dx * e(2)) / de;
+  l = %sqrt(x * x + y * y);
+  nx = 0;
+  ny = 0;
+  if l > 0;
+    nx = -y / l;
+    ny = x / l;
+  endif;
+end-proc;
+
+// El primer punto detras del i, sin pasar del j, que no esta en su sitio; si no lo hay, se queda el (x, y) que venia
+dcl-proc siguienteOtro;
+  dcl-pi *n ind;
+    i int(20) value;
+    j int(20) value;
+    x float(8);
+    y float(8);
+  end-pi;
+  dcl-s cx float(8) dim(1) based(pCx);
+  dcl-s cy float(8) dim(1) based(pCy);
+  dcl-s k  int(20);
+  for k = i + 1 to j;
+    if cx(k) <> cx(i) or cy(k) <> cy(i);
+      x = cx(k);
+      y = cy(k);
+      return *on;
+    endif;
+  endfor;
+  return x <> cx(i) or y <> cy(i);
+end-proc;
+
+// Una negrita que no se tiene: el contorno anadido desde el punto n0 se separa de si mismo ENGORDE em hacia fuera. Fuera es a un
+// lado o al otro segun de que mano sean los contornos de la fuente, y eso lo dice el area de todos juntos
+dcl-c ENGORDE 0.015;
+dcl-proc engorda;
+  dcl-pi *n;
+    n0 int(20) value;
+  end-pi;
+  dcl-s cx float(8) dim(1) based(pCx);
+  dcl-s cy float(8) dim(1) based(pCy);
+  dcl-s cm uns(3) dim(1) based(pCm);
+  dcl-s e  float(8) dim(4);            // de em a donde estan los puntos
+  dcl-s de float(8);
+  dcl-s ar float(8) inz(0);
+  dcl-s i  int(20);
+  dcl-s j  int(20);
+  dcl-s a  int(20);                    // el subcamino va de a a z
+  dcl-s z  int(20);
+  dcl-s px float(8);                   // el punto de antes, este y el siguiente, donde estaban
+  dcl-s py float(8);
+  dcl-s x  float(8);
+  dcl-s y  float(8);
+  dcl-s x0 float(8);
+  dcl-s y0 float(8);
+  dcl-s ux float(8);                   // las normales de los dos lados
+  dcl-s uy float(8);
+  dcl-s vx float(8);
+  dcl-s vy float(8);
+  dcl-s sx float(8);
+  dcl-s sy float(8);
+  dcl-s f  float(8);
+  for i = 1 to 4;
+    e(i) = matG(i) / foMat((fA - 1) * 6 + 1);
+  endfor;
+  de = e(1) * e(4) - e(2) * e(3);
+  if nCam < n0 + 3 or not (%abs(de) > 1e-12);
+    return;
+  endif;
+  a = n0 + 1;
+  for i = n0 + 1 to nCam;
+    if cm(i) = 1;
+      a = i;
+    else;
+      ar += (cx(i - 1) - cx(a)) * (cy(i) - cy(a)) - (cx(i) - cx(a)) * (cy(i - 1) - cy(a));
+    endif;
+  endfor;
+  f = ENGORDE;
+  if (ar < 0) = (de < 0);              // al reves que las agujas del reloj, en la letra: fuera queda a la derecha
+    f = -f;
+  endif;
+  a = n0 + 1;
+  dow a <= nCam;
+    z = a;
+    dow z < nCam and cm(%min(z + 1 : nCam)) <> 1;
+      z += 1;
+    enddo;
+    x0 = cx(a);
+    y0 = cy(a);
+    j = z;                             // el ultimo que no es el primero
+    dow j > a and cx(j) = x0 and cy(j) = y0;
+      j -= 1;
+    enddo;
+    if j >= a + 2;
+      px = cx(j);
+      py = cy(j);
+      sx = 0;
+      sy = 0;
+      normalEm(x0 - px : y0 - py : %addr(e) : de : ux : uy);
+      for i = a to z;
+        x = cx(i);
+        y = cy(i);
+        if i > j;                      // de vuelta en el primero
+          cx(i) = cx(a);
+          cy(i) = cy(a);
+          iter;
+        endif;
+        if i = a or x <> px or y <> py;
+          vx = 0;
+          vy = 0;
+          sx = x0;
+          sy = y0;
+          if siguienteOtro(i : j : sx : sy);
+            normalEm(sx - x : sy - y : %addr(e) : de : vx : vy);
+          endif;
+          sx = ux + vx;
+          sy = uy + vy;
+          if 1 + ux * vx + uy * vy > 0.4;        // el pico entero
+            sx = sx / (1 + ux * vx + uy * vy);
+            sy = sy / (1 + ux * vx + uy * vy);
+          endif;
+          ux = vx;
+          uy = vy;
+        endif;
+        px = x;
+        py = y;
+        cx(i) = x + f * (sx * e(1) + sy * e(3));
+        cy(i) = y + f * (sx * e(2) + sy * e(4));
+      endfor;
+    endif;
+    a = z + 1;
+  enddo;
 end-proc;
 
 // Avance que dice el programa de un glifo CFF o Type 1, en em: para cuando el PDF no trae /Widths

@@ -564,6 +564,14 @@ dcl-proc cuDelPdf;
   return pU;
 end-proc;
 
+dcl-proc cuIgual;                     // sus codigos ya son Unicode, todos: no dice que letras se usan
+  dcl-pi *n ind;
+    pU pointer value;
+  end-pi;
+  dcl-s u uns(10) dim(65536) based(pU);
+  return u(2305) = 2304 and u(8193) = 8192 and u(20481) = 20480;
+end-proc;
+
 dcl-proc cuDeSiempre;                 // los 98 primeros glifos de casi cualquier TrueType: el ASCII desde el 3
   dcl-pi *n pointer;
   end-pi;
@@ -637,6 +645,7 @@ dcl-proc fuSistema;                   // carga ese fichero en la fuente activa
       ffTam(nFf) = tam;
     endif;
   endif;
+  foGorda(fA) = *off;
   for i = 1 to 16;                    // nada de la incrustada, si la habia y no valia
     ponFt(i : 0);
   endfor;
@@ -734,6 +743,207 @@ dcl-proc gidUnicode;                  // glifo de un Unicode en la fuente del si
   return gid;
 end-proc;
 
+// La misma, con el peso que se pide; si el sistema no tiene la negrita, se engorda
+dcl-proc fuConPeso;
+  dcl-pi *n ind;
+    ruta  pointer value;
+    negra ind value;
+  end-pi;
+  dcl-s hay ind;
+  if ruta = *null;
+    return *off;
+  endif;
+  ttPeso = %si(negra : 700 : 400);
+  hay = fuSistema(ruta);
+  ttPeso = 0;
+  foGorda(fA) = hay and negra and ttPesoYa < 500;
+  return hay;
+end-proc;
+
+// Una china, japonesa o coreana: la de esa coleccion o, si el sistema no la tiene, la de otra, que comparten casi todo
+dcl-proc fuCjk;
+  dcl-pi *n ind;
+    col   int(10) value;
+    serif ind value;
+    negra ind value;
+  end-pi;
+  dcl-s i int(10);
+  dcl-s j int(10);
+  for j = 0 to 4;
+    for i = 1 to 8;
+      if fuConPeso(rutaCjk(%si(j = 0 : col : j) : serif : negra : i) : negra);
+        return *on;
+      endif;
+    endfor;
+  endfor;
+  return *off;
+end-proc;
+
+// Escritura de una letra, por los bloques de Unicode: las de rutaEscritura, desde ES_HANGUL las que van por fuCjk, y 0 otra
+dcl-c ES_HANGUL 24;
+dcl-c ES_KANA   25;
+dcl-c ES_HAN    26;
+dcl-proc escritura;
+  dcl-pi *n int(10);
+    u int(20) value;
+  end-pi;
+  if u < 1328;                         // latinas, griegas y cirilicas: las tiene cualquiera
+    return 0;
+  elseif u < 1424;
+    return 16;                         // armenio
+  elseif u < 1536 or u >= 64285 and u < 64336;
+    return 22;                         // hebreo
+  elseif u < 1792 or u >= 1872 and u < 1920 or u >= 2208 and u < 2304 or u >= 64336 and u < 65024 or u >= 65136 and u < 65279;
+    return 23;                         // arabe
+  elseif u < 2304;
+    return 0;
+  elseif u < 3584;                     // las diez de la India y Ceilan, de 128 en 128
+    return %int(%div(u - 2304 : 128)) + 1;
+  elseif u < 3712;
+    return 11;                         // tailandes
+  elseif u < 3840;
+    return 12;                         // lao
+  elseif u < 4096;
+    return 13;                         // tibetano
+  elseif u < 4256 or u >= 43616 and u < 43648;
+    return 14;                         // birmano
+  elseif u < 4352 or u >= 7312 and u < 7360 or u >= 11520 and u < 11568;
+    return 15;                         // georgiano
+  elseif u < 4608 or u >= 12592 and u < 12688 or u >= 44032 and u < 55216;
+    return ES_HANGUL;
+  elseif u < 5024 or u >= 11648 and u < 11744;
+    return 17;                         // etiope
+  elseif u < 5120;
+    return 19;                         // cheroqui
+  elseif u < 5760;
+    return 20;                         // silabas de Canada
+  elseif u >= 6016 and u < 6144 or u >= 6624 and u < 6656;
+    return 18;                         // jemer
+  elseif u >= 6144 and u < 6320;
+    return 21;                         // mongol
+  elseif u >= 43232 and u < 43264 or u >= 7376 and u < 7424;
+    return 1;                          // mas devanagari
+  elseif u >= 12352 and u < 12544;
+    return ES_KANA;
+  elseif u >= 11904 and u < 12256 or u >= 13312 and u < 40960 or u >= 63744 and u < 64256 or u >= 131072 and u < 205744;
+    return ES_HAN;
+  endif;
+  return 0;
+end-proc;
+
+// De los n Unicode de pU, cuantos no tiene la fuente activa. En pCu, de que escrituras son; en total, cuantos hay
+dcl-proc sinLetra;
+  dcl-pi *n int(10);
+    pU    pointer value;
+    n     int(20) value;
+    pCu   pointer value;
+    total int(10);
+  end-pi;
+  dcl-s u    uns(10) dim(65536) based(pU);
+  dcl-s cu   int(10) dim(27) based(pCu);
+  dcl-s i    int(20);
+  dcl-s k    int(10);
+  dcl-s mal  int(10) inz(0);
+  total = 0;
+  for k = 1 to 27;
+    cu(k) = 0;
+  endfor;
+  for i = 1 to n;
+    if u(i) > 32 and (u(i) < 57344 or u(i) >= 63744);      // los de uso privado no son de nadie
+      total += 1;
+      if gidUnicode(u(i)) = 0;
+        mal += 1;
+        k = escritura(u(i));
+        cu(k + 1) += 1;
+      endif;
+    endif;
+  endfor;
+  return mal;
+end-proc;
+
+// Si la fuente del sistema que ha puesto sustituta() no tiene la escritura de esas letras, otra que la tenga
+dcl-proc porEscritura;
+  dcl-pi *n;
+    dic   int(20) value;
+    pU    pointer value;
+    n     int(20) value;
+    serif ind value;
+    negra ind value;
+  end-pi;
+  dcl-s cu    int(10) dim(27);
+  dcl-s otra  int(10) dim(27);
+  dcl-s total int(10);
+  dcl-s mal   int(10);
+  dcl-s i     int(10);
+  dcl-s k     int(10) inz(0);
+  mal = sinLetra(pU : n : %addr(cu) : total);
+  if mal * 3 <= total;                 // por una letra suelta no se cambian las demas
+    return;
+  endif;
+  for i = 1 to ES_HAN;
+    if cu(i + 1) > %si(k = 0 : 0 : cu(k + 1));
+      k = i;
+    endif;
+  endfor;
+  if k = 0;
+    return;
+  endif;
+  if k >= ES_HANGUL;
+    if k = ES_HAN and cu(ES_KANA + 1) > 0;
+      k = ES_KANA;                     // con kana, es japones
+    endif;
+    if fuCjk(%si(k = ES_HANGUL : CO_KOREA1 : %si(k = ES_KANA : CO_JAPAN1 : CO_GB1)) : serif : negra);
+      if sinLetra(pU : n : %addr(otra) : total) < mal;
+        return;
+      endif;
+    endif;
+  else;
+    for i = 1 to 6;
+      if fuConPeso(rutaEscritura(k : negra : i) : negra);
+        if sinLetra(pU : n : %addr(otra) : total) < mal;
+          return;
+        endif;
+      endif;
+    endfor;
+  endif;
+  sustituta(dic);                      // ninguna mejor: la que estaba
+end-proc;
+
+dcl-proc porNombres;                   // lo mismo para una fuente simple, con los nombres de su /Encoding
+  dcl-pi *n;
+    dic  int(20) value;
+    pNom pointer value;
+  end-pi;
+  dcl-s nom pointer dim(256) based(pNom);
+  dcl-s u   uns(10) dim(256);
+  dcl-s i   int(10);
+  dcl-s hay ind inz(*off);
+  for i = 1 to 256;
+    u(i) = 0;
+    if nom(i) <> *null;
+      u(i) = %max(aUnicode(nom(i)) : 0);
+    endif;
+    if escritura(u(i)) = 0;            // las de siempre vienen de la tabla de partida: no dicen nada
+      u(i) = 0;
+    else;
+      hay = *on;
+    endif;
+  endfor;
+  if hay;
+    porEscritura(dic : %addr(u) : 256 : *off : negrita(dic));
+  endif;
+end-proc;
+
+dcl-proc negrita;                      // el PDF dice que esa fuente lo es
+  dcl-pi *n ind;
+    dic int(20) value;
+  end-pi;
+  dcl-s nom int(20);
+  nom = dato(dic : '/BaseFont');
+  return contiene(nom : 'Bold') or contiene(nom : 'bold') or contiene(nom : 'Black')
+         or %bitand(aInt(numero(dato(dato(dic : '/FontDescriptor') : '/Flags') : 0)) : 262144) <> 0;
+end-proc;
+
 // Una Type0 sin programa: letras del sistema, por su Unicode. dic es la fuente; des, su CIDFont
 dcl-proc cidSistema;
   dcl-pi *n ind;
@@ -744,7 +954,6 @@ dcl-proc cidSistema;
   dcl-s p    pointer;
   dcl-s tam  int(20);
   dcl-s col  int(10) inz(0);
-  dcl-s i    int(10);
   dcl-s marcas int(20);
   dcl-s serif ind;
   dcl-s negra ind;
@@ -765,11 +974,19 @@ dcl-proc cidSistema;
     endif;
     libera(p);
   endif;
+  marcas = aInt(numero(dato(dato(des : '/FontDescriptor') : '/Flags') : 0));
+  serif = contiene(nom : 'Min') or contiene(nom : 'Ryumin') or contiene(nom : 'Song') or contiene(nom : 'Sun')
+          or contiene(nom : 'Ming') or contiene(nom : 'Batang') or contiene(nom : 'Myeongjo')
+          or (%bitand(marcas : 2) <> 0 and not contiene(nom : 'Goth'));
+  negra = negrita(des) or contiene(nom : 'Bold');
   if col = 0;                         // la propia fuente, o una parecida; los codigos los explica /ToUnicode
     if not sustituta(des);
       return *off;
     endif;
     foUni(fA) = cuDelPdf(dato(dic : '/ToUnicode'));
+    if foUni(fA) <> *null and not cuIgual(foUni(fA));
+      porEscritura(des : foUni(fA) : 65536 : serif : negra);
+    endif;
     foUniT(fA) = *on;
     if foUni(fA) = *null and familiaPropia(nom) = 0 and not contiene(nom : 'Arial')
        and not contiene(nom : 'TimesNewRoman') and not contiene(nom : 'Times New Roman')
@@ -784,18 +1001,11 @@ dcl-proc cidSistema;
     endif;
     return *on;
   endif;
-  marcas = aInt(numero(dato(dato(des : '/FontDescriptor') : '/Flags') : 0));
-  serif = contiene(nom : 'Min') or contiene(nom : 'Ryumin') or contiene(nom : 'Song') or contiene(nom : 'Sun')
-          or contiene(nom : 'Ming') or contiene(nom : 'Batang') or contiene(nom : 'Myeongjo')
-          or (%bitand(marcas : 2) <> 0 and not contiene(nom : 'Goth'));
-  negra = contiene(nom : 'Bold') or %bitand(marcas : 262144) <> 0;
-  for i = 1 to 6;
-    if fuSistema(rutaCjk(col : serif : negra : i));
-      foUni(fA) = cuUnicode(col);
-      foUniT(fA) = *on;                // las letras latinas no miden lo mismo
-      return foUni(fA) <> *null;
-    endif;
-  endfor;
+  if fuCjk(col : serif : negra);
+    foUni(fA) = cuUnicode(col);
+    foUniT(fA) = *on;                  // las letras latinas no miden lo mismo
+    return foUni(fA) <> *null;
+  endif;
   falla('~fuente china, japonesa o coreana sin incrustar, y no encuentro una del sistema');
   return *off;
 end-proc;

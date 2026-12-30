@@ -4984,6 +4984,60 @@ def casos_nombres():
     return casos
 
 
+def casos_del_sistema():
+    """Fuentes que no vienen en el PDF: letras que no estan en Arial ni en Times, la serifa y la negrita. Al lado, la del sistema, incrustada."""
+    if os.name != "nt":
+        return []
+    from fontTools.ttLib import TTFont
+    W = "C:/Windows/Fonts/"
+    primera = lambda *fs: next((f for f in fs if os.path.exists(W + f)), None)
+    ID = "/CIDSystemInfo<</Registry(Adobe)/Ordering({})/Supplement {}>>"
+
+    def dentro(d, fich, txt, antes=""):          # con el fichero del sistema dentro
+        f = TTFont(W + fich, fontNumber=0) if fich.endswith("ttc") else TTFont(W + fich)
+        g = io.BytesIO()
+        f.save(g)
+        cm, u = f.getBestCmap(), 1000 / f["head"].unitsPerEm
+        gid = [f.getGlyphID(cm[ord(c)]) for c in txt]
+        an = [f["hmtx"][cm[ord(c)]][0] * u for c in txt]
+        fd = descriptor(d, 4, "FontFile2", g.getvalue(), f"/Length1 {len(g.getvalue())}")
+        w = "".join(f"{i}[{n(a)}]" for i, a in zip(gid, an))
+        h = d.obj(f"<</Type/Font/Subtype/CIDFontType2/BaseFont/X{ID.format('Identity', 0)}/FontDescriptor {fd}/W[{w}]/CIDToGIDMap/Identity>>")
+        q = d.obj(f"<</Type/Font/Subtype/Type0/BaseFont/X/Encoding/Identity-H/DescendantFonts[{h}]>>")
+        return f"BT {antes} /{d.res('Font', q)} 40 Tf 4 30 Td <{''.join(f'{i:04x}' for i in gid)}> Tj ET", an
+
+    def fuera(d, fich, nom, txt, simple):        # y sin el: los codigos son los que quiera el PDF, y las letras salen de /ToUnicode o de los nombres
+        an = dentro(Doc(random.Random(1)), fich, txt)[1]
+        fd = descriptor(d, 32)
+        if simple:
+            q = d.obj(f"<</Type/Font/Subtype/TrueType/BaseFont/{nom}/FirstChar 65/LastChar {64 + len(txt)}/Widths[{' '.join(map(n, an))}]/FontDescriptor {fd}"
+                      f"/Encoding<</Differences[65{''.join(f'/uni{ord(c):04X}' for c in txt)}]>>>>")
+            return f"BT /{d.res('Font', q)} 40 Tf 4 30 Td ({''.join(chr(65 + i) for i in range(len(txt)))}) Tj ET"
+        tu = d.flujo("", f"begincmap 1 begincodespacerange <0000> <FFFF> endcodespacerange {len(txt)} beginbfchar\n"
+                     + "".join(f"<{i + 500:04x}> <{ord(c):04x}>\n" for i, c in enumerate(txt)) + "endbfchar endcmap")
+        h = d.obj(f"<</Type/Font/Subtype/CIDFontType2/BaseFont/{nom}{ID.format('Identity', 0)}/FontDescriptor {fd}/W[500[{' '.join(map(n, an))}]]>>")
+        q = d.obj(f"<</Type/Font/Subtype/Type0/BaseFont/{nom}/Encoding/Identity-H/DescendantFonts[{h}]/ToUnicode {tu}>>")
+        return f"BT /{d.res('Font', q)} 40 Tf 4 30 Td <{''.join(f'{i + 500:04x}' for i in range(len(txt)))}> Tj ET"
+
+    def koz(d, nom, txt, holgura=6):
+        d.holgura = holgura
+        h = d.obj(f"<</Type/Font/Subtype/CIDFontType0/BaseFont/{nom}{ID.format('Japan1', 4)}/FontDescriptor {descriptor(d, 6)}/DW 1000>>")
+        q = d.obj(f"<</Type/Font/Subtype/Type0/BaseFont/{nom}/Encoding/UniJIS-UCS2-H/DescendantFonts[{h}]>>")
+        return f"BT /{d.res('Font', q)} 40 Tf 4 30 Td <{txt.encode('utf-16-be').hex()}> Tj ET"
+    casos = []
+    for que, fich, nom, txt in (("devanagari", primera("Nirmala.ttc", "Nirmala.ttf"), "Mangal", "\u0915\u092e\u0932"), ("georgiano", primera("sylfaen.ttf"), "AcadNusx", "\u10d0\u10db\u10e1"),
+                                ("tailandes", primera("LeelawUI.ttf"), "AngsanaNew", "\u0e01\u0e21\u0e2a")):
+        if fich:
+            casos += [(f"{que} sin incrustar, {'con nombres' if s else 'con /ToUnicode'}", lambda d, a=(fich, nom, txt, s): fuera(d, *a), lambda d, a=(fich, txt): dentro(d, *a)[0]) for s in (False, True)]
+    min_ = primera("msmincho.ttc", "yumin.ttf", "BIZ-UDMinchoM.ttc", "simsun.ttc")
+    if min_:
+        casos.append(("japonesa con serifa, sin incrustar", lambda d: koz(d, "KozMinPro-Regular-Acro", "\u6c38\u56fd"), lambda d: dentro(d, min_, "\u6c38\u56fd")[0]))
+        if not primera("yumindb.ttf"):           # engordada como un trazo de tres centesimas de em
+            casos.append(("y su negrita, que el sistema no tiene", lambda d: koz(d, "KozMinPro-Regular-Acro,Bold", "\u53e3\u65e5", 60),
+                          lambda d: "1.2 w 0 j 10 M " + dentro(d, min_, "\u53e3\u65e5", "2 Tr")[0]))
+    return casos
+
+
 def casos_objeto_texto():
     """Un objeto de texto que se transparenta es una sola cosa (/TK true, ISO 32000-2, 9.3.8): sale como un grupo aislado con las mismas
     letras opacas, compuesto de una vez. Con /TK false, como cada letra en su BT."""
@@ -5599,7 +5653,7 @@ def propios():
         *((f"de un recorte {q} no se sale nada", lambda d, x=x: f"0 0 1 rg 0 0 90 90 re f q {x} W n 1 0 0 rg -5 -5 100 100 re f Q", lambda d, x=x: f"0 0 1 rg 0 0 90 90 re f 1 0 0 rg {x} f") for q, x in (
             ("curvo", "45 0 m 105 0 105 90 45 90 c -15 90 -15 0 45 0 c h"), ("triangular", "0 0 m 90 0 l 45 90 l h"))),
     ] + casos_web() + casos_grupos() + casos_letras() + casos_halo() + casos_cortos() + casos_tintas() + casos_ei() + casos_fichero() + casos_cruces() + casos_sin_capa() + casos_knockout()
-    casos += casos_sombras() + casos_repetidos() + casos_ovalos() + casos_cuentas() + casos_mienten() + casos_nombres() + casos_objeto_texto()
+    casos += casos_sombras() + casos_repetidos() + casos_ovalos() + casos_cuentas() + casos_mienten() + casos_nombres() + casos_objeto_texto() + casos_del_sistema()
     os.makedirs(SAL, exist_ok=True)
     mal = 0
     for i, (nom, x, y) in enumerate(casos):

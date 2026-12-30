@@ -174,43 +174,173 @@ dcl-proc rutaCjk;
     negra ind value;
     vez   int(10) value;
   end-pi;
-  if col = 3;
-    if vez = 1;
-      return 'C:/Windows/Fonts/msgothic.ttc';
-    endif;
-    if vez = 2;
-      return 'C:/Windows/Fonts/YuGothR.ttc';
-    endif;
-    return *null;
+  dcl-s r pointer dim(8);
+  dcl-s i int(10);
+  for i = 1 to 8;
+    r(i) = *null;
+  endfor;
+  if col = 3 and serif and negra;
+    r(1) = 'C:/Windows/Fonts/yumindb.ttf';
+    r(2) = 'C:/Windows/Fonts/msmincho.ttc';
+    r(3) = 'C:/Windows/Fonts/BIZ-UDMinchoM.ttc';
+    r(4) = 'C:/Windows/Fonts/simsun.ttc';
+    r(5) = 'C:/Windows/Fonts/YuGothB.ttc';
+    r(6) = 'C:/Windows/Fonts/msgothic.ttc';
+  elseif col = 3 and serif;
+    r(1) = 'C:/Windows/Fonts/msmincho.ttc';
+    r(2) = 'C:/Windows/Fonts/yumin.ttf';
+    r(3) = 'C:/Windows/Fonts/BIZ-UDMinchoM.ttc';
+    r(4) = 'C:/Windows/Fonts/simsun.ttc';
+    r(5) = 'C:/Windows/Fonts/msgothic.ttc';
+  elseif col = 3 and negra;
+    r(1) = 'C:/Windows/Fonts/msgothic.ttc';     // engordada: la otra no es de paso fijo, y sus letras latinas se estirarian cada una a su manera
+    r(2) = 'C:/Windows/Fonts/YuGothB.ttc';
+    r(3) = 'C:/Windows/Fonts/meiryob.ttc';
+  elseif col = 3;
+    r(1) = 'C:/Windows/Fonts/msgothic.ttc';
+    r(2) = 'C:/Windows/Fonts/YuGothR.ttc';
+    r(3) = 'C:/Windows/Fonts/meiryo.ttc';
+  elseif col = 4 and serif and negra;
+    r(1) = 'C:/Windows/Fonts/batang.ttc';
+    r(2) = 'C:/Windows/Fonts/malgunbd.ttf';
+    r(3) = 'C:/Windows/Fonts/malgun.ttf';
+    r(4) = 'C:/Windows/Fonts/gulim.ttc';
+  elseif col = 4 and serif;
+    r(1) = 'C:/Windows/Fonts/batang.ttc';
+    r(2) = 'C:/Windows/Fonts/malgun.ttf';
+    r(3) = 'C:/Windows/Fonts/gulim.ttc';
+  elseif col = 4 and negra;
+    r(1) = 'C:/Windows/Fonts/malgunbd.ttf';
+    r(2) = 'C:/Windows/Fonts/malgun.ttf';
+    r(3) = 'C:/Windows/Fonts/gulim.ttc';
+  elseif col = 4;
+    r(1) = 'C:/Windows/Fonts/malgun.ttf';
+    r(2) = 'C:/Windows/Fonts/gulim.ttc';
+  elseif col = 2 and serif;
+    r(1) = 'C:/Windows/Fonts/mingliu.ttc';
+    r(2) = 'C:/Windows/Fonts/simsun.ttc';
+    r(3) = 'C:/Windows/Fonts/msjh.ttc';
+  elseif col = 2 and negra;
+    r(1) = 'C:/Windows/Fonts/msjhbd.ttc';
+    r(2) = 'C:/Windows/Fonts/msjh.ttc';
+    r(3) = 'C:/Windows/Fonts/simsun.ttc';
+  elseif col = 2;
+    r(1) = 'C:/Windows/Fonts/msjh.ttc';
+    r(2) = 'C:/Windows/Fonts/simsun.ttc';
+  elseif negra and not serif;
+    r(1) = 'C:/Windows/Fonts/msyhbd.ttc';
+    r(2) = 'C:/Windows/Fonts/simsun.ttc';
+    r(3) = 'C:/Windows/Fonts/msyh.ttc';
+  else;
+    r(1) = 'C:/Windows/Fonts/simsun.ttc';
+    r(2) = 'C:/Windows/Fonts/msyh.ttc';
   endif;
-  if col = 4;
-    if vez = 1;
-      return 'C:/Windows/Fonts/malgun.ttf';
-    endif;
-    return *null;
-  endif;
-  if col = 2;
-    if vez = 1;
-      return 'C:/Windows/Fonts/msjh.ttc';
-    endif;
-    if vez = 2;
-      return 'C:/Windows/Fonts/simsun.ttc';
-    endif;
-    return *null;
-  endif;
+  return r(vez);
+end-proc;
+
+// Fuente para una escritura que no esta en las de siempre (escritura(), en sinincrustar.rpgle): candidata vez. Puede no estar una y si
+// la siguiente: *null no quiere decir que no haya mas
+dcl-proc rutaEscritura;
+  dcl-pi *n pointer;
+    k     int(10) value;
+    negra ind value;
+    vez   int(10) value;
+  end-pi;
+  dcl-s r pointer dim(46);
+  dcl-s c pointer dim(4);
+  dcl-s i int(10);
+  for i = 1 to 46;
+    r(i) = *null;
+  endfor;
+  for i = 1 to 4;
+    c(i) = *null;
+  endfor;
+  r(1) = 'C:/Windows/Fonts/Nirmala.ttc'; // devanagari
+  r(2) = 'C:/Windows/Fonts/Nirmala.ttf';
+  r(3) = 'C:/Windows/Fonts/Nirmala.ttc'; // bengali
+  r(4) = 'C:/Windows/Fonts/Nirmala.ttf';
+  r(5) = 'C:/Windows/Fonts/Nirmala.ttc'; // gurmukhi
+  r(6) = 'C:/Windows/Fonts/Nirmala.ttf';
+  r(7) = 'C:/Windows/Fonts/Nirmala.ttc'; // gujarati
+  r(8) = 'C:/Windows/Fonts/Nirmala.ttf';
+  r(9) = 'C:/Windows/Fonts/Nirmala.ttc'; // oriya
+  r(10) = 'C:/Windows/Fonts/Nirmala.ttf';
+  r(11) = 'C:/Windows/Fonts/Nirmala.ttc'; // tamil
+  r(12) = 'C:/Windows/Fonts/Nirmala.ttf';
+  r(13) = 'C:/Windows/Fonts/Nirmala.ttc'; // telugu
+  r(14) = 'C:/Windows/Fonts/Nirmala.ttf';
+  r(15) = 'C:/Windows/Fonts/Nirmala.ttc'; // canares
+  r(16) = 'C:/Windows/Fonts/Nirmala.ttf';
+  r(17) = 'C:/Windows/Fonts/Nirmala.ttc'; // malabar
+  r(18) = 'C:/Windows/Fonts/Nirmala.ttf';
+  r(19) = 'C:/Windows/Fonts/Nirmala.ttc'; // cingales
+  r(20) = 'C:/Windows/Fonts/Nirmala.ttf';
+  r(21) = 'C:/Windows/Fonts/LeelawUI.ttf'; // tailandes
+  r(22) = 'C:/Windows/Fonts/tahoma.ttf';
+  r(23) = 'C:/Windows/Fonts/LeelawUI.ttf'; // lao
+  r(25) = 'C:/Windows/Fonts/himalaya.ttf'; // tibetano
+  r(27) = 'C:/Windows/Fonts/mmrtext.ttf'; // birmano
+  r(29) = 'C:/Windows/Fonts/sylfaen.ttf'; // georgiano
+  r(30) = 'C:/Windows/Fonts/segoeui.ttf';
+  r(31) = 'C:/Windows/Fonts/sylfaen.ttf'; // armenio
+  r(32) = 'C:/Windows/Fonts/segoeui.ttf';
+  r(33) = 'C:/Windows/Fonts/ebrima.ttf'; // etiope
+  r(35) = 'C:/Windows/Fonts/LeelawUI.ttf'; // jemer
+  r(37) = 'C:/Windows/Fonts/gadugi.ttf'; // cheroqui
+  r(39) = 'C:/Windows/Fonts/gadugi.ttf'; // silabas de Canada
+  r(41) = 'C:/Windows/Fonts/monbaiti.ttf'; // mongol
+  r(43) = 'C:/Windows/Fonts/arial.ttf'; // hebreo
+  r(44) = 'C:/Windows/Fonts/segoeui.ttf';
+  r(45) = 'C:/Windows/Fonts/arial.ttf'; // arabe
+  r(46) = 'C:/Windows/Fonts/segoeui.ttf';
   if negra;
-    if vez = 1;
-      return 'C:/Windows/Fonts/msyhbd.ttc';
-    endif;
+    r(21) = 'C:/Windows/Fonts/LeelaUIb.ttf';
+    r(23) = 'C:/Windows/Fonts/LeelaUIb.ttf';
+    r(35) = 'C:/Windows/Fonts/LeelaUIb.ttf';
+    r(27) = 'C:/Windows/Fonts/mmrtextb.ttf';
+    r(29) = 'C:/Windows/Fonts/segoeuib.ttf';
+    r(30) = 'C:/Windows/Fonts/sylfaen.ttf';
+    r(31) = 'C:/Windows/Fonts/segoeuib.ttf';
+    r(32) = 'C:/Windows/Fonts/sylfaen.ttf';
+    r(33) = 'C:/Windows/Fonts/ebrimabd.ttf';
+    r(37) = 'C:/Windows/Fonts/gadugib.ttf';
+    r(39) = 'C:/Windows/Fonts/gadugib.ttf';
+    r(43) = 'C:/Windows/Fonts/arialbd.ttf';
+    r(45) = 'C:/Windows/Fonts/arialbd.ttf';
+  endif;
+  c(1) = 'C:/Windows/Fonts/segoeui.ttf';
+  c(2) = 'C:/Windows/Fonts/seguihis.ttf';
+  c(3) = 'C:/Windows/Fonts/micross.ttf';
+  if vez > 6 or k < 1 or k > 23;
     return *null;
+  elseif vez > 2;
+    return c(vez - 2);
   endif;
-  if vez = 1;
-    return 'C:/Windows/Fonts/simsun.ttc';
+  return r(2 * k - 2 + vez);
+end-proc;
+
+// Otra cualquiera para una familia de rutaFuente, si falta la suya: candidata vez, de 1 a 6
+dcl-proc rutaReserva;
+  dcl-pi *n pointer;
+    familia int(10) value;
+    vez     int(10) value;
+  end-pi;
+  dcl-s r pointer dim(8);
+  dcl-s i int(10);
+  for i = 1 to 8;
+    r(i) = *null;
+  endfor;
+  if familia = 3;
+    r(1) = 'C:/Windows/Fonts/consola.ttf';
+    r(2) = 'C:/Windows/Fonts/lucon.ttf';
+    r(3) = 'C:/Windows/Fonts/segoeui.ttf';
+    r(4) = 'C:/Windows/Fonts/tahoma.ttf';
+  else;
+    r(1) = 'C:/Windows/Fonts/segoeui.ttf';
+    r(2) = 'C:/Windows/Fonts/tahoma.ttf';
+    r(3) = 'C:/Windows/Fonts/micross.ttf';
   endif;
-  if vez = 2;
-    return 'C:/Windows/Fonts/msyh.ttc';
-  endif;
-  return *null;
+  return r(vez);
 end-proc;
 
 // Fuente de simbolos: 1 Symbol, 2 ZapfDingbats, 3 Wingdings, 4 Webdings. La primera (vez = 1) es la propia; las demas, por Unicode
