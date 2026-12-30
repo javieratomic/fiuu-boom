@@ -1640,6 +1640,13 @@ dcl-s cLsu  int(20);                    // subrutinas locales de este glifo
 dcl-s cAnch ind;                        // ya paso la anchura
 dcl-s cAncho float(8);                  // la que dice el programa del ultimo glifo, en sus unidades
 
+dcl-proc cEntero;                       // un numero que hace de indice puede salir de una cuenta: 13 * (107 / 13) no da 107 justo
+  dcl-pi *n int(10);
+    v float(8) value;
+  end-pi;
+  return %int(v + %si(v < 0 : -0.001 : 0.001));
+end-proc;
+
 // Las cuentas de un glifo de tipo 2: 12 y el codigo. *off si no es ninguna, o si le faltan numeros. Lo que sale no pasa de lo que
 // cabe en un numero de los suyos
 dcl-proc cCuenta;
@@ -1661,7 +1668,7 @@ dcl-proc cCuenta;
   endif;
   v = cPila(cN);
   if b = 20 and cN >= 2;                 // put
-    k = %int(entre(v : -1 : 32));
+    k = cEntero(entre(v : -1 : 32));
     if k >= 0 and k < 32;
       cGuarda(k + 1) = cPila(cN - 1);
       cGuardo = *on;
@@ -1669,8 +1676,8 @@ dcl-proc cCuenta;
     cN -= 2;
     return *on;
   elseif b = 30 and cN >= 2;             // roll: gira los n de arriba k sitios hacia arriba
-    n = %int(entre(cPila(cN - 1) : 0 : 64));
-    k = %int(v);
+    n = cEntero(entre(cPila(cN - 1) : 0 : 64));
+    k = cEntero(v);
     cN -= 2;
     if n > cN;
       return *off;
@@ -1686,7 +1693,7 @@ dcl-proc cCuenta;
     endif;
     return *on;
   elseif b = 22 and cN >= 4;             // ifelse: a b c d deja a si c <= d, y si no, b
-    if cPila(cN - 1) > v;
+    if cPila(cN - 1) > v + 0.00001;    // menos de lo que distingue un 16.16
       cPila(cN - 3) = cPila(cN - 2);
     endif;
     cN -= 3;
@@ -1709,13 +1716,13 @@ dcl-proc cCuenta;
   elseif b = 5;                          // not
     v = %si(v = 0 : 1 : 0);
   elseif b = 21;                         // get
-    k = %int(entre(v : -1 : 32));
+    k = cEntero(entre(v : -1 : 32));
     v = 0;
     if k >= 0 and k < 32;
       v = cGuarda(k + 1);
     endif;
   elseif b = 29 and cN >= 2;             // index
-    k = cN - 1 - %int(entre(v : 0 : cN - 2));
+    k = cN - 1 - cEntero(entre(v : 0 : cN - 2));
     v = cPila(k);
   elseif cN >= 2 and (b = 3 or b = 4 or b = 10 or b = 11 or b = 12 or b = 15 or b = 24 or b = 28);
     w = cPila(cN - 1);
@@ -1735,7 +1742,7 @@ dcl-proc cCuenta;
       elseif b = 4;                      // or
         v = %si(w <> 0 or v <> 0 : 1 : 0);
       elseif b = 15;                     // eq
-        v = %si(w = v : 1 : 0);
+        v = %si(%abs(w - v) < 0.00001 : 1 : 0);
       elseif v <> 0;                     // div
         v = w / v;
       endif;
@@ -1955,7 +1962,7 @@ dcl-proc cffPrograma;
       elseif n >= 1240;
         z = 1131;
       endif;
-      z += %int(cPila(cN));
+      z += cEntero(cPila(cN));
       cN -= 1;
       s = ixDato(s : z : n);
       if s > 0;
@@ -1973,8 +1980,8 @@ dcl-proc cffPrograma;
       if cN >= 4;
         x = cPila(cN - 3);
         y = cPila(cN - 2);
-        n = %int(entre(cPila(cN - 1) : 0 : 255));
-        z = %int(entre(cPila(cN) : 0 : 255));
+        n = cEntero(entre(cPila(cN - 1) : 0 : 255));
+        z = cEntero(entre(cPila(cN) : 0 : 255));
         cN = 0;
         gCierra();
         if not cPieza;                  // las piezas no llevan otras
@@ -2052,7 +2059,7 @@ dcl-proc fdGiros;                       // la apunta en pV; *off si son todas ig
   dcl-s i   int(20);
   dcl-s k   int(20);
   dcl-s hay ind inz(*off);
-  for i = 0 to 255;
+  for i = 0 to %min(ixN(ft(X_FDA)) : 256) - 1;
     o = ixDato(ft(X_FDA) : i : l);
     if o = 0 or not cffMatriz(o : l : %addr(m));
       o = ixDato(ixFin(fb(2)) : 0 : l); // sin ella: la de arriba, o la corriente; con las dos, se multiplican
@@ -2067,7 +2074,7 @@ dcl-proc fdGiros;                       // la apunta en pV; *off si son todas ig
       endif;
     endif;
     for k = 1 to 6;
-      hay = hay or (i < ixN(ft(X_FDA)) and m(k) <> m0(k));
+      hay = hay or m(k) <> m0(k);
     endfor;
     multiplica(%addr(m) : %addr(v) : pV + i * 48);
   endfor;
@@ -2140,8 +2147,11 @@ dcl-proc fdSubrutinas;                  // las del FD de un glifo; 0 si no tiene
   dcl-s su  int(20) inz(0);
   p = foFd(fA);
   if p = *null;
-    pV = reserva(256 * 48);
-    gir = pV <> *null;
+    gir = ixN(ft(X_FDA)) > 1;
+    if gir;
+      pV = reservaCeros(256 : 48);
+      gir = pV <> *null;
+    endif;
     if gir;
       gir = fdGiros(pV);
     endif;
@@ -2160,7 +2170,7 @@ dcl-proc fdSubrutinas;                  // las del FD de un glifo; 0 si no tiene
     sub(1) = %si(fdEnOrden() : 1 : 2);
   endif;
   fd = fdDe(gid : sub(1) = 1);
-  if sub(258) > 0;
+  if sub(258) > 0 and fd < ixN(ft(X_FDA));
     cGiro = p + 258 * 8 + fd * 48;
   endif;
   if sub(fd + 2) = 0;

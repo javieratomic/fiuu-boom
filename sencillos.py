@@ -4990,6 +4990,7 @@ def casos_mienten():
     cu = [lambda x: nu(x, 5, b"\x0c\x14", 5, b"\x0c\x15"), lambda x: nu(7, 9, x, 3, 1, b"\x0c\x1e\x0c\x12\x0c\x12"), lambda x: nu(x, 9, 3, 8, b"\x0c\x16"),
           lambda x: nu(x, 4, 4, b"\x0c\x0f\x0c\x18"), lambda x: nu(x, 0, b"\x0c\x05\x0c\x18"), lambda x: nu(x, 2, 3, b"\x0c\x03\x0c\x18"), lambda x: nu(x, 0, 3, b"\x0c\x04\x0c\x18")]
     r += [(f"cuentas en un glifo, {k}", pone(cff_mano([ele(1, c) + o9] * 2), "CIDFontType0", cods="00010002"), bien) for k, c in enumerate(cu)]
+    r.append(("el numero de una subrutina, con una division que no es exacta", pone(cff_mano([nu(-107, 13, b"\x0c\x0c", 13, b"\x0c\x18\x0a\x0e")] * 2, [ele() + b"\x0b", b"\x0b"]), "CIDFontType0", cods="00010002"), bien))
     # con acento (endchar de cuatro numeros), y las piezas al fondo de ocho subrutinas
     ac = nu(200, 650, b"\x15", 100, 0, b"\5", 0, 100, b"\5", -100, 0, b"\5")
     su = [ele() + b"\x0b", ac + b"\x0b"] + [nu(k - 107, b"\x0a\x0b") for k in range(14)]
