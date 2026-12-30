@@ -31,6 +31,7 @@ dcl-s txForma pointer inz(*null);      // la forma de la capa de una letra, limp
 // separadas como en la pagina: basta con correr el puntero para que todo lo demas pinte ahi con las coordenadas de siempre. Entre
 // letra y letra esta a cero. No es ninguna de las de capaDeGrupo, asi que nadie apunta sus tramos
 dcl-c TX_LOSA 33554432;                // bytes: con mas, una capa normal
+dcl-c TX_BANDA 393216;                // bytes de cada banda de una letra grande
 dcl-c TX_PIEZAS 12;                    // rellenos: con 16 contenido() los pinta de otra manera (masa.rpgle)
 dcl-s txLoCapa  pointer inz(*null);
 dcl-s txLoForma pointer inz(*null);
