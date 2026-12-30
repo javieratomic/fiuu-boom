@@ -3830,6 +3830,9 @@ def casos_fichero():
         *((f"sin tabla, con miles de comentarios y detras {nom}", basta + b"]1%" * 5164 + b"\n0" + q * 10000000) for nom, q in (("una generacion enorme", b"9"), ("blancos", b" "))),
     ]
     casos = [
+        *((f"stream con blancos antes del fin de linea, {t!r}", con_tabla({**pagina(b"/XObject<</F 7 0 R>>"),
+            7: st(b"/Type/XObject/Subtype/Form/BBox[0 0 200 200]/Filter/FlateDecode", zlib.compress(b"0 1 0 rg 0 0 200 200 re f")).replace(b"stream\n", b"stream" + t, 1)})[0])
+          for t in (b" \r\n", b"  \n", b"\t\r")),
         # sin tabla hay que buscar los objetos, y estas tiras se leian enteras una y otra vez
         *((f"sin tabla y con una tira de {nom}", basta + q * n) for nom, q, n in (
             ("parentesis", b"1 (\n", 1 << 18), ("parentesis tras dos numeros", b"1 0 (\n", 1 << 18), ("diccionarios", b"1 0 obj<</A<<\n", 1 << 17),

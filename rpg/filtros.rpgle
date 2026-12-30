@@ -833,6 +833,13 @@ dcl-proc sitioStreamDe;
   if pieza(pPdf : nPdf : q) <> T_PALABRA or not esTexto(pPdf : tkIni : tkFin : 'stream');
     return -1;
   endif;
+  ini = q;                    // Reporting Services deja un blanco antes del fin de linea
+  dow ini < nPdf and (b(ini + 1) = 32 or b(ini + 1) = 9);
+    ini += 1;
+  enddo;
+  if ini < nPdf and (b(ini + 1) = 13 or b(ini + 1) = 10);
+    q = ini;
+  endif;
   if q < nPdf and b(q + 1) = 13;
     q += 1;
   endif;
