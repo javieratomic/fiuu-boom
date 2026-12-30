@@ -61,6 +61,7 @@ ctl-opt main(main);
 /copy pistas.rpgle
 /copy letras.rpgle
 /copy texto.rpgle
+/copy objtexto.rpgle
 /copy cmaps.rpgle
 /copy sinincrustar.rpgle
 /copy masa.rpgle

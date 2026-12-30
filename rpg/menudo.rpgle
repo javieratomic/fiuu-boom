@@ -2759,6 +2759,9 @@ dcl-proc meTexto;
   if f < 1 or e(G_TR) <> 0 or b(ini + 1) <> 40;
     return *off;
   endif;
+  if e(G_SUELTAS) = 0 and (e(G_RELL + C_ALFA) < 1 or meModo <> 0 or meSua <> *null);
+    return *off;                         // el objeto de texto es una sola cosa (objtexto.rpgle)
+  endif;
   if foCid(f) or foVert(f) or foTipo(f) = FU_T3 or e(G_RELL + C_PAT) >= 0 or f > ME_FU;
     return *off;
   endif;

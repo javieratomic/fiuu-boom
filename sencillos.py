@@ -4974,6 +4974,62 @@ def casos_nombres():
     return casos
 
 
+def casos_objeto_texto():
+    """Un objeto de texto que se transparenta es una sola cosa (/TK true, ISO 32000-2, 9.3.8): sale como un grupo aislado con las mismas
+    letras opacas, compuesto de una vez. Con /TK false, como cada letra en su BT."""
+    fondo = ".9 .8 .4 rg 0 0 90 90 re f 0 .5 .6 rg 0 40 90 12 re f "
+    aislado = "/Group<</S/Transparency/I true>>"
+
+    def tt(d):
+        t = truetype(((3, 1, None),))
+        cods = {ord(c): c for c in LETRAS if ord(c) < 128}
+        fd = descriptor(d, 32, "FontFile2", t, f"/Length1 {len(t)}")
+        return "/" + d.res("Font", d.obj(f"<</Type/Font/Subtype/TrueType/BaseFont/X/Encoding/WinAnsiEncoding{anchos(cods)}/FontDescriptor {fd}>>"))
+
+    def t3(d):
+        return "/" + d.res("Font", d.obj(
+            f"<</Type/Font/Subtype/Type3/FontBBox[0 0 1 1]/FontMatrix[1 0 0 1 0 0]/CharProcs<</a {d.flujo('', '1 0 0 0 1 1 d1 0 0 .8 .8 re f')}>>"
+            "/Encoding<</Differences[97/a]>>/FirstChar 97/LastChar 97/Widths[1]>>"))
+
+    def suave(d):
+        return f"<</SMask<</S/Luminosity/G {d.form('.6 g 0 0 90 90 re f 1 g 0 0 90 45 re f', mas='/Group<</S/Transparency/CS/DeviceGray>>')}>>>>"
+    textos = {
+        "en una cadena": lambda d: f".8 0 .2 rg BT {tt(d)} 50 Tf -14 Tc 5 28 Td (BOBA) Tj ET",
+        "entre cadenas": lambda d: f".8 0 .2 rg BT {tt(d)} 50 Tf 5 28 Td (BO) Tj 30 8 Td (BA) Tj ET",
+        "de dos colores": lambda d: f".8 0 .2 rg BT {tt(d)} 50 Tf 5 28 Td (BO) Tj 0 0 1 rg 30 8 Td (BA) Tj ET",
+        "en espejo": lambda d: f".8 0 .2 rg BT {tt(d)} 60 Tf -1 0 0 1 80 20 Tm (B) Tj 1 0 0 1 20 25 Tm (R) Tj ET",
+        "con borde": lambda d: f".8 0 .2 rg 0 0 1 RG 4 w BT 2 Tr {tt(d)} 50 Tf -14 Tc 5 28 Td (BOBA) Tj ET",
+        "de Type 3": lambda d: f".8 0 .2 rg BT {t3(d)} 40 Tf -20 Tc 5 20 Td (aaa) Tj 0 0 1 rg 0 20 Td (a) Tj ET",
+    }
+
+    def grupo(d, g, x):                  # las letras, opacas, en un grupo
+        c = x(d)
+        d.holgura = 30                   # en los bordes, dos letras que se tocan no se suman igual juntas que una sobre otra
+        return fondo + d.gs(g) + d.do(d.form(c, mas=aislado, rec={"Font": d.rec["Font"]}))
+
+    def cambia(d, junto):                # la opacidad cambia a mitad del objeto: donde se pisan no queda nada de la primera letra
+        f, a, b_ = t3(d), "<</ca 1>>", "<</ca .3>>"
+        if junto:
+            return fondo + f"1 0 0 rg BT {f} 60 Tf 20 20 Td {d.gs(a)}(a) Tj {d.gs(b_)} 0 0 1 rg {f} 90 Tf -10 -10 Td (a) Tj ET"
+        return fondo + d.gs(b_) + f"0 0 1 rg BT {f} 90 Tf 10 10 Td (a) Tj ET"
+
+    def sueltas(d, junto):
+        f = tt(d)
+        c = fondo + d.gs("<</ca .5/TK true>>") + f"0 .6 0 rg BT {f} 30 Tf 5 5 Td (H) Tj 0 0 Td (H) Tj ET " if junto else fondo + d.gs("<</ca .5>>") + f"0 .6 0 rg BT {f} 30 Tf 5 5 Td (H) Tj ET "
+        c += d.gs("<</ca .5/TK false>>") + ".8 0 .2 rg "
+        return c + (f"BT {f} 40 Tf 5 40 Td (B) Tj 15 0 Td (O) Tj ET" if junto else f"BT {f} 40 Tf 5 40 Td (B) Tj ET BT {f} 40 Tf 20 40 Td (O) Tj ET")
+    casos = [(f"letras montadas {k}, {q}", lambda d, x=x, g=g: fondo + d.gs(g(d)) + x(d), lambda d, x=x, g=g: grupo(d, g(d), x))
+             for k, x in textos.items() for q, g in (("con /ca", lambda d: "<</ca .5/CA .5>>"), ("con Multiply", lambda d: "<</BM/Multiply>>"), ("con una mascara suave", suave))]
+
+    def ais(d, junto):                   # con /AIS la opacidad es forma: de la letra de debajo queda la mitad, como en un grupo knockout
+        g, c = "<</ca .5/AIS true>>", textos["entre cadenas"](d)
+        return fondo + (d.gs(g) + c if junto else d.do(d.form("/A gs " + c, mas="/Group<</S/Transparency/K true>>", rec={"Font": d.rec["Font"], "ExtGState": {"A": g}})))
+    casos += [("letras montadas con /AIS", lambda d: ais(d, True), lambda d: ais(d, False)),
+              ("un objeto de texto que cambia de opacidad", lambda d: cambia(d, True), lambda d: cambia(d, False)),
+              ("/TK true y /TK false", lambda d: sueltas(d, True), lambda d: sueltas(d, False))]
+    return casos + [(f"7 Tr {k} no recorta", lambda d, c=c: f"BT {tt(d)} 30 Tf 7 Tr 5 50 Td {c} ET 0 1 0 rg 0 0 90 90 re f", (0, 255, 0)) for k, c in (("con solo espacios", "(  ) Tj"), ("sin letras", "() Tj"))]
+
+
 def casos_cuentas():
     """Cuentas muy largas: vueltas de un camino, q seguidos y formularios uno dentro de otro."""
     def dentro(d, n, cont="0 1 0 rg 0 0 90 90 re f", vuelve=False):       # n formularios, uno dentro de otro; vuelve: el ultimo usa el primero
@@ -5526,7 +5582,7 @@ def propios():
         *((f"de un recorte {q} no se sale nada", lambda d, x=x: f"0 0 1 rg 0 0 90 90 re f q {x} W n 1 0 0 rg -5 -5 100 100 re f Q", lambda d, x=x: f"0 0 1 rg 0 0 90 90 re f 1 0 0 rg {x} f") for q, x in (
             ("curvo", "45 0 m 105 0 105 90 45 90 c -15 90 -15 0 45 0 c h"), ("triangular", "0 0 m 90 0 l 45 90 l h"))),
     ] + casos_web() + casos_grupos() + casos_letras() + casos_halo() + casos_cortos() + casos_tintas() + casos_ei() + casos_fichero() + casos_cruces() + casos_sin_capa() + casos_knockout()
-    casos += casos_sombras() + casos_repetidos() + casos_ovalos() + casos_cuentas() + casos_mienten() + casos_nombres()
+    casos += casos_sombras() + casos_repetidos() + casos_ovalos() + casos_cuentas() + casos_mienten() + casos_nombres() + casos_objeto_texto()
     os.makedirs(SAL, exist_ok=True)
     mal = 0
     for i, (nom, x, y) in enumerate(casos):

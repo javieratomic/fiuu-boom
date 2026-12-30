@@ -1714,7 +1714,7 @@ dcl-proc textoMueve;
   copia(%addr(mTm) : %addr(mTlm) : 48);
 end-proc;
 
-// Anade el camino actual al que recortara en ET
+// Anade el camino actual al que recortara en ET. Sin contornos (nada, o solo espacios) no se recorta (ISO 32000-1, 9.3.6)
 dcl-proc guardaRecorte;
   dcl-s p1 pointer;
   dcl-s p2 pointer;
@@ -1915,6 +1915,11 @@ dcl-proc muestra2;
   dcl-s w1   float(8);
   dcl-s pVe  pointer;
   dcl-s ve   float(8) dim(4) based(pVe);
+  dcl-s uno  ind;            // todo el objeto de texto es una sola cosa (objtexto.rpgle)
+  dcl-s lado int(10);
+  dcl-s pRec pointer;
+  dcl-s gO   int(20);
+  dcl-s gLim int(20);
   f = %int(g(G_TF));
   if f < 1;
     falla('~texto sin fuente');
@@ -1932,6 +1937,18 @@ dcl-proc muestra2;
   pMp = foMapa(f);
   pEsc = foEsc(f);
   pUn = foUni(f);
+  vx = %rem(modo : 4);
+  uno = txVale(vx <> 1 or foTipo(f) = FU_T3 : vx = 1 or vx = 2) and (modo <> 3 and modo <> 7 or foTipo(f) = FU_T3);
+  if txN > 0 and (not uno or foTipo(f) = FU_T3);
+    if uno;
+      txVuelca(*off : recursos : prof);
+    elseif modo <> 3 and modo <> 7 and oculto = 0;       // si no, no pinta nada
+      txCierra(recursos : prof);
+    endif;
+  endif;
+  if uno and foTipo(f) = FU_T3;
+    uno = txAbre(recursos);
+  endif;
   junto = g(G_RELL + C_PAT) >= 0 and %rem(modo : 4) = 0 and foTipo(f) <> FU_T3;
   nCam = 0;
   dow pos < n and pError = *null;
@@ -1996,7 +2013,12 @@ dcl-proc muestra2;
       multiplica(%addr(esc) : %addr(m) : %addr(m));
       // el modo de texto no cuenta en una Type3 (ISO 32000-2, 9.3.6): se ve hasta con 3 Tr
       if oculto = 0;
+        pRec = pRecorte(nivel);
+        if uno;                    // el recorte, al componer el objeto
+          pRecorte(nivel) = *null;
+        endif;
         glifoTipo3(%int(c) : %addr(m) : recursos : prof);
+        pRecorte(nivel) = pRec;
         perdona();                 // una letra que no se lee no se lleva por delante las demas
       endif;
     elseif gid >= 0 and (modo <> 3);
@@ -2014,13 +2036,19 @@ dcl-proc muestra2;
       if not junto;
         nCam = 0;
       endif;
-      if modo = 0 and not junto;
+      lado = %si((matG(1) * matG(4) > matG(2) * matG(3)) = (foTipo(f) = FU_TT) : -1 : 1);
+      if modo = 0 and not junto and not uno;
         if colaLetra(gid);
           gid = -2;                // ya esta apuntada
         endif;
       endif;
       if gid >= 0;
         contornoDe(gid);
+        if nCam = 0 and modo >= 4 and foTipo(f) = FU_TT;
+          if ttSitio(gid : gO : gLim);
+            rHay = *on;            // no es un espacio: es una letra rota, y no deja ver nada
+          endif;
+        endif;
       endif;
       if nCam > 0 and not junto;
         if modo >= 4;
@@ -2028,7 +2056,11 @@ dcl-proc muestra2;
         endif;
         if modo <> 7;
           vx = %rem(modo : 4);
-          pintaCamino(%si(vx <> 1 : 3 : 0) : vx = 1 or vx = 2 : recursos : prof);
+          if uno;
+            txLetra(%int(vx) : lado : recursos : prof);
+          else;
+            pintaCamino(%si(vx <> 1 : 3 : 0) : vx = 1 or vx = 2 : recursos : prof);
+          endif;
         endif;
       endif;
     endif;
@@ -2050,10 +2082,11 @@ dcl-proc muestra2;
     if modo >= 4;
       guardaRecorte();
     endif;
-    pintaCamino(3 : *off : recursos : prof);
-  endif;
-  if modo >= 4 and foTipo(f) <> FU_T3;     // en una Type 3 el modo no cuenta
-    rHay = *on;
+    if uno;
+      txLetra(0 : lado : recursos : prof);
+    else;
+      pintaCamino(3 : *off : recursos : prof);
+    endif;
   endif;
   nCam = 0;
 end-proc;
