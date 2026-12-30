@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   ARENA: ${{ github.workspace }}/pdf-arena
-  ARENA_COMMIT: 66e021d744c6c3fb6a5d455aa939da8c71af3386
+  ARENA_COMMIT: 9a7890df5dd036ad3fc1a378a365f04c34088b96
 jobs:
   # Como lo hara la arena: clonar y "sh compila.sh RUTA" en un Mac. Basta con que un Mac tenga hueco.
   pruebas:
