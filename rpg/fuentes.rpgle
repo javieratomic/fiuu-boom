@@ -1560,6 +1560,9 @@ end-proc;
 
 dcl-s cPila float(8) dim(64);           // pila del interprete de glifos
 dcl-s cN    int(10);
+dcl-s cGuarda float(8) dim(32);         // lo que un glifo se guarda con put
+dcl-s cGuardo ind;                      // y si alguno lo ha hecho
+dcl-s cGira float(8) dim(64);
 dcl-s cPis  int(10);                    // pistas (hints) vistas
 dcl-s cFin  ind;
 dcl-s cLsu  int(20);                    // subrutinas locales de este glifo
@@ -1575,10 +1578,49 @@ dcl-proc cCuenta;
   dcl-s v float(8);
   dcl-s w float(8);
   dcl-s k int(10);
+  dcl-s n int(10);
+  dcl-s i int(10);
+  if b = 23 and cN < 60;                 // random: uno cualquiera entre 0 y 1, y siempre el mismo
+    cN += 1;
+    cPila(cN) = 0.5;
+    return *on;
+  endif;
   if cN < 1;
     return *off;
   endif;
   v = cPila(cN);
+  if b = 20 and cN >= 2;                 // put
+    k = %int(entre(v : -1 : 32));
+    if k >= 0 and k < 32;
+      cGuarda(k + 1) = cPila(cN - 1);
+      cGuardo = *on;
+    endif;
+    cN -= 2;
+    return *on;
+  elseif b = 30 and cN >= 2;             // roll: gira los n de arriba k sitios hacia arriba
+    n = %int(entre(cPila(cN - 1) : 0 : 64));
+    k = %int(v);
+    cN -= 2;
+    if n > cN;
+      return *off;
+    endif;
+    if n > 1;
+      k = %rem(%rem(k : n) + n : n);
+      for i = 0 to n - 1;
+        cGira(%rem(i + k : n) + 1) = cPila(cN - n + 1 + i);
+      endfor;
+      for i = 1 to n;
+        cPila(cN - n + i) = cGira(i);
+      endfor;
+    endif;
+    return *on;
+  elseif b = 22 and cN >= 4;             // ifelse: a b c d deja a si c <= d, y si no, b
+    if cPila(cN - 1) > v;
+      cPila(cN - 3) = cPila(cN - 2);
+    endif;
+    cN -= 3;
+    return *on;
+  endif;
   if b = 18;                             // drop
     cN -= 1;
     return *on;
@@ -1593,10 +1635,18 @@ dcl-proc cCuenta;
     v = -v;
   elseif b = 26;                         // sqrt
     v = %sqrt(%max(0.0 : v));
+  elseif b = 5;                          // not
+    v = %si(v = 0 : 1 : 0);
+  elseif b = 21;                         // get
+    k = %int(entre(v : -1 : 32));
+    v = 0;
+    if k >= 0 and k < 32;
+      v = cGuarda(k + 1);
+    endif;
   elseif b = 29 and cN >= 2;             // index
     k = cN - 1 - %int(entre(v : 0 : cN - 2));
     v = cPila(k);
-  elseif cN >= 2 and (b = 10 or b = 11 or b = 12 or b = 24 or b = 28);
+  elseif cN >= 2 and (b = 3 or b = 4 or b = 10 or b = 11 or b = 12 or b = 15 or b = 24 or b = 28);
     w = cPila(cN - 1);
     if b = 28;                           // exch
       cPila(cN - 1) = v;
@@ -1609,6 +1659,12 @@ dcl-proc cCuenta;
         v = w - v;
       elseif b = 24;                     // mul
         v = w * v;
+      elseif b = 3;                      // and
+        v = %si(w <> 0 and v <> 0 : 1 : 0);
+      elseif b = 4;                      // or
+        v = %si(w <> 0 or v <> 0 : 1 : 0);
+      elseif b = 15;                     // eq
+        v = %si(w = v : 1 : 0);
       elseif v <> 0;                     // div
         v = w / v;
       endif;
@@ -2014,6 +2070,10 @@ dcl-proc cffGlifo;
   cFin = *off;
   cAnch = *off;
   cRoto = *off;
+  if cGuardo and prof = 0;               // cada glifo empieza sin nada guardado
+    llena(%addr(cGuarda) : 0 : 256);
+    cGuardo = *off;
+  endif;
   n0 = nCam;
   gMueve(x : y);
   cffPrograma(o : l : prof);
