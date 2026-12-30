@@ -14,7 +14,7 @@ concurrency:
   group: medir-mac
 env:
   ARENA: ${{ github.workspace }}/pdf-arena
-  ARENA_COMMIT: e84fe796f1c4da9c2a41e1542f144eca04980959
+  ARENA_COMMIT: 66e021d744c6c3fb6a5d455aa939da8c71af3386
 jobs:
   hace-falta:
     runs-on: ubuntu-latest

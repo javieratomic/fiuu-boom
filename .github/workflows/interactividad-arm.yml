@@ -15,7 +15,7 @@ permissions:
   actions: read
 env:
   ARENA: ${{ github.workspace }}/pdf-arena
-  ARENA_COMMIT: e84fe796f1c4da9c2a41e1542f144eca04980959
+  ARENA_COMMIT: 66e021d744c6c3fb6a5d455aa939da8c71af3386
 jobs:
   medir:
     runs-on: ubuntu-24.04-arm
