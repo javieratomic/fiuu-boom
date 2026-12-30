@@ -1191,6 +1191,19 @@ def perfil(cual):
         v = b"".join(struct.pack(">H", round(x * 32768)) for x in (0, 0, 0, .1431, .0606, .7141))
         t = b"mft2" + bytes(4) + bytes([1, 3, 2, 0]) + b"".join(struct.pack(">i", x << 16) for x in (1, 0, 0, 0, 1, 0, 0, 0, 1)) + struct.pack(">HH", 2, 2)
         return icc(b"scnr", b"GRAY", [w, ("A2B0", t + struct.pack(">HH", 0, 65535) + v + struct.pack(">HH", 0, 65535) * 3)], b"XYZ ")
+    if cual[:5] == "mala ":
+        s16 = lambda *v: struct.pack(f">{len(v)}H", *v)
+        t = lambda g, *n: b"mft2" + bytes(4) + bytes([1, 3, g, 0]) + b"".join(struct.pack(">i", x << 16) for x in (1, 0, 0, 0, 1, 0, 0, 0, 1)) + s16(*n)
+        rampa = s16(0, 65535)
+        if cual == "mala con la curva cortada":
+            return icc(b"mntr", b"GRAY", [w, ("kTRC", curva([(i / 20) ** 3 for i in range(21)])[:-20])])
+        if cual == "mala mAB cortada":
+            b3, a1 = curva([0, 1]) * 3, curva([0, 1])
+            m = b"mAB " + bytes(4) + b"\1\3\0\0" + struct.pack(">5I", 32, 0, 0, 32 + len(b3), 32 + len(b3) + 56)
+            return icc(b"scnr", b"GRAY", [w, ("A2B0", m + b3 + bytes([9]) + bytes(15) + b"\2\0\0\0" + s16(*range(0, 54000, 3000)))])
+        if cual == "mala de un punto":
+            return icc(b"scnr", b"GRAY", [w, ("A2B0", t(1, 2, 2) + rampa + s16(9000, 2000, 30000) + rampa * 3)], b"XYZ ")
+        return icc(b"scnr", b"GRAY", [w, ("A2B0", t(33, 2, 2) + rampa + s16(*range(0, 60000, 1000)))], b"XYZ ")
     if cual[:4] == "gris":
         return icc(b"mntr", b"GRAY", [w, ("kTRC", curva(float(cual[4:])))])
     if cual[:4] == "cmyk":
@@ -5328,6 +5341,9 @@ def propios():
         q = d.obj(f"<</Type/Font/Subtype/Type0/BaseFont/KozMinPro-Regular/Encoding/{cmap}/DescendantFonts[{q}]>>")
         return f"0 g BT /{d.res('Font', q)} 40 Tf 5 5 Td <20182019> Tj 0 40 Td <201C201D> Tj ET 75 5 9 9 re f"
     casos.append(("comillas japonesas sin fuente", lambda d: comillas(d, "UniJIS-UCS2-H"), lambda d: comillas(d, "UniJIS-UTF16-H")))
+    for q in ("cortada", "de un punto", "con la curva cortada", "mAB cortada"):    # no valen: DeviceGray
+        casos.append((f"ICC de grises, tabla {q}" if q[0] != "c" or q == "cortada" else "ICC de grises " + q,
+                      lambda d, q=q: f"/{d.res('ColorSpace', '[/ICCBased ' + d.flujo('/N 1', perfil('mala ' + q)) + ']')} cs .5 scn 0 0 90 90 re f", (128, 128, 128)))
     casos.append(("ICC de grises con tabla", lambda d: f"/{d.res('ColorSpace', '[/ICCBased ' + d.flujo('/N 1', perfil('tabla1')) + ']')} cs 1 scn 0 0 90 90 re f", (0, 0, 255)))
 
     def cm(d, tablas):
