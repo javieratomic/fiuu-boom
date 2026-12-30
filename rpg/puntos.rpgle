@@ -330,6 +330,9 @@ dcl-proc ptPinta;
   dcl-s re int(20);
   dcl-s letras ind;
   letras = cl = c_Tmayj or cl = c_TmayJmay or cl = c_comilla or cl = c_comillas;
+  if letras and g(G_SUELTAS) = 0 and (g(G_RELL + C_ALFA) < 1 or g(G_TRAZ + C_ALFA) < 1 or pSuave(nivel) <> *null);
+    return *off;                             // el objeto de texto se junta (objtexto.rpgle)
+  endif;
   if ptFunde(G_RELL) or ptFunde(G_TRAZ);
     return *off;                             // la celda del patron ve lo que tiene debajo, y en la capa no esta
   elseif letras and g(G_TF) >= 1;            // y una letra Type3, igual
