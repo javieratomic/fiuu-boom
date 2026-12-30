@@ -4527,6 +4527,22 @@ def en_circulo():
     return min(con(100) / con(1) for _ in range(3))
 
 
+def de_piezas():
+    """Muchas letras Type3 de dos rellenos que se transparentan, del mismo tamano en pixeles en una pagina pequena y en otra grande: cada
+    una se hace en su caja, y no en una capa como la pagina. Cuantas veces lo que tardan en la pequena."""
+    flujo = lambda x: b"<</Length %d>>stream\n%s\nendstream" % (len(x), x)
+
+    def con(lado):
+        t = " ".join(f"1 0 0 1 {i * 37 % 1900 / 10} {i * 91 % 1900 / 10} Tm (a) Tj" for i in range(20000))
+        o = {1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R]/Count 1>>", 4: flujo(f"/A gs BT /T {2000 / lado} Tf {t} ET".encode()),
+             3: b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents 4 0 R/Resources<</Font<</T 5 0 R>>/ExtGState<</A<</ca .5>>>>>>>>",
+             5: b"<</Type/Font/Subtype/Type3/FontBBox[0 0 1 1]/FontMatrix[1 0 0 1 0 0]/CharProcs<</a 6 0 R>>/Encoding<</Differences[97/a]>>/FirstChar 97/LastChar 97/Widths[1]>>",
+             6: flujo(b"1 0 d0 1 0 0 rg 0 0 .6 .6 re f 0 0 1 rg .3 .3 .6 .6 re f")}
+        return segundos(*graba(o, "de_piezas"), 60, lado)
+    chica, grande = zip(*((con(200), con(4000)) for _ in range(4)))
+    return min(grande) / min(chica)
+
+
 def sin_cerrar():
     """Un grupo aislado con muchos nombres que llevan a un objeto que no se cierra, con un mega detras: buscar en cada uno llega hasta el
     final del fichero, y tiene que contar. Cuantas veces lo que tarda con un nombre."""
@@ -5976,6 +5992,10 @@ def propios():
     k = cuantas(en_circulo)
     if k > 6:
         print(f"MAL muchos grupos con recursos en circulo: {k:.1f} veces lo que uno")
+        mal += 1
+    k = cuantas(de_piezas)
+    if k > 4:
+        print(f"MAL letras Type3 de dos piezas en una pagina grande: {k:.1f} veces lo que en una pequena")
         mal += 1
     k = cuantas(sin_cerrar)
     if k > 40:
