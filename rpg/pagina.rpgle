@@ -2571,7 +2571,7 @@ dcl-proc contenido;
   dcl-s eiAnt  int(20) dim(3);
   dcl-s eiBuf  pointer;
   dcl-s qDeMas int(20) inz(0);
-  dcl-s txAnt  pointer dim(6);
+  dcl-s txAnt  pointer dim(7);
   dcl-s txAntI ind dim(5);
   // lo de dentro (la celda de un patron, una mascara suave puesta entre BT y ET) lleva su propio texto
   copia(%addr(teAnt) : %addr(mTm) : 48);
@@ -2599,6 +2599,8 @@ dcl-proc contenido;
   txAntI(3) = txKo;
   txAntI(4) = txSuma;
   txAntI(5) = txHay;
+  txAnt(7) = txForma;                 // esa mide lo que la capa de fuera, y esto puede ir en una textura o en una tesela
+  txForma = *null;
   txCapa = *null;
   txEn = *off;
   hoja = hoToca;
@@ -3129,6 +3131,7 @@ dcl-proc contenido;
     txP(i) = txAnt(i);
   endfor;
   txCapa = txAnt(6);
+  txForma = txAnt(7);
   if prof = 0 and (meHay > 0 or meTu);
     meEspera();                  // no ha hecho falta
     meLibera();

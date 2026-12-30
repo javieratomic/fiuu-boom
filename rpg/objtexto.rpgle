@@ -23,7 +23,8 @@ dcl-s txKo    ind;
 dcl-s txSuma  ind;
 dcl-s txHay   ind;           // y ya se ha buscado su fondo
 
-dcl-s txForma pointer inz(*null);      // la forma de la capa de una letra, limpia, para la siguiente
+dcl-s txForma pointer inz(*null);      // la forma de la capa de una letra, limpia, para la siguiente del mismo objeto. Con las medidas
+                                       // de la capa de ahora: contenido() la aparta, que lo de dentro de una letra puede ir a otras
 
 dcl-c TX_JUNTOS 524288;      // puntos de un camino: con mas, a la capa
 // Un camino con miles de letras tarda bastante mas que ellas por separado, asi que si ninguna pisa a otra se pinta por tandas. De
@@ -52,7 +53,8 @@ dcl-proc txVale;
   return txTodo;
 end-proc;
 
-// Hay algun gs que transparente entre pos y el ET? El primer ET, BT o el final de lo leido
+// Hay algun gs que transparente entre pos y el ET? El primer ET, BT o el final de lo leido, sin contar lo que vaya en una cadena, en un
+// comentario o en un nombre. Con una imagen (BI), que ahi no puede ir, el objeto se acaba
 dcl-proc txMira;
   dcl-pi *n ind;
     pBuf     pointer value;
@@ -64,6 +66,8 @@ dcl-proc txMira;
   dcl-s i  int(20);
   dcl-s j  int(20);
   dcl-s v  int(20);
+  dcl-s c  int(10);
+  dcl-s hondo int(10);
   if usaFusion(recursos : 0) = UF_NO;
     if not usaOpacidad(recursos);
       return *off;
@@ -71,11 +75,33 @@ dcl-proc txMira;
   endif;
   i = pos + 1;                         // b(i) es la primera de las dos letras
   dow i < tam;
-    if b(i + 1) = 84 and (b(i) = 69 or b(i) = 66);         // ET, BT
-      if esBlanco(b(i - 1)) or esDelim(b(i - 1));
-        return *off;
+    c = b(i);
+    if c = 40;                               // (cadena), como en pieza()
+      hondo = 1;
+      dow i < tam and hondo > 0;
+        i += 1;
+        c = b(i);
+        if c = 92;
+          i += 1;
+        elseif c = 40;
+          hondo += 1;
+        elseif c = 41;
+          hondo -= 1;
+        endif;
+      enddo;
+    elseif c = 37;                           // % comentario
+      dow i < tam and b(i) <> 10 and b(i) <> 13;
+        i += 1;
+      enddo;
+    elseif (b(i + 1) = 84 and (c = 69 or c = 66)) or (c = 66 and b(i + 1) = 73);         // ET, BT, BI
+      if (esBlanco(b(i - 1)) or esDelim(b(i - 1))) and b(i - 1) <> 47;
+        if i + 2 > tam;
+          return *off;
+        elseif esBlanco(b(i + 2)) or esDelim(b(i + 2));
+          return *off;
+        endif;
       endif;
-    elseif b(i) = 103 and b(i + 1) = 115 and esBlanco(b(i - 1));       // gs
+    elseif c = 103 and b(i + 1) = 115 and esBlanco(b(i - 1));       // gs
       j = i - 1;
       dow j > pos and esBlanco(b(j));
         j -= 1;
@@ -514,33 +540,22 @@ dcl-proc txFondo;
   capaSuma = *off;
 end-proc;
 
-// Deja el recorte rectangular en lo que se ha pintado en una capa. *off si nada
+// Deja el recorte rectangular en lo que se ha pintado en una capa, si se sabe: con muchas a la vez no se apunta (capaDeGrupo). *off si nada
 dcl-proc txEncoge;
   dcl-pi *n ind;
     capa pointer value;
   end-pi;
-  dcl-s pV pointer;
-  dcl-s v  int(10) dim(1) based(pV);
-  dcl-s y  int(10);
   dcl-s x0 int(10);
-  dcl-s y0 int(10) inz(-1);
-  dcl-s x1 int(10) inz(0);
-  dcl-s y1 int(10) inz(0);
-  x0 = ancho;
-  pV = capa + aEnt64(ancho) * alto * 16;           // por filas, de donde a donde (capaDeGrupo)
-  for y = 0 to alto - 1;
-    if v(2 * y + 2) > v(2 * y + 1);
-      y0 = %si(y0 < 0 : y : y0);
-      y1 = y + 1;
-      x0 = %min(x0 : v(2 * y + 1));
-      x1 = %max(x1 : v(2 * y + 2));
-    endif;
-  endfor;
-  if y0 < 0;
-    return *off;
-  endif;
+  dcl-s y0 int(10);
+  dcl-s x1 int(10);
+  dcl-s y1 int(10);
+  x0 = %int(entre(cSuelo(g(G_REC + 1)) : 0 : ancho));
+  y0 = %int(entre(cSuelo(g(G_REC + 2)) : 0 : alto));
+  x1 = %int(entre(cTecho(g(G_REC + 3)) : x0 : ancho));
+  y1 = %int(entre(cTecho(g(G_REC + 4)) : y0 : alto));
+  capaCaja(capa : x0 : y0 : x1 : y1);
   encoge(x0 : y0 : x1 : y1);
-  return g(G_REC + 1) < g(G_REC + 3) and g(G_REC + 2) < g(G_REC + 4);
+  return x0 < x1 and y0 < y1;
 end-proc;
 
 // Pone una capa del objeto donde va, con su forma
@@ -624,6 +639,7 @@ dcl-proc txVarias;
   dcl-s b    uns(3) dim(1) based(pBuf);
   dcl-s pos  int(20) inz(0);
   dcl-s i    int(20);
+  dcl-s fin  int(20);
   dcl-s cl   int(20);
   dcl-s t    int(10);
   dcl-s hay  ind inz(*off);
@@ -649,12 +665,17 @@ dcl-proc txVarias;
           if not esNombre(dato(recurso(recursos : '/XObject' : pBuf : nIni : nFin) : '/Subtype') : '/Image');
             return *on;
           endif;
-        elseif cl = c_BmayImay;            // los datos de la imagen no se leen: lo que siga al ultimo EI
-          i = tam - 2;
-          dow i > pos and not (b(i + 1) = 69 and b(i + 2) = 73 and esBlanco(b(i)));
-            i -= 1;
-          enddo;
-          pos = %max(pos : i + 2);
+        elseif cl = c_BmayImay;            // los datos de la imagen no se leen: lo que siga a su EI. Si hay mas de uno, o es otra
+          fin = -1;                        // imagen o son sus datos
+          for i = pos to tam - 2;
+            if b(i + 1) = 69 and b(i + 2) = 73;
+              if fin >= 0;
+                return *on;
+              endif;
+              fin = i + 2;
+            endif;
+          endfor;
+          pos = %si(fin < 0 : tam : fin);
         endif;
         hay = *on;
       endif;

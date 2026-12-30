@@ -5076,6 +5076,47 @@ def casos_objeto_texto():
     casos += [(f"Type 3 de dos piezas, {q}", lambda d, a=a, b_=b_: piezas(d, a, b_, True), lambda d, a=a, b_=b_: piezas(d, a, b_, False)) for q, a, b_ in (
         ("con /ca", "<</ca .5>>", ""), ("la segunda con otro /ca", "<</ca .99>>", "<</ca .5>>"), ("la segunda con Multiply", "<</ca .5>>", "<</BM/Multiply>>"),
         ("con Multiply", "<</BM/Multiply>>", ""))]
+
+    def dos(d, prog="1 0 0 rg 0 0 .6 .6 re f 0 0 1 rg .3 .3 .6 .6 re f"):
+        return d.obj(f"<</Type/Font/Subtype/Type3/FontBBox[0 0 1 1]/FontMatrix[1 0 0 1 0 0]/CharProcs<</a {d.flujo('', '1 0 d0 ' + prog)}>>/Encoding<</Differences[97/a]>>/FirstChar 97/LastChar 97/Widths[1]>>")
+
+    def con_textura(d, junto):           # entre dos letras de dos piezas, una con un patron de grupos repetidos, que se dibujan a otras medidas y llevan letras iguales
+        f = dos(d)
+        x = d.form("/G gs BT /T 60 Tf 0 0 Td (aa) Tj 5 5 Td (a) Tj ET", "0 0 200 200", aislado, {"Font": {"T": f}, "ExtGState": {"G": "<</ca .5>>"}})
+        for _ in range(4):
+            x = d.form("/G gs " + "/X Do 1 0 0 1 1 1 cm " * 10, "0 0 200 200", aislado, {"XObject": {"X": x}, "ExtGState": {"G": "<</ca .5>>"}})
+        p = d.res("Pattern", d.flujo(f"/Type/Pattern/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 200 200]/XStep 200/YStep 200/Resources<</XObject<</X {x}>>>>", "/X Do"))
+        q, f = " " if junto else " ET BT ", d.res("Font", f)
+        return fondo + d.gs("<</ca .5>>") + f"BT /{f} 28 Tf 1 0 0 1 2 5 Tm (a) Tj{q}/Pattern cs /{p} scn {tt(d)} 60 Tf 1 0 0 1 32 5 Tm (H) Tj{q}/{f} 28 Tf 1 0 0 1 2 55 Tm (a) Tj ET"
+
+    def honda(d, junto):                 # una letra de dos piezas dentro de veinte grupos que se funden, uno dentro de otro: de tantas capas no se sabe lo tocado
+        g, f = {"M": "<</BM/Multiply>>", "N": "<</ca .5>>"}, {"T": dos(d)}
+        t = "/N gs BT /T 60 Tf 10 20 Td (a) Tj ET" if junto else "/N gs q 60 0 0 60 10 20 cm 1 0 0 rg 0 0 .6 .6 re f 0 0 1 rg .3 .3 .6 .6 re f Q"
+        x = d.form(t, mas="/Group<</S/Transparency>>", rec={"ExtGState": g, "Font": f})
+        for _ in range(20):
+            x = d.form("/M gs 0 1 1 rg 0 0 5 5 re f /X Do", mas="/Group<</S/Transparency>>", rec={"ExtGState": g, "XObject": {"X": x}})
+        return fondo + d.do(x)
+
+    def en_linea(d, junto, gs, tras):    # una letra Type 3 que son dos imagenes en linea. Cada una, un pixel
+        im = lambda c, t: b"BI/W 1/H 1/BPC 8/CS/RGB ID " + c + t + b"EI "
+        c = b"q .6 0 0 .6 0 0 cm " + im(b"\xff\0\0", tras) + b"Q q .6 0 0 .6 .3 .3 cm " + im(b"\0\0\xff", tras) + b"Q"
+        if not junto:
+            return b(fondo + d.gs(gs) + "q 60 0 0 60 10 20 cm ") + c + b" Q"
+        g = d.obj(f"<</Type/Font/Subtype/Type3/FontBBox[0 0 1 1]/FontMatrix[1 0 0 1 0 0]/CharProcs<</a {d.flujo('', b'1 0 d0 ' + c)}>>/Encoding<</Differences[97/a]>>/FirstChar 97/LastChar 97/Widths[1]>>")
+        return fondo + d.gs(gs) + f"BT /{d.res('Font', g)} 60 Tf 10 20 Td (a) Tj ET"
+
+    def con_et(d, x):                    # una letra opaca, algo que parece un ET, un BT o un BI, y otra translucida encima: es todo un objeto
+        f, g = t3(d), "<</ca .3>>"
+        if x is None:
+            return fondo + d.gs(g) + f"0 0 1 rg BT {f} 90 Tf 10 10 Td (a) Tj ET"
+        return fondo + f"1 0 0 rg BT {f} 60 Tf 20 20 Td (a) Tj {x} {d.gs(g)} 0 0 1 rg {f} 90 Tf -10 -10 Td (a) Tj ET"
+    casos += [("letras de dos piezas antes y despues de un patron con otras en una textura", lambda d: con_textura(d, True), lambda d: con_textura(d, False)),
+              ("una letra de dos piezas muy adentro", lambda d: honda(d, True), lambda d: honda(d, False))]
+    casos += [(f"Type 3 de dos imagenes en linea{q}, {k}", lambda d, g=g, t=t: en_linea(d, True, g, t), lambda d, g=g, t=t: en_linea(d, False, g, t))
+              for k, g in (("con /ca", "<</ca .5>>"), ("con Multiply", "<</BM/Multiply>>")) for q, t in (("", b"\n"), (" sin blanco delante de EI", b""))]
+    casos += [(f"un objeto de texto con {q}", lambda d, x=x: con_et(d, x), lambda d: con_et(d, None)) for q, x in (
+        ("ET en una cadena", "( ET ) Tj"), ("(BT) en una cadena", "[(BT)] TJ"), ("ET en una cadena con parentesis", r"(\) ( ) ET ) Tj"), ("ET en un comentario", "% ET \n"),
+        ("ET en un nombre", "/ET BMC EMC"))]
     return casos + [(f"7 Tr {k} no recorta", lambda d, c=c: f"BT {tt(d)} 30 Tf 7 Tr 5 50 Td {c} ET 0 1 0 rg 0 0 90 90 re f", (0, 255, 0)) for k, c in (("con solo espacios", "(  ) Tj"), ("sin letras", "() Tj"))]
 
 
