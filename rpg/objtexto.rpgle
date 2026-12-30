@@ -22,7 +22,7 @@ dcl-s txP     pointer dim(5);          // lo que habia al empezarla: capa, forma
 dcl-s txKo    ind;
 dcl-s txSuma  ind;
 
-dcl-c TX_JUNTOS 65536;       // puntos de un camino: con mas, a la capa
+dcl-c TX_JUNTOS 524288;      // puntos de un camino: con mas, a la capa
 
 // Con este estado, lo de dentro de un objeto de texto se junta? borde: tambien se traza
 dcl-proc txVale;
