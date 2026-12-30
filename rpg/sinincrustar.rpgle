@@ -19,6 +19,9 @@ dcl-s foUniT  ind dim(MAXFU);         // con las anchuras del PDF, estirando las
 dcl-s foEnt   pointer dim(MAXFU);     // OpenType con CFF del sistema: el fichero entero y su cmap
 dcl-s foEntN  int(20) dim(MAXFU);
 dcl-s foCm    int(20) dim(MAXFU);
+dcl-s foHm    int(20) dim(MAXFU);     // y donde estan sus anchuras, cuantas son, y las unidades
+dcl-s foHmN   int(10) dim(MAXFU);
+dcl-s foHmU   int(10) dim(MAXFU);
 dcl-s foTab   pointer dim(MAXFU);     // uns(5): CID de cada codigo de 2 bytes, y detras los de 1
 dcl-s foEsp   int(10) dim(MAXFU);     // cuantos espacios de codigos tiene el CMap
 dcl-s foEspL  int(10) dim(MAXFU);     // y cuantos de tres o cuatro bytes
@@ -651,8 +654,57 @@ dcl-proc fuSistema;                   // carga ese fichero en la fuente activa
     foEnt(fA) = p;
     foEntN(fA) = tam;
     foCm(fA) = ttCmUni;
+    sisAnchuras();
   endif;
   return *on;
+end-proc;
+
+dcl-proc sisAnchuras;                 // las de una OpenType con CFF, que solo tiene a mano su CFF
+  dcl-s aP  pointer;
+  dcl-s aN  int(20);
+  dcl-s dir int(20);
+  dcl-s l   int(20);
+  dcl-s h   int(20);
+  dcl-s c   int(20);
+  aP = pFt;
+  aN = nFt;
+  pFt = foEnt(fA);
+  nFt = foEntN(fA);
+  foHm(fA) = 0;
+  dir = ttCara();
+  h = ttTabla(dir : clave('hhea') : l);
+  c = ttTabla(dir : clave('head') : l);
+  if h > 0 and c > 0;
+    foHmN(fA) = %int(fw(h + 34));
+    foHmU(fA) = %int(fw(c + 18));
+    if foHmN(fA) > 0 and foHmU(fA) > 0;
+      foHm(fA) = ttTabla(dir : clave('hmtx') : l);
+    endif;
+  endif;
+  pFt = aP;
+  nFt = aN;
+end-proc;
+
+dcl-proc sisAncho;                    // avance, en em, de un glifo de una fuente del sistema; 0, no se sabe
+  dcl-pi *n float(8);
+    gid int(10) value;
+  end-pi;
+  dcl-s aP pointer;
+  dcl-s aN int(20);
+  dcl-s w  float(8);
+  if foTipo(fA) = FU_TT;
+    return ttAncho(gid);
+  elseif foTipo(fA) <> FU_CFF or foEnt(fA) = *null or foHm(fA) <= 0;
+    return 0;
+  endif;
+  aP = pFt;
+  aN = nFt;
+  pFt = foEnt(fA);
+  nFt = foEntN(fA);
+  w = fw(foHm(fA) + 4 * %min(gid : foHmN(fA) - 1)) / (foHmU(fA) * 1.0);
+  pFt = aP;
+  nFt = aN;
+  return w;
 end-proc;
 
 dcl-proc gidUnicode;                  // glifo de un Unicode en la fuente del sistema activa, o 0
@@ -740,6 +792,7 @@ dcl-proc cidSistema;
   for i = 1 to 6;
     if fuSistema(rutaCjk(col : serif : negra : i));
       foUni(fA) = cuUnicode(col);
+      foUniT(fA) = *on;                // las letras latinas no miden lo mismo
       return foUni(fA) <> *null;
     endif;
   endfor;
