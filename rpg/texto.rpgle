@@ -1915,12 +1915,15 @@ dcl-proc glifoTipo3;
     endif;
     caja = txLoQue = 1;
   endif;
-  if caja;                                       // una letra grande, por bandas: lo suyo no sale de la memoria cercana
+  if caja;
     x0 = txLoX0;
     x1 = txLoX1;
     y0 = txLoY0;
     fin = txLoY1;
-    filas = %max(16 : %int(%div(TX_BANDA : aEnt64(x1 - x0) * 20)));
+    filas = fin - y0;
+    if txRecta;                                  // una grande, por bandas: lo suyo no sale de la memoria cercana. Con un lado inclinado,
+      filas = %max(16 : %int(%div(TX_BANDA : aEnt64(x1 - x0) * 20)));   // empezar a media altura cambiaria algun redondeo
+    endif;
   endif;
   dow sigue;
     if caja;

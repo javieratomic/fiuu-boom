@@ -37,6 +37,7 @@ dcl-s txLoCapa  pointer inz(*null);
 dcl-s txLoForma pointer inz(*null);
 dcl-s txLoN     int(20) inz(0);        // pixeles que caben
 dcl-s txLoQue   int(10) inz(0);        // de la letra que se va a pintar: 0 no se sabe su caja, 1 si, 2 cae fuera
+dcl-s txRecta   ind;                   // y solo tiene lados verticales y horizontales
 dcl-s txLoX0    int(10);
 dcl-s txLoY0    int(10);
 dcl-s txLoX1    int(10);
@@ -728,6 +729,7 @@ dcl-proc txMide;
   dcl-s x    float(8);
   dcl-s y    float(8);
   txLoQue = 0;
+  txRecta = *on;
   if tam > 4096 or ptDentro or apuntando or g(G_RELL + C_PAT) >= 0;
     return;
   endif;
@@ -761,6 +763,7 @@ dcl-proc txMide;
     elseif cl = c_re and n = 4;
       num(5) = num(1) + num(3);
       num(6) = num(2);
+      txRecta = txRecta and ((a(2) = 0 and a(3) = 0) or (a(1) = 0 and a(4) = 0));
       num(3) = num(5);
       num(4) = num(2) + num(4);
       x = num(1) * a(1) + num(4) * a(3) + a(5);
@@ -793,6 +796,7 @@ dcl-proc txMide;
     elseif not ((cl = c_g and n = 1) or (cl = c_rg and n = 3) or (cl = c_k and n = 4) or (cl = c_d0 and n = 2) or (cl = c_d1 and n = 6));
       return;
     endif;
+    txRecta = txRecta and (k = 0 or cl = c_re);
     for i = 1 to k;
       x = num(2 * i - 1) * a(1) + num(2 * i) * a(3) + a(5);
       y = num(2 * i - 1) * a(2) + num(2 * i) * a(4) + a(6);
