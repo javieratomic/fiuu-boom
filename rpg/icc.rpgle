@@ -476,7 +476,7 @@ dcl-proc icAbre;             // mira de que clase es el perfil k y lo deja listo
     elseif n = 3;
       for j = 1 to 3;
         icEt(4 * k - 4 + j) = icMarca(%si(j = 1 : 1918128707 : %si(j = 2 : 1733579331 : 1649693251)));       // rTRC gTRC bTRC
-        if not icCaben(%max(icEt(4 * k - 4 + j) : 0) : 1);
+        if icEt(4 * k - 4 + j) < 0 or not icCaben(%max(icEt(4 * k - 4 + j) : 0) : 1);
           return IC_NADA;
         endif;
         o = icMarca(%si(j = 1 : 1918392666 : %si(j = 2 : 1733843290 : 1649957210)));    // rXYZ gXYZ bXYZ
