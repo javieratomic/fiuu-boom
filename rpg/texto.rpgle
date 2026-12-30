@@ -1724,6 +1724,8 @@ dcl-proc muestra2;
   dcl-s uno  ind;            // todo el objeto de texto es una sola cosa (objtexto.rpgle)
   dcl-s lado int(10);
   dcl-s pRec pointer;
+  dcl-s gO   int(20);
+  dcl-s gLim int(20);
   f = %int(g(G_TF));
   if f < 1;
     falla('~texto sin fuente');
@@ -1848,6 +1850,11 @@ dcl-proc muestra2;
       endif;
       if gid >= 0;
         contornoDe(gid);
+        if nCam = 0 and modo >= 4 and foTipo(f) = FU_TT;
+          if ttSitio(gid : gO : gLim);
+            rHay = *on;            // no es un espacio: es una letra rota, y no deja ver nada
+          endif;
+        endif;
       endif;
       if nCam > 0 and not junto;
         if modo >= 4;
