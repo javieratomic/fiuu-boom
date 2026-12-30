@@ -4884,6 +4884,96 @@ def agotan():
     return mal
 
 
+def casos_nombres():
+    """Fuentes hechas aqui, de cajas: Type 1 con sus rarezas, glifos por su nombre, y CMaps propios. Cada una, contra las cajas."""
+    P = lambda f, *a: struct.pack(">" + f, *a)
+    cajas = {".notdef": (0, 0, 0, 0), "A": (100, 0, 400, 700), "B": (100, 0, 800, 300), "C": (300, 200, 300, 500), "acute": (200, 750, 200, 150)}
+    dx = lambda *l: "0 g " + "".join(f"{n(5 + 32 * x + .032 * a)} {n(30 + .032 * (y + b_))} {n(.032 * w)} {n(.032 * h)} re " for g, x, y in l for a, b_, w, h in (cajas[g],)) + "f"
+    COD = {"rmoveto": b"\x15", "hlineto": b"\6", "vlineto": b"\7", "closepath": b"\t", "callsubr": b"\n", "return": b"\x0b", "hsbw": b"\r", "endchar": b"\x0e",
+           "seac": b"\x0c\6", "sbw": b"\x0c\7", "callothersubr": b"\x0c\x10", "pop": b"\x0c\x11"}
+    cs = lambda t: b"".join(COD.get(w) or _t1num(int(w)) for w in t.split())
+
+    def caja(g, sb=0, cab=None):
+        x, y, w, h = cajas[g]
+        return f"{cab or f'{sb} 1000 hsbw'} {x - sb} {y} rmoveto {w} hlineto {h} vlineto {-w} hlineto closepath endchar"
+
+    def t1(d, enc="", fm="0.001 0 0 0.001 0 0", claro="", subrs=("return",) * 4, detras=False, **otros):
+        gs = {**{g: caja(g) for g in cajas}, **otros}
+        sella = lambda t: _t1cif(b"\0\0\0\0" + cs(t), 4330)
+        pri = [b"/Subrs %d array\n" % len(subrs) + b"".join(b"dup %d %d RD " % (i, len(sella(x))) + sella(x) + b" NP\n" for i, x in enumerate(subrs)) + b"ND\n",
+               b"2 index /CharStrings %d dict dup begin\n" % len(gs) + b"".join(f"/{g} {len(sella(x))} RD ".encode() + sella(x) + b" ND\n" for g, x in gs.items()) + b"end\n"]
+        pri = b"dup /Private 9 dict dup begin /lenIV 4 def\n" + b"".join(pri[::-1] if detras else pri) + b"end\n"
+        cab = f"%!PS-AdobeFont-1.0: X\n{claro}/FontMatrix [{fm}] def\n/Encoding StandardEncoding def\ncurrentfile eexec\n".encode()
+        z = _t1cif(b"abcd" + pri, 55665)
+        fd = descriptor(d, 4, "FontFile", cab + z, f"/Length1 {len(cab)}/Length2 {len(z)}/Length3 0")
+        return d.res("Font", d.obj(f"<</Type/Font/Subtype/Type1/BaseFont/X/FirstChar 65/LastChar 67/Widths[1000 1000 1000]{enc}/FontDescriptor {fd}>>"))
+
+    def tt(cmaps, post):
+        gl = [b""]
+        for x, y, w, h in list(cajas.values())[1:4]:
+            gl.append(P("5h", 1, x, y, x + w, y + h) + P("HH", 3, 0) + b"\1" * 4 + P("4h", x, w, 0, -w) + P("4h", y, 0, h, 0))
+        gl = [g + b"\0" * (-len(g) % 4) for g in gl]
+        cm, z = P("HH", 0, len(cmaps)), b""
+        for (p_, e), t in cmaps:
+            cm += P("HHI", p_, e, 4 + 8 * len(cmaps) + len(z))
+            z += t
+        t = {"head": P("IIIIHHqqhhhhHHhhh", 65536, 65536, 0, 0x5F0F3CF5, 11, 1000, 0, 0, 0, 0, 1000, 900, 0, 8, 2, 1, 0), "maxp": P("I14H", 65536, 4, 4, 1, 4, 1, 1, *[0] * 8),
+             "hhea": P("IhhhHhhhhhhhhhhhH", 65536, 900, 0, 0, 1000, *[0] * 11, 4), "hmtx": P("Hh", 1000, 0) + P("Hh", 1000, 100) * 2 + P("Hh", 1000, 300),
+             "glyf": b"".join(gl), "loca": P("5I", *(sum(map(len, gl[:i])) for i in range(5))), "post": post}
+        if cmaps:
+            t["cmap"] = cm + z
+        o, z = P("I4H", 65536, len(t), 0, 0, 0), b""
+        for k in sorted(t):
+            o += k.encode() + P("III", 0, 12 + 16 * len(t) + len(z), len(t[k]))
+            z += t[k] + b"\0" * (-len(t[k]) % 4)
+        return o + z
+    c0 = P("3H", 0, 262, 0) + bytes([0] * 65 + [1, 2, 3] + [0] * 188)
+    c2 = P("3H", 2, 532, 0) + b"\0" * 512 + P("HHhH", 65, 3, 0, 2) + P("3H", 1, 2, 3)
+    c10 = P("HHIIII", 10, 0, 26, 0, 65, 3) + P("3H", 1, 2, 3)
+    c13 = P("HHIII", 13, 0, 40, 0, 2) + P("6I", 65, 66, 1, 67, 67, 3)
+    p3, p1 = P("IIhhIIIII", 0x30000, *[0] * 8), P("IIhhIIIII", 0x10000, *[0] * 8)
+
+    def p2(*l):
+        return P("IIhhIIIII", 0x20000, *[0] * 8) + P("5H", 4, 0, 258, 259, 260) + b"".join(bytes([len(x)]) + x.encode() for x in l)
+
+    def simple(d, prog, *nombres):
+        enc = f"/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[65{''.join('/' + x for x in nombres)}]>>"
+        fd = descriptor(d, 32, "FontFile2", prog, f"/Length1 {len(prog)}")
+        return d.res("Font", d.obj(f"<</Type/Font/Subtype/TrueType/BaseFont/X/FirstChar 65/LastChar 67/Widths[1000 1000 1000]{enc}/FontDescriptor {fd}>>"))
+
+    def cid(d, cmap, dic=""):
+        prog = tt([], p3)
+        fd = descriptor(d, 4, "FontFile2", prog, f"/Length1 {len(prog)}")
+        h = d.obj(f"<</Type/Font/Subtype/CIDFontType2/BaseFont/X/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>/FontDescriptor {fd}/DW 1000/CIDToGIDMap/Identity>>")
+        return d.res("Font", d.obj(f"<</Type/Font/Subtype/Type0/BaseFont/X/Encoding {d.flujo('/Type/CMap/CMapName/X' + dic, cmap)}/DescendantFonts[{h}]>>"))
+    pon = lambda f, t="(AB)": f"0 g BT /{f} 32 Tf 5 30 Td {t} Tj ET"
+    abc, aac = dx(("A", 0, 0), ("B", 1, 0)), dx(("C", 0, 0), ("B", 1, 0))
+    acento = "/Encoding<</Differences[65/Aacute/B]>>"
+    esp2 = "2 begincodespacerange <00> <7F> <8140> <9FFC> endcodespacerange 2 begincidchar <41> 1 <42> 2 endcidchar\n"
+    largo = "40 begincidchar\n" + "".join(f"<82{i:02X}> 3\n" for i in range(0x40, 0x68)) + "endcidchar\n"
+    casos = [
+        ("Type 1 con /FontMatrix con exponente", lambda d: pon(t1(d, fm="5E-4 0 0 5.0e-04 0 0")).replace("32 Tf", "64 Tf").replace("(AB)", "(A)"), lambda d: dx(("A", 0, 0))),
+        ("Type 1 con eexec en un comentario", lambda d: pon(t1(d, claro="% sin eexec\n")), lambda d: abc),
+        ("Type 1 que cambia de pistas con la subrutina 3 ocupada", lambda d: pon(t1(d, subrs=("return",) * 3 + ("500 hlineto return", "return"), A=caja("A").replace("700 vlineto", "700 vlineto 4 1 3 callothersubr pop callsubr"))), lambda d: abc),
+        ("Type 1: acento montado en una letra con sbw", lambda d: pon(t1(d, acento, Aacute="0 300 1000 0 sbw 0 100 50 65 194 seac")), lambda d: dx(("A", 0, 0), ("B", 1, 0)) + dx(("acute", .1, 50))),
+        ("Type 1 con /Subrs detras de /CharStrings", lambda d: pon(t1(d, detras=True, subrs=("return",) * 4 + (caja("A")[12:],), A="0 1000 hsbw 4 callsubr")), lambda d: abc),
+        ("Type 1 de varios disenos, con sus pesos", lambda d: pon(t1(d, claro="/WeightVector [.25 .75] def\n", A="0 1000 hsbw 25 -75 100 100 4 15 callothersubr pop pop rmoveto"
+                                                                    + " 400 hlineto 700 vlineto -400 hlineto closepath endchar")), lambda d: abc),
+        ("Type 1: la misma letra con otro nombre", lambda d: pon(t1(d, "/Encoding<</Differences[65/uni0041/u0042]>>")), lambda d: abc),
+        ("Type 1: y al reves", lambda d: pon(t1(d, "/Encoding<</Differences[65/fi/B]>>", uniFB01=caja("C"))), lambda d: aac),
+        *((f"cmap de formato {q}", lambda d, e=e, c=c: pon(simple(d, tt([(e, c)], p3), "A", "B")), lambda d, q=q: abc if q != 13 else dx(("A", 0, 0), ("A", 1, 0)))
+          for q, e, c in ((2, (3, 1), c2), (10, (3, 10), c10), (13, (3, 10), c13))),
+        ("tabla post de formato 1", lambda d: pon(simple(d, tt([], p1), ".notdef", ".null", "nonmarkingreturn"), "(CB)"), lambda d: dx(("B", 0, 0), ("A", 1, 0))),
+        *((f"el nombre {q} no es la A", lambda d, q=q: pon(simple(d, tt([((3, 1), P("5H", 6, 16, 0, 65, 3) + P("3H", 1, 2, 3))], p2("A", "B", q)), q, "B")), lambda d: aac) for q in ("A.sc", "uni00410301")),
+        ("ligadura con el nombre de sus letras", lambda d: pon(simple(d, tt([((3, 10), P("HHIIII", 10, 0, 22, 0, 0xFB03, 1) + P("H", 3)), ((1, 0), c0)], p3), "f_f_i", "B")), lambda d: aac),
+        ("mu con la letra griega", lambda d: pon(simple(d, tt([((3, 10), P("HHIIII", 10, 0, 22, 0, 0x3BC, 1) + P("H", 3)), ((1, 0), c0)], p3), "mu", "B")), lambda d: aac),
+        *((f"codigo que no esta en ningun espacio{q}", lambda d, m=m: pon(cid(d, "begincmap " + esp2 + m), "<4181208242>"), lambda d: dx(("A", 0, 0), ("C", 2, 0))) for q, m in ((" y pocos tramos", "1 begincidchar <8242> 3 endcidchar\n"), (" y muchos", largo))),
+        *((f"notdefrange{q}", lambda d, m=m: pon(cid(d, "begincmap " + esp2 + m + "1 beginnotdefrange <40> <50> 3 endnotdefrange\n"), "<4445>"), lambda d: dx(("C", 0, 0), ("C", 1, 0))) for q, m in (("", ""), (" y muchos tramos", largo))),
+        ("/WMode 0 en un CMap que usa otro vertical", lambda d: pon(cid(d, "begincmap " + esp2, "/WMode 0/UseCMap/Identity-V")), lambda d: abc),
+    ]
+    return casos
+
+
 def casos_cuentas():
     """Cuentas muy largas: vueltas de un camino, q seguidos y formularios uno dentro de otro."""
     def dentro(d, n, cont="0 1 0 rg 0 0 90 90 re f", vuelve=False):       # n formularios, uno dentro de otro; vuelve: el ultimo usa el primero
@@ -5436,7 +5526,7 @@ def propios():
         *((f"de un recorte {q} no se sale nada", lambda d, x=x: f"0 0 1 rg 0 0 90 90 re f q {x} W n 1 0 0 rg -5 -5 100 100 re f Q", lambda d, x=x: f"0 0 1 rg 0 0 90 90 re f 1 0 0 rg {x} f") for q, x in (
             ("curvo", "45 0 m 105 0 105 90 45 90 c -15 90 -15 0 45 0 c h"), ("triangular", "0 0 m 90 0 l 45 90 l h"))),
     ] + casos_web() + casos_grupos() + casos_letras() + casos_halo() + casos_cortos() + casos_tintas() + casos_ei() + casos_fichero() + casos_cruces() + casos_sin_capa() + casos_knockout()
-    casos += casos_sombras() + casos_repetidos() + casos_ovalos() + casos_cuentas() + casos_mienten()
+    casos += casos_sombras() + casos_repetidos() + casos_ovalos() + casos_cuentas() + casos_mienten() + casos_nombres()
     os.makedirs(SAL, exist_ok=True)
     mal = 0
     for i, (nom, x, y) in enumerate(casos):

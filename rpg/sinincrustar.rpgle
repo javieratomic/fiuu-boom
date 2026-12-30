@@ -22,6 +22,7 @@ dcl-s foCm    int(20) dim(MAXFU);
 dcl-s foTab   pointer dim(MAXFU);     // uns(5): CID de cada codigo de 2 bytes, y detras los de 1
 dcl-s foEsp   int(10) dim(MAXFU);     // cuantos espacios de codigos tiene el CMap
 dcl-s foEspL  int(10) dim(MAXFU);     // y cuantos de tres o cuatro bytes
+dcl-s foNot   ind dim(MAXFU);         // tiene notdefrange
 dcl-s foLar   pointer dim(16384);     // dos por fuente: sus tramos de espacio y de cid de tres y cuatro bytes, en orden (cmLargos)
 dcl-s foLarN  int(10) dim(16384);     // y cuantos son; -1, no se han apuntado
 dcl-s foEnc   int(20) dim(MAXFU);     // donde esta su /Encoding, mas uno, si ya se leyo; 0 = no
@@ -288,6 +289,7 @@ dcl-proc cmTabla;
   dcl-s pT pointer;
   dcl-s t  uns(5) dim(65792) based(pT);
   dcl-s i  int(20);
+  dcl-s k  int(10);
   dcl-s c  int(20);
   dcl-s o  int(20);
   dcl-s z  int(20);
@@ -329,14 +331,15 @@ dcl-proc cmTabla;
       endif;
     endif;
   endfor;
+  for k = 2 to %si(foNot(fA) : 3 : 2);
   for i = foCmapN(fA) - 1 downto 0;    // manda el ultimo: de atras adelante, cada codigo se escribe una vez
-    if r(i * 5 + 1) = 2 and r(i * 5 + 2) <= 2 and r(i * 5 + 3) >= 0;
+    if r(i * 5 + 1) = k and r(i * 5 + 2) <= 2 and r(i * 5 + 3) >= 0;
       o = 1 + %si(r(i * 5 + 2) = 1 : 65536 : 0);
       c = o + r(i * 5 + 3);
       z = o + %min(r(i * 5 + 4) : %si(o = 1 : 65535 : 255));
       dow c <= z;
         if sig(c) = c;
-          t(c) = %bitand(r(i * 5 + 5) + c - o - r(i * 5 + 3) : 65535);
+          t(c) = %bitand(r(i * 5 + 5) + %si(k = 2 : c - o - r(i * 5 + 3) : 0) : 65535);
           sig(c) = c + 1;
           c += 1;
         else;
@@ -345,6 +348,7 @@ dcl-proc cmTabla;
         endif;
       enddo;
     endif;
+  endfor;
   endfor;
   libera(pS);
   foTab(fA) = pT;

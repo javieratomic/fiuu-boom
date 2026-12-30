@@ -360,6 +360,95 @@ dcl-proc nombreC;
   return p;
 end-proc;
 
+// Un nombre con apellido (a.sc) o de varias letras (uni00410301): su Unicode es solo el de la que se le parece
+dcl-proc nombreVariante;
+  dcl-pi *n ind;
+    nom pointer value;
+  end-pi;
+  dcl-s b uns(3) dim(1) based(nom);
+  dcl-s i int(20) inz(1);
+  dow b(i) <> 0;
+    if b(i) = 46 and i > 1;
+      return *on;
+    endif;
+    i += 1;
+  enddo;
+  if i > 8;
+    return b(1) = 117 and b(2) = 110 and b(3) = 105;
+  endif;
+  return *off;
+end-proc;
+
+// Los nombres que la lista de Adobe da a dos letras: la otra, por si la fuente solo tiene esa; o 0
+dcl-proc otraLetra;
+  dcl-pi *n int(10);
+    u int(10) value;
+  end-pi;
+  dcl-s de int(10) dim(9);
+  dcl-s a  int(10) dim(9);
+  dcl-s i  int(10);
+  de(1) = 8710;                          // Delta, Omega y mu
+  a(1) = 916;
+  de(2) = 8486;
+  a(2) = 937;
+  de(3) = 181;
+  a(3) = 956;
+  de(4) = 45;                            // hyphen, macron, periodcentered, fraction y Tcommaaccent
+  a(4) = 173;
+  de(5) = 175;
+  a(5) = 713;
+  de(6) = 183;
+  a(6) = 8729;
+  de(7) = 8260;
+  a(7) = 8725;
+  de(8) = 354;
+  a(8) = 538;
+  de(9) = 355;
+  a(9) = 539;
+  for i = 1 to 9;
+    if de(i) = u;
+      return a(i);
+    endif;
+  endfor;
+  return 0;
+end-proc;
+
+// Un nombre de /Differences que la fuente (CFF o Type 1) no tiene, pero si la misma letra con otro: uni0041 y A. -1 si no
+dcl-proc gidMismaLetra;
+  dcl-pi *n int(10);
+    c   int(10) value;
+    nom pointer value;
+  end-pi;
+  dcl-s texto1 char(1) dim(16);
+  dcl-s u   int(10);
+  dcl-s i   int(10);
+  dcl-s gid int(20);
+  if nom = *null or foTipo(fA) = FU_CFF and ft(X_ROS) <> 0;
+    return -1;
+  endif;
+  for i = 2 to 4;                        // los de las codificaciones de siempre faltan a cientos en cualquier fuente recortada
+    if nom = nombreEn(i : c);
+      return -1;
+    endif;
+  endfor;
+  u = %si(nombreVariante(nom) : 0 : aUnicode(nom));
+  if u <= 0;
+    return -1;
+  endif;
+  compon(%addr(texto1) : 'uni%04X' : u);
+  gid = tnBusca(nombresDe() : resumenC(%addr(texto1)));
+  if gid < 0;
+    compon(%addr(texto1) : 'u%04X' : u);
+    gid = tnBusca(nombresDe() : resumenC(%addr(texto1)));
+  endif;
+  i = aglDe(u);
+  dow gid < 0 and i > 0;
+    gid = tnBusca(nombresDe() : aglCl(i));
+    i = inSig(i);
+  enddo;
+  return %int(gid);
+end-proc;
+
 // Glifo de un codigo en una TrueType simple
 dcl-proc gidTrueType;
   dcl-pi *n int(10);
@@ -372,8 +461,11 @@ dcl-proc gidTrueType;
   dcl-s u   int(10);
   dcl-s i   int(10);
   if hay and nom <> *null and (not simb or ft(X_C30) = 0);
+    if nombreVariante(nom);
+      gid = ttPorNombre(nom);  // «a.sc» o «uni00410301» no son la A: si la fuente tiene ese glifo, ese
+    endif;
     u = aUnicode(nom);
-    if u > 0;
+    if gid = 0 and u > 0;
       gid = ttCmap(ft(X_C31) : u);
       if gid = 0;
         gid = ttCmap(ft(X_COT) : u);
@@ -387,6 +479,15 @@ dcl-proc gidTrueType;
     endif;
     if gid = 0;
       gid = ttPorNombre(nom);
+    endif;
+    if gid = 0 and u > 0;
+      u = otraLetra(u);
+      if u > 0;
+        gid = ttCmap(ft(X_C31) : u);
+      endif;
+      if gid = 0 and u > 0;
+        gid = ttCmap(ft(X_COT) : u);
+      endif;
     endif;
   endif;
   if gid = 0 and hay and nom <> *null and not simb;     // en una simbolica manda antes el codigo
@@ -577,7 +678,10 @@ dcl-proc cargaSimple;
         endif;
       endif;
       if dentro and gi(i + 1) < 0 and (foTipo(fA) = FU_CFF or foTipo(fA) = FU_T1);
-        gi(i + 1) = gidNotdef(i : nom(i + 1));
+        gi(i + 1) = gidMismaLetra(i : nom(i + 1));
+        if gi(i + 1) < 0;
+          gi(i + 1) = gidNotdef(i : nom(i + 1));
+        endif;
       endif;
       if foTipo(fA) = FU_TT and gi(i + 1) >= 0;
         an(i + 1) = ttAncho(gi(i + 1));
@@ -631,7 +735,7 @@ dcl-proc cargaSimple;
 end-proc;
 
 // ------------------------------------------------------------------ CMaps y Type0
-// Cada tramo del CMap son 5 numeros: 1 espacio de codigos o 2 cidrange, bytes, desde, hasta, cid
+// Cada tramo del CMap son 5 numeros: 1 espacio de codigos, 2 cidrange o 3 notdefrange, bytes, desde, hasta, cid
 dcl-c MAXTRAMOS 500000;
 
 dcl-proc tramo5;
@@ -664,6 +768,8 @@ dcl-proc tramo5;
   if t = 1;
     foEsp(fA) = foEsp(fA) + 1;
     foEspL(fA) = foEspL(fA) + %si(n > 2 : 1 : 0);
+  elseif t = 3;
+    foNot(fA) = *on;
   endif;
 end-proc;
 
@@ -714,13 +820,13 @@ dcl-proc leeCmap;
   elseif dato(en : '/Length') < 0;
     return cmPredefinido(en);
   endif;
-  if numero(dato(en : '/WMode') : 0) = 1;
-    foVert(fA) = *on;
-  endif;
   if dato(en : '/UseCMap') >= 0;
     if not leeCmap(dato(en : '/UseCMap') : prof + 1);
       return *off;
     endif;
+  endif;
+  if dato(en : '/WMode') >= 0;           // manda el suyo, no el del que usa
+    foVert(fA) = numero(dato(en : '/WMode') : 0) = 1;
   endif;
   p = leeStream(en : tam);
   if p = *null;
@@ -737,23 +843,27 @@ dcl-proc leeCmap;
         modo = 2;
       elseif esTexto(p : tkIni : tkFin : 'begincidchar');
         modo = 3;
+      elseif esTexto(p : tkIni : tkFin : 'beginnotdefrange');
+        modo = -2;
+      elseif esTexto(p : tkIni : tkFin : 'beginnotdefchar');
+        modo = -3;
       elseif esTexto(p : tkIni : tkFin : 'usecmap') and noFin > 0 and foCmapN(fA) = 0;
         leeCmap(anexa(p + noIni : noFin - noIni) : prof + 1);      // si no se conoce, valen los tramos de este
       elseif esTexto(p : tkIni : tkFin : 'def') and noFin > 0;
         if esTexto(p : noIni : noFin : '/WMode');
           foVert(fA) = tkNum = 1;
         endif;
-      elseif modo > 0;
+      elseif modo <> 0;
         modo = 0;
       endif;
       noFin = 0;
     elseif t = T_NOMBRE and modo = 0;
       noIni = tkIni;
       noFin = tkFin;
-    elseif t = T_CADENA and modo > 0;
+    elseif t = T_CADENA and modo <> 0;
       a = codigoHex(p : n);
       b = a;
-      if modo < 3;
+      if %abs(modo) < 3;
         if pieza(p : tam : q) <> T_CADENA;
           leave;
         endif;
@@ -765,7 +875,7 @@ dcl-proc leeCmap;
         if pieza(p : tam : q) <> T_NUMERO;
           leave;
         endif;
-        tramo5(2 : n : a : b : tkNum);
+        tramo5(%si(modo > 0 : 2 : 3) : n : a : b : tkNum);
       endif;
     endif;
   enddo;
@@ -819,6 +929,69 @@ dcl-proc tramoLargo;         // el tramo de ese tipo y de l bytes donde cae c, o
     endif;
   enddo;
   return %si(r(a * 5 + 2) = l and c >= r(a * 5 + 3) and c <= r(a * 5 + 4) : p + a * 40 : *null);
+end-proc;
+
+// El CID de un codigo sin caracter: el de su notdefrange, el mismo en todo el tramo; sin el, 0
+dcl-proc cidNotdef;
+  dcl-pi *n int(20);
+    l int(20) value;
+    c int(20) value;
+  end-pi;
+  dcl-s p pointer;
+  dcl-s r int(20) dim(1) based(p);
+  dcl-s i int(20);
+  if not foNot(fA);
+    return 0;
+  endif;
+  p = foCmap(fA);
+  for i = foCmapN(fA) - 1 downto 0;
+    if r(i * 5 + 1) = 3 and r(i * 5 + 2) = l and c >= r(i * 5 + 3) and c <= r(i * 5 + 4);
+      return %bitand(r(i * 5 + 5) : 65535);
+    endif;
+  endfor;
+  return 0;
+end-proc;
+
+// Los bytes que gasta un codigo que no esta en ningun espacio (ISO 32000-2, 9.7.6.3): los del que mas se le parece por delante,
+// y a igualdad, los del mas corto
+dcl-proc largoInvalido;
+  dcl-pi *n int(20);
+    pS pointer value;            // lo que queda de la cadena
+    n  int(20) value;
+  end-pi;
+  dcl-s s  uns(3) dim(1) based(pS);
+  dcl-s p  pointer;
+  dcl-s r  int(20) dim(1) based(p);
+  dcl-s i  int(20);
+  dcl-s j  int(20);
+  dcl-s l  int(20);
+  dcl-s d  int(20);
+  dcl-s mas int(20) inz(-1);
+  dcl-s sale int(20) inz(1);
+  dcl-s k  int(10);
+  p = foCmap(fA);
+  k = %min(foEsp(fA) : 4096);
+  for i = 0 to foCmapN(fA) - 1;
+    if k <= 0;
+      leave;
+    endif;
+    if r(i * 5 + 1) = 1;
+      k -= 1;
+      l = r(i * 5 + 2);
+      for j = 1 to %min(l : n);
+        d = 8 * (l - j);
+        if s(j) < %bitand(%shr(r(i * 5 + 3) : d) : 255) or s(j) > %bitand(%shr(r(i * 5 + 4) : d) : 255);
+          leave;
+        endif;
+      endfor;
+      j -= 1;
+      if l > 0 and (j > mas or j = mas and l < sale);
+        mas = j;
+        sale = l;
+      endif;
+    endif;
+  endfor;
+  return %min(sale : n);
 end-proc;
 
 // Lee un codigo de la cadena: avanza pos y devuelve su CID
@@ -884,10 +1057,14 @@ dcl-proc siguienteCid;
       leave;
     endif;
   endfor;
-  if not hay;                // codigo invalido: se salta un byte
-    pos += 1;
-    nb = 1;
-    return 0;
+  if not hay;                // codigo invalido
+    nb = largoInvalido(pS + pos : n - pos);
+    c = 0;
+    for l = 1 to nb;
+      c = c * 256 + s(pos + l);
+    endfor;
+    pos += nb;
+    return cidNotdef(nb : c);
   endif;
   pos += l;
   nb = l;
@@ -897,7 +1074,7 @@ dcl-proc siguienteCid;
   if pT <> *null and foLarN(fA * 2) >= 0;
     pT2 = tramoLargo(2 : l : c);
     if pT2 = *null;
-      return 0;
+      return cidNotdef(l : c);
     endif;
     return %bitand(t2(5) + c - t2(3) : 65535);
   endif;
@@ -906,7 +1083,7 @@ dcl-proc siguienteCid;
       return %bitand(r(i * 5 + 5) + c - r(i * 5 + 3) : 65535);
     endif;
   endfor;
-  return 0;
+  return cidNotdef(l : c);
 end-proc;
 
 // Las anchuras del /W: los trozos de 256 CID que un tramo cubre enteros se apuntan, y solo se rellenan si despues hay otra cosa,
@@ -976,6 +1153,7 @@ dcl-proc cargaCmap;
       foVert(fA) = foVert(i);
       foTab(fA) = foTab(i);
       foEspL(fA) = foEspL(i);
+      foNot(fA) = foNot(i);
       for q = 0 to 1;
         foLar(fA * 2 - q) = foLar(i * 2 - q);
         foLarN(fA * 2 - q) = foLarN(i * 2 - q);
@@ -1440,6 +1618,7 @@ dcl-proc vaciaFuentes;
     foCm(i) = 0;
     foEsp(i) = 0;
     foEspL(i) = 0;
+    foNot(i) = *off;
     foEnc(i) = 0;
     foProg(i) = 0;
     foProgVa(i) = *off;
