@@ -169,7 +169,7 @@ dcl-proc nombresT1;
   return p;
 end-proc;
 
-dcl-proc nombresTt;                     // la tabla post de una TrueType, si es del formato 2
+dcl-proc nombresTt;                     // la tabla post de una TrueType, si lleva nombres
   dcl-pi *n pointer;
   end-pi;
   dcl-s p   pointer;
@@ -182,7 +182,24 @@ dcl-proc nombresTt;                     // la tabla post de una TrueType, si es 
   dcl-s o   int(20);
   dcl-s l   int(20);
   t = ft(X_POST);
-  if t = 0 or fl(t) <> 131072 or t >= nFt;
+  if t = 0 or t >= nFt;
+    return *null;
+  endif;
+  if fl(t) = 65536 or fl(t) = 163840;   // 1: los 258 de Mac, en su orden; 2.5: los mismos, y a cuanto esta cada uno
+    p = tnNueva(258);
+    n = %min(foNG(fA) : %si(fl(t) = 65536 : 258 : 65535));
+    for i = 0 to n - 1;
+      k = i;
+      if fl(t) = 163840;
+        l = fb(t + 34 + i);
+        k += l - %si(l > 127 : 256 : 0);
+      endif;
+      if p <> *null and k >= 0 and k < 258;
+        tnPon(p : resumenC(nomTab(1160 + k)) : i);
+      endif;
+    endfor;
+    return p;
+  elseif fl(t) <> 131072;
     return *null;
   endif;
   n = fw(t + 32);
@@ -267,7 +284,7 @@ dcl-proc aglComunes;
   aglAnade('Edieresis CB Egrave C8 Iacute CD Icircumflex CE Idieresis CF Igrave CC Oacute D3 Ocircumflex D4');
   aglAnade('apple F8FF Ograve D2 Uacute DA Ucircumflex DB Ugrave D9 Euro 20AC nonbreakingspace A0 franc 20A3');
   aglAnade('Gbreve 11E gbreve 11F Idotaccent 130 Scedilla 15E scedilla 15F Cacute 106 cacute 107 Ccaron 10C');
-  aglAnade('ccaron 10D dcroat 111');
+  aglAnade('ccaron 10D dcroat 111 f_f FB00 f_i FB01 f_l FB02 f_f_i FB03 f_f_l FB04');
 end-proc;
 
 // ------------------------------------------------------------------ glifos de Type3

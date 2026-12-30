@@ -200,6 +200,47 @@ dcl-proc aUnicode;                      // de nombre de glifo a Unicode, o 0
   return u;
 end-proc;
 
+// Al reves: de Unicode a los nombres de la lista
+dcl-s inTab pointer inz(*null);          // el primero de cada letra
+dcl-s inSig int(10) dim(NAGL);           // y el siguiente de la misma, o 0
+
+dcl-proc aglDe;                          // sitio del primer nombre de esa letra, o 0
+  dcl-pi *n int(10);
+    u int(10) value;
+  end-pi;
+  dcl-s i int(10);
+  dcl-s k int(20);
+  dcl-s v int(20);
+  if inTab = *null;
+    if not aglPocos;
+      aglPocos = *on;
+      aglComunes();
+    endif;
+    if not aglHay;
+      aglHay = *on;
+      tablaAgl();
+    endif;
+    inTab = tnNueva(NAGL);
+    if inTab = *null;
+      return 0;
+    endif;
+    for i = 1 to NAGL;
+      v = aglUni(i);
+      if aglCl(i) <> 0 and v > 0;
+        k = tnBusca(inTab : resumen(%addr(v) : 8));
+        if k < 0;
+          tnPon(inTab : resumen(%addr(v) : 8) : i);
+        else;
+          inSig(i) = inSig(k);
+          inSig(k) = i;
+        endif;
+      endif;
+    endfor;
+  endif;
+  v = u;
+  return %int(%max(tnBusca(inTab : resumen(%addr(v) : 8)) : 0));
+end-proc;
+
 // ------------------------------------------------------------------ datos de la fuente activa
 dcl-s foPos   int(20) dim(MAXFU);       // posicion + 2 del diccionario; 0 = libre
 dcl-s foTipo  int(10) dim(MAXFU);
@@ -523,7 +564,7 @@ dcl-proc ttAbre;
         ponFt(X_C31 : l);
       elseif pl = 3 and en = 0;
         ponFt(X_C30 : l);
-      elseif pl = 1;
+      elseif pl = 1 and (en = 0 or ft(X_C10) = 0);
         ponFt(X_C10 : l);
       elseif pl = 0 and en <> 5;        // la 5 es la de las variantes: no lleva de codigo a glifo
         ponFt(X_COT : l);
@@ -590,7 +631,24 @@ dcl-proc ttCmap;                        // glifo de un codigo en una subtabla
         return %int(%bitand(g1 + fw(t + 16 + 4 * n + 2 * a) : 65535));
       endif;
     endif;
-  elseif f = 12;
+  elseif f = 2 and c < 65536;           // uno o dos bytes, por el primero: la subcabecera 0 es la de los sueltos
+    n = %div(fw(t + 6 + 2 * %si(c < 256 : c : %shr(c : 8))) : 8);
+    if (c < 256) <> (n = 0);
+      return 0;
+    endif;
+    a = t + 518 + 8 * n;
+    b = %bitand(c : 255) - fw(a);
+    if b >= 0 and b < fw(a + 2);
+      g1 = fw(a + 6 + fw(a + 6) + 2 * b);
+      if g1 > 0;
+        return %int(%bitand(g1 + fw(a + 4) : 65535));
+      endif;
+    endif;
+  elseif f = 10;
+    if c >= fl(t + 12) and c - fl(t + 12) < fl(t + 16);
+      return %int(fw(t + 20 + 2 * (c - fl(t + 12))));
+    endif;
+  elseif f = 12 or f = 13;              // en el 13, todo el tramo es el mismo glifo
     a = 0;
     b = %min(fl(t + 12) : %div(nFt : 12));
     dow a < b;
@@ -602,13 +660,13 @@ dcl-proc ttCmap;                        // glifo de un codigo en una subtabla
       endif;
     enddo;
     if a < fl(t + 12) and fl(t + 16 + 12 * a) <= c;
-      return %int(%bitand(fl(t + 16 + 12 * a + 8) + c - fl(t + 16 + 12 * a) : 16777215));
+      return %int(%bitand(fl(t + 16 + 12 * a + 8) + %si(f = 13 : 0 : c - fl(t + 16 + 12 * a)) : 16777215));
     endif;
   endif;
   return 0;
 end-proc;
 
-dcl-proc ttPorNombre;                   // busca en post (formato 2)
+dcl-proc ttPorNombre;                   // busca en post
   dcl-pi *n int(10);
     nom pointer value;
   end-pi;
@@ -2120,6 +2178,78 @@ dcl-proc t1Es;
   return esTexto(pFt : tkIni : tkFin : texto);
 end-proc;
 
+dcl-proc t1Real;                        // un numero con exponente («4.88e-4»), que pieza() da como palabra; 0 si no lo es
+  dcl-pi *n float(8);
+    ini int(20) value;
+    fin int(20) value;
+  end-pi;
+  dcl-s i  int(20);
+  dcl-s c  int(10);
+  dcl-s v  float(8) inz(0);
+  dcl-s de int(10) inz(0);               // cifras detras del punto
+  dcl-s e  int(10) inz(0);
+  dcl-s fase int(10) inz(0);             // 0 entero, 1 decimales, 2 exponente
+  dcl-s menos ind dim(2);
+  menos(1) = *off;
+  menos(2) = *off;
+  for i = ini to fin - 1;
+    c = fb(i);
+    if c >= 48 and c <= 57;
+      if fase = 2;
+        e = %min(e * 10 + c - 48 : 400);
+      elseif i < ini + 60;
+        v = v * 10 + c - 48;
+        de += fase;
+      endif;
+    elseif c = 46 and fase = 0;
+      fase = 1;
+    elseif (c = 69 or c = 101) and fase < 2;
+      fase = 2;
+    elseif c = 45;
+      menos(%si(fase = 2 : 2 : 1)) = *on;
+    elseif c <> 43;
+      return 0;
+    endif;
+  endfor;
+  e = %si(menos(2) : -e : e) - de;
+  dow e < 0;
+    v /= 10;
+    e += 1;
+  enddo;
+  dow e > 0 and v < 1e20;
+    v *= 10;
+    e -= 1;
+  enddo;
+  return %si(menos(1) : -v : v);
+end-proc;
+
+dcl-proc t1Eexec;                       // donde empieza el «eexec» de verdad: tras currentfile. Si no hay, el primero; o -1
+  dcl-pi *n int(20);
+  end-pi;
+  dcl-s i int(20);
+  dcl-s j int(20);
+  dcl-s p int(20) inz(-1);
+  for i = 0 to nFt - 7;
+    if fb(i) = 101;
+      if esTexto(pFt : i : i + 5 : 'eexec');
+        if p < 0;
+          p = i;
+        endif;
+        j = i;
+        dow j > 0 and esBlanco(fb(j - 1));
+          j -= 1;
+        enddo;
+        if j < i and j >= 11;
+          if esTexto(pFt : j - 11 : j : 'currentfile');
+            return i;
+          endif;
+        endif;
+      endif;
+    endif;
+  endfor;
+  return p;
+end-proc;
+
 dcl-proc t1Abre;
   dcl-pi *n ind;
   end-pi;
@@ -2150,6 +2280,8 @@ dcl-proc t1Abre;
   dcl-s num1 int(20) inz(-1);
   dcl-s num2 int(20) inz(-1);
   dcl-s m    float(8);
+  dcl-s pW   pointer;
+  dcl-s pesos float(8) dim(17) based(pW);
   // un PFB lleva cabeceras de 6 bytes entre los trozos
   if fb(0) = 128;
     i = 0;
@@ -2167,17 +2299,14 @@ dcl-proc t1Abre;
     nFt = j;
     foTam(fA) = nFt;
   endif;
-  i = 0;
-  dow i < nFt - 6 and not esTexto(pFt : i : i + 5 : 'eexec');
-    i += 1;
-  enddo;
-  if i >= nFt - 6;
+  i = t1Eexec();
+  if i < 0;
     return *off;
   endif;
   // parte clara: matriz y codificacion
   foMat((fA - 1) * 6 + 1) = 0.001;
   foMat((fA - 1) * 6 + 4) = 0.001;
-  pE1 = reservaCeros(256 : 8);
+  pE1 = reservaCeros(256 + 17 : 8);     // y detras, los pesos de una Multiple Master: cuantos y cuales
   if pE1 = *null;
     return *off;
   endif;
@@ -2193,11 +2322,25 @@ dcl-proc t1Abre;
           m = 0;
           if t1Pieza(q) = T_NUMERO;
             m = tkNum;
-            // «1e-3» no lo entiende pieza(): llega como palabra
           elseif tkFin > tkIni;
-            m = 0.001 * (k = 1 or k = 4);
+            m = t1Real(tkIni : tkFin);
+            if m = 0;
+              m = 0.001 * (k = 1 or k = 4);
+            endif;
           endif;
           foMat((fA - 1) * 6 + %int(k)) = m;
+        endfor;
+      endif;
+    elseif t = T_NOMBRE and t1Es('/WeightVector');
+      pW = pE1 + 2048;
+      if t1Pieza(q) = T_ABREL;
+        for k = 1 to 16;
+          t = t1Pieza(q);
+          if t <> T_NUMERO and t <> T_PALABRA;
+            leave;
+          endif;
+          pesos(k + 1) = %si(t = T_NUMERO : tkNum : t1Real(tkIni : tkFin));
+          pesos(1) = k;
         endfor;
       endif;
     elseif t = T_NOMBRE and t1Es('/Encoding');
@@ -2313,7 +2456,10 @@ dcl-proc t1Abre;
         endif;
         q = j + n;
       elseif en2 and t1Es('end') and nG > 0;
-        leave;
+        if enSub;
+          leave;
+        endif;
+        en2 = *off;                     // quiza vengan detras
       endif;
       num1 = -1;
       num2 = -1;
@@ -2351,6 +2497,7 @@ dcl-s otraN  int(10);
 dcl-s flexN int(10);                    // puntos de flex reunidos; -1 = fuera de un flex
 dcl-s flexP float(8) dim(16);
 dcl-s t1Lsb float(8);
+dcl-s t1Baja float(8);                  // la y de sbw
 
 dcl-proc t1Punto;                       // un moveto dentro de un flex solo apunta
   dcl-pi *n;
@@ -2368,6 +2515,34 @@ dcl-proc t1Punto;                       // un moveto dentro de un flex solo apun
     return;
   endif;
   gMueve(x : y);
+end-proc;
+
+// Multiple Master: r valores del primer diseno y, de cada uno, lo que cambia en los demas; con los pesos quedan r
+dcl-proc t1Mezcla;
+  dcl-pi *n;
+    r int(10) value;
+  end-pi;
+  dcl-s pW pointer;
+  dcl-s pesos float(8) dim(17) based(pW);
+  dcl-s v float(8) dim(6);
+  dcl-s m int(10);
+  dcl-s i int(10);
+  dcl-s j int(10);
+  pW = foT1e(fA) + 2048;
+  m = %int(pesos(1));
+  if m < 2 or otraN <> r * m;            // sin pesos, el primero
+    return;
+  endif;
+  for i = 1 to r;                        // el primero esta arriba del todo
+    v(i) = otra(otraN + 1 - i);
+    for j = 1 to m - 1;
+      v(i) += pesos(j + 2) * otra(otraN + 1 - (r + (i - 1) * (m - 1) + j));
+    endfor;
+  endfor;
+  otraN = r;
+  for i = 1 to r;
+    otra(r + 1 - i) = v(i);
+  endfor;
 end-proc;
 
 dcl-proc t1Programa;
@@ -2427,6 +2602,7 @@ dcl-proc t1Programa;
     endif;
     if b = 13 and cN >= 2;              // hsbw
       t1Lsb = cPila(1);
+      t1Baja = 0;
       cAncho = cPila(2);
       gX += cPila(1);
     elseif b = 21 and cN >= 2;
@@ -2512,7 +2688,9 @@ dcl-proc t1Programa;
           otraN = 2;                     // devuelve el punto final: pop pop setcurrentpoint
           otra(1) = gY;
           otra(2) = gX;
-        elseif i = 3;
+        elseif i >= 14 and i <= 18;
+          t1Mezcla(%si(i = 18 : 6 : i - 13));
+        elseif i = 3 and otraN = 0;      // cambio de pistas: pop devuelve la subrutina que se le da, o la 3, que no hace nada
           otraN = 1;
           otra(1) = 3;
         endif;
@@ -2531,6 +2709,7 @@ dcl-proc t1Programa;
         iter;
       elseif b = 7 and cN >= 4;         // sbw
         t1Lsb = cPila(1);
+        t1Baja = cPila(2);
         cAncho = cPila(3);
         gX += cPila(1);
         gY += cPila(2);
@@ -2541,7 +2720,7 @@ dcl-proc t1Programa;
         i = %int(entre(cPila(4) : 0 : 255));
         n = %int(entre(cPila(5) : 0 : 255));
         x0 = gX - t1Lsb;
-        y0 = gY;
+        y0 = gY - t1Baja;
         x += t1Lsb - z;
         if prof < 5;
           an = cAncho;                   // la suya: las piezas traen otra
