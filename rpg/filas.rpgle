@@ -14,6 +14,7 @@ dcl-c FI_LINEAL 9;           // y de tres, cada uno por la suya
 dcl-c FI_MATRIZ 10;          // imagen de 8 bits con un perfil de matriz y curvas (icc.rpgle)
 dcl-c FI_MATTE  11;          // quitar /Matte de una imagen (imagenes.rpgle)
 dcl-c FI_LAB    12;          // imagen Lab de 8 bits (imagenes.rpgle)
+dcl-c FI_PARCHE 13;          // tiras de los parches de una malla (malla.rpgle)
 dcl-c FI_HILOS  8;
 
 dcl-s fiCual   int(10);
@@ -97,6 +98,10 @@ dcl-proc fiObrero;
       endfor;
     elseif fiCual = FI_MATTE;
       imMatteFilas(y0 : y1);
+    elseif fiCual = FI_PARCHE;
+      for y = y0 to y1 - 1;
+        mParchesTira(y);
+      endfor;
     elseif fiCual = FI_JPX;
       jxTrabaja(y0 : y1);
     elseif fiCual = FI_ICC;
