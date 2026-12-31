@@ -754,7 +754,7 @@ dcl-proc cargaSimple;
       if foTipo(fA) = FU_TT and gi(i + 1) >= 0;
         an(i + 1) = ttAncho(gi(i + 1));
       endif;
-      if not dentro and foTipo(fA) = FU_TT and (gi(i + 1) <= 0 or (esT1 and nom(i + 1) = *null));
+      if clase = 0 and not dentro and foTipo(fA) = FU_TT and (gi(i + 1) <= 0 or (esT1 and nom(i + 1) = *null));
         an(i + 1) = blanco;                              // lo que no tiene letra avanza como el espacio, si el PDF no da anchuras
         if gi(i + 1) = 0;
           gi(i + 1) = -1;                                // el cuadrito de una fuente que el PDF no trae no es una letra suya
