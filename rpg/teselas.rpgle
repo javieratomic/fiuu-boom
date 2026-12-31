@@ -23,6 +23,8 @@ dcl-c TEXHASTA  90;          // y con menos de estas, de una textura de la celda
 dcl-c TEXCELDA  256;         // lado de esa textura, si es la que se ve,
 dcl-c TEXDENTRO 128;         // o si solo sirve para hacer la de otra celda o no hay patrones dentro del patron
 dcl-c TEXPIDE   115;          // muestras por lado que pide esa textura a lo de dentro
+dcl-c MEDLADO   32;           // lado de la media mas fina, potencia de dos
+dcl-c MEDVALS   4 * MEDLADO * MEDLADO - 1;    // tres colores por trozo, incluidas todas las reducciones
 dcl-c PESOMIN   0.00002;     // lo que pesa menos en el color medio no se mira
 
 dcl-c MAXCOSTE 2e9;          // lados que se miran punto a punto en un relleno, como mucho
@@ -54,7 +56,7 @@ dcl-s noCoste  float(8) dim(MAXNODO);     // lados que hay que mirar, de media, 
 dcl-s noBanda  pointer dim(MAXNODO);      // aristas de cada fila de casillas: donde empiezan...
 dcl-s noLista  pointer dim(MAXNODO);      // ...y cuales
 dcl-s noUnos   pointer dim(MAXNODO);
-dcl-s noMedias pointer dim(MAXNODO);      // media por trozos: 16 x 16, 8 x 8... 1 x 1 (r g b)
+dcl-s noMedias pointer dim(MAXNODO);      // media por trozos: MEDLADO x MEDLADO ... 1 x 1 (r g b)
 dcl-s noTex    pointer dim(MAXNODO);      // textura de la celda: noLadoT x noLadoT, la mitad... 1 x 1 (r g b a)
 dcl-s noLadoT  int(10) dim(MAXNODO);
 dcl-s teTex    int(10);                    // lado de las que se ven en este patron: TEXCELDA o TEXDENTRO
@@ -981,7 +983,7 @@ dcl-proc unoPon;
   q = PIEZAS + nUnos;
 end-proc;
 
-// Color medio de cada trozo de la celda: 16 x 16, 8 x 8, 4 x 4, 2 x 2 y 1 x 1, seguidos (r g b).
+// Color medio de cada trozo de la celda, de la malla mas fina a la de un solo trozo.
 // Va por franjas: FILAS iguales, partidas tambien donde empieza o acaba alguna arista. Con solo las iguales, a una pieza
 // de lados horizontales se le contaba de alto un numero justo de franjas, y la media de toda la celda salia corrida.
 dcl-proc mediasDe;
@@ -989,7 +991,7 @@ dcl-proc mediasDe;
     n int(10) value;
   end-pi;
   dcl-s pT    pointer;
-  dcl-s t     float(4) dim(1023) based(pT);
+  dcl-s t     float(4) dim(MEDVALS) based(pT);
   dcl-s c     float(8) dim(1) based(pMeC);
   dcl-s pL    pointer;
   dcl-s l     float(8) dim(6) based(pL);
@@ -1018,14 +1020,14 @@ dcl-proc mediasDe;
   dcl-s yb    float(8);
   dcl-s alto  float(8);
   dcl-s peso  float(8);
-  dcl-c FILAS 64;
+  dcl-c FILAS 64;              // multiplo de MEDLADO
   if noMedias(n) <> *null;
     return *on;
   endif;
   if not mediaDe(n : 1 : 1);
     return *off;
   endif;
-  noMedias(n) = reservaCeros(1023 : 4);
+  noMedias(n) = reservaCeros(MEDVALS : 4);
   m = noLados(n);
   pAct = reserva(aEnt64(m + 1) * 8);
   if noMedias(n) = *null or pAct = *null or not sitioMedias(m);
@@ -1072,7 +1074,7 @@ dcl-proc mediasDe;
       iter;
     endif;
     yy = (ya + yb) / 2;
-    peso = (yb - ya) / alto * 16;
+    peso = (yb - ya) / alto * MEDLADO;
     k = lasQueCruzan(pAct : m : yy : yy : pAct + aEnt64(m + 1) * 4);
     cortesA(pAct + aEnt64(m + 1) * 4 : k : yy);
     for i = 1 to PIEZAS;
@@ -1081,14 +1083,14 @@ dcl-proc mediasDe;
     q = 0;
     x0 = 0;
     for i = 1 to k + 1;
-      x1 = 16;
+      x1 = MEDLADO;
       if i <= k;
-        x1 = entre((c(%min(2 * i - 1 : 2 * k)) - noX0(n)) / (noX1(n) - noX0(n)) * 16 : 0 : 16);
+        x1 = entre((c(%min(2 * i - 1 : 2 * k)) - noX0(n)) / (noX1(n) - noX0(n)) * MEDLADO : 0 : MEDLADO);
       endif;
       dow x0 < x1;
-        x = %min(%int(x0) : 15);
+        x = %min(%int(x0) : MEDLADO - 1);
         z = %min(x1 : x + 1);
-        o = (%div(y : 4) * 16 + x) * 3;
+        o = (%div(y * MEDLADO : FILAS) * MEDLADO + x) * 3;
         for j = 1 to 3;
           t(o + j) = t(o + j) + (z - x0) * peso * cor(3 * q + j);
         endfor;
@@ -1104,7 +1106,7 @@ dcl-proc mediasDe;
   enddo;
   libera(pAct);
   o = 0;
-  w = 16;
+  w = MEDLADO;
   dow w > 1;
     m = o + w * w * 3;
     for y = 0 to %div(w : 2) - 1;
@@ -1303,6 +1305,7 @@ dcl-proc miraPunto;
     x    float(8) value;
     y    float(8) value;
     s    float(8) value;
+    detalle float(8) value;      // para elegir la media, cuantas muestras reales hay por cada una de prepara()
     pCor pointer value;
   end-pi;
   dcl-s cor  float(4) dim(4) based(pCor);
@@ -1341,8 +1344,8 @@ dcl-proc miraPunto;
       endfor;
       return;
     elseif z < s * CELDAMIN;
-      w = 16;
-      o = nivelTex(z / s : w);
+      w = MEDLADO;
+      o = nivelTex(z / s * detalle : w);
       z = w / 256.0;
       q = %int(entre((x - k(K_X0)) * k(K_CX) * z : 0 : w - 1));
       f = %int(entre((y - k(K_Y0)) * k(K_CY) * z : 0 : w - 1));
@@ -2345,7 +2348,7 @@ dcl-proc miraGrupo;
           xx = k(K_X0) + sa(j) / k(K_CX);
           yy = k(K_Y0) + sb(j) / k(K_CY);
           miraPunto(viNodo(h) : xx * kh(K_INV + 1) + yy * kh(K_INV + 3) + kh(K_INV + 5) :
-                    xx * kh(K_INV + 2) + yy * kh(K_INV + 4) + kh(K_INV + 6) : p(5) : pCor);
+                    xx * kh(K_INV + 2) + yy * kh(K_INV + 4) + kh(K_INV + 6) : p(5) : 1 : pCor);
         endif;
       endfor;
       iter;
@@ -2502,7 +2505,7 @@ dcl-proc miraPixel;
       b = (j + 0.5) / MUESTRAS - 0.5;
       for i = 0 to MUESTRAS - 1;
         a = (i + 0.5) / MUESTRAS - 0.5;
-        miraPunto(viNodo(v) : x + a * p(1) + b * p(3) : y + a * p(2) + b * p(4) : p(5) : pCor);
+        miraPunto(viNodo(v) : x + a * p(1) + b * p(3) : y + a * p(2) + b * p(4) : p(5) : 1 : pCor);
       endfor;
     endfor;
   endif;
@@ -2575,8 +2578,12 @@ dcl-proc texturador;         // hilo: filas de esa textura
   dcl-s dy  float(8);
   dcl-s jx  float(8);
   dcl-s jy  float(8);
+  dcl-s detalle float(8);
   n = tcNodo;
   s = %min(noPx(n) : noPy(n)) / TEXPIDE;
+  // TEXPIDE limita la profundidad a la que se preparan mapas. Una vez en las medias,
+  // elegir el nivel por los texeles que de verdad ocupa la celda hija en esta textura.
+  detalle = tcLado * 1.0 / TEXPIDE;
   dx = (noX1(n) - noX0(n)) / tcLado;
   dy = (noY1(n) - noY0(n)) / tcLado;
   dow *on;
@@ -2597,7 +2604,7 @@ dcl-proc texturador;         // hilo: filas de esa textura
         jy = (jy - cSuelo(jy)) * 0.5;
         for i = 0 to 3;
           miraPunto(n : noX0(n) + (x + jx + 0.5 * %rem(i : 2)) * dx : noY0(n) + (y + jy + 0.5 * %div(i : 2)) * dy :
-                    s : %addr(cor));
+                    s : detalle : %addr(cor));
         endfor;
         for i = 1 to 4;
           t((y * tcLado + x) * 4 + i) = cor(i) / 4;
