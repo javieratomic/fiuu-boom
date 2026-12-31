@@ -2,7 +2,18 @@
 
 Lector de PDF escrito en **RPG IV**, el lenguaje de los AS/400, para [PDF Arena](https://pdf-arena.com/). Sí, RPG.
 
-**Versión 0.10.0** · [Resultados publicados en PDF Arena](https://pdf-arena.com/lector/fiuuboom/)
+**0.11.0 en desarrollo** · [Resultados publicados en PDF Arena](https://pdf-arena.com/lector/fiuuboom/)
+
+En las letras Type 3 con piezas de colores contiguas, el lector reparte el píxel de la junta según el área
+que cubre cada color. En los mosaicos usa pares de muestras simétricos. En los grupos de transparencia
+ajusta la textura al espacio disponible y, en las tramas de líneas muy finas, puede promediar dos barridos
+verticales con el mismo mapa de bits.
+
+El barrido JPEG secuencial distingue los bloques lisos al leerlos. Las tiras que comparten un parche de
+malla de tipo 6 o 7 pueden reutilizar su retícula. La reserva por lote se limita a 8 MiB y, si un parche
+no cabe, se calcula por filas.
+
+### Punto de partida de la 0.10.0
 
 En las imágenes grandes con filas iguales, el lector reutiliza el promedio horizontal de la fila anterior.
 Si ha comprobado que todas son iguales en una pasada en serie, puede guardar una fila original de hasta 64 KiB
@@ -201,6 +212,10 @@ python norma.py 1 300               # grupos de transparencia sorteados, contra 
 python ajenos.py                    # lo que otros lectores dibujan mal: la misma página escrita de otra forma, o PDFium
 python reales.py                    # los PDF reales de pdf.js, contra PDFium (pide pypdfium2)
 python regresiones.py --semillas 647351059 1701  # texto y una muestra reproducible de PDF reales
+python prueba_color_malla.py        # juntas de glifos y parches solapados con los dos binarios
+python prueba_muestreo.py           # cobertura de líneas subpíxel, derecha y reflejada
+python jpeg_bloques.py              # bloques uniformes y con detalle, con y sin reinicios
+python -m unittest test_tiempos test_bateria
 python grafica.py                   # el Enigma a medias con la gráfica, contra el procesador solo, y con averías
 python firmas.py                    # fiuufirma: vectores, algoritmos, cadenas, PDF alterados, cambios, trampas y firmar (pide openssl y cryptography); también: mutar y mutar_firma --n 3000
 python medir.py 5 12345 "Fiuu-Boom=bin/fiuuboom"
@@ -217,11 +232,40 @@ Con `HILOS=1`, `conforme.py` pasa un caso cada vez. El lector conserva su propio
 `regresiones.py` genera las páginas de texto en una carpeta temporal y usa el juez por letra de la arena.
 Incluye Symbol, las Type 3 y el texto vertical, y sortea otra página de cada sección. La opción `--solo texto --completo`
 comprueba todas las páginas de cada semilla. Con `--exe bin/fiuuboom_ub` se puede probar también el lector con comprobaciones.
+Los informes `salida/texto-rapido.json` y `salida/texto-completo.json` incluyen las letras discrepantes
+incluso en las páginas que aprueban. El índice de letra y el de página empiezan en cero.
 
 En `--solo reales` las semillas eligen documentos distintos del corpus de pdf.js, además de cinco regresiones fijas.
 Se comparan la tinta, los bloques y, cuando lo pide la arena, el detalle. Un desacuerdo con PDFium merece revisión
 antes de atribuirlo al lector. Usa `--pdfjs RUTA` para indicar la carpeta `test/pdfs` de un corpus local o
 `--descargar` para traer solo los PDF que falten del commit que fija la arena.
+
+### Comparación de documentos con tres jueces
+
+Para `bateria.py` hacen falta NumPy, pypdfium2, PyMuPDF y la orden `pdftoppm` de Poppler. Se usan
+para las pruebas. El lector sigue siendo independiente de ellos. El [flujo de PDF reales](.github/workflows/corpus.yml)
+prepara el corpus y compila también la versión de referencia. Para usar los ficheros ya descargados de la arena,
+define `ARENA` e indica la ruta de ese lector con `--base`.
+
+```sh
+python bateria.py rapido --base bin/anterior --esperados 50
+python bateria.py completo --base bin/anterior --esperados 800
+python bateria.py extendido --base bin/anterior --esperados 2133
+```
+
+La selección rápida incluye cinco fallos históricos y 45 documentos elegidos por semilla. La completa
+incluye los 800 PDF de pdf.js juzgados en la revisión fijada de la arena. La extendida recorre los 1.133 PDF
+del repositorio pdf.js y los 1.000 de la lista pública de internet. Se compara la primera página a 800 px.
+Con `--pdfjs` y `--internet` se pueden indicar otras ubicaciones de ambos corpus.
+
+Los dos lectores se comparan con los mismos dibujos de los jueces. Si no coinciden al menos dos
+jueces, el documento queda sin consenso. El JSON de `salida/bateria-*.json` separa estos casos de
+las diferencias previas, las regresiones y los fallos de infraestructura. Se conservan las huellas y
+los resultados, sin publicar los PDF ni sus dibujos. La arena oficial emplea un cuarto juez, PDFKit.
+
+En CI, las pruebas de las capas en grupos confirman un cociente de tiempos cercano al límite con
+tres mediciones y publican la mediana. Un dibujo incorrecto, un tiempo no finito o una página ausente
+siguen siendo fallos. Las tablas de comparación muestran la peor diferencia de las pasadas.
 
 GitHub Actions pasa las pruebas en un Mac y en Linux, los dos con ARM64, y mide el Enigma junto a otros lectores de la
 arena, compilados con las recetas de esta. Son máquinas virtuales con pocos núcleos: sirven para comparar, no para
