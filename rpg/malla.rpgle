@@ -405,12 +405,69 @@ dcl-proc mEnBorde;
   endfor;
 end-proc;
 
+// Los parches leidos esperan aqui hasta que se juntan unos cuantos. Cada tira de filas
+// los pinta todos en su orden, aunque se hayan preparado sus vertices en otro orden.
+dcl-c MQ_MAX   4096;
+dcl-c MQ_BYTES 368;          // 16 puntos, 4 colores y entre que filas cae
+dcl-s pMq     pointer;
+dcl-s mqN     int(10);
+dcl-s mqPesa  int(20);       // lo que costara pintarlos, a ojo: pixeles y vertices
+dcl-s mqTira  int(10);
+
+// Las reticulas que sirven a varias tiras. Cada una lleva nu, nv y, por fila,
+// los extremos en y seguidos de nv + 1 vertices de cinco numeros (x, y, c1, c2, c3).
+dcl-c MQ_TOPE   8388608;     // bytes como mucho por lote
+dcl-s pMqRed    pointer;
+dcl-s mqCabe    int(10);
+dcl-s mqUsado   int(10);
+dcl-s mqRed     pointer dim(MQ_MAX);
+dcl-s mqHacer   int(10) dim(MQ_MAX);
+dcl-s mqPreparaRed ind;
+
+dcl-proc mDosFilas;
+  dcl-pi *n;
+    pA pointer value;
+    pB pointer value;
+    nv int(10) value;
+    aY int(10) value;
+    zY int(10) value;
+  end-pi;
+  dcl-s j int(10);
+  for j = 0 to nv - 1;
+    triangulo(pA + j * 40 : pA + j * 40 + 40 : pB + j * 40 : aY : zY);
+    triangulo(pA + j * 40 + 40 : pB + j * 40 + 40 : pB + j * 40 : aY : zY);
+  endfor;
+end-proc;
+
+dcl-proc mPintaRed;
+  dcl-pi *n;
+    pR pointer value;
+    aY int(10) value;
+    zY int(10) value;
+  end-pi;
+  dcl-s n int(10) dim(2) based(pR);
+  dcl-s pA pointer;
+  dcl-s pB pointer;
+  dcl-s a float(8) dim(2) based(pA);
+  dcl-s b float(8) dim(2) based(pB);
+  dcl-s i int(10);
+  pA = pR + 8;
+  for i = 1 to n(1);
+    pB = pA + 16 + (n(2) + 1) * 40;
+    if %max(a(2) : b(2)) >= aY and %min(a(1) : b(1)) <= zY;
+      mDosFilas(pA + 16 : pB + 16 : n(2) : aY : zY);
+    endif;
+    pA = pB;
+  endfor;
+end-proc;
+
 dcl-proc mParche;
   dcl-pi *n;
     pP pointer value;        // x e y de 16 puntos: 4 filas de 4
     pC pointer value;        // 4 colores de 3
     aY int(10) value;        // solo en las filas [aY, zY)
     zY int(10) value;
+    guarda int(10) value;    // 0: pintar ya. Si no, preparar la reticula de ese parche
   end-pi;
   dcl-s p   float(8) dim(32) based(pP);
   dcl-s c   float(8) dim(12) based(pC);
@@ -437,6 +494,10 @@ dcl-proc mParche;
   dcl-s u   float(8);
   dcl-s v   float(8);
   dcl-s w   float(8);
+  dcl-s pR  pointer inz(*null);
+  dcl-s red int(10) dim(2) based(pR);
+  dcl-s ext float(8) dim(2) based(pR);
+  dcl-s tam int(10);
   for i = 0 to 15;
     x0 = %min(x0 : p(2 * i + 1));
     x1 = %max(x1 : p(2 * i + 1));
@@ -470,6 +531,22 @@ dcl-proc mParche;
   nu = %max(1 : %div(nu + %div(k : 2) : k)) * k;
   k = %max(nb(1) : nb(2));
   nv = %max(1 : %div(nv + %div(k : 2) : k)) * k;
+  if guarda > 0;
+    tam = 8 + (nu + 1) * (16 + (nv + 1) * 40);
+    cierreEcha(%addr(fiCierre));
+    if tam <= mqCabe - mqUsado;
+      pR = pMqRed + mqUsado;
+      mqUsado += tam;
+    endif;
+    cierreQuita(%addr(fiCierre));
+    if pR = *null;
+      return;                 // no cabe: se pintara por la via de dos filas en cada tira
+    endif;
+    mqRed(guarda) = pR;
+    red(1) = nu;
+    red(2) = nv;
+    pR += 8;
+  endif;
   for j = 0 to nv;
     v = j;
     bernstein(v / nv : %addr(bv) + j * 32);
@@ -508,13 +585,23 @@ dcl-proc mParche;
         f2(j * 5 + 2 + k) = (1 - u) * ((1 - v) * c(k) + v * c(3 + k)) + u * ((1 - v) * c(9 + k) + v * c(6 + k));
       endfor;
     endfor;
-    if i > 0;
-      for j = 0 to nv - 1;
-        triangulo(%addr(f1) + j * 40 : %addr(f1) + j * 40 + 40 : %addr(f2) + j * 40 : aY : zY);
-        triangulo(%addr(f1) + j * 40 + 40 : %addr(f2) + j * 40 + 40 : %addr(f2) + j * 40 : aY : zY);
+    if guarda > 0;
+      y0 = f2(2);
+      y1 = y0;
+      for j = 1 to nv;
+        y0 = %min(y0 : f2(j * 5 + 2));
+        y1 = %max(y1 : f2(j * 5 + 2));
       endfor;
+      ext(1) = y0;
+      ext(2) = y1;
+      copia(pR + 16 : %addr(f2) : (nv + 1) * 40);
+      pR += 16 + (nv + 1) * 40;
+    else;
+      if i > 0;
+        mDosFilas(%addr(f1) : %addr(f2) : nv : aY : zY);
+      endif;
+      copia(%addr(f1) : %addr(f2) : (nv + 1) * 40);
     endif;
-    copia(%addr(f1) : %addr(f2) : (nv + 1) * 40);
   endfor;
 end-proc;
 
@@ -529,15 +616,6 @@ dcl-proc bernstein;
   b(3) = 3 * t * t * (1 - t);
   b(4) = t * t * t;
 end-proc;
-
-// Los parches leidos esperan aqui hasta que se juntan unos cuantos, y se pintan por tiras de filas, cada hilo las suyas: en cada tira,
-// todos y en su orden, asi que sale lo mismo que uno detras de otro
-dcl-c MQ_MAX   4096;
-dcl-c MQ_BYTES 368;          // 16 puntos, 4 colores y entre que filas cae
-dcl-s pMq     pointer;
-dcl-s mqN     int(10);
-dcl-s mqPesa  int(20);       // lo que costara pintarlos, a ojo: pixeles y vertices
-dcl-s mqTira  int(10);
 
 dcl-proc mParcheGuarda;
   dcl-pi *n;
@@ -554,7 +632,7 @@ dcl-proc mParcheGuarda;
     pMq = reserva(MQ_MAX * MQ_BYTES);
   endif;
   if pMq = *null;
-    mParche(pP : pC : mY0 : mY1);
+    mParche(pP : pC : mY0 : mY1 : 0);
     return;
   endif;
   x0 = p(1);
@@ -585,10 +663,39 @@ end-proc;
 
 dcl-proc mParchesVuelca;
   dcl-s t int(10);
+  dcl-s i int(10);
+  dcl-s n int(10) inz(0);
+  dcl-s p pointer;
+  dcl-s f float(8) dim(46) based(p);
   if mqN > 0 and mY1 > mY0;
     t = %min(32 : numHilos * 4);         // si es poco, o no hay mas hilos, este y de una vez
     mqTira = %si(mqPesa < 150000 or numHilos < 2 : mY1 - mY0 : %max(8 : %div(mY1 - mY0 + t - 1 : t)));
+    if mqTira < mY1 - mY0;
+      p = pMq;
+      for i = 1 to mqN;
+        mqRed(i) = *null;
+        // Primera tira a la que llega el parche, y si pasa a la siguiente.
+        t = %div(%int(f(45)) - mY0 : mqTira);
+        if %min(f(46) : mY1) > mY0 + (t + 1) * mqTira + 0.5;
+          n += 1;
+          mqHacer(n) = i;
+        endif;
+        p += MQ_BYTES;
+      endfor;
+    endif;
+    if n > 0;
+      mqCabe = %min(MQ_TOPE : n * (8 + (MAXTROZOS + 1) * (16 + (MAXTROZOS + 1) * 40)));
+      pMqRed = reserva(mqCabe);
+      if pMqRed <> *null;
+        mqUsado = 0;
+        mqPreparaRed = *on;
+        fiReparte(FI_PARCHE : n : 1 : mqPesa);
+        mqPreparaRed = *off;       // termina el ultimo obrero antes de que las tiras lean las reticulas
+      endif;
+    endif;
     fiReparte(FI_PARCHE : %div(mY1 - mY0 + mqTira - 1 : mqTira) : 1 : mqPesa);
+    libera(pMqRed);
+    pMqRed = *null;
   endif;
   mqN = 0;
   mqPesa = 0;
@@ -603,12 +710,22 @@ dcl-proc mParchesTira;       // la tira t. Lo llama cada hilo de fiReparte
   dcl-s i int(10);
   dcl-s y int(10);
   dcl-s z int(10);
+  if mqPreparaRed;
+    i = mqHacer(t + 1);
+    p = pMq + (i - 1) * MQ_BYTES;
+    mParche(p : p + 256 : mY0 : mY1 : i);
+    return;
+  endif;
   y = mY0 + %int(t) * mqTira;
   z = %min(y + mqTira : mY1);
   p = pMq;
   for i = 1 to mqN;
     if f(45) <= z and f(46) >= y;
-      mParche(p : p + 256 : y : z);
+      if pMqRed <> *null and mqRed(i) <> *null;
+        mPintaRed(mqRed(i) : y : z);
+      else;
+        mParche(p : p + 256 : y : z : 0);
+      endif;
     endif;
     p += MQ_BYTES;
   endfor;
