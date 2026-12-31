@@ -3548,12 +3548,17 @@ def casos_tintas():
             "DefaultRGB": f"[/Separation/A/DeviceRGB {fn(d, 1, '{ 0 exch 0 }')}]"}})), (51, 102, 153)),
     ]
 
-    # de lado a lado va la primera tinta de 0 a 1, y las demas al reves: en el centro, verde, y en los bordes no
-    def malla(d, tipo, n, cs, funcion=False):
+    # de lado a lado va la primera tinta de 0 a 1, y las demas al reves: en el centro, verde, y en los bordes no. Con «rangos», los de /Decode;
+    # «sube» es lo que hacen las demas
+    def malla(d, tipo, n, cs, funcion=False, rangos=None, sube=False, grande=False):
         alto = 255 if cs[:9] == "[/Indexed" else 1
         cs = "/DeviceRGB" if funcion else cs
         pon = lambda x, y: bytes((255 * x, 255 * y))
-        col = lambda x: bytes([255 * x] + [255 - 255 * x] * (n - 1))
+        col = lambda x: bytes([255 * x] + [255 * x if sube else 255 - 255 * x] * (n - 1))
+        if grande:                                       # la misma, en 230 x 230 celdas: por los hilos
+            z = b"".join(struct.pack(">HH", round(x * 65535 / 230), round(y * 65535 / 230)) + bytes([round(x * 255 / 230)] + [round(255 * (x if sube else 230 - x) / 230)] * (n - 1))
+                         for y in range(231) for x in range(231))
+            return f"/{d.res('Shading', d.flujo(f'/ShadingType 5/ColorSpace{cs}/BitsPerCoordinate 16/BitsPerComponent 8/VerticesPerRow 231/Decode[0 90 0 90 {rangos or f'0 {alto} ' * n}]', z, False))} sh"
         if tipo < 6:
             pts = ((0, 0), (1, 0), (0, 1), (1, 0), (0, 1), (1, 1)) if tipo == 4 else ((0, 0), (1, 0), (0, 1), (1, 1))
             z = b"".join((b"\0" if tipo == 4 else b"") + pon(x, y) + col(x) for x, y in pts)
@@ -3562,7 +3567,7 @@ def casos_tintas():
             borde = [(0, y) for y in t] + [(x, 1) for x in t[1:]] + [(1, y) for y in t[2::-1]] + [(x, 0) for x in t[2:0:-1]]
             borde += [(1 / 3, 1 / 3), (1 / 3, 2 / 3), (2 / 3, 2 / 3), (2 / 3, 1 / 3)] * (tipo == 7)
             z = b"\0" + b"".join(bytes((round(255 * x), round(255 * y))) for x, y in borde) + col(0) * 2 + col(1) * 2
-        k = f"/ShadingType {tipo}/ColorSpace{cs}/BitsPerCoordinate 8/BitsPerComponent 8/BitsPerFlag 8/VerticesPerRow 2/Decode[0 90 0 90{f' 0 {alto}' * n}]"
+        k = f"/ShadingType {tipo}/ColorSpace{cs}/BitsPerCoordinate 8/BitsPerComponent 8/BitsPerFlag 8/VerticesPerRow 2/Decode[0 90 0 90 {rangos or f'0 {alto} ' * n}]"
         k += f"/Function {fn(d, 1, escalon)}" if funcion else ""
         return f"/{d.res('Shading', d.flujo(k, z, False))} sh"
     escalon = "{ dup .3 lt { pop 1 0 0 } { .7 gt { 0 0 1 } { 0 1 0 } ifelse } ifelse }"
@@ -3574,6 +3579,23 @@ def casos_tintas():
             ("de dos tintas", 2, lambda d: f"[/DeviceN[/T/U]/DeviceRGB {fn(d, 2, '{ pop ' + escalon[1:])}]", False),
             ("de cinco tintas", 5, lambda d: f"[/DeviceN[/T/U/V/W/X]/DeviceRGB {fn(d, 5, '{ 1 exch sub 5 1 roll pop pop pop pop ' + escalon[1:])}]", False),
             ("con /Function", 1, lambda d: "", True))]
+    # en los espacios CIE se interpola tambien en ellos: en el centro sale el color de enmedio, y en RGB saldria otro
+    lab, gris = "[/Lab<</WhitePoint[.9505 1 1.089]/Range[-100 100 -100 100]>>]", (176, 176, 176)
+    lineal = "[/CalRGB<</WhitePoint[.9505 1 1.089]/Matrix[.4124 .2126 .0193 .3576 .7152 .1192 .1805 .0722 .9505]>>]"
+    icc = lambda d, k, n: f"[/ICCBased {d.flujo(f'/N {n}', perfil(k))}]"
+    base = lambda b, x, y: f"[/Indexed{b} 255<{x * 128 + y * 128}>]"
+    for tipo in (4, 5, 6, 7, 5.5):
+        for q, n, cs, r, sube, c in (
+                ("en Lab", 3, lambda d: lab, "72 72 -90 90 0 0", False, gris),
+                ("en CalRGB", 3, lambda d: lineal, None, True, (188, 188, 188)), ("en ICCBased de grises", 1, lambda d: icc(d, "gris1.0", 1), None, True, (188, 188, 188)),
+                ("de una paleta en Lab", 1, lambda d: base(lab, "b8f280", "b80d80"), None, True, gris),
+                ("de una paleta en CalRGB", 1, lambda d: base(lineal, "000000", "ffffff"), None, True, (188, 188, 188)),
+                ("de una paleta de tinta", 1, lambda d: base(f"[/Separation/T/DeviceRGB {fn(d, 1, escalon)}]", "00", "ff"), None, True, V),
+                ("de una paleta de dos tintas", 1, lambda d: base(f"[/DeviceN[/T/U]/DeviceRGB {fn(d, 2, '{ pop ' + escalon[1:])}]", "0000", "ffff"), None, True, V)):
+            if tipo == 5.5 and q.startswith("de una paleta"):
+                continue
+            casos.append((f"malla de tipo {tipo}, {q}", lambda d, a=(int(tipo), n), cs=cs, k=(False, r, sube, tipo == 5.5): malla(d, *a, cs(d), *k), c))
+    casos.append(("malla grande de cinco tintas", lambda d: malla(d, 5, 5, f"[/DeviceN[/T/U/V/W/X]/DeviceRGB {fn(d, 5, '{ 1 exch sub 5 1 roll pop pop pop pop ' + escalon[1:])}]", grande=True), V))
     for ancho, q in ((30, "se ve el fondo donde no llega"), (90, "el fondo no la tapa")):      # el fondo, de verde o de rojo
         def patron(d, ancho=ancho):
             t = fn(d, 2, "{ pop " + escalon[1:])
