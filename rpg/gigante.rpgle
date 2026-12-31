@@ -1365,6 +1365,71 @@ dcl-proc gzCarga;
   return bien;
 end-proc;
 
+// Una imagen partida en trozos: los que se tocan por un lado miden lo mismo en ese lado. Hay en estos recursos, o en los de sus
+// formularios, otra del mismo ancho o del mismo alto? Si son tantos que no se pueden mirar todos, se dice que si.
+dcl-c GZ_MIRADAS 2000;
+dcl-s gzMiradas int(10);
+
+dcl-proc gzOtroTrozo;
+  dcl-pi *n ind;
+    re    int(20) value;
+    im    int(20) value;
+    hondo int(10) value;
+  end-pi;
+  dcl-s q int(20);
+  dcl-s v int(20);
+  q = dato(re : '/XObject');
+  if q < 0;
+    return *off;
+  endif;
+  if pieza(pPdf : nPdf : q) <> T_ABRED;
+    return *off;
+  endif;
+  dow pieza(pPdf : nPdf : q) = T_NOMBRE;
+    gzMiradas += 1;
+    if gzMiradas > GZ_MIRADAS or hondo > 20;
+      return *on;
+    endif;
+    v = valor(q);
+    if v = im;
+    elseif esNombre(dato(v : '/Subtype') : '/Image');
+      if numero(dato(v : '/Width') : 0) = gzW or numero(dato(v : '/Height') : 0) = gzH;
+        return *on;
+      endif;
+    elseif esNombre(dato(v : '/Subtype') : '/Form');
+      if gzOtroTrozo(dato(v : '/Resources') : im : hondo + 1);
+        return *on;
+      endif;
+    endif;
+    if not saltaValor(q);
+      leave;
+    endif;
+  enddo;
+  return *off;
+end-proc;
+
+// La que se acaba de reducir, va suelta? Si no es un trozo de otra ni la corta una caja, sus bordes pintan la parte del pixel
+// que tapan, como el promedio de lo de dentro: no hay ninguna junta por la que asome el fondo.
+dcl-proc gzSuelta;
+  dcl-pi *n ind;
+    im       int(20) value;
+    recursos int(20) value;
+  end-pi;
+  dcl-s c int(10);
+  if pGz = *null;
+    return *off;
+  endif;
+  c = nivel * 8 - 7;
+  if pRecorte(nivel) <> *null and czCaja(c) = 1;
+    if czCaja(c + 1) > g(5) + %min(0 : g(1)) or czCaja(c + 2) > g(6) + %min(0 : g(4))
+       or czCaja(c + 3) < g(5) + %max(0 : g(1)) or czCaja(c + 4) < g(6) + %max(0 : g(4));
+      return *off;
+    endif;
+  endif;
+  gzMiradas = 0;
+  return not gzOtroTrozo(recursos : im : 0) and (recursos = pgRecursos or not gzOtroTrozo(pgRecursos : im : 0));
+end-proc;
+
 // Color de los pixeles [a, z) de la fila y
 dcl-proc gzColor;
   dcl-pi *n;

@@ -1256,7 +1256,10 @@ dcl-proc pintaImagen;
       fuB = g(G_RELL + 3);
       fuAlfa = g(G_RELL + C_ALFA);
       nCam = 0;
-      ajustada = ajustaImagen(im : %addr(antes));
+      ajustada = *off;
+      if not gzSuelta(im : recursos);
+        ajustada = ajustaImagen(im : %addr(antes));
+      endif;
       corte = pRecorte(nivel);
       if ajustada and corte <> *null and czCaja(nivel * 8 - 7) = 1;      // y si la corta una caja, igual: hasta el borde del pixel
         copia(%addr(caja) : %addr(g) + G_REC * 8 : 32);
