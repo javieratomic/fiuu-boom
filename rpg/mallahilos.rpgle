@@ -421,18 +421,26 @@ dcl-proc mrVertice;
   dcl-s u  float(8);
   dcl-s w  float(8);
   dcl-s k  int(10);
+  dcl-s l  int(10);
   pB = mrDatos + cual * mrPaso;
   u = b(1) * 256 + b(2);
   w = b(3) * 256 + b(4);
   v(1) = mrLimita(u * mrA(1) + w * mrA(3) + mrA(5));
   v(2) = mrLimita(u * mrA(2) + w * mrA(4) + mrA(6));
   for k = 1 to nk;
-    if mBk = 8;
-      u = b(4 + k) / 255;
+    l = %si(mTinta > 0 : mTinta + k - 1 : k);
+    if l > mComp;
+      u = 0;                 // el ultimo trio, sin completar
+    elseif mBk = 8;
+      u = b(4 + l) / 255;
     else;
-      u = (b(3 + 2 * k) * 256 + b(4 + 2 * k)) / 65535;
+      u = (b(3 + 2 * l) * 256 + b(4 + 2 * l)) / 65535;
     endif;
-    if not mConFn;           // con funcion, el parametro va de 0 a 1 entre los extremos de /Decode
+    if mTinta > 0;           // de 0 a 1 tambien, como en mColor
+      if l <= mComp;
+        u = %si(mDec(2 * l + 4) <> mDec(2 * l + 3) : u : 0);
+      endif;
+    elseif not mConFn;           // con funcion, el parametro va de 0 a 1 entre los extremos de /Decode
       u = entre(mDec(2 * k + 3) + u * (mDec(2 * k + 4) - mDec(2 * k + 3)) : 0 : 1);
     elseif mDec(6) = mDec(5);
       u = 0;
@@ -517,7 +525,8 @@ dcl-proc mrColores;          // los colores de un cuadro
   endfor;
 end-proc;
 
-// Dibuja en mCapa la reticula de «datos», si es grande y de coordenadas de 16 bits y colores RGB, grises o de funcion.
+// Dibuja en mCapa la reticula de «datos», si es grande y de coordenadas de 16 bits y colores RGB, grises, de funcion o que se
+// interpolan en su espacio (mTinta).
 // *off si no es el caso (y hay que ir por mReticula).
 dcl-proc mallaHilos;
   dcl-pi *n ind;
@@ -531,7 +540,7 @@ dcl-proc mallaHilos;
   dcl-s ey  float(8);
   dcl-s bien ind;
   if mBc <> 16 or (mBk <> 8 and mBk <> 16) or col < 2 or col > 10000000
-     or (not mConFn and mEsp <> E_RGB and mEsp <> E_GRIS);
+     or (not mConFn and mEsp <> E_RGB and mEsp <> E_GRIS and mTinta = 0) or mPal <> *null;
     return *off;
   endif;
   mrPaso = 4 + mComp * %div(mBk : 8);

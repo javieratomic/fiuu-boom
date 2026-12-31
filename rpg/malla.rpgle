@@ -21,7 +21,11 @@ dcl-s mDec    float(8) dim(72);
 dcl-s mComp   int(10);
 dcl-s mEsp    int(20);
 dcl-s pMcol   pointer;       // lote para convertir un color
-dcl-s mTinta  int(10);       // de un espacio de varias tintas se interpolan ellas, de tres en tres: la primera de ahora, o 0
+dcl-s mTinta  int(10);       // si se interpola en su espacio y no en RGB, los componentes van de tres en tres: el primero de ahora, o 0
+dcl-s mMez    int(10);       // cuantos se interpolan: los de cada vertice o, si trae un indice, los de la base de su paleta
+dcl-s mPal    pointer;       // esa paleta, si la hay
+dcl-s mPalTam int(20);
+dcl-s mPalMax int(10);
 
 dcl-proc mBits;
   dcl-pi *n uns(20);
@@ -72,6 +76,7 @@ dcl-proc mColor;             // r g b, o el parametro de la funcion entre 0 y 1
   dcl-s c float(8) dim(3) based(pC);
   dcl-s t float(8) dim(1) based(pMcol);
   dcl-s v float(8) dim(MAXCOMP);
+  dcl-s pal uns(3) dim(1) based(mPal);
   dcl-s k int(10);
   dcl-s l int(10);
   if mConFn;
@@ -88,7 +93,12 @@ dcl-proc mColor;             // r g b, o el parametro de la funcion entre 0 y 1
   if mTinta > 0;
     for k = 1 to 3;
       c(k) = 0;
-      if mTinta + k - 1 <= mComp;
+      if mPal <> *null;
+        l = %int(entre(v(1) : 0 : mPalMax)) * mMez + mTinta + k - 1;
+        if mTinta + k - 1 <= mMez and l <= mPalTam;
+          c(k) = pal(l) / 255.0;
+        endif;
+      elseif mTinta + k - 1 <= mMez;
         l = 2 * (mTinta + k);
         if mDec(l + 2) <> mDec(l + 1);
           c(k) = (v(mTinta + k - 1) - mDec(l + 1)) / (mDec(l + 2) - mDec(l + 1));
@@ -645,13 +655,23 @@ dcl-proc mallaPinta;
   return *off;
 end-proc;
 
-// La malla de un espacio de varias tintas: en cada pixel se interpolan ellas, y luego se pasa a color. De tres en tres, cada trio en
-// su capa; el primero, en mCapa, donde acaba el color
+// ¿Hay que interpolar en el propio espacio? En los CIE (Lab, CalRGB e ICCBased) y en los de tintas, si (ISO 32000-2, 8.7.4.4). Los
+// perfiles que dan lo mismo que sRGB ya son aqui E_RGB, y CalGray, E_GRIS: con esos y los demas de dispositivo se interpola en RGB
+dcl-proc mSeMezcla;
+  dcl-pi *n ind;
+    e int(20) value;
+  end-pi;
+  return e >= 0 and not esIndexado(e);
+end-proc;
+
+// La malla de un espacio en el que se interpola: en cada pixel, sus componentes, y luego se pasa a color. De tres en tres, cada trio
+// en su capa; el primero, en mCapa, donde acaba el color
 dcl-proc mallaTintas;
   dcl-pi *n ind;
     tipo  int(10) value;
     tam   int(20) value;
     col   int(20) value;
+    esp   int(20) value;               // el espacio en el que se interpola
   end-pi;
   dcl-s capas pointer dim(12);
   dcl-s esta  pointer;
@@ -673,7 +693,7 @@ dcl-proc mallaTintas;
   dcl-s bien  ind inz(*on);
   esta = mCapa;
   toca = mToca;
-  nT = %div(mComp + 2 : 3);
+  nT = %div(mMez + 2 : 3);
   for k = 1 to nT;
     if k > 1;
       mCapa = nuevaCapa();
@@ -706,15 +726,21 @@ dcl-proc mallaTintas;
         if d(4) <> 0;
           n += 1;
           donde(n) = o;
-          for k = 1 to mComp;
+          for k = 1 to mMez;
             pD = capas(%div(k + 2 : 3)) + o;
-            t((k - 1) * TANDA + n) = mDec(2 * k + 3) + d(%rem(k - 1 : 3) + 1) * (mDec(2 * k + 4) - mDec(2 * k + 3));
+            t((k - 1) * TANDA + n) = d(%rem(k - 1 : 3) + 1);
+            if mPal = *null;
+              t((k - 1) * TANDA + n) = mDec(2 * k + 3) + d(%rem(k - 1 : 3) + 1) * (mDec(2 * k + 4) - mDec(2 * k + 3));
+            endif;
           endfor;
         endif;
       endif;
       if n = TANDA or (y = mY1 and n > 0);
         lote = n;
-        bien = aRgb(mEsp : pLote : pTabla : 0);
+        if mPal <> *null;
+          escalaLab(esp : pLote);
+        endif;
+        bien = aRgb(esp : pLote : pTabla : 0);
         lote = TANDA;
         for i = 1 to n;
           pD = esta + donde(i);
@@ -752,8 +778,9 @@ dcl-proc mallaCapa;
   dcl-s f     float(8) dim(3);
   dcl-s fo    float(4) dim(4);
   dcl-s col   int(20);
-  dcl-s tintas ind;              // varias, que se interpolan
-  dcl-s suelta ind;              // o una sola: su tabla hace de /Function. Los indices no se interpolan (ISO 32000-2, 8.7.4.4)
+  dcl-s tintas ind;              // se interpolan varios componentes, y no el color
+  dcl-s suelta ind;              // o uno solo: su tabla hace de /Function
+  dcl-s esp   int(20);
   dcl-s guarda ind inz(*off);
   dcl-s n     int(10);
   tipo = entero(dato(sh : '/ShadingType') : 0);
@@ -777,10 +804,15 @@ dcl-proc mallaCapa;
   endif;
   mTinta = 0;
   mConFn = dato(sh : '/Function') >= 0;
-  suelta = not mConFn and mComp = 1 and esTinta(mEsp);
-  tintas = not mConFn and mComp > 1 and aEnt64(%div(mComp + 2 : 3)) * ancho * alto * 16 <= CA_TODAS;
+  esp = mEsp;
+  if not mConFn and esIndexado(mEsp);        // los indices no se interpolan: pasan a la base, y ahi, como si fuera el espacio
+    esp = espacioBajo(mEsp : elemento(mEsp : 2));
+  endif;
+  mMez = espComp(esp);
+  suelta = not mConFn and mComp = 1 and mSeMezcla(mEsp);
+  tintas = not mConFn and not suelta and mMez >= 1 and aEnt64(%div(mMez + 2 : 3)) * ancho * alto * 16 <= CA_TODAS;
   if tintas;
-    tintas = esTinta(mEsp);
+    tintas = mSeMezcla(esp);
   endif;
   mConFn = mConFn or suelta;
   mBc = %int(entre(numero(dato(sh : '/BitsPerCoordinate') : 0) : 0 : 32));
@@ -856,8 +888,19 @@ dcl-proc mallaCapa;
   mP = datos;
   mN = tam * 8;
   col = %si(tipo = 5 : entero(dato(sh : '/VerticesPerRow') : 0) : 0);
+  if tintas and esp <> mEsp;
+    mPalMax = %int(entre(numero(elemento(mEsp : 3) : 0) : 0 : 255));
+    mPal = leeCadena(elemento(mEsp : 4) : mPalTam);
+    if mPal = *null;
+      mPal = leeStream(elemento(mEsp : 4) : mPalTam);
+    endif;
+    tintas = mPal <> *null;
+  endif;
   if tintas;
-    if not mallaTintas(tipo : tam : col);
+    guarda = mallaTintas(tipo : tam : col : esp);
+    libera(mPal);
+    mPal = *null;
+    if not guarda;
       libera(datos);
       capaSuelta(mCapa);
       return *null;
