@@ -339,7 +339,7 @@ end-proc;
 dcl-c MAXTROZOS 64;
 
 // Un parche: 16 puntos p(fila, columna) y las esquinas c00 c03 c33 c30
-// En cuantos trozos se parte un borde de un parche: 1, 2, 4... hasta 64, los que hagan falta para no apartarse medio pixel de la curva.
+// En cuantos trozos se parte un borde de un parche: 1, 2, 4... hasta 64, los que hagan falta para no apartarse un cuarto de pixel de la curva.
 // Sale solo de sus cuatro puntos (el primero, y el paso de uno a otro), para que los dos parches que lo comparten lo partan igual: si no,
 // entre las dos lineas quebradas asomaria el fondo
 dcl-proc mBorde;
@@ -361,7 +361,7 @@ dcl-proc mBorde;
     y = p(k + 2) + p(k + 4 * paso + 2) - 2 * p(k + 2 * paso + 2);
     d = %max(d : x * x + y * y);
   endfor;
-  d = %min(d : 1e12) * 2.25 - 0.001;     // (0,75 / 0,5) al cuadrado. Al reves sale lo mismo, salvo el ultimo bit
+  d = %min(d : 1e12) * 9 - 0.001;        // (0,75 / 0,25) al cuadrado. Al reves sale lo mismo, salvo el ultimo bit
   dow n < MAXTROZOS and aEnt64(n) * n * n * n < d;
     n = n * 2;
   enddo;
@@ -584,8 +584,10 @@ dcl-proc mParcheGuarda;
 end-proc;
 
 dcl-proc mParchesVuelca;
+  dcl-s t int(10);
   if mqN > 0 and mY1 > mY0;
-    mqTira = %si(mqPesa < 150000 : mY1 - mY0 : %max(8 : %div(mY1 - mY0 + 31 : 32)));      // si es poco, este hilo y de una vez
+    t = %min(32 : numHilos * 4);         // si es poco, o no hay mas hilos, este y de una vez
+    mqTira = %si(mqPesa < 150000 or numHilos < 2 : mY1 - mY0 : %max(8 : %div(mY1 - mY0 + t - 1 : t)));
     fiReparte(FI_PARCHE : %div(mY1 - mY0 + mqTira - 1 : mqTira) : 1 : mqPesa);
   endif;
   mqN = 0;
