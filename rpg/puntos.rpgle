@@ -9,7 +9,8 @@
 // Entra el grupo aislado que abarca mucho (MINPESO) y lleva dentro modos de fusion. Si lleva dentro algo que no se puede (un knockout,
 // un grupo que ve lo de debajo), eso se dibuja como antes; y todo, si es lo de la pagina o si pide demasiado trabajo o memoria.
 
-dcl-c PT_LADO   28;          // puntos por lado de pixel: con 16, el fractal a 1008 px queda a 0,56 de la respuesta; con 28, a 0,38; con 48, a 0,30
+dcl-c PT_LADO   28;          // puntos por lado de pixel
+dcl-c PT_FINO   30;          // para un grupo grande, si queda presupuesto
 dcl-c PT_POCOS  8;           // con menos no compensa
 dcl-c PT_MIN    1024;        // de una textura
 dcl-c PT_MAX    4096;        // de un lienzo, o de lo que dibuja grupos.rpgle
@@ -1386,7 +1387,7 @@ dcl-proc ptGrupo;
   endif;
   area = %min((x1 - x0) * (y1 - y0) : px * py);
   area = %min(area : aEnt64(ptX1 - ptX0) * (fila1 - fila0));
-  ptS = PT_LADO;
+  ptS = %si(area >= 0.75 * ancho * alto : PT_FINO : PT_LADO);
   cabe = (PT_TRABAJO - ptGasto) * PT_PARTE;
   dow ptS > PT_POCOS and area * ptS * ptS * 3 > cabe;
     ptS -= 1;
@@ -1426,6 +1427,12 @@ dcl-proc ptGrupo;
     tramos = aEnt64(fila1 - fila0) * %div(ptX1 - ptX0 + PT_LOSA - 1 : PT_LOSA) * ptTramo(k : PT_LOSA);
   endif;
   cabe = (PT_TRABAJO - ptGasto) * PT_PARTE;
+  // Preparar las texturas y leerlas con la misma densidad evita perder detalle entre rejillas.
+  // Al fundir varios niveles que ocupan casi toda la pagina se puede aprovechar la mitad
+  // de la reserva para los grupos siguientes. Se conserva el tope de trabajo de la pagina.
+  if ptS = PT_FINO and pnTex(k) = *null and pnHondo(k) > 0;
+    cabe = (cabe + PT_TRABAJO - ptGasto) / 2;
+  endif;
   dow ptS > PT_POCOS and (y * ptS + tramos) * ptS > cabe;
     ptS -= 1;
   enddo;
