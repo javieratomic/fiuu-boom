@@ -981,7 +981,9 @@ dcl-proc unoPon;
   q = PIEZAS + nUnos;
 end-proc;
 
-// Color medio de cada trozo de la celda: 16 x 16, 8 x 8, 4 x 4, 2 x 2 y 1 x 1, seguidos (r g b)
+// Color medio de cada trozo de la celda: 16 x 16, 8 x 8, 4 x 4, 2 x 2 y 1 x 1, seguidos (r g b).
+// Va por franjas: FILAS iguales, partidas tambien donde empieza o acaba alguna arista. Con solo las iguales, a una pieza
+// de lados horizontales se le contaba de alto un numero justo de franjas, y la media de toda la celda salia corrida.
 dcl-proc mediasDe;
   dcl-pi *n ind;
     n int(10) value;
@@ -1009,6 +1011,13 @@ dcl-proc mediasDe;
   dcl-s x1    float(8);
   dcl-s yy    float(8);
   dcl-s z     float(8);
+  dcl-s a     float(8) dim(1) based(pMeA);
+  dcl-s h     int(10);                 // alturas, y la que viene
+  dcl-s s     int(10) inz(2);
+  dcl-s ya    float(8);                // la franja, y lo que pesa en su trozo
+  dcl-s yb    float(8);
+  dcl-s alto  float(8);
+  dcl-s peso  float(8);
   dcl-c FILAS 64;
   if noMedias(n) <> *null;
     return *on;
@@ -1045,8 +1054,25 @@ dcl-proc mediasDe;
       endif;
     endif;
   endfor;
-  for f = 0 to FILAS - 1;
-    yy = noY0(n) + (f + 0.5) * (noY1(n) - noY0(n)) / FILAS;
+  h = alturas(pAct : m : noY0(n) : noY1(n));
+  alto = noY1(n) - noY0(n);
+  yb = noY0(n);
+  f = 0;
+  dow f < FILAS;
+    ya = yb;
+    yb = noY0(n) + (f + 1) * alto / FILAS;
+    y = f;
+    if s < h and a(%min(2 * s - 1 : 2 * h - 1)) < yb;
+      yb = a(2 * s - 1);
+      s += 1;
+    else;
+      f += 1;
+    endif;
+    if yb <= ya;
+      iter;
+    endif;
+    yy = (ya + yb) / 2;
+    peso = (yb - ya) / alto * 16;
     k = lasQueCruzan(pAct : m : yy : yy : pAct + aEnt64(m + 1) * 4);
     cortesA(pAct + aEnt64(m + 1) * 4 : k : yy);
     for i = 1 to PIEZAS;
@@ -1062,9 +1088,9 @@ dcl-proc mediasDe;
       dow x0 < x1;
         x = %min(%int(x0) : 15);
         z = %min(x1 : x + 1);
-        o = (%div(f : 4) * 16 + x) * 3;
+        o = (%div(y : 4) * 16 + x) * 3;
         for j = 1 to 3;
-          t(o + j) = t(o + j) + (z - x0) * cor(3 * q + j) / 4;
+          t(o + j) = t(o + j) + (z - x0) * peso * cor(3 * q + j);
         endfor;
         x0 = z;
       enddo;
@@ -1075,7 +1101,7 @@ dcl-proc mediasDe;
         q = laDeArriba(n : %addr(v));
       endif;
     endfor;
-  endfor;
+  enddo;
   libera(pAct);
   o = 0;
   w = 16;
