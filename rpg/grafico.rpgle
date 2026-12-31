@@ -1872,13 +1872,13 @@ dcl-proc recorta;
   // el fondo. Asi solo cambia el recorte rectangular
   if esCaja();
     if x1 > x0 and y1 > y0;
-      if reCelda and cSuelo(x0 + 0.5) < cSuelo(x1 + 0.5);        // los pixeles que comparten dos celdas de un mosaico son de una sola: si
-        x0 = cSuelo(x0 + 0.5);                                   // no, con transparencia saldrian dos veces
-        x1 = cSuelo(x1 + 0.5);
+      if reCelda and cSuelo(ariX0 + 0.5) < cSuelo(ariX1 + 0.5);  // los pixeles que comparten dos celdas de un mosaico son de una sola: si
+        x0 = entre(cSuelo(ariX0 + 0.5) : 0 : ancho);             // no, con transparencia saldrian dos veces. Con la celda entera, que de
+        x1 = entre(cSuelo(ariX1 + 0.5) : 0 : ancho);             // la que asoma una pizca por el borde de la pagina no se ve nada
       endif;
-      if reCelda and cSuelo(y0 + 0.5) < cSuelo(y1 + 0.5);
-        y0 = cSuelo(y0 + 0.5);
-        y1 = cSuelo(y1 + 0.5);
+      if reCelda and cSuelo(ariY0 + 0.5) < cSuelo(ariY1 + 0.5);
+        y0 = entre(cSuelo(ariY0 + 0.5) : 0 : alto);
+        y1 = entre(cSuelo(ariY1 + 0.5) : 0 : alto);
       endif;
       x0 = cSuelo(x0);
       y0 = cSuelo(y0);

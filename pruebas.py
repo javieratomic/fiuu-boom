@@ -2053,23 +2053,29 @@ def prueba_patrones(sem):
     x, y = np.meshgrid(e, 40 - e)
     x, y = (q + (np.random.default_rng(k).random(q.shape) - 0.5) * 40 / (L * S) for k, q in enumerate((x, y)))     # celdas menores que el paso
 
-    def mira(nombre, d, esp, tope):
+    def mira(nombre, d, esp, tope, corre=False):
+        """Con corre, vale tambien lo que saldria con los bordes corridos medio pixel: los de las celdas de un mosaico van al mas cercano."""
         nonlocal casos, mal
         ruta = os.path.join(TMP, f"p{sem}.pdf")
         open(ruta, "wb").write(d)
+        ancha = np.pad(esp, ((S // 2, S // 2), (S // 2, S // 2), (0, 0)), mode="edge")
+        media = lambda e: e.reshape(L, S, L, S, 3).mean((1, 3)).reshape(L // 4, 4, L // 4, 4, 3).mean((1, 3)) * 255
+        corridos = [media(ancha[i:i + L * S, j:j + L * S]) for i in (0, S // 2, S) for j in (0, S // 2, S)] if corre else []
         esp = esp.reshape(L, S, L, S, 3).mean((1, 3)) * 255
         for exe in (EXE, UB):
             rc, sal, img = dibuja(ruta, L, exe, f"p{sem}")
             casos += 1
             b = lambda a: a.reshape(L // 4, 4, L // 4, 4, 3).mean((1, 3))      # de cuatro en cuatro píxeles
             peor = 999 if img is None else np.abs(b(img) - b(esp)).max()
+            if tope < peor < 999 and corre and max((b(img) - np.max(corridos, 0)).max(), (np.min(corridos, 0) - b(img)).max()) <= 8:
+                continue
             if peor > tope:
                 mal += 1
                 print(f"MAL semilla {sem} {nombre} {os.path.basename(exe)}: {peor:.1f}", sal[-120:].strip() if img is None else "")
                 open(os.path.join(AQUI, "salida", f"mal_{sem}_{casos}.pdf"), "wb").write(d)
     for i in range(40):
         d, color, que = mosaico_azar(r)
-        mira(f"mosaico {i} {que}", d, color(x, y), 32 if que[3] == "Darken" else 16)
+        mira(f"mosaico {i} {que}", d, color(x, y), 32 if que[3] == "Darken" else 16, True)
     for i in range(60):
         d, color, que = sombreado_azar(r)
         mira(f"sombreado {i} {que}", d, color(x, y), 40)           # los bordes van por el centro del píxel
