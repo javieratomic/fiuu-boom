@@ -34,6 +34,16 @@ dcl-proc mBits;
   dcl-s b uns(3) dim(1) based(mP);
   dcl-s v uns(20) inz(0);
   dcl-s k int(10);
+  dcl-s o int(20);
+  o = %shr(mPos : 3);
+  if n > 0 and n <= 32 and o * 8 + 64 <= mN;     // de una vez, lo corriente
+    for k = 1 to 8;
+      v = %bitor(%shl(v : 8) : b(o + k));
+    endfor;
+    v = %shr(%shl(v : %int(%bitand(mPos : 7))) : 64 - n);
+    mPos += n;
+    return v;
+  endif;
   dow n > 0;
     k = %min(n : 8 - %int(%rem(mPos : 8)));
     v = %shl(v : k);
@@ -52,7 +62,7 @@ dcl-proc mNumero;            // un valor de n bits, llevado a su /Decode
     i int(10) value;         // pareja de /Decode, desde 0
   end-pi;
   dcl-s m float(8);
-  m = cPotencia(2 : n) - 1;
+  m = %shl(aEnt64(1) : n) - 1;
   return mDec(2 * i + 1) + mBits(n) * (mDec(2 * i + 2) - mDec(2 * i + 1)) / m;
 end-proc;
 
@@ -142,6 +152,8 @@ dcl-proc triangulo;
     pA pointer value;        // x y c1 c2 c3 cada vertice
     pB pointer value;
     pC pointer value;
+    f0 int(10) value;        // solo en las filas [f0, f1)
+    f1 int(10) value;
   end-pi;
   dcl-s a   float(8) dim(5) based(pA);
   dcl-s b   float(8) dim(5) based(pB);
@@ -167,6 +179,16 @@ dcl-proc triangulo;
   dcl-s q   float(8);
   dcl-s i   int(10);
   dcl-s to  int(10) dim(1) based(mToca);
+  dcl-s ax  float(8);
+  dcl-s ay  float(8);
+  dcl-s a3  float(8) dim(3);
+  dcl-s dx  float(8);
+  dcl-s dy  float(8);
+  y0 = %int(entre(cTecho(%min(a(2) : %min(b(2) : c(2))) - 0.5) : f0 : f1));
+  y1 = %int(entre(cTecho(%max(a(2) : %max(b(2) : c(2))) - 0.5) : f0 : f1));
+  if y0 >= y1;
+    return;
+  endif;
   det = (b(1) - a(1)) * (c(2) - a(2)) - (c(1) - a(1)) * (b(2) - a(2));
   if not (%abs(det) > 1e-12);
     return;
@@ -178,8 +200,11 @@ dcl-proc triangulo;
     gx(k) = ((b(2 + k) - a(2 + k)) * (c(2) - a(2)) - (c(2 + k) - a(2 + k)) * (b(2) - a(2))) / det;
     gy(k) = ((c(2 + k) - a(2 + k)) * (b(1) - a(1)) - (b(2 + k) - a(2 + k)) * (c(1) - a(1))) / det;
   endfor;
-  y0 = %int(entre(cTecho(%min(a(2) : %min(b(2) : c(2))) - 0.5) : mY0 : mY1));
-  y1 = %int(entre(cTecho(%max(a(2) : %max(b(2) : c(2))) - 0.5) : mY0 : mY1));
+  ax = a(1);                 // en variables: lo que se escribe en la capa no las cambia, y el compilador no lo sabe
+  ay = a(2);
+  for k = 1 to 3;
+    a3(k) = a(2 + k);
+  endfor;
   for y = y0 to y1 - 1;
     cy = y + 0.5;
     l = 1e30;
@@ -198,13 +223,15 @@ dcl-proc triangulo;
         to(2 * y + 2) = %max(to(2 * y + 2) : x1);
       endif;
     endif;
+    dy = cy - ay;
+    o = (aEnt64(y) * ancho + x0 - 1) * 4;
     for x = x0 to x1 - 1;
+      dx = x + 0.5 - ax;
       for k = 1 to nk;
-        v(k) = %min(%max(a(2 + k) + gx(k) * (x + 0.5 - a(1)) + gy(k) * (cy - a(2)) : 0) : 1);
+        v(k) = %min(%max(a3(k) + gx(k) * dx + gy(k) * dy : 0) : 1);
       endfor;
-      o = y;
-      o = (o * ancho + x) * 4;
-      if mConFn;
+      o += 4;
+      if nk = 1;
         q = v(1) * 1023;
         i = %min(%int(q) : 1022);
         q = q - i;
@@ -269,7 +296,7 @@ dcl-proc mLibre;             // tipo 4
       copia(%addr(v) + 40 : %addr(v) + 80 : 40);
       copia(%addr(v) + 80 : %addr(nue) : 40);
     endif;
-    triangulo(%addr(v) : %addr(v) + 40 : %addr(v) + 80);
+    triangulo(%addr(v) : %addr(v) + 40 : %addr(v) + 80 : mY0 : mY1);
   enddo;
 end-proc;
 
@@ -296,8 +323,8 @@ dcl-proc mReticula;          // tipo 5
     endfor;
     if hay;
       for i = 0 to col - 2;
-        triangulo(p1 + i * 40 : p1 + i * 40 + 40 : p2 + i * 40);
-        triangulo(p1 + i * 40 + 40 : p2 + i * 40 + 40 : p2 + i * 40);
+        triangulo(p1 + i * 40 : p1 + i * 40 + 40 : p2 + i * 40 : mY0 : mY1);
+        triangulo(p1 + i * 40 + 40 : p2 + i * 40 + 40 : p2 + i * 40 : mY0 : mY1);
       endfor;
     endif;
     hay = *on;
@@ -382,13 +409,18 @@ dcl-proc mParche;
   dcl-pi *n;
     pP pointer value;        // x e y de 16 puntos: 4 filas de 4
     pC pointer value;        // 4 colores de 3
+    aY int(10) value;        // solo en las filas [aY, zY)
+    zY int(10) value;
   end-pi;
   dcl-s p   float(8) dim(32) based(pP);
   dcl-s c   float(8) dim(12) based(pC);
   dcl-s f1  float(8) dim(325);        // dos filas de vertices (65 de 5)
   dcl-s f2  float(8) dim(325);
   dcl-s bu  float(8) dim(4);
-  dcl-s bv  float(8) dim(4);
+  dcl-s bv  float(8) dim(260);        // los de cada columna: son los mismos en todas las filas
+  dcl-s q   float(8) dim(32);         // los puntos, aqui
+  dcl-s sx  float(8);
+  dcl-s sy  float(8);
   dcl-s x0  float(8) inz(1e30);
   dcl-s x1  float(8) inz(-1e30);
   dcl-s y0  float(8) inz(1e30);
@@ -411,7 +443,7 @@ dcl-proc mParche;
     y0 = %min(y0 : p(2 * i + 2));
     y1 = %max(y1 : p(2 * i + 2));
   endfor;
-  if x1 < mX0 or y1 < mY0 or x0 > mX1 or y0 > mY1;
+  if x1 < mX0 or y1 < aY or x0 > mX1 or y0 > zY;
     return;
   endif;
   nu = %int(entre(%max(x1 - x0 : y1 - y0) / 6 : 4 : MAXTROZOS));
@@ -438,6 +470,11 @@ dcl-proc mParche;
   nu = %max(1 : %div(nu + %div(k : 2) : k)) * k;
   k = %max(nb(1) : nb(2));
   nv = %max(1 : %div(nv + %div(k : 2) : k)) * k;
+  for j = 0 to nv;
+    v = j;
+    bernstein(v / nv : %addr(bv) + j * 32);
+  endfor;
+  copia(%addr(q) : pP : 256);
   for i = 0 to nu;
     u = i;
     bernstein(u / nu : %addr(bu));
@@ -445,16 +482,17 @@ dcl-proc mParche;
     for j = 0 to nv;
       v = j;
       v = v / nv;
-      bernstein(v : %addr(bv));
-      f2(j * 5 + 1) = 0;
-      f2(j * 5 + 2) = 0;
+      sx = 0;
+      sy = 0;
       for k = 0 to 3;
         for l = 0 to 3;
-          w = bu(k + 1) * bv(l + 1);
-          f2(j * 5 + 1) = f2(j * 5 + 1) + w * p((k * 4 + l) * 2 + 1);
-          f2(j * 5 + 2) = f2(j * 5 + 2) + w * p((k * 4 + l) * 2 + 2);
+          w = bu(k + 1) * bv(j * 4 + l + 1);
+          sx += w * q((k * 4 + l) * 2 + 1);
+          sy += w * q((k * 4 + l) * 2 + 2);
         endfor;
       endfor;
+      f2(j * 5 + 1) = sx;
+      f2(j * 5 + 2) = sy;
       if i = 0 or i = nu;
         k = %si(i = 0 : 1 : 2);
         if nb(k) <> nv;                  // si no, ya esta donde toca
@@ -472,8 +510,8 @@ dcl-proc mParche;
     endfor;
     if i > 0;
       for j = 0 to nv - 1;
-        triangulo(%addr(f1) + j * 40 : %addr(f1) + j * 40 + 40 : %addr(f2) + j * 40);
-        triangulo(%addr(f1) + j * 40 + 40 : %addr(f2) + j * 40 + 40 : %addr(f2) + j * 40);
+        triangulo(%addr(f1) + j * 40 : %addr(f1) + j * 40 + 40 : %addr(f2) + j * 40 : aY : zY);
+        triangulo(%addr(f1) + j * 40 + 40 : %addr(f2) + j * 40 + 40 : %addr(f2) + j * 40 : aY : zY);
       endfor;
     endif;
     copia(%addr(f1) : %addr(f2) : (nv + 1) * 40);
@@ -490,6 +528,88 @@ dcl-proc bernstein;
   b(2) = 3 * t * (1 - t) * (1 - t);
   b(3) = 3 * t * t * (1 - t);
   b(4) = t * t * t;
+end-proc;
+
+// Los parches leidos esperan aqui hasta que se juntan unos cuantos, y se pintan por tiras de filas, cada hilo las suyas: en cada tira,
+// todos y en su orden, asi que sale lo mismo que uno detras de otro
+dcl-c MQ_MAX   4096;
+dcl-c MQ_BYTES 368;          // 16 puntos, 4 colores y entre que filas cae
+dcl-s pMq     pointer;
+dcl-s mqN     int(10);
+dcl-s mqPesa  int(20);       // lo que costara pintarlos, a ojo: pixeles y vertices
+dcl-s mqTira  int(10);
+
+dcl-proc mParcheGuarda;
+  dcl-pi *n;
+    pP pointer value;
+    pC pointer value;
+  end-pi;
+  dcl-s p  float(8) dim(32) based(pP);
+  dcl-s x0 float(8);
+  dcl-s x1 float(8);
+  dcl-s y0 float(8);
+  dcl-s y1 float(8);
+  dcl-s i  int(10);
+  if pMq = *null;
+    pMq = reserva(MQ_MAX * MQ_BYTES);
+  endif;
+  if pMq = *null;
+    mParche(pP : pC : mY0 : mY1);
+    return;
+  endif;
+  x0 = p(1);
+  x1 = p(1);
+  y0 = p(2);
+  y1 = p(2);
+  for i = 1 to 15;
+    x0 = %min(x0 : p(2 * i + 1));
+    x1 = %max(x1 : p(2 * i + 1));
+    y0 = %min(y0 : p(2 * i + 2));
+    y1 = %max(y1 : p(2 * i + 2));
+  endfor;
+  if x1 < mX0 or y1 < mY0 or x0 > mX1 or y0 > mY1;
+    return;
+  endif;
+  x0 = %max(x0 : mX0);
+  y0 = %max(y0 : mY0);
+  mqPesa += 2000 + %int(4 * (%min(x1 : mX1) - x0) * (%min(y1 : mY1) - y0));
+  copia(pMq + aEnt64(mqN) * MQ_BYTES : pP : 256);
+  copia(pMq + aEnt64(mqN) * MQ_BYTES + 256 : pC : 96);
+  copia(pMq + aEnt64(mqN) * MQ_BYTES + 352 : %addr(y0) : 8);
+  copia(pMq + aEnt64(mqN) * MQ_BYTES + 360 : %addr(y1) : 8);
+  mqN += 1;
+  if mqN = MQ_MAX;
+    mParchesVuelca();
+  endif;
+end-proc;
+
+dcl-proc mParchesVuelca;
+  if mqN > 0 and mY1 > mY0;
+    mqTira = %si(mqPesa < 150000 : mY1 - mY0 : %max(8 : %div(mY1 - mY0 + 31 : 32)));      // si es poco, este hilo y de una vez
+    fiReparte(FI_PARCHE : %div(mY1 - mY0 + mqTira - 1 : mqTira) : 1 : mqPesa);
+  endif;
+  mqN = 0;
+  mqPesa = 0;
+end-proc;
+
+dcl-proc mParchesTira;       // la tira t. Lo llama cada hilo de fiReparte
+  dcl-pi *n;
+    t int(20) value;
+  end-pi;
+  dcl-s p pointer;
+  dcl-s f float(8) dim(46) based(p);
+  dcl-s i int(10);
+  dcl-s y int(10);
+  dcl-s z int(10);
+  y = mY0 + %int(t) * mqTira;
+  z = %min(y + mqTira : mY1);
+  p = pMq;
+  for i = 1 to mqN;
+    if f(45) <= z and f(46) >= y;
+      mParche(p : p + 256 : y : z);
+    endif;
+    p += MQ_BYTES;
+  endfor;
 end-proc;
 
 dcl-proc mParches;           // tipos 6 y 7
@@ -560,11 +680,12 @@ dcl-proc mParches;           // tipos 6 y 7
                          + 3 * (p(4 + i) + p(16 + i)) - p(i)) / 9;
       endfor;
     endif;
-    mParche(%addr(p) : %addr(c));
+    mParcheGuarda(%addr(p) : %addr(c));
     copia(%addr(a) : %addr(p) : 256);
     copia(%addr(ca) : %addr(c) : 96);
     hay = *on;
   enddo;
+  mParchesVuelca();
 end-proc;
 
 // Lo que cae fuera de la /BBox de la malla se queda con el fondo (transparente, si no hay)

@@ -508,7 +508,10 @@ dcl-proc imIndices;
       r(x) = tab(4 * f(x) + 1);
     endfor;
   elseif bits = 8;
-    for x = 0 to n - 1;
+    for x = 0 to n - 2;                // los cuatro bytes de una vez: el cuarto lo tapa el pixel siguiente
+      copia(pR + 3 * x : pTab + 4 * aEnt64(f(x + 1)) : 4);
+    endfor;
+    for x = %max(n - 1 : 0) to n - 1;
       v = 4 * f(x + 1);
       r(3 * x + 1) = tab(v + 1);
       r(3 * x + 2) = tab(v + 2);
