@@ -1836,6 +1836,8 @@ dcl-proc alPixel;            // si por el redondeo de las cuentas le falta o le 
   return %si(%abs(x - r) < 0.0000001 : r : x);
 end-proc;
 
+dcl-s reCelda ind inz(*off);           // la caja que se recorta es la de una celda de mosaico
+
 // Interseca el recorte con las aristas que hay
 dcl-proc recorta;
   dcl-pi *n;
@@ -1870,6 +1872,14 @@ dcl-proc recorta;
   // el fondo. Asi solo cambia el recorte rectangular
   if esCaja();
     if x1 > x0 and y1 > y0;
+      if reCelda and cSuelo(x0 + 0.5) < cSuelo(x1 + 0.5);        // los pixeles que comparten dos celdas de un mosaico son de una sola: si
+        x0 = cSuelo(x0 + 0.5);                                   // no, con transparencia saldrian dos veces
+        x1 = cSuelo(x1 + 0.5);
+      endif;
+      if reCelda and cSuelo(y0 + 0.5) < cSuelo(y1 + 0.5);
+        y0 = cSuelo(y0 + 0.5);
+        y1 = cSuelo(y1 + 0.5);
+      endif;
       x0 = cSuelo(x0);
       y0 = cSuelo(y0);
       x1 = cTecho(x1);

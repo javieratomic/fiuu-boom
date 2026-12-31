@@ -2126,7 +2126,7 @@ dcl-proc muestra2;
   pUn = foUni(f);
   pRe = foReU(f);
   vx = %rem(modo : 4);
-  uno = txVale(vx <> 1 or foTipo(f) = FU_T3 : vx = 1 or vx = 2) and (modo <> 3 and modo <> 7 or foTipo(f) = FU_T3);
+  uno = txVale(vx <> 1 or foTipo(f) = FU_T3 : vx = 1 or vx = 2) and modo <> 3 and (modo <> 7 or foTipo(f) = FU_T3);
   if txN > 0 and (not uno or foTipo(f) = FU_T3);
     if uno;
       txVuelca(*off : recursos : prof);
@@ -2215,8 +2215,8 @@ dcl-proc muestra2;
       copia(%addr(esc) : t3Fija() : 48);
       w = w * esc(1);
       multiplica(%addr(esc) : %addr(m) : %addr(m));
-      // el modo de texto no cuenta en una Type3 (ISO 32000-2, 9.3.6): se ve hasta con 3 Tr
-      if oculto = 0;
+      // de los modos de texto, en una Type3 solo cuenta el 3, que no la pinta (ISO 32000-2, 9.3.6)
+      if oculto = 0 and modo <> 3;
         pRec = pRecorte(nivel);
         if uno;                    // el recorte, al componer el objeto
           pRecorte(nivel) = *null;
