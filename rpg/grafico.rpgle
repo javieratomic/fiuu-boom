@@ -1833,7 +1833,7 @@ dcl-proc alPixel;            // si por el redondeo de las cuentas le falta o le 
   end-pi;
   dcl-s r float(8);
   r = cSuelo(x + 0.5);
-  return %si(%abs(x - r) < 0.0000001 : r : x);
+  return %si(%abs(x - r) < 0.00001 : r : x);
 end-proc;
 
 dcl-s reCelda ind inz(*off);           // la caja que se recorta es la de una celda de mosaico
