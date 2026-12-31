@@ -81,10 +81,23 @@ def pasada(orden, pdf, lado, pag, pre):
             abrir = d.get("s", 0)
         elif d.get("paso") == "pagina":
             pagina = d.get("s")
-    if pagina is None or fallo or not os.path.exists(sal):
+    if proc.returncode or pagina is None or fallo or not os.path.exists(sal):
         motivo = fallo or err.decode("utf-8", "replace").strip()[-120:] or "sin imagen"
         return None, f"error ({proc.returncode}): " + " ".join(motivo.replace("|", "/").split()), None
     return abrir + pagina, t, p.ppm(sal)
+
+
+def cotejar(a, ref, testigo, semilla):
+    dif, tes = None, "-"
+    if ref is not None:
+        dif = float("inf") if a.shape != ref.shape else float(np.abs(a.astype(int) - ref.astype(int)).mean())
+    if testigo is not None:
+        try:
+            malo = testigo(a.astype(np.uint8), semilla)
+            tes = "MAL: " + malo if malo else "bien"
+        except Exception as e:
+            tes = f"sin comprobar ({type(e).__name__}: {e})"
+    return dif, tes
 
 
 def main():
@@ -102,17 +115,18 @@ def main():
     pdf = os.path.join(mo.MON, f"singularidad_{m}.pdf")
     tabla, malos = [], []
     for pag in PAGINAS.get(m, [1]):
-        datos, img = {n: [] for n in lectores}, {}
+        datos = {n: [] for n in lectores}
+        ref = None if os.environ.get("SIN_REF") else mo.respuesta(m, pag, semilla)
+        testigo = arena.TESTIGOS.get(m) if pag == 1 else None
         for i in range(pasadas):
             nombres = list(lectores)
             for k, n in enumerate(nombres[i % len(nombres):] + nombres[:i % len(nombres)]):
                 if datos[n] and datos[n][0][0] is None:
                     continue
                 s, t, im = pasada(lectores[n], pdf, lado, pag, os.path.join(p.TMP, f"l{nombres.index(n)}"))
-                datos[n].append((s, t))
-                img[n] = im if im is not None else img.get(n)
+                dif, tes = cotejar(im, ref, testigo, semilla) if im is not None else (None, "-")
+                datos[n].append((s, t, dif, tes))
                 print(f"{m}:{pag}", n, s, t, flush=True)
-        ref = None if os.environ.get("SIN_REF") else mo.respuesta(m, pag, semilla)
         for n, r in datos.items():
             s = [x[0] for x in r if x[0] is not None]
             if len(s) < len(r):
@@ -121,23 +135,17 @@ def main():
                     malos.append(f"p{pag}: {motivo}")
                 tabla.append((pag, 1e9, f"| {m} p{pag} | {n} | - | - | - | - | {motivo} |"))
                 continue
-            a, dif, tes = img[n], "-", "-"
-            if ref is not None:
-                dif = "otro tamaño" if a.shape != ref.shape else f"{np.abs(a.astype(int) - ref.astype(int)).mean():.2f}"
-            if m in arena.TESTIGOS and pag == 1:
-                try:
-                    malo = arena.TESTIGOS[m](a.astype(np.uint8), semilla)
-                    tes = "MAL: " + malo if malo else "bien"
-                except Exception as e:
-                    tes = f"sin comprobar ({type(e).__name__}: {e})"
+            peor = max((x[2] for x in r if x[2] is not None), default=None)
+            dif = "-" if peor is None else "otro tamaño" if peor == float("inf") else f"{peor:.2f}"
+            tes = next((x[3] for x in r if x[3] not in ("-", "bien")), r[0][3])
             if n == next(iter(lectores)):
-                lejos = m in arena.CON_UMBRAL_REF and dif[0].isdigit() and float(dif) > arena.UMBRALES_REF.get(m, arena.UMBRAL_REF)
+                lejos = m in arena.CON_UMBRAL_REF and peor is not None and peor > arena.UMBRALES_REF.get(m, arena.UMBRAL_REF)
                 if lejos or dif == "otro tamaño" or tes not in ("-", "bien"):
                     malos.append(f"p{pag}: diferencia {dif}, testigo {tes}")
             tabla.append((pag, st.median(s), f"| {m} p{pag} | {n} | {st.median(s):.3f} | {min(s):.3f}-{max(s):.3f} | "
                           f"{st.median(x[1] for x in r):.2f} | {dif} | {tes} |"))
     print(f"\n### {m}: {lado} px, semilla {semilla}, {os.cpu_count()} núcleos, {pasadas} pasadas\n")
-    print("| Página | Lector | Mediana (s) | Mín.-máx. | Proceso (s) | Diferencia (0-255) | Testigo |\n|---|---|---|---|---|---|---|")
+    print("| Página | Lector | Mediana (s) | Mín.-máx. | Proceso (s) | Peor diferencia (0-255) | Testigo |\n|---|---|---|---|---|---|---|")
     for x in sorted(tabla, key=lambda x: x[:2]):
         print(x[2])
     if malos:

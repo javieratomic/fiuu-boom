@@ -104,9 +104,9 @@ def main():
         # solo lo nuestro: los PDF de internet, que en la arena pesan tres cuartos, aqui no se miden
         notas = {k: 0.0 if k in r["dibujo"] else it.nota(r[k + "_ms"], it.SUBPRUEBAS[k][1], it.SUBPRUEBAS[k][2]) for k in it.SUBPRUEBAS}
         media = sum(notas.values()) / len(notas)
-        dif = max([d for x in rs for d in x["dif_paginas"].values() if d is not None] + [rs[0]["dif_zoom"] or 0], default=None)
+        dif = max((d for x in rs for d in [*x["dif_paginas"].values(), x["dif_zoom"]] if d is not None), default=None)
         filas.append((-media, n, r, notas, dif))
-    print(f"\n### Interactividad: {lado} px, semilla {semilla}, {os.cpu_count()} núcleos, {vueltas} vueltas (ms y nota)\n")
+    print(f"\n### Interactividad sin corpus de internet · {lado} px, semilla {semilla}, {os.cpu_count()} núcleos, {vueltas} vueltas\n")
     nom = {"scroll": "Pasar páginas", "salto": "Primera página", "zoom": "Zoom a 4×", "gigante": "Abismo"}
     print("| Lector | Nota | " + " | ".join(nom[k] for k in it.SUBPRUEBAS) + " | Diferencia (0-255) |\n|---|---" + "|---" * (len(it.SUBPRUEBAS) + 1) + "|")
     for m, n, r, notas, dif in sorted(filas, key=lambda x: x[:2]):

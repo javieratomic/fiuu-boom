@@ -47,7 +47,7 @@ def pasada(nombre, orden, pdf, esperada):
             d = json.loads(l)
         except ValueError:
             continue
-        if d.get("paso") == "pagina" and "s" in d and os.path.exists(sal):
+        if proc.returncode == 0 and d.get("paso") == "pagina" and "s" in d and os.path.exists(sal):
             img = p.ppm(sal)
             return d["s"], "otro tamaño" if img.shape != esperada.shape else f"{np.abs(img - esperada).mean():.3f}"
     return None, "error: " + (out + err).decode("utf-8", "replace").strip()[-200:].replace("\n", " ")
@@ -74,11 +74,13 @@ if __name__ == "__main__":
             datos[n].append(pasada(n, lectores[n], pdf, esperada))
             print(n, *datos[n][-1], flush=True)
     print(f"\nEnigma, {RONDAS} rondas, {LADO} px, semilla {semilla}, {os.cpu_count()} núcleos\n")
-    print("| Lector | Mediana (s) | Mín. | Máx. | Pasadas | Diferencia con la respuesta |\n|---|---|---|---|---|---|")
+    print("| Lector | Mediana (s) | Mín. | Máx. | Pasadas válidas | Peor diferencia o fallo |\n|---|---|---|---|---|---|")
     for n, r in sorted(datos.items(), key=lambda x: st.median(v[0] or 1e9 for v in x[1])):
-        s = [v[0] for v in r if v[0] is not None]
-        print(f"| {n} | {st.median(s):.2f} | {min(s):.2f} | {max(s):.2f} | {len(s)} | {r[0][1]} |" if s
-              else f"| {n} | - | - | - | {len(r)} | {r[0][1]} |")
+        s = [t for t, d in r if t is not None and d != "otro tamaño"]
+        fallo = next((d for t, d in r if t is None or d == "otro tamaño"), None)
+        peor = fallo or max((d for _, d in r), key=float)
+        tiempos = f"{st.median(s):.2f} | {min(s):.2f} | {max(s):.2f}" if s else "- | - | -"
+        print(f"| {n} | {tiempos} | {len(s)}/{pasadas} | {peor} |")
     nuestro = next(iter(lectores))
     malos = [d for s, d in datos[nuestro] if s is None or d == "otro tamaño" or float(d) > arena.UMBRAL_REF]
     if malos:

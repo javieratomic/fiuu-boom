@@ -19,6 +19,7 @@ import math
 import os
 import random
 import re
+import statistics
 import struct
 import subprocess
 import sys
@@ -4133,6 +4134,26 @@ def cuantas(prueba, *a):
         return math.inf
 
 
+def cociente_breve(prueba, tope, *a):
+    """Solo para pares de medidas cortas y reproducibles. En CI se confirma una razon cerca del tope.
+    Una pagina perdida o incorrecta en cualquier pasada es un fallo, no una muestra de tiempo."""
+    k = cuantas(prueba, *a)
+    if not math.isfinite(k):
+        return math.inf
+    if PRESTADA == 1 or k < 0.8 * tope:
+        return k
+    medidas = [k]
+    for _ in range(2):
+        k = cuantas(prueba, *a)
+        medidas.append(k)
+        if not math.isfinite(k):
+            print("Fallo al confirmar", prueba.__name__, *a, medidas)
+            return math.inf
+    k = statistics.median(medidas)
+    print("Cocientes en CI", prueba.__name__, *a, medidas, "mediana", k, "tope", tope)
+    return k
+
+
 def gastadora():
     """Una fuente en la que montar la L cuesta casi un millon de instrucciones, y la O es una L y 1900 piezas vacias."""
     from fontTools.ttLib import newTable
@@ -4699,7 +4720,10 @@ def capas_en_grupos(ve):
                     *((b"<</Type/OCMD/VE[/Or %s]>>" if ve else b"<</Type/OCMD/OCGs[%s]>>") % x for x in refs))
         a = p.ppm(os.path.join(SAL, "capas_en_grupos_p1.ppm"))
         se_ven = [a[395 - i // 40 * 10, i % 40 * 10 + 4, 2] == 255 for i in range(n)]
-        return s if se_ven == [0 in g for g in gs] else math.inf
+        # Si falla la imagen de control, dividir por infinito daria un cero que pasaria la prueba.
+        if se_ven != [0 in g for g in gs] or not math.isfinite(s):
+            raise SinPagina(f"capas_en_grupos({ve}), {k} capas por grupo: dibujo o tiempo incorrecto")
+        return s
     return t(150) / max(t(3), 0.05)          # con pocas ya no cuesta nada: contra eso, cualquier cosa seria mucho
 
 
@@ -6094,9 +6118,10 @@ def propios():
     if k > 5:
         print(f"MAL muchas marcas de contenido opcional: {k:.1f} veces lo que sin marcas")
         mal += 1
+    tope = 3
     for ve in (False, True):
-        k = cuantas(capas_en_grupos, ve)
-        if k > 3:
+        k = cociente_breve(capas_en_grupos, tope, ve)
+        if k > tope:
             print(f"MAL muchos grupos de muchas capas{', con /VE' if ve else ''}: {k:.1f} veces lo que con pocas")
             mal += 1
     k = cuantas(muchos_patrones)
