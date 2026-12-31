@@ -232,6 +232,9 @@ dcl-proc rutaSimbolos;
     vez   int(10) value;
   end-pi;
   if clase = 1;
+    if vez = 1;
+      return '/usr/share/fonts/opentype/urw-base35/StandardSymbolsPS.otf';
+    endif;
     if vez = 2;
       return '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';
     endif;
@@ -254,7 +257,20 @@ dcl-proc rutaFamilia;
     k      int(10) value;
     estilo int(10) value;
   end-pi;
-  return *null;
+  dcl-s r pointer dim(8);
+  if k <> 9 and k <> 10;
+    return *null;
+  endif;
+  // Helvetica y Times de PostScript, las cuatro variantes de fonts-urw-base35.
+  r(1) = '/usr/share/fonts/opentype/urw-base35/NimbusSans-Regular.otf';
+  r(2) = '/usr/share/fonts/opentype/urw-base35/NimbusSans-Bold.otf';
+  r(3) = '/usr/share/fonts/opentype/urw-base35/NimbusSans-Italic.otf';
+  r(4) = '/usr/share/fonts/opentype/urw-base35/NimbusSans-BoldItalic.otf';
+  r(5) = '/usr/share/fonts/opentype/urw-base35/NimbusRoman-Regular.otf';
+  r(6) = '/usr/share/fonts/opentype/urw-base35/NimbusRoman-Bold.otf';
+  r(7) = '/usr/share/fonts/opentype/urw-base35/NimbusRoman-Italic.otf';
+  r(8) = '/usr/share/fonts/opentype/urw-base35/NimbusRoman-BoldItalic.otf';
+  return r((k - 9) * 4 + estilo + 1);
 end-proc;
 
 dcl-c ES_ARM 1;              // elige entre dos formas de escribir la misma cuenta (primo16, orbita)

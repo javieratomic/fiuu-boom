@@ -35,7 +35,7 @@ import fino
 import reales as corpus  # pruebas.py pone ARENA y ARENA/medir delante de este directorio
 
 
-TEXTO = {"Type 3", "Type 3 de mapas de bits", "Type 3 de colores", "vertical con sus medidas"}
+TEXTO = {"Symbol", "Type 3", "Type 3 de mapas de bits", "Type 3 de colores", "vertical con sus medidas"}
 REALES = {"issue11403_reduced", "issue5421", "perf_shadings_mesh_patches", "standard_fonts", "type3_advance"}
 
 
@@ -43,6 +43,9 @@ def dibuja(pdf, lado, exe):
     rc, salida, imagen = p.dibuja(str(pdf), lado, exe, "regresion", limite=60)
     if rc or imagen is None:
         raise RuntimeError(f"rc {rc}, {salida[-200:]}")
+    for linea in salida.splitlines():
+        if '"aviso"' in linea:
+            print(Path(pdf).name, linea, flush=True)
     return imagen.astype(np.uint8)
 
 
@@ -134,8 +137,9 @@ def prueba_reales(args):
         try:
             img = dibuja(pdf, corpus.LADO, args.exe)
             ref = juez(pdf)
-            if not corpus.coinciden(bloques(img), bloques(ref)):
-                motivo = "bloques o tinta"
+            a, b = bloques(img), bloques(ref)
+            if not corpus.coinciden(a, b):
+                motivo = f"bloques {corpus.distintos(a, b):.3%}, tinta {corpus.tinta(a, b):.3%}"
             elif paginas[nombre]["detalle"] and not fino.se_parecen(fino.gris(img), fino.gris(ref)):
                 motivo = "detalle"
             else:

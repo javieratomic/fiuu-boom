@@ -200,12 +200,16 @@ python firmas.py                    # fiuufirma: vectores, algoritmos, cadenas, 
 python medir.py 5 12345 "Fiuu-Boom=bin/fiuuboom"
 ```
 
+En Ubuntu, `fonts-urw-base35` proporciona las fuentes de sustitución para Symbol, Helvetica y Times
+cuando el PDF no las incorpora. El lector usa las métricas de los archivos OpenType y respeta las
+anchuras explícitas del documento. Si faltan esas fuentes, conserva las alternativas del sistema.
+
 Con `HILOS=1`, `conforme.py` pasa un caso cada vez. El lector conserva su propio reparto entre hilos.
 
 ### Regresiones con varias semillas
 
 `regresiones.py` genera las páginas de texto en una carpeta temporal y usa el juez por letra de la arena.
-Incluye las Type 3 y el texto vertical, y sortea otra página de cada sección. La opción `--solo texto --completo`
+Incluye Symbol, las Type 3 y el texto vertical, y sortea otra página de cada sección. La opción `--solo texto --completo`
 comprueba todas las páginas de cada semilla. Con `--exe bin/fiuuboom_ub` se puede probar también el lector con comprobaciones.
 
 En `--solo reales` las semillas eligen documentos distintos del corpus de pdf.js, además de cinco regresiones fijas.

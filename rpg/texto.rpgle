@@ -131,7 +131,17 @@ dcl-proc sustituta;
   if contiene(nom : 'Italic') or contiene(nom : 'Oblique') or contiene(nom : 'italic') or %bitand(marcas : 64) <> 0;
     est += 2;
   endif;
-  if fuSistema(rutaFamilia(familiaPropia(nom) : est));
+  // Las familias PostScript originales tienen sus propias metricas. Las sustitutas
+  // de Arial y Times New Roman siguen sirviendo si no estan instaladas.
+  i = familiaPropia(nom);
+  if esNombre(nom : '/Helvetica') or esNombre(nom : '/Helvetica-Bold') or esNombre(nom : '/Helvetica-Oblique')
+     or esNombre(nom : '/Helvetica-BoldOblique');
+    i = 9;
+  elseif esNombre(nom : '/Times-Roman') or esNombre(nom : '/Times-Bold') or esNombre(nom : '/Times-Italic')
+     or esNombre(nom : '/Times-BoldItalic');
+    i = 10;
+  endif;
+  if fuSistema(rutaFamilia(i : est));
     return *on;
   endif;
   if contiene(nom : 'Times') and not contiene(nom : 'TimesNew') and not contiene(nom : 'Times New');
@@ -719,9 +729,7 @@ dcl-proc cargaSimple;
     endif;
     for i = 0 to 255;
       if clase > 0;
-        if foTipo(fA) = FU_CFF and gi(i + 1) >= 0;
-          an(i + 1) = anchoPropio(gi(i + 1));
-        endif;
+        // simbolos ya ha elegido los glifos. Los avances se leen debajo.
       elseif foTipo(fA) = FU_TT;
         if not dentro and sinLetra(i : nom(i + 1) : esT1);
           gi(i + 1) = %si(nom(i + 1) = *null and i > 160 : ttCmap(ft(X_C31) : i) : -1);      // sin nombre, lo que sea en Latin-1
@@ -767,7 +775,11 @@ dcl-proc cargaSimple;
   if w < 0 and (foTipo(fA) = FU_CFF or foTipo(fA) = FU_T1);
     for i = 0 to 255;
       if gi(i + 1) >= 0;
-        an(i + 1) = anchoPropio(gi(i + 1));
+        if not dentro and foTipo(fA) = FU_CFF and foHm(fA) > 0;
+          an(i + 1) = sisAncho(gi(i + 1));
+        else;
+          an(i + 1) = anchoPropio(gi(i + 1));
+        endif;
       endif;
     endfor;
   endif;

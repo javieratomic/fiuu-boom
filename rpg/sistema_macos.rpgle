@@ -281,7 +281,7 @@ dcl-proc rutaFamilia;
     estilo int(10) value;
   end-pi;
   dcl-s r pointer dim(32);
-  if k < 1;
+  if k < 1 or k > 8;
     return *null;
   endif;
   r(1) = '/System/Library/Fonts/Supplemental/Georgia.ttf';

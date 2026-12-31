@@ -1126,7 +1126,12 @@ dcl-proc simbolos;
     if n = *null and clase <= 2 and c >= 32;
       n = siNom((clase - 1) * 224 + c - 31);
     endif;
-    if n <> *null;
+    if n <> *null and i = 1 and clase = 1 and foTipo(fA) = FU_CFF;
+      // Standard Symbols PS lleva la codificacion de Symbol, no Unicode. El nombre
+      // del glifo tambien resuelve los cambios de codigo de /Differences.
+      gid = %max(0 : cffPorNombre(n));
+    endif;
+    if gid = 0 and n <> *null;
       u = aUnicode(n);
       gid = gidUnicode(u);
       if gid = 0 and (u = 8710 or u = 8486 or u = 181);       // Delta, Omega y mu, como letras griegas
