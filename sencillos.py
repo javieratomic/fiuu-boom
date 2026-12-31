@@ -5132,9 +5132,9 @@ def casos_del_sistema():
     for que in ("Times-Roman", "Arial,Bold"):
         for dif, x in (("200/uni0E3F", "una suelta"), (todas + " 200/uni0E3F", "una suelta tras todas las latinas"), (todas + " 200/uni30A2/uni0915/uni10D0", "tres sueltas")):
             casos.append((f"{que} con {x} que no tiene", lambda d, a=(que, dif): latina(d, *a), lambda d, q=que: latina(d, q)))
-    # lo que no tiene letra no se pinta, ni con la que lleve en ese numero la fuente del sistema, ni con su cuadrito
+    # lo que no tiene letra no se pinta, ni con la que lleve en ese numero la fuente del sistema, ni con su cuadrito: avanza como un espacio
     casos += [(f"codigos sin letra: {q}", lambda d, a=a: latina(d, "Helvetica", *a), lambda d, b=b: latina(d, "Helvetica", *b)) for q, a, b in (
-        (".notdef", ("160/.notdef 194/.notdef", "(\\302\\240Rag)"), ("", "(Rag)")), ("sin nombre", ("", "(\\200\\220Rag)", ""), ("", "(Rag)")))]
+        (".notdef", ("160/.notdef 194/.notdef", "(\\302\\240Rag)"), ("", "(  Rag)")), ("sin nombre", ("", "(\\200\\220Rag)", ""), ("", "(  Rag)")))]
     casos.append(("un tabulador avanza como un espacio", lambda d: latina(d, "Helvetica", "", "(\\011R\\011a)"), lambda d: latina(d, "Helvetica", "", "( R a)")))
     casos.append(("Monotype no es de paso fijo", lambda d: latina(d, "MonotypeCorsiva"), lambda d: latina(d, "Arial")))
     ascii_ = "<0003> <0061> <0020>"
