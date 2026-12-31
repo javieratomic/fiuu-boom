@@ -10,7 +10,7 @@
 // un grupo que ve lo de debajo), eso se dibuja como antes; y todo, si es lo de la pagina o si pide demasiado trabajo o memoria.
 
 dcl-c PT_LADO   28;          // puntos por lado de pixel
-dcl-c PT_FINO   30;          // para un grupo grande, si queda presupuesto
+dcl-c PT_FINO   32;          // para un grupo grande, si queda presupuesto
 dcl-c PT_POCOS  8;           // con menos no compensa
 dcl-c PT_MIN    1024;        // de una textura
 dcl-c PT_MAX    4096;        // de un lienzo, o de lo que dibuja grupos.rpgle
@@ -877,8 +877,23 @@ dcl-proc ptHaz;                              // los puntos de un grupo ya apunta
   end-pi;
   dcl-s n int(20);
   dcl-s c float(8);
+  dcl-s escala float(8);
   n = w;
   n = n * h;
+  // Si faltan pocos puntos para que quepa, aprovechar los disponibles en los dos ejes.
+  // Sin la textura habria que fundir otro nivel en cada punto y bajar el muestreo de toda la pagina.
+  if n > (PT_TOTAL - ptPuntos) / 3 and ptS = PT_FINO;
+    escala = %sqrt((PT_TOTAL - ptPuntos) / (3.0 * n));
+    if escala * PT_FINO < PT_LADO;
+      return *off;
+    endif;
+    w = %int(w * escala);
+    h = %int(h * escala);
+    if w < pnW(k) or h < pnH(k);
+      return *off;
+    endif;
+    n = aEnt64(w) * h;
+  endif;
   c = n * (pnCoste(k) + 0.2) + h * cTecho(w / (PT_TIRA + 0.0)) * ptTramo(k : PT_TIRA * pnPx(k) / w);
   if n > (PT_TOTAL - ptPuntos) / 3 or c > %min(PT_TRABAJO / 8 : PT_TRABAJO - ptGasto);
     return *off;

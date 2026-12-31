@@ -2578,6 +2578,8 @@ dcl-proc texturador;         // hilo: filas de esa textura
   dcl-s dy  float(8);
   dcl-s jx  float(8);
   dcl-s jy  float(8);
+  dcl-s u   float(8);
+  dcl-s v   float(8);
   dcl-s detalle float(8);
   n = tcNodo;
   s = %min(noPx(n) : noPy(n)) / TEXPIDE;
@@ -2596,14 +2598,18 @@ dcl-proc texturador;         // hilo: filas de esa textura
         for i = 1 to 4;
           cor(i) = 0;
         endfor;
-        // las muestras se mueven de un trozo a otro: siempre en el mismo sitio, un borde alineado con ellos saldria
-        // siempre mal hacia el mismo lado
-        jx = x * 0.7548776662466927 + y * 0.5698402909980532;
-        jy = x * 0.5698402909980532 + y * 0.2451223337533073;
+        // Una muestra en cada cuadrante y una en cada cuarto de cada eje. Se mueven de un
+        // trozo a otro, pero las dos parejas opuestas conservan el centro del trozo: una
+        // rampa de color da su media y los bordes rectos ya no ven solo dos posiciones.
+        jx = (x + 0.5) * 0.7548776662466927 + (y + 0.5) * 0.5698402909980532;
+        jy = (x + 0.5) * 0.5698402909980532 + (y + 0.5) * 0.2451223337533073;
         jx = (jx - cSuelo(jx)) * 0.5;
         jy = (jy - cSuelo(jy)) * 0.5;
-        for i = 0 to 3;
-          miraPunto(n : noX0(n) + (x + jx + 0.5 * %rem(i : 2)) * dx : noY0(n) + (y + jy + 0.5 * %div(i : 2)) * dy :
+        for i = 0 to 1;
+          u = jx + 0.5 * i;
+          v = %si(i = 0 : jy : 0.5 - jy);
+          miraPunto(n : noX0(n) + (x + u) * dx : noY0(n) + (y + v) * dy : s : detalle : %addr(cor));
+          miraPunto(n : noX0(n) + (x + 1 - u) * dx : noY0(n) + (y + 1 - v) * dy :
                     s : detalle : %addr(cor));
         endfor;
         for i = 1 to 4;
