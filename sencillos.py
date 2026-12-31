@@ -5755,6 +5755,18 @@ def propios():
         Image.new("CMYK", (16, 16), (255, 0, 0, 0)).save(g, "JPEG", quality=100)
         return f"90 0 0 90 0 0 cm {d.do(d.flujo('/Subtype/Image/Width 16/Height 16/BitsPerComponent 8/ColorSpace/DeviceRGB/Filter/DCTDecode' + dec, g.getvalue(), False))}"
 
+    def enorme(d, q):
+        """Una imagen lisa de mas de 16 millones de muestras: suelta, partida en dos o pintada en dos veces, cada una con su caja."""
+        im = lambda v=0: d.do(d.flujo(f"/Subtype/Image/Width 4200/Height 4200/BitsPerComponent 8/ColorSpace/DeviceGray/Filter/FlateDecode{'/Decode[0 1]' * v}", zlib.compress(b"\x3c" * 4200 * 4200, 1), False))
+        if q == "suelta":
+            return f"q 79.3 0 0 79.4 5.3 5.2 cm {im()}Q "
+        if q == "en dos trozos":
+            return "".join(f"q 79.3 0 0 39.7 5.3 {y} cm {im(v)}Q " for v, y in enumerate((5.2, 44.9)))
+        return "".join(f"q 5.3 {y} 79.3 39.7 re W n 79.3 0 0 79.4 5.3 5.2 cm {im()}Q " for y in (5.2, 44.9))
+
+    def lisa(d):
+        return f"q 79.3 0 0 79.4 5.3 5.2 cm {d.do(d.flujo('/Subtype/Image/Width 1/Height 1/BitsPerComponent 8/ColorSpace/DeviceGray', bytes([60]), False))}Q "
+
     def rampa(d, q, foto):
         m = "1.2 .4 -.4 1.2 40 5" if q == "girada" else "1.75 0 0 1.75 1.25 1.25"
         # sin la media muestra de cada lado, que es lisa, ni el borde; y si va recta, el recorte en pixeles enteros
@@ -5840,6 +5852,9 @@ def propios():
         *((f"imagenes finas {q}", lambda d, q=q: tiras(d, q), lambda d, q=q: tiras(d, q, True)) for q in ("tumbadas", "de pie", "de arriba abajo", "giradas", "translucidas", "de estampar", "de colores", "sueltas")),
         # una imagen partida en trozos que no caen en pixeles: por las juntas no asoma el fondo
         *((f"trozos de imagen {q}", lambda d, q=q: trozos(d, q, 7), lambda d, q=q: trozos(d, q, 1)) for q in ("recortados por su caja", "de estampar", "con mascara")),
+        # una enorme que va suelta tapa en el borde su parte del pixel, como un rectangulo; por las juntas de una partida no asoma el fondo
+        ("imagen enorme suelta", lambda d: enorme(d, "suelta"), lambda d: f"{60 / 255:.5f} g 5.3 5.2 79.3 79.4 re f"),
+        *((f"imagen enorme {q}", lambda d, q=q: enorme(d, q), lisa) for q in ("en dos trozos", "cortada por dos cajas")),
         ("un JPEG CMYK de Adobe, al reves, que el PDF dice que es RGB", mal_dicho, lambda d: "1 0 0 0 k 0 0 90 90 re f"),
         ("y con el /Decode de siempre", lambda d: mal_dicho(d, "/Decode[0 1 0 1 0 1]"), lambda d: "1 0 0 0 k 0 0 90 90 re f"),
         # una rampa de 8 muestras con /Interpolate: como el degradado, sin escalones
