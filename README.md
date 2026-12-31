@@ -2,15 +2,21 @@
 
 Lector de PDF escrito en **RPG IV**, el lenguaje de los AS/400, para [PDF Arena](https://pdf-arena.com/). Sí, RPG.
 
-**0.10.0 en desarrollo** · [Resultados publicados en PDF Arena](https://pdf-arena.com/lector/fiuuboom/)
+**Versión 0.10.0** · [Resultados publicados en PDF Arena](https://pdf-arena.com/lector/fiuuboom/)
 
 En las imágenes grandes con filas iguales, el lector reutiliza el promedio horizontal de la fila anterior.
 Si ha comprobado que todas son iguales en una pasada en serie, puede guardar una fila original de hasta 64 KiB
 para las siguientes colocaciones en la misma página. Al mover la imagen vuelve a calcular qué parte de cada
 píxel queda dentro del recorte.
 
-- La [entrega 0.9.0](https://github.com/devruso-php-caca/pdf-arena/pull/218) detalla las pruebas por plataforma,
-  las semillas y los resultados frente a PDFium. La arena usa cuatro jueces para los PDF reales.
+También se afinan el muestreo de los grupos de transparencia y las medias de color de los mosaicos
+anidados. En Linux, el lector puede usar las fuentes URW del sistema para Symbol, Times y Helvetica.
+
+- La [validación en ARM64](https://github.com/javieratomic/fiuu-boom/actions/runs/53037068501) pasó
+  353 de 353 casos de conformidad y 408 de 408 páginas corrientes en Linux y en tres entornos de macOS.
+- En [las pruebas de Linux](https://github.com/javieratomic/fiuu-boom/actions/runs/53037068501/job/164227218798)
+  pasaron 177 de 177 páginas de texto con cada semilla (647351059 y 1701) y 15 de 15 PDF reales
+  frente a PDFium. La arena usa cuatro jueces para los PDF reales.
 - **Monstruos: los 16**, en sus cuatro formas de estar escritos. Todos pasan los testigos de la arena que tienen.
 - Lo que no sabe dibujar, o está mal escrito (una imagen, una fuente, un sombreado...), se queda sin dibujar y la salida de esa
   página lleva un `"aviso"` que lo dice; lo demás se dibuja. Da error si no hay nada que dibujar (un PDF que pide contraseña,
