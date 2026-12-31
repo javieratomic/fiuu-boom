@@ -1,0 +1,72 @@
+name: PDF reales con tres jueces
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  schedule:
+    - cron: '17 3 1 * *'
+  workflow_dispatch:
+    inputs:
+      perfil:
+        description: Selección de PDF
+        type: choice
+        options: [rapido, completo, extendido]
+        default: completo
+permissions:
+  contents: read
+env:
+  ARENA: ${{ github.workspace }}/pdf-arena
+  ARENA_COMMIT: 5c64ab2d4211a18ae92c4845b1acec825c149710
+  PERFIL: ${{ inputs.perfil || ((github.event_name == 'schedule' || github.ref_name == 'codex/0.11.0') && 'extendido') || ((github.ref_type == 'tag' || github.ref_name == 'main') && 'completo') || 'rapido' }}
+jobs:
+  corpus:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: v0.10.0
+          path: anterior
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: devruso-php-caca/pdf-arena
+          ref: ${{ env.ARENA_COMMIT }}
+          path: pdf-arena
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - run: |
+          sudo apt-get -q install -y fonts-liberation fonts-urw-base35 poppler-utils
+          python -m pip install numpy fonttools pillow pypdfium2==5.16.0 PyMuPDF
+          pdftoppm -v
+      - name: Compilar los dos lectores con la misma receta
+        run: |
+          sh compila.sh bin/fiuuboom
+          sh anterior/compila.sh bin/anterior
+      - name: Corpus de pdf.js fijado por la arena
+        run: python "$ARENA/medir/reales.py" bajar
+      - run: python -m unittest -v test_bateria
+      - name: Selección rápida
+        run: |
+          python -u regresiones.py --solo texto --semillas 647351059 1701
+          python -u bateria.py rapido --base bin/anterior --hilos 2 --esperados 50
+      - name: Los PDF de pdf.js juzgados por la arena
+        if: env.PERFIL != 'rapido'
+        run: python -u bateria.py completo --base bin/anterior --hilos 2 --esperados 800 --continuar salida/bateria-rapido.json
+      - name: Ampliar a todos los PDF de pdf.js y los mil de internet
+        if: ${{ !cancelled() && env.PERFIL == 'extendido' }}
+        run: |
+          python "$ARENA/medir/internet.py" bajar
+          python -u bateria.py extendido --base bin/anterior --hilos 2 --esperados 2133 --continuar salida/bateria-completo.json
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: contraste-pdf-reales
+          path: |
+            salida/bateria-*.json
+            salida/texto-rapido.json
+          if-no-files-found: error

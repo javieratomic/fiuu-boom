@@ -64,16 +64,40 @@ def paginas_texto(semilla, todos):
     return sorted(fijas)
 
 
+def discrepancias(img, i):
+    """Conservar las letras que difieren aunque la página supere el umbral."""
+    ref = texto.arena.leer_ppm(texto.ruta(p.TMP, i, "ppm"))
+    img, ref = texto.arena.encajar_como(img, ref)
+    if img.shape != ref.shape:
+        return []
+    ruta = texto.ruta(p.TMP, i, "npz")
+    with np.load(ruta) as d:
+        if "estandar" in d:
+            fallos = texto.juzga_estandar(img, d)
+            cajas = None
+        else:
+            fallos = texto.hoja(ruta, d).juzga(img)
+            cajas = d["cajas"]
+        return [dict(indice=k, motivo=motivo, caja=cajas[k].tolist() if cajas is not None else None)
+                for k, motivo in enumerate(fallos) if motivo]
+
+
 def prueba_texto(args):
     mal = 0
+    registro = []
     for semilla in args.semillas:
         paginas = paginas_texto(semilla, args.completo)
         fallos = bien = total = 0
         for i in paginas:
             letras._una((semilla, i, p.TMP))
+            caso = dict(semilla=semilla, pagina=i, nombre=letras.PLAN[i][1])
+            registro.append(caso)
             try:
                 img = dibuja(texto.ruta(p.TMP, i, "pdf"), letras.lado(semilla), args.exe)
                 clase, aciertos, n, detalle = texto.juzgar(img, p.TMP, i)
+                caso.update(estado=clase, aciertos=aciertos, total=n, detalle=detalle)
+                if aciertos != n:
+                    caso["discrepancias"] = discrepancias(img, i)
                 bien += aciertos
                 total += n
                 if clase == "bien":
@@ -81,10 +105,16 @@ def prueba_texto(args):
                 motivo = f"{clase} {detalle}"
             except (RuntimeError, subprocess.TimeoutExpired) as e:
                 motivo = str(e)
+                caso.update(estado="error", motivo=motivo)
             print("MAL texto", semilla, i, letras.PLAN[i][1], motivo, flush=True)
             fallos += 1
         print(f"Texto {semilla}: {len(paginas)-fallos}/{len(paginas)} páginas, {bien}/{total} letras", flush=True)
         mal += fallos
+    ruta = args.informe_texto or Path(p.AQUI) / "salida" / ("texto-completo.json" if args.completo else "texto-rapido.json")
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    ruta.write_text(json.dumps(dict(commit=os.getenv("GITHUB_SHA"), lector=Path(args.exe).name, paginas=registro),
+                               ensure_ascii=False, indent=1), encoding="utf-8")
+    print("Informe de texto", ruta, flush=True)
     return mal
 
 
@@ -157,6 +187,7 @@ def main():
     parser.add_argument("--semillas", type=int, nargs="+", default=[647351059, 1701])
     parser.add_argument("--solo", choices=["texto", "reales"])
     parser.add_argument("--completo", action="store_true", help="todas las páginas de texto por semilla")
+    parser.add_argument("--informe-texto", type=Path, help="resultados por página y por letra discrepante en JSON")
     parser.add_argument("--muestra", type=int, default=5, help="PDF de pdf.js por semilla, además de los cinco fijos")
     parser.add_argument("--pdfjs", type=Path, default=Path(corpus.CORPUS) / "test" / "pdfs")
     parser.add_argument("--descargar", action="store_true", help="descargar de pdf.js solo los PDF que falten")
