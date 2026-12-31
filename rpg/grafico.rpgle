@@ -1842,7 +1842,10 @@ dcl-s reCelda ind inz(*off);           // la caja que se recorta es la de una ce
 dcl-proc recorta;
   dcl-pi *n;
     parImpar ind value;
+    pAnt pointer value;       // recorte rectangular anterior del mismo programa de glifo, o *null
   end-pi;
+  dcl-s ant float(8) dim(5) based(pAnt);
+  dcl-s junta int(10) inz(0);  // lado que coincide con la caja anterior: x0, y0, x1 o y1
   dcl-s x0  float(8);
   dcl-s y0  float(8);
   dcl-s x1  float(8);
@@ -1854,7 +1857,8 @@ dcl-proc recorta;
     return;
   endif;
   // en un camino con mas cosas que no encierran nada (un punto suelto, una raya), lo que cuenta es la caja
-  if esCaja();
+  caja = esCaja();
+  if caja;
     ariX0 = %min(a(1) : a(6));
     ariX1 = %max(a(1) : a(6));
     ariY0 = a(2);
@@ -1868,9 +1872,38 @@ dcl-proc recorta;
     x1 = x0;
     y1 = y0;
   endif;
+  // En un glifo de varios colores, dos cajas contiguas pueden partir un mismo trazo.
+  // La primera ya ha pintado el pixel entero. De la segunda se mezcla solo la parte
+  // cubierta: asi ni asoma el papel ni el ultimo color se queda con toda la junta.
+  if pAnt <> *null;
+    if caja and x1 > x0 and y1 > y0 and pRecorte(nivel) = *null and not reCelda;
+      if ant(5) = nivel;
+        if ant(2) = y0 and ant(4) = y1;
+          if ant(3) = x0 and cSuelo(x0) <> x0;
+            junta = 1;
+          elseif ant(1) = x1 and cSuelo(x1) <> x1;
+            junta = 3;
+          endif;
+        elseif ant(1) = x0 and ant(3) = x1;
+          if ant(4) = y0 and cSuelo(y0) <> y0;
+            junta = 2;
+          elseif ant(2) = y1 and cSuelo(y1) <> y1;
+            junta = 4;
+          endif;
+        endif;
+      endif;
+      ant(1) = x0;
+      ant(2) = y0;
+      ant(3) = x1;
+      ant(4) = y1;
+      ant(5) = -nivel;             // solo cuenta cuando se pinta algo dentro
+    else;
+      ant(5) = 0;
+    endif;
+  endif;
   // un rectangulo derecho deja pasar enteros los pixeles que toca: si no, entre dos recortes que se juntan a medio pixel asomaria
   // el fondo. Asi solo cambia el recorte rectangular
-  if esCaja();
+  if caja and junta = 0;
     if x1 > x0 and y1 > y0;
       if reCelda and cSuelo(ariX0 + 0.5) < cSuelo(ariX1 + 0.5);  // los pixeles que comparten dos celdas de un mosaico son de una sola: si
         x0 = entre(cSuelo(ariX0 + 0.5) : 0 : ancho);             // no, con transparencia saldrian dos veces. Con la celda entera, que de
@@ -1888,13 +1921,33 @@ dcl-proc recorta;
     encoge(x0 : y0 : x1 : y1);
     return;
   endif;
+  if junta <> 0;
+    // Los otros tres lados siguen como en una caja sola, incluso si el glifo
+    // empieza entre pixeles. Conservar el sentido de ambas aristas verticales.
+    x0 = %si(junta = 1 : x0 : cSuelo(x0));
+    y0 = %si(junta = 2 : y0 : cSuelo(y0));
+    x1 = %si(junta = 3 : x1 : cTecho(x1));
+    y1 = %si(junta = 4 : y1 : cTecho(y1));
+    if a(1) < a(6);
+      a(1) = x0;
+      a(6) = x1;
+    else;
+      a(1) = x1;
+      a(6) = x0;
+    endif;
+    a(3) = a(1);
+    a(8) = a(6);
+    a(2) = y0;
+    a(7) = y0;
+    a(4) = y1;
+    a(9) = y1;
+  endif;
   if pRecorte(nivel) <> *null and not esMio(nivel);
     if czCaja(nivel * 8 - 7) = 0;
       apPide(AP_VECES);          // muchos recortes dentro de otro
     endif;
   endif;
   pReDe = pRecorte(nivel);
-  caja = esCaja();
   if caja and pReDe <> *null;
     caja = czCaja(nivel * 8 - 7) = 1;
   endif;

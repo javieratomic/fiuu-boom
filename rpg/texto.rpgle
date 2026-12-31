@@ -1903,7 +1903,7 @@ dcl-proc textoAcaba;
   pCm = rCm;
   nCam = rN;
   aristasRelleno();
-  recorta(*off);
+  recorta(*off : *null);
   pCx = a;
   pCy = b;
   pCm = c;

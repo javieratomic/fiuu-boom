@@ -1603,7 +1603,7 @@ dcl-proc recortaCaja;
   nCam = 0;
   rectangulo(c(1) : c(2) : c(3) - c(1) : c(4) - c(2));
   aristasRelleno();
-  recorta(*off);
+  recorta(*off : *null);
   nCam = 0;
 end-proc;
 
@@ -2501,7 +2501,7 @@ dcl-proc recortaRellena;
   if pRecorte(nivel) <> *null and czCaja(nivel * 8 - 7) = 0;
     apCuenta(czDueno(nivel)) = apCuenta(czDueno(nivel)) + 2;     // lo que el relleno y lo de dentro ya no le piden al de fuera
   endif;
-  recorta(par);
+  recorta(par : *null);
   if pError <> *null;
     return *on;
   endif;
@@ -2545,6 +2545,7 @@ dcl-proc contenido;
   dcl-s cl     int(20);
   dcl-s b      uns(3) dim(1) based(pBuf);
   dcl-s corte  int(10) inz(0);     // W pendiente: 1 no nula, 2 par-impar
+  dcl-s cajaGlifo float(8) dim(5);
   dcl-s hecho  ind;
   dcl-s marca  uns(3) dim(1024);    // por cada BMC/BDC abierto, si oculta
   dcl-s nMarca int(10) inz(0);
@@ -2784,6 +2785,9 @@ dcl-proc contenido;
         hecho = recortaRellena(corte = 2 : pBuf : tam : pos : recursos : prof);
       endif;
       if cl <> c_n and not hecho;
+        if cajaGlifo(5) = -nivel and t > 0 and nCam > 0 and oculto = 0 and g(G_RELL + C_ALFA) = 1;
+          cajaGlifo(5) = nivel;            // la caja del glifo ha recibido un relleno
+        endif;
         pintaCamino(t : cl <> c_f and cl <> c_Fmay and cl <> c_fast : recursos : prof);
       endif;
       if hecho or (corte > 0 and nCam = 0);       // sin camino no hay recorte: ni PDFium ni Poppler hacen caso
@@ -2794,7 +2798,7 @@ dcl-proc contenido;
         rePos = pos;
         reTam = tam;
         if apuntando or not reRecorta(corte = 2);
-          recorta(corte = 2);
+          recorta(corte = 2 : %si(enTipo3 > 0 and pBuf = t3Dat : %addr(cajaGlifo) : *null));
         endif;
         corte = 0;
       elseif (cl = c_Smay or cl = c_f) and nCam <= 5 and reEstado = 0 and not apuntando and not hoja;
@@ -2829,6 +2833,9 @@ dcl-proc contenido;
       if qDeMas > 0;
         qDeMas -= 1;
       elseif nivel > suelo;
+        if cajaGlifo(5) = -nivel;
+          cajaGlifo(5) = 0;                // se quito sin pintar
+        endif;
         desapilaQ();
       endif;
     elseif cl = c_cm and nNum >= 6;
