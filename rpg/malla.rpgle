@@ -302,6 +302,68 @@ end-proc;
 dcl-c MAXTROZOS 64;
 
 // Un parche: 16 puntos p(fila, columna) y las esquinas c00 c03 c33 c30
+// En cuantos trozos se parte un borde de un parche: 4, 8, 16, 32 o 64. Sale solo de sus cuatro puntos (el primero, y el paso de uno a
+// otro), para que los dos parches que lo comparten lo partan igual: si no, entre las dos lineas quebradas asomaria el fondo
+dcl-proc mBorde;
+  dcl-pi *n int(10);
+    pP    pointer value;
+    desde int(10) value;
+    paso  int(10) value;
+  end-pi;
+  dcl-s p float(8) dim(32) based(pP);
+  dcl-s d float(8) inz(0);
+  dcl-s j int(10);
+  dcl-s k int(10);
+  dcl-s n int(10) inz(4);
+  for j = 0 to 2;
+    k = (desde + j * paso) * 2;
+    d += %sqrt((p(k + 2 * paso + 1) - p(k + 1)) * (p(k + 2 * paso + 1) - p(k + 1)) +
+               (p(k + 2 * paso + 2) - p(k + 2)) * (p(k + 2 * paso + 2) - p(k + 2)));
+  endfor;
+  d = %min(d : 1e6) / 6 - 0.0001;        // al reves suma lo mismo, salvo el ultimo bit
+  dow n < MAXTROZOS and n < d;
+    n = n * 2;
+  enddo;
+  return n;
+end-proc;
+
+// El vertice t (de 0 a 1) de un borde partido en n trozos: en la recta de su trozo
+dcl-proc mEnBorde;
+  dcl-pi *n;
+    pP    pointer value;
+    desde int(10) value;
+    paso  int(10) value;
+    n     int(10) value;
+    t     float(8) value;
+    pV    pointer value;
+  end-pi;
+  dcl-s p float(8) dim(32) based(pP);
+  dcl-s v float(8) dim(2) based(pV);
+  dcl-s b float(8) dim(4);
+  dcl-s i int(10);
+  dcl-s j int(10);
+  dcl-s k int(10);
+  dcl-s w float(8);
+  dcl-s x float(8);
+  dcl-s y float(8);
+  i = %min(%int(t * n) : n - 1);
+  w = t * n - i;
+  v(1) = 0;
+  v(2) = 0;
+  for j = 0 to 1;
+    x = i + j;
+    bernstein(x / n : %addr(b));
+    x = 0;
+    y = 0;
+    for k = 0 to 3;
+      x += b(k + 1) * p((desde + k * paso) * 2 + 1);
+      y += b(k + 1) * p((desde + k * paso) * 2 + 2);
+    endfor;
+    v(1) += %si(j = 0 : 1 - w : w) * x;
+    v(2) += %si(j = 0 : 1 - w : w) * y;
+  endfor;
+end-proc;
+
 dcl-proc mParche;
   dcl-pi *n;
     pP pointer value;        // x e y de 16 puntos: 4 filas de 4
@@ -319,6 +381,7 @@ dcl-proc mParche;
   dcl-s y1  float(8) inz(-1e30);
   dcl-s nu  int(10);                  // trozos de arriba abajo y de lado a lado
   dcl-s nv  int(10);
+  dcl-s nb  int(10) dim(4);           // y los de cada borde: el primero, el ultimo, el de la izquierda y el de la derecha
   dcl-s lu  float(8) inz(0);
   dcl-s lv  float(8) inz(0);
   dcl-s i   int(10);
@@ -353,6 +416,20 @@ dcl-proc mParche;
   endfor;
   nu = %min(nu : %max(4 : %int(%min(lu : 1e6) / 2) + 1));
   nv = %min(nv : %max(4 : %int(%min(lv : 1e6) / 2) + 1));
+  nb(1) = mBorde(pP : 0 : 1);
+  nb(2) = mBorde(pP : 12 : 1);
+  nb(3) = mBorde(pP : 0 : 4);
+  nb(4) = mBorde(pP : 3 : 4);
+  k = %max(nb(3) : nb(4));             // los vertices de cada borde son tambien de la reticula
+  dow k < nu;
+    k = k * 2;
+  enddo;
+  nu = k;
+  k = %max(nb(1) : nb(2));
+  dow k < nv;
+    k = k * 2;
+  enddo;
+  nv = k;
   for i = 0 to nu;
     u = i;
     bernstein(u / nu : %addr(bu));
@@ -370,6 +447,13 @@ dcl-proc mParche;
           f2(j * 5 + 2) = f2(j * 5 + 2) + w * p((k * 4 + l) * 2 + 2);
         endfor;
       endfor;
+      if i = 0 or i = nu;
+        k = %si(i = 0 : 1 : 2);
+        mEnBorde(pP : %si(i = 0 : 0 : 12) : 1 : nb(k) : v : %addr(f2) + j * 40);
+      elseif j = 0 or j = nv;
+        k = %si(j = 0 : 3 : 4);
+        mEnBorde(pP : %si(j = 0 : 0 : 3) : 4 : nb(k) : u : %addr(f2) + j * 40);
+      endif;
       for k = 1 to 3;
         f2(j * 5 + 2 + k) = (1 - u) * ((1 - v) * c(k) + v * c(3 + k)) + u * ((1 - v) * c(9 + k) + v * c(6 + k));
       endfor;

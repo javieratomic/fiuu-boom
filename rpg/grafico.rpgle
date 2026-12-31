@@ -1858,7 +1858,6 @@ dcl-proc recorta;
     ariY0 = a(2);
     ariY1 = a(4);
   endif;
-  // un rectangulo que cae justo en pixeles solo cambia el recorte rectangular
   x0 = alPixel(entre(ariX0 : 0 : ancho));
   y0 = alPixel(entre(ariY0 : 0 : alto));
   x1 = alPixel(entre(ariX1 : 0 : ancho));
@@ -1867,7 +1866,15 @@ dcl-proc recorta;
     x1 = x0;
     y1 = y0;
   endif;
-  if cSuelo(x0) = x0 and cSuelo(y0) = y0 and cSuelo(x1) = x1 and cSuelo(y1) = y1 and esCaja();
+  // un rectangulo derecho deja pasar enteros los pixeles que toca: si no, entre dos recortes que se juntan a medio pixel asomaria
+  // el fondo. Asi solo cambia el recorte rectangular
+  if esCaja();
+    if x1 > x0 and y1 > y0;
+      x0 = cSuelo(x0);
+      y0 = cSuelo(y0);
+      x1 = cTecho(x1);
+      y1 = cTecho(y1);
+    endif;
     encoge(x0 : y0 : x1 : y1);
     return;
   endif;

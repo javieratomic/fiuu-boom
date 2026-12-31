@@ -591,6 +591,34 @@ dcl-proc gidNotdef;
   return t1PorNombre(nomTab(1));                 // el primero es .notdef
 end-proc;
 
+// En una fuente que el PDF no trae, un codigo sin nombre o con el de .notdef no se busca por su numero en
+// la tabla que lleve la del sistema si es Type 1: daria la letra que tenga ahi, que no es la del PDF. Y los de control, que la tabla de MacRoman nombra, en ninguna
+dcl-proc sinLetra;
+  dcl-pi *n ind;
+    c   int(10) value;
+    nom pointer value;
+    t1  ind value;
+  end-pi;
+  dcl-s b uns(3) dim(8) based(nom);
+  dcl-s p pointer;
+  dcl-s e uns(3) dim(8) based(p);
+  dcl-s i int(10);
+  if nom = *null;
+    return t1;
+  elseif (c < 32 or c = 127) and nom = nombreEn(3 : c);
+    return *on;
+  elseif not t1;
+    return *off;
+  endif;
+  p = nomTab(1);                                 // el primero es .notdef
+  for i = 1 to 8;
+    if b(i) <> e(i);
+      return *off;
+    endif;
+  endfor;
+  return *on;
+end-proc;
+
 dcl-proc cargaSimple;
   dcl-pi *n;
     dic int(20) value;
@@ -606,6 +634,7 @@ dcl-proc cargaSimple;
   dcl-s gi    int(10) dim(256) based(pI);
   dcl-s hay   ind;
   dcl-s dentro ind;
+  dcl-s esT1  ind;
   dcl-s i     int(10);
   dcl-s prim  int(10);
   dcl-s w     int(20);
@@ -653,6 +682,8 @@ dcl-proc cargaSimple;
       endif;
     endif;
     simb = %bitand(aInt(numero(dato(des : '/Flags') : 32)) : 4) <> 0;
+    esT1 = not esNombre(dato(dic : '/Subtype') : '/TrueType');
+    nombresListos();
     i = 0;
     if not dentro or (not simb and foTipo(fA) = FU_TT);
       i = 2;
@@ -685,7 +716,11 @@ dcl-proc cargaSimple;
           an(i + 1) = anchoPropio(gi(i + 1));
         endif;
       elseif foTipo(fA) = FU_TT;
-        gi(i + 1) = gidTrueType(i : nom(i + 1) : hay : simb and dentro);
+        if not dentro and sinLetra(i : nom(i + 1) : esT1);
+          gi(i + 1) = %si(nom(i + 1) = *null and i > 160 : ttCmap(ft(X_C31) : i) : -1);      // sin nombre, lo que sea en Latin-1
+        else;
+          gi(i + 1) = gidTrueType(i : nom(i + 1) : hay : simb and dentro);
+        endif;
       elseif foTipo(fA) = FU_CFF and not dentro;        // una del sistema: la suya puede no llevar nombres
         gi(i + 1) = -1;
         if nom(i + 1) <> *null;
@@ -711,6 +746,9 @@ dcl-proc cargaSimple;
       endif;
       if foTipo(fA) = FU_TT and gi(i + 1) >= 0;
         an(i + 1) = ttAncho(gi(i + 1));
+      endif;
+      if not dentro and foTipo(fA) = FU_TT and gi(i + 1) = 0;
+        gi(i + 1) = -1;                                  // el cuadrito de una fuente que el PDF no trae no es una letra suya
       endif;
     endfor;
     libera(pNom);
