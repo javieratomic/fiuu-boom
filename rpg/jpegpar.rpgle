@@ -83,9 +83,11 @@ dcl-proc jpLlena inline;     // con 32 bits o menos en el deposito, que haya mas
   enddo;
 end-proc;
 
-// Un bloque del componente c del barrido, con las cuentas de jBloque y jBloqueAc. pB: a cero, si se va a usar
+// Un bloque del componente c del barrido, con las cuentas de jBloque y jBloqueAc.
+// *on si se escribio algun AC. Una carrera de 16 ceros avanza k, pero no escribe ninguno.
+// Si se va a dibujar, los AC de pB deben estar a cero al entrar. La DC se escribe siempre.
 dcl-proc jpBloque;
-  dcl-pi *n;
+  dcl-pi *n ind;
     pE pointer value;
     c  int(10) value;
     pB pointer value;
@@ -103,6 +105,7 @@ dcl-proc jpBloque;
   dcl-s v   int(10);
   dcl-s s   int(10);
   dcl-s t   int(10) inz(0);
+  dcl-s ac  ind inz(*off);
   pos = e(1);
   nb = %int(e(2));
   dep = e(3);
@@ -114,7 +117,7 @@ dcl-proc jpBloque;
   v = jCodigo(pH : %int(%bitand(%shr(dep : nb - 16) : 65535)));
   if v = 0;
     e(4) = 1;
-    return;
+    return *off;
   endif;
   nb -= %shr(v : 8);
   s = %min(%bitand(v : 255) : 15);
@@ -147,6 +150,7 @@ dcl-proc jpBloque;
         leave;
       endif;
       b(jZig(k + 1)) = %shr(v : 16);
+      ac = *on;
       k += 1;
       iter;
     endif;
@@ -179,11 +183,13 @@ dcl-proc jpBloque;
       t = t - %shl(1 : s) + 1;
     endif;
     b(jZig(k + 1)) = t;
+    ac = *on;
     k += 1;
   enddo;
   e(1) = pos;
   e(2) = nb;
   e(3) = dep;
+  return ac;
 end-proc;
 
 dcl-proc jpPon;              // a leer desde ese bit, con las DC a cero
@@ -235,7 +241,8 @@ dcl-proc jpDibuja;
     tope int(20) value;
   end-pi;
   dcl-s e  int(20) dim(9) based(pE);
-  dcl-s b  int(20) dim(16);             // 64 int(5)
+  dcl-s b  int(20) dim(16);             // 64 int(5), a cero al entrar y tras cada bloque con AC
+  dcl-s ac ind;
   dcl-s i  int(10);
   dcl-s c  int(10);
   dcl-s h  int(10);
@@ -256,15 +263,17 @@ dcl-proc jpDibuja;
       paso = jBw(c) * 8;
       for v = 0 to jpMv(i) - 1;
         for h = 0 to jpMh(i) - 1;
-          for k = 1 to 16;
-            b(k) = 0;
-          endfor;
-          jpBloque(pE : i : %addr(b));
+          ac = jpBloque(pE : i : %addr(b));
           if e(4) <> 0;
             return q;
           endif;
           jBloqueCoseno(%addr(b) : %addr(jQ) + jCua(c) * 256
-                        : jPlano(c) + (y * jpMv(i) + v) * 8 * paso + (x * jpMh(i) + h) * 8 : paso);
+                        : jPlano(c) + (y * jpMv(i) + v) * 8 * paso + (x * jpMh(i) + h) * 8 : paso : ac);
+          if ac;
+            for k = 1 to 16;
+              b(k) = 0;
+            endfor;
+          endif;
         endfor;
       endfor;
     endfor;

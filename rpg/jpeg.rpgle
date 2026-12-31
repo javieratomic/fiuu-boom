@@ -33,6 +33,22 @@ dcl-proc cosPrepara;
   endfor;
 end-proc;
 
+// Con los coeficientes guardados (progresivo o por el camino general), hay que mirar si el bloque es liso.
+// En un barrido secuencial jpBloque ya lo sabe al leerlo.
+dcl-proc jTieneAc inline;
+  dcl-pi *n ind;
+    pB pointer value;
+  end-pi;
+  dcl-s b8  int(20) dim(16) based(pB);
+  dcl-s i   int(10);
+  dcl-s hay int(20);
+  hay = %bitand(b8(1) : -65536);    // todo menos el primero
+  for i = 2 to 16;
+    hay = %bitor(hay : b8(i));
+  endfor;
+  return hay <> 0;
+end-proc;
+
 // Las filas de bloques [y0, y1)
 dcl-proc jFilasCoseno;
   dcl-pi *n;
@@ -43,16 +59,41 @@ dcl-proc jFilasCoseno;
   dcl-s x    int(20);
   dcl-s y    int(20);
   dcl-s paso int(20);
+  dcl-s pB   pointer;
   paso = jBw(c) * 8;
   for y = y0 to y1 - 1;
     for x = 0 to jBw(c) - 1;
-      jBloqueCoseno(jCoef(c) + (y * jBw(c) + x) * 128 : %addr(jQ) + jCua(c) * 256 : jPlano(c) + y * 8 * paso + x * 8 : paso);
+      pB = jCoef(c) + (y * jBw(c) + x) * 128;
+      jBloqueCoseno(pB : %addr(jQ) + jCua(c) * 256 : jPlano(c) + y * 8 * paso + x * 8 : paso : jTieneAc(pB));
     endfor;
   endfor;
 end-proc;
 
-// Un bloque de coeficientes, a muestras
-dcl-proc jBloqueCoseno;
+// En los bloques lisos basta la DC. No hacen falta las dos tablas de la transformada.
+dcl-proc jBloqueCoseno inline;
+  dcl-pi *n;
+    pB   pointer value;
+    pQ   pointer value;
+    pD   pointer value;
+    paso int(20) value;
+    ac   ind value;
+  end-pi;
+  dcl-s b int(5) dim(64) based(pB);
+  dcl-s q int(10) dim(64) based(pQ);
+  dcl-s k int(10);
+  dcl-s i int(10);
+  if ac;
+    jBloqueConAc(pB : pQ : pD : paso);
+    return;
+  endif;
+  k = b(1) * q(1);
+  k = %int(entre(cSuelo(k / 8 + 128.5) : 0 : 255));
+  for i = 0 to 7;
+    llena(pD + i * paso : k : 8);
+  endfor;
+end-proc;
+
+dcl-proc jBloqueConAc;
   dcl-pi *n;
     pB   pointer value;
     pQ   pointer value;
@@ -60,7 +101,6 @@ dcl-proc jBloqueCoseno;
     paso int(20) value;
   end-pi;
   dcl-s b    int(5) dim(64) based(pB);
-  dcl-s b8   int(20) dim(16) based(pB);
   dcl-s d    uns(3) dim(1) based(pD);
   dcl-s q    int(10) dim(64) based(pQ);
   dcl-s f    float(4) dim(64);
@@ -68,22 +108,6 @@ dcl-proc jBloqueCoseno;
   dcl-s v    float(4);
   dcl-s i    int(10);
   dcl-s j    int(10);
-  dcl-s k    int(10);
-  dcl-s hay  int(20);
-  hay = %bitand(b8(1) : -65536);    // todo menos el primero
-  for i = 2 to 16;
-    hay = %bitor(hay : b8(i));
-  endfor;
-  if hay = 0;                       // bloque liso
-    k = b(1) * q(1);
-    k = %int(entre(cSuelo(k / 8 + 128.5) : 0 : 255));
-    for i = 0 to 7;
-      for j = 1 to 8;
-        d(i * paso + j) = k;
-      endfor;
-    endfor;
-    return;
-  endif;
   for i = 1 to 64;
     f(i) = b(i) * q(i);
   endfor;
