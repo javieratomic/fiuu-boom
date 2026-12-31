@@ -8,6 +8,27 @@ env:
   ARENA: ${{ github.workspace }}/pdf-arena
   ARENA_COMMIT: 5c64ab2d4211a18ae92c4845b1acec825c149710
 jobs:
+  regresiones-arm:
+    # Dos corpus de letras completos y una muestra de pdf.js con las mismas semillas.
+    # La comparación local de PDF reales tiene un solo juez, PDFium.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: devruso-php-caca/pdf-arena
+          ref: ${{ env.ARENA_COMMIT }}
+          path: pdf-arena
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - run: sudo apt-get -q install -y fonts-liberation
+      - run: python -m pip install numpy fonttools pillow pypdfium2==5.16.0
+      - run: sh compila.sh bin/fiuuboom
+      - run: python -u regresiones.py --solo reales --descargar --semillas 647351059 1701
+      - run: python -u regresiones.py --solo texto --completo --semillas 647351059 1701
+        if: ${{ !cancelled() }}
   # Como lo hara la arena: clonar y "sh compila.sh RUTA" en un Mac. Basta con que un Mac tenga hueco.
   pruebas:
     strategy:

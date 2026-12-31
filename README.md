@@ -194,12 +194,24 @@ python sencillos.py propios         # un caso por fallo corregido, con la respue
 python norma.py 1 300               # grupos de transparencia sorteados, contra las fórmulas de la norma (ISO 32000-2, 11.4.8)
 python ajenos.py                    # lo que otros lectores dibujan mal: la misma página escrita de otra forma, o PDFium
 python reales.py                    # los PDF reales de pdf.js, contra PDFium (pide pypdfium2)
+python regresiones.py --semillas 647351059 1701  # texto y una muestra reproducible de PDF reales
 python grafica.py                   # el Enigma a medias con la gráfica, contra el procesador solo, y con averías
 python firmas.py                    # fiuufirma: vectores, algoritmos, cadenas, PDF alterados, cambios, trampas y firmar (pide openssl y cryptography); también: mutar y mutar_firma --n 3000
 python medir.py 5 12345 "Fiuu-Boom=bin/fiuuboom"
 ```
 
 Con `HILOS=1`, `conforme.py` pasa un caso cada vez. El lector conserva su propio reparto entre hilos.
+
+### Regresiones con varias semillas
+
+`regresiones.py` genera las páginas de texto en una carpeta temporal y usa el juez por letra de la arena.
+Incluye las Type 3 y el texto vertical, y sortea otra página de cada sección. La opción `--solo texto --completo`
+comprueba todas las páginas de cada semilla. Con `--exe bin/fiuuboom_ub` se puede probar también el lector con comprobaciones.
+
+En `--solo reales` las semillas eligen documentos distintos del corpus de pdf.js, además de cinco regresiones fijas.
+Se comparan la tinta, los bloques y, cuando lo pide la arena, el detalle. Un desacuerdo con PDFium merece revisión
+antes de atribuirlo al lector. Usa `--pdfjs RUTA` para indicar la carpeta `test/pdfs` de un corpus local o
+`--descargar` para traer solo los PDF que falten del commit que fija la arena.
 
 GitHub Actions pasa las pruebas en un Mac y en Linux, los dos con ARM64, y mide el Enigma junto a otros lectores de la
 arena, compilados con las recetas de esta. Son máquinas virtuales con pocos núcleos: sirven para comparar, no para
