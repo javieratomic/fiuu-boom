@@ -302,8 +302,9 @@ end-proc;
 dcl-c MAXTROZOS 64;
 
 // Un parche: 16 puntos p(fila, columna) y las esquinas c00 c03 c33 c30
-// En cuantos trozos se parte un borde de un parche: 4, 8, 16, 32 o 64. Sale solo de sus cuatro puntos (el primero, y el paso de uno a
-// otro), para que los dos parches que lo comparten lo partan igual: si no, entre las dos lineas quebradas asomaria el fondo
+// En cuantos trozos se parte un borde de un parche: 1, 2, 4... hasta 64, los que hagan falta para no apartarse medio pixel de la curva.
+// Sale solo de sus cuatro puntos (el primero, y el paso de uno a otro), para que los dos parches que lo comparten lo partan igual: si no,
+// entre las dos lineas quebradas asomaria el fondo
 dcl-proc mBorde;
   dcl-pi *n int(10);
     pP    pointer value;
@@ -312,16 +313,19 @@ dcl-proc mBorde;
   end-pi;
   dcl-s p float(8) dim(32) based(pP);
   dcl-s d float(8) inz(0);
+  dcl-s x float(8);
+  dcl-s y float(8);
   dcl-s j int(10);
   dcl-s k int(10);
-  dcl-s n int(10) inz(4);
-  for j = 0 to 2;
+  dcl-s n int(10) inz(1);
+  for j = 0 to 1;
     k = (desde + j * paso) * 2;
-    d += %sqrt((p(k + 2 * paso + 1) - p(k + 1)) * (p(k + 2 * paso + 1) - p(k + 1)) +
-               (p(k + 2 * paso + 2) - p(k + 2)) * (p(k + 2 * paso + 2) - p(k + 2)));
+    x = p(k + 1) + p(k + 4 * paso + 1) - 2 * p(k + 2 * paso + 1);
+    y = p(k + 2) + p(k + 4 * paso + 2) - 2 * p(k + 2 * paso + 2);
+    d = %max(d : x * x + y * y);
   endfor;
-  d = %min(d : 1e6) / 6 - 0.0001;        // al reves suma lo mismo, salvo el ultimo bit
-  dow n < MAXTROZOS and n < d;
+  d = %min(d : 1e12) * 2.25 - 0.001;     // (0,75 / 0,5) al cuadrado. Al reves sale lo mismo, salvo el ultimo bit
+  dow n < MAXTROZOS and aEnt64(n) * n * n * n < d;
     n = n * 2;
   enddo;
   return n;
@@ -421,15 +425,9 @@ dcl-proc mParche;
   nb(3) = mBorde(pP : 0 : 4);
   nb(4) = mBorde(pP : 3 : 4);
   k = %max(nb(3) : nb(4));             // los vertices de cada borde son tambien de la reticula
-  dow k < nu;
-    k = k * 2;
-  enddo;
-  nu = k;
+  nu = %max(1 : %div(nu + %div(k : 2) : k)) * k;
   k = %max(nb(1) : nb(2));
-  dow k < nv;
-    k = k * 2;
-  enddo;
-  nv = k;
+  nv = %max(1 : %div(nv + %div(k : 2) : k)) * k;
   for i = 0 to nu;
     u = i;
     bernstein(u / nu : %addr(bu));
@@ -449,10 +447,14 @@ dcl-proc mParche;
       endfor;
       if i = 0 or i = nu;
         k = %si(i = 0 : 1 : 2);
-        mEnBorde(pP : %si(i = 0 : 0 : 12) : 1 : nb(k) : v : %addr(f2) + j * 40);
+        if nb(k) <> nv;                  // si no, ya esta donde toca
+          mEnBorde(pP : %si(i = 0 : 0 : 12) : 1 : nb(k) : v : %addr(f2) + j * 40);
+        endif;
       elseif j = 0 or j = nv;
         k = %si(j = 0 : 3 : 4);
-        mEnBorde(pP : %si(j = 0 : 0 : 3) : 4 : nb(k) : u : %addr(f2) + j * 40);
+        if nb(k) <> nu;
+          mEnBorde(pP : %si(j = 0 : 0 : 3) : 4 : nb(k) : u : %addr(f2) + j * 40);
+        endif;
       endif;
       for k = 1 to 3;
         f2(j * 5 + 2 + k) = (1 - u) * ((1 - v) * c(k) + v * c(3 + k)) + u * ((1 - v) * c(9 + k) + v * c(6 + k));

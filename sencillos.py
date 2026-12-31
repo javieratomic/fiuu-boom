@@ -5119,8 +5119,8 @@ def casos_del_sistema():
                           lambda d: "1.2 w 0 j 10 M " + dentro(d, min_, "\u53e3\u65e5", "2 Tr")[0]))
 
     # por una letra que no tenga la del sistema, las demas no cambian de fuente
-    def latina(d, que, dif="", txt="(Rag)"):
-        q = d.obj(f"<</Type/Font/Subtype/Type1/BaseFont/{que}/Encoding<</Type/Encoding/BaseEncoding/WinAnsiEncoding/Differences[{dif}]>>>>")
+    def latina(d, que, dif="", txt="(Rag)", base="/BaseEncoding/WinAnsiEncoding"):
+        q = d.obj(f"<</Type/Font/Subtype/Type1/BaseFont/{que}/Encoding<</Type/Encoding{base}/Differences[{dif}]>>>>")
         return f"BT /{d.res('Font', q)} 40 Tf 4 30 Td {txt} Tj ET"
 
     def type0(d, tramos, txt):
@@ -5132,6 +5132,9 @@ def casos_del_sistema():
     for que in ("Times-Roman", "Arial,Bold"):
         for dif, x in (("200/uni0E3F", "una suelta"), (todas + " 200/uni0E3F", "una suelta tras todas las latinas"), (todas + " 200/uni30A2/uni0915/uni10D0", "tres sueltas")):
             casos.append((f"{que} con {x} que no tiene", lambda d, a=(que, dif): latina(d, *a), lambda d, q=que: latina(d, q)))
+    # lo que no tiene letra no se pinta, ni con la que lleve en ese numero la fuente del sistema, ni con su cuadrito
+    casos += [(f"codigos sin letra: {q}", lambda d, a=a: latina(d, "Helvetica", *a), lambda d, b=b: latina(d, "Helvetica", *b)) for q, a, b in (
+        (".notdef", ("160/.notdef 194/.notdef", "(\\302\\240Rag)"), ("", "(Rag)")), ("sin nombre", ("", "(\\200\\220Rag)", ""), ("", "(Rag)")))]
     casos.append(("Monotype no es de paso fijo", lambda d: latina(d, "MonotypeCorsiva"), lambda d: latina(d, "Arial")))
     ascii_ = "<0003> <0061> <0020>"
     casos.append(("Type0 cuyo /ToUnicode explica la fuente entera, y solo latinas", lambda d: type0(d, ascii_ + "\n<1000> <5000> <4E00>\n<6000> <6050> <3041>", "003500440047"),
@@ -5618,7 +5621,23 @@ def propios():
         z = 80.05 if donde[-5:] == "pixel" else 80
         s = "0 .3 .6 rg " + (f"9.8 0 .4 90 re f 0 9.8 90 .4 re f {z - .2} 0 .4 90 re f 0 {z - .2} 90 .4 re f" if finas else
                              "10 0 .5 90 re f 0 10 90 .5 re f 79.5 0 .5 90 re f 0 79.5 90 .5 re f")
+        if z > 80 and not finas:              # la caja deja pasar entero el pixel que toca
+            s = "0 .3 .6 rg 10 0 .5 90 re f 0 10 90 .5 re f 80 0 1 90 re f 0 80 90 1 re f"
         return f"q 10 10 70 70 re W n {s} Q" if donde == "recorte" else d.do(d.form(s, f"10 10 {z} {z}"))
+
+    def parches(d):
+        """Dos parches verdes con un lado curvo en comun, uno estrecho y otro muy ancho: no asoma nada entre los dos."""
+        t = [i / 3 for i in range(4)]
+        lado = [(45, 0), (80, 30), (5, 60), (45, 90)]                         # de abajo arriba
+        def parche(a, z):                                                      # a, z: los lados de la izquierda y de la derecha
+            arriba = [(a[3][0] + (z[3][0] - a[3][0]) * k, 90) for k in t]
+            abajo = [(a[0][0] + (z[0][0] - a[0][0]) * k, 0) for k in t]
+            return a + arriba[1:] + z[::-1][1:] + abajo[::-1][1:3]
+        recto = lambda x: [(x, 90 * k) for k in t]
+        b = b"".join(b"\0" + b"".join(int((v + 100) * 64).to_bytes(2, "big") for q in p for v in q) + b"\0\xff\0" * 4
+                     for p in (parche(recto(0), lado), parche(lado, recto(800))))
+        return "/" + d.res("Shading", d.flujo("/ShadingType 6/ColorSpace/DeviceRGB/BitsPerCoordinate 16/BitsPerComponent 8/BitsPerFlag 8"
+                                              "/Decode[-100 923.984375 -100 923.984375 0 1 0 1 0 1]", b)) + " sh"
 
     def multiplica(d, donde):
         """Un grupo no aislado con amarillo multiplicado, sobre cian: verde."""
@@ -5790,6 +5809,9 @@ def propios():
          lambda d: d.gs("<</ca .6>>") + "0 .3 .6 rg 7 33 60 .5 re f"),
         # a caballo del borde de un recorte o de un formulario: la fila o la columna que se ve
         *((f"rayas de menos de un pixel en el borde de un {q}", lambda d, q=q: orilla(d, q, True), lambda d, q=q: orilla(d, q, False)) for q in ("recorte", "formulario", "formulario que no acaba en un pixel")),
+        # dos recortes que se juntan a medio pixel: entre ellos no asoma el papel
+        *((f"dos recortes que se juntan en {x}", lambda d, x=x: f"q 0 0 {x} 90 re W n 0 1 0 rg 0 0 90 90 re f Q q {x} 0 60 90 re W n 0 1 0 rg 0 0 90 90 re f Q", lambda d: "0 1 0 rg 0 0 90 90 re f") for x in (45.2, 45.5, 45.8)),
+        ("dos parches con un lado curvo en comun", parches, lambda d: "0 1 0 rg 0 0 90 90 re f"),
         # con numeros enteros, en masa van por un molde. De cada cien, 99 caen fuera: las que se repiten en el sitio taparian el fallo
         ("rayas de menos de un pixel, cientos y con numeros enteros", *(lambda d, w=w: "0 .3 .6 rg .1 0 0 .1 0 0 cm " + "".join(
             f"{9 * (i % 100 != 50)}050 {10 + i // 100 * 10}{w} re f\n" for i in range(800)) for w in ("1 800 2", "0 800 5"))),
