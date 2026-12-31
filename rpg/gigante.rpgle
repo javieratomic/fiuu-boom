@@ -716,6 +716,18 @@ dcl-proc gzMaximo;
   endfor;
 end-proc;
 
+// Si todas las filas son iguales, basta guardar una sin reducir. En cada colocacion se vuelven
+// a calcular las columnas: pueden cambiar el recorte, la escala y la parte decimal del origen.
+// Una sola entrada, solo para streams del fichero (los datos anexados pueden cambiar de sitio).
+dcl-c GZ_MAXFILA 65536;
+dcl-s gzUnica uns(3) dim(GZ_MAXFILA + 48);    // gzBloques lee hasta el final del bloque de 48
+dcl-s gzUnicaIni int(20) inz(-1);
+dcl-s gzUnicaTam int(20);
+dcl-s gzUnicaW   int(20);
+dcl-s gzUnicaH   int(20);
+dcl-s gzUnicaN   int(10);
+dcl-s gzUnicaTag int(10);
+
 // Descomprime y reduce el tramo nodo. fila: donde empieza su primera fila en la salida.
 dcl-proc gzTramo;
   dcl-pi *n;
@@ -745,6 +757,7 @@ dcl-proc gzTramo;
   dcl-s bit   int(20);
   dcl-s f     int(10);
   dcl-s bien  ind;
+  dcl-s unica ind;
   datos = gzPaso - gzTag;
   pA = pFil + 64;
   pC = pA + gzPaso + 128;
@@ -753,7 +766,17 @@ dcl-proc gzTramo;
     ponCero(pFil : i);
   endfor;
   e(FZ_TOPE) = FZ_VENTANA + %max(524288 : 2 * gzPaso);
-  dow not gzFallo;
+  unica = gzSolo and pJ = *null and datos <= GZ_MAXFILA and gzSitio + gzLargo <= nFich;
+  if unica and gzUnicaIni = gzSitio and gzUnicaTam = gzLargo and gzUnicaW = gzW
+     and gzUnicaH = gzH and gzUnicaN = gzN and gzUnicaTag = gzTag;
+    gzReduce(%addr(gzUnica) : pT);
+    dow n < gzH;
+      gzSuma(n : pT : pB);
+      n += 1;
+    enddo;
+    unica = *off;                       // ya esta guardada
+  endif;
+  dow not gzFallo and n < gzH;
     // en un final de bloque: donde esta y si ha llegado al tramo siguiente
     if hasta < 0 and (e(FZ_EST) = 0 or e(FZ_EST) = 3);
       bit = fzBit(pE);
@@ -801,7 +824,12 @@ dcl-proc gzTramo;
           bien = gzJunta(n : pC : datos : pJ : pB);
         endif;
         if not bien;
-          gzReduce(pC : pT);
+          // pT conserva la reduccion de la fila anterior salvo si se juntan filas en pJ.
+          // Se comparan despues de deshacer el predictor, incluidos los pixeles fuera del recorte.
+          if n = 0 or pJ <> *null or compara(pA : pC : datos) <> 0;
+            unica = unica and n = 0;
+            gzReduce(pC : pT);
+          endif;
           gzSuma(n : pT : pB);
         endif;
       else;
@@ -848,6 +876,15 @@ dcl-proc gzTramo;
   enddo;
   if nodo = 1 and pJ <> *null;
     gzJuntas(pJ : datos : pB);
+  endif;
+  if unica and n = gzH and not gzFallo;
+    copia(%addr(gzUnica) : pA : datos);
+    gzUnicaIni = gzSitio;
+    gzUnicaTam = gzLargo;
+    gzUnicaW = gzW;
+    gzUnicaH = gzH;
+    gzUnicaN = gzN;
+    gzUnicaTag = gzTag;
   endif;
   gzVuelca(pB);
   cierreEcha(%addr(gzCierre));

@@ -243,6 +243,7 @@ dcl-proc vaciaTexturas;      // entre paginas
   gcVirgen = *null;
   gcSobre = *null;
   gcTex = *null;
+  gzUnicaIni = -1;
   for i = 1 to 16;
     gzPix(i) = 0;
   endfor;

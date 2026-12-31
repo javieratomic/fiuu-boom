@@ -2,10 +2,15 @@
 
 Lector de PDF escrito en **RPG IV**, el lenguaje de los AS/400, para [PDF Arena](https://pdf-arena.com/). Sí, RPG.
 
-**Estado: en construcción.**
+**0.10.0 en desarrollo** · [Resultados publicados en PDF Arena](https://pdf-arena.com/lector/fiuuboom/)
 
-- **Texto: 177 de 177.** **Conformidad: 239 de 239.** **Estabilidad: 277 de 277**, también con un detector de accesos fuera de sitio.
-- **PDF reales: 798 de 816** de los que juzga la arena, comparando solo con PDFium (la arena usa cuatro jueces).
+En las imágenes grandes con filas iguales, el lector reutiliza el promedio horizontal de la fila anterior.
+Si ha comprobado que todas son iguales en una pasada en serie, puede guardar una fila original de hasta 64 KiB
+para las siguientes colocaciones en la misma página. Al mover la imagen vuelve a calcular qué parte de cada
+píxel queda dentro del recorte.
+
+- La [entrega 0.9.0](https://github.com/devruso-php-caca/pdf-arena/pull/218) detalla las pruebas por plataforma,
+  las semillas y los resultados frente a PDFium. La arena usa cuatro jueces para los PDF reales.
 - **Monstruos: los 16**, en sus cuatro formas de estar escritos. Todos pasan los testigos de la arena que tienen.
 - Lo que no sabe dibujar, o está mal escrito (una imagen, una fuente, un sombreado...), se queda sin dibujar y la salida de esa
   página lleva un `"aviso"` que lo dice; lo demás se dibuja. Da error si no hay nada que dibujar (un PDF que pide contraseña,
@@ -176,7 +181,9 @@ git clone https://github.com/devruso-php-caca/pdf-arena
 python pruebas.py forma             # también: estado, funciones, bucles, semillas, lectura, recortes, patrones, largos, envueltos, papel, roto y jbig2. Necesita numpy
 python pruebas_grandes.py contenido   # también: malla, flate, tubo y roto. Las rutas por hilos contra el camino general
 python conforme.py                  # las pruebas de conformidad de la arena
+python conforme.py 4242 gigante_repetida  # genera solo el caso pedido y prueba los dos binarios
 python gigantes.py                  # imágenes enormes y Flate en paralelo
+python gigantes.py repetidas        # solo filas repetidas, con y sin predictor, cambios de posición y recorte
 python semillas.py 9000 10          # los monstruos con semillas nuevas: testigos y, si se da otro lector, cotejo
 python variantes.py --corta         # los monstruos envueltos de otra manera (formulario, máscara suave, fusión, girados...): tiempo y dibujo
 python paginas.py                   # las páginas corrientes de la arena
@@ -191,6 +198,8 @@ python grafica.py                   # el Enigma a medias con la gráfica, contra
 python firmas.py                    # fiuufirma: vectores, algoritmos, cadenas, PDF alterados, cambios, trampas y firmar (pide openssl y cryptography); también: mutar y mutar_firma --n 3000
 python medir.py 5 12345 "Fiuu-Boom=bin/fiuuboom"
 ```
+
+Con `HILOS=1`, `conforme.py` pasa un caso cada vez. El lector conserva su propio reparto entre hilos.
 
 GitHub Actions pasa las pruebas en un Mac y en Linux, los dos con ARM64, y mide el Enigma junto a otros lectores de la
 arena, compilados con las recetas de esta. Son máquinas virtuales con pocos núcleos: sirven para comparar, no para

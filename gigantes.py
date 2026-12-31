@@ -1,8 +1,9 @@
-"""Imágenes enormes y streams Flate en paralelo: python gigantes.py [SEMILLA]
+"""Imágenes enormes y streams Flate en paralelo: python gigantes.py [SEMILLA | repetidas]
 
 Escribe PDF con una imagen de 20 a 30 millones de píxeles, de formas muy distintas (colocación, filtros PNG, gris o RGB,
 lisa o con ruido, streams raros o rotos) y los compara con la media por área, calculada aquí. Los que no valen para la
 ruta rápida (gigante.rpgle) tienen que salir por la general. Necesita lo mismo que pruebas.py y unos 2 GB.
+Con «repetidas» solo comprueba las imágenes de filas repetidas, sin guardar la imagen grande en memoria.
 """
 import os
 import random
@@ -68,7 +69,9 @@ def media(x, M, dec):
 
 
 def escribe(ruta, datos, w, h, n, cm, extra="", parms=True):
-    cont = f"q {cm} cm /I Do Q".encode()
+    if isinstance(cm, str):
+        cm = [cm]
+    cont = " ".join(f"q {m} cm /I Do Q" for m in cm).encode()
     pr = f"/DecodeParms<</Predictor 15/Colors {n}/Columns {w}>>" if parms else ""
     objs = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 %d %d]>>" % (LADO, LADO),
             b"<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</XObject<</I 5 0 R>>>>>>",
@@ -85,9 +88,61 @@ def escribe(ruta, datos, w, h, n, cm, extra="", parms=True):
     open(ruta, "wb").write(out)
 
 
+def repetidas(ruta, prueba):
+    # Cada píxel de la referencia ocupa 512 x 32 en el PDF. La media por área es la misma.
+    colores = np.array([[10, 70, 220], [235, 25, 50], [60, 200, 125], [215, 15, 170],
+                        [45, 80, 10], [200, 245, 220], [20, 120, 210], [145, 210, 30]], np.uint8)
+    # Entre las dos primeras cambia medio píxel la fase de las franjas. La tercera se refleja y se recorta.
+    sitios = [(60, 160, 1.25, 20.75), (60, 160, 68.75, 20.75), (-60, 160, 195.25, 19.75)]
+    for nombre, n, cambia, png in (("RGB", 3, False, False), ("RGB con banda final", 3, True, False),
+                                   ("gris PNG Up y Decode", 1, False, True),
+                                   ("gris PNG Up y Decode con banda final", 1, True, True)):
+        matrices = ["%g 0 0 %g %g %g" % m for m in sitios]
+        matrices[2] = "140 0 50 200 re W n " + matrices[2]
+        x = np.tile(colores[:, :n], (128, 1, 1))
+        if cambia:
+            # La primera colocación esconde la banda distinta. La segunda tiene que recuperarla.
+            x[-1] = 255 - x[-1]
+            matrices[0] = "0 25 200 175 re W n " + matrices[0]
+        z = zlib.compressobj(1)
+        datos = bytearray()
+        for banda in x:
+            fila = np.repeat(banda, 512, axis=0).tobytes()
+            bloque = b"\x00" + fila + (b"\x02" + bytes(len(fila))) * 31 if png else fila * 32
+            datos.extend(z.compress(bloque))
+        datos.extend(z.flush())
+        escribe(ruta, bytes(datos), 4096, 4096, n, matrices, "/Decode[1 0]" if png else "", parms=png)
+        esperado = np.full((LADO, LADO, 3), 255.0)
+        cobertura = np.zeros((LADO, LADO))
+        for i, m in enumerate(sitios):
+            e, cub = media(x, m, (1, 0) if png else (0, 1))
+            if i == 0 and cambia:
+                cub[LADO - 25:] = 0
+            elif i == 2:
+                cub[:, :140] = cub[:, 190:] = 0
+            toca = cub > 0
+            esperado[toca] = e[toca]
+            cobertura[toca] = cub[toca]
+        prueba("repetidas " + nombre, (esperado, cobertura), (p.EXE, p.UB))
+
+    # Dos streams distintos con filas del tamaño máximo que se guarda. Al alternarlos
+    # se sustituye la entrada, y al repetir el segundo se vuelve a usar.
+    def gris(tono):
+        fila = bytes([tono]) * 65536
+        z = zlib.compressobj(1)
+        datos = b"".join(z.compress(fila) for _ in range(256)) + z.flush()
+        return p.flujo("/Subtype/Image/Width 65536/Height 256/BitsPerComponent 8"
+                       "/ColorSpace/DeviceGray/Filter/FlateDecode", datos.decode("latin1"))
+
+    cont = " ".join(f"q 50 0 0 200 {50 * i} 0 cm /{nombre} Do Q" for i, nombre in enumerate("ABBA"))
+    with open(ruta, "wb") as pdf:
+        pdf.write(p.pdf_libre(cont, "/XObject<</A 5 0 R/B 6 0 R>>", [gris(48), gris(207)], LADO))
+    esperado = np.full((LADO, LADO, 3), 48.0)
+    esperado[:, 50:150] = 207
+    prueba("repetidas dos imágenes de igual tamaño", (esperado, np.ones((LADO, LADO))), (p.EXE, p.UB))
+
+
 def main(sem):
-    r = random.Random(sem)
-    az = np.random.default_rng(sem)
     ruta = os.path.join(p.TMP, "g.pdf")
     n = mal = 0
 
@@ -99,17 +154,27 @@ def main(sem):
             if error:
                 bien = rc in (0, 1)
                 dif = 0
+            elif rc != 0 or img is None or img.shape != esp[0].shape:
+                bien = False
+                dif = 999
             else:
                 # en los bordes, el rasterizador cuenta la cobertura en dieciseisavos; y si la imagen es opaca, llena el pixel
                 e, cub = esp
                 toca = cub[..., None] > 1e-6
                 lleno = np.where(toca, (e - 255 * (1 - cub[..., None])) / np.where(toca, cub[..., None], 1), e)
-                d = np.full((1, 1, 1), 999) if img is None else np.minimum(np.abs(img - e), np.abs(img - lleno))
-                dif = d.max() if img is None else d[(cub == 0) | (cub > 0.9999)].max()
+                d = np.minimum(np.abs(img - e), np.abs(img - lleno))
+                dif = d[(cub == 0) | (cub > 0.9999)].max()
                 bien = dif <= tol and d.max() < 10
             print(f"{'bien' if bien else 'MAL '} {nombre} {os.path.basename(exe)} dif {dif:.2f} rc {rc & 0xffffffff:x}",
                   "" if bien else sal[-200:], flush=True)
             mal += not bien
+
+    repetidas(ruta, prueba)
+    if sem == "repetidas":
+        print(f"gigantes: {n} pruebas, {mal} mal")
+        return mal
+    r = random.Random(sem)
+    az = np.random.default_rng(sem)
 
     def imagen(w, h, n, tipo):
         if tipo == "lisa":
@@ -163,4 +228,5 @@ def main(sem):
 
 
 if __name__ == "__main__":
-    sys.exit(main(int(sys.argv[1]) if len(sys.argv) > 1 else 1) > 0)
+    arg = sys.argv[1] if len(sys.argv) > 1 else "1"
+    sys.exit(main(arg if arg == "repetidas" else int(arg)) > 0)
