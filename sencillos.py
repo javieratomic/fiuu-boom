@@ -5135,6 +5135,7 @@ def casos_del_sistema():
     # lo que no tiene letra no se pinta, ni con la que lleve en ese numero la fuente del sistema, ni con su cuadrito
     casos += [(f"codigos sin letra: {q}", lambda d, a=a: latina(d, "Helvetica", *a), lambda d, b=b: latina(d, "Helvetica", *b)) for q, a, b in (
         (".notdef", ("160/.notdef 194/.notdef", "(\\302\\240Rag)"), ("", "(Rag)")), ("sin nombre", ("", "(\\200\\220Rag)", ""), ("", "(Rag)")))]
+    casos.append(("un tabulador avanza como un espacio", lambda d: latina(d, "Helvetica", "", "(\\011R\\011a)"), lambda d: latina(d, "Helvetica", "", "( R a)")))
     casos.append(("Monotype no es de paso fijo", lambda d: latina(d, "MonotypeCorsiva"), lambda d: latina(d, "Arial")))
     ascii_ = "<0003> <0061> <0020>"
     casos.append(("Type0 cuyo /ToUnicode explica la fuente entera, y solo latinas", lambda d: type0(d, ascii_ + "\n<1000> <5000> <4E00>\n<6000> <6050> <3041>", "003500440047"),

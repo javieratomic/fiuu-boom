@@ -635,6 +635,7 @@ dcl-proc cargaSimple;
   dcl-s hay   ind;
   dcl-s dentro ind;
   dcl-s esT1  ind;
+  dcl-s blanco float(8) inz(0);
   dcl-s i     int(10);
   dcl-s prim  int(10);
   dcl-s w     int(20);
@@ -710,6 +711,12 @@ dcl-proc cargaSimple;
       endif;
     endif;
     pE = foT1e(fA);
+    if not dentro and foTipo(fA) = FU_TT and clase = 0;
+      blanco = ttAncho(%si(esT1 or dato(dic : '/Encoding') >= 0 : ttCmap(ft(X_C31) : 32) : 0));
+      if dato(dic : '/Widths') >= 0 and ttAncho(ttCmap(ft(X_C31) : 105)) <> ttAncho(ttCmap(ft(X_C31) : 87));
+        blanco = 0;                      // en una de paso fijo todo avanza lo mismo
+      endif;
+    endif;
     for i = 0 to 255;
       if clase > 0;
         if foTipo(fA) = FU_CFF and gi(i + 1) >= 0;
@@ -747,8 +754,11 @@ dcl-proc cargaSimple;
       if foTipo(fA) = FU_TT and gi(i + 1) >= 0;
         an(i + 1) = ttAncho(gi(i + 1));
       endif;
-      if not dentro and foTipo(fA) = FU_TT and gi(i + 1) = 0;
-        gi(i + 1) = -1;                                  // el cuadrito de una fuente que el PDF no trae no es una letra suya
+      if not dentro and foTipo(fA) = FU_TT and (gi(i + 1) <= 0 or (esT1 and nom(i + 1) = *null));
+        an(i + 1) = blanco;                              // lo que no tiene letra avanza como el espacio, si el PDF no da anchuras
+        if gi(i + 1) = 0;
+          gi(i + 1) = -1;                                // el cuadrito de una fuente que el PDF no trae no es una letra suya
+        endif;
       endif;
     endfor;
     libera(pNom);
