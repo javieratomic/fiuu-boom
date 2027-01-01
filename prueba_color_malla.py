@@ -47,6 +47,33 @@ def prueba_espacios(pinta):
     print("Espacios sin glifo en Times y Helvetica, con y sin anchuras explícitas", flush=True)
 
 
+def prueba_cmyk(pinta):
+    # La misma imagen a 8 y 16 bits. A 16 se usa la conversión general.
+    # K nulo, K con tinta y transiciones en los dos lados de cada tanda de 64.
+    lado = 129
+    y, x = np.indices((lado, lado))
+    tintas = np.stack((2*x, 2*y, (x + 3*y), np.where((x % 64 < 2) | (y % 3 == 0), x+y, 0)), axis=2)
+    tintas = (tintas % 256).astype(np.uint8)
+    tintas[:, 64] = tintas[:, 63]
+
+    def imagen(bits, inversa):
+        datos = 255 - tintas if inversa else tintas
+        if bits == 16:
+            datos = np.repeat(datos, 2, axis=2)  # v * 257 / 65535 == v / 255
+        dec = "/Decode[1 0 1 0 1 0 1 0]" if inversa else ""
+        dic = (f"/Type/XObject/Subtype/Image/Width {lado}/Height {lado}/ColorSpace/DeviceCMYK"
+               f"/BitsPerComponent {bits}{dec}")
+        return pinta(pagina(lado, "/XObject<</I 5 0 R>>", f"{lado} 0 0 {lado} 0 0 cm /I Do",
+                            {5: (dic, datos.tobytes())}), lado)
+
+    referencia = imagen(16, False)
+    if np.ptp(referencia) < 150:
+        raise AssertionError("Falta el gradiente de tintas")
+    for inversa in (False, True):
+        np.testing.assert_allclose(imagen(8, inversa), referencia, atol=1)
+    print("CMYK con y sin negro, orden normal e invertido frente a 16 bits", flush=True)
+
+
 def letra(horizontal, al_reves, corte, origen=8, vacia=False):
     a = f"0 0 16 {corte}" if horizontal else f"0 0 {corte} 16"
     b = f"0 {corte} 16 {16-corte}" if horizontal else f"{corte} 0 {16-corte} 16"
@@ -90,6 +117,7 @@ def pruebas(exe):
         return im
 
     prueba_espacios(pinta)
+    prueba_cmyk(pinta)
     for horizontal in (False, True):
         for al_reves in (False, True):
             # Cuatro posiciones y las quince fracciones de las sublíneas del rasterizador.

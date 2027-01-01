@@ -7,6 +7,7 @@
 // cada tinta): 16 coeficientes por canal, en el orden de los bits c m y k. Asi se evalua plegando a la
 // mitad cuatro veces, con los cuatro canales (el cuarto sobra) a la par.
 dcl-s tinta  float(4) dim(16384);       // celda (256) x coeficiente (16) x canal (4)
+dcl-s tintaCMY float(4) dim(2048);      // sin negro: 64 celdas, 8 coeficientes
 dcl-s tintaHay ind;
 
 dcl-proc tintaPrepara;
@@ -83,6 +84,13 @@ dcl-proc tintaPrepara;
       endfor;
     endfor;
   endfor;
+  // En muchas fotos CMYK la cuarta tinta esta a cero. La cara K=0 de
+  // la tabla cabe en 8 KiB y solo necesita la mitad de los coeficientes.
+  for ce = 0 to 63;
+    for e = 0 to 7;
+      copia(%addr(tintaCMY) + ce * 128 + e * 16 : %addr(tinta) + ce * 1024 + e * 32 : 16);
+    endfor;
+  endfor;
   tintaHay = *on;
 end-proc;
 
@@ -113,6 +121,31 @@ dcl-proc tintaColor;
   endfor;
   for i = 1 to 4;
     r(i) = a(i) + wk * a(i + 4);
+  endfor;
+end-proc;
+
+dcl-proc tintaSinNegro inline;
+  dcl-pi *n;
+    celda int(10) value;
+    wc    float(4) value;
+    wm    float(4) value;
+    wy    float(4) value;
+    pR    pointer value;
+  end-pi;
+  dcl-s pP pointer;
+  dcl-s p  float(4) dim(32) based(pP);
+  dcl-s a  float(4) dim(16);
+  dcl-s r  float(4) dim(4) based(pR);
+  dcl-s i  int(10);
+  pP = %addr(tintaCMY) + celda * 128;
+  for i = 1 to 16;
+    a(i) = p(i) + wc * p(i + 16);
+  endfor;
+  for i = 1 to 8;
+    a(i) = a(i) + wm * a(i + 8);
+  endfor;
+  for i = 1 to 4;
+    r(i) = a(i) + wy * a(i + 4);
   endfor;
 end-proc;
 
@@ -183,7 +216,11 @@ dcl-proc cmykFila;
       m1 = f(4 * x + 2) + 257;
       y1 = f(4 * x + 3) + 513;
       k1 = f(4 * x + 4) + 769;
-      tintaColor(((cel(c1) * 4 + cel(m1)) * 4 + cel(y1)) * 4 + cel(k1) : pes(c1) : pes(m1) : pes(y1) : pes(k1) : %addr(c) + i * 16);
+      if pes(k1) = 0 and cel(k1) = 0;
+        tintaSinNegro((cel(c1) * 4 + cel(m1)) * 4 + cel(y1) : pes(c1) : pes(m1) : pes(y1) : %addr(c) + i * 16);
+      else;
+        tintaColor(((cel(c1) * 4 + cel(m1)) * 4 + cel(y1)) * 4 + cel(k1) : pes(c1) : pes(m1) : pes(y1) : pes(k1) : %addr(c) + i * 16);
+      endif;
     endfor;
     for i = 1 to 256;                   // al entero mas cercano, y la mitad hacia arriba, de varios en varios
       v = c(i) * 255;

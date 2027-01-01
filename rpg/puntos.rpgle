@@ -14,7 +14,7 @@ dcl-c PT_FINO   32;          // para un grupo grande, si queda presupuesto
 dcl-c PT_POCOS  8;           // con menos no compensa
 dcl-c PT_MIN    1024;        // de una textura
 dcl-c PT_MAX    4096;        // de un lienzo, o de lo que dibuja grupos.rpgle
-dcl-c PT_GRANDE 4096;        // de las que se calculan aqui: con 8192 se tarda lo mismo, y ocupan el doble
+dcl-c PT_GRANDE 10240;       // tope de las texturas en bloques: ptLee usa 14 bits para el punto
 dcl-c PT_MITAD  2048;
 dcl-c PT_HOJA   1024;        // de una hoja; mas, si se ve grande
 dcl-c PT_NODOS  128;
@@ -26,7 +26,7 @@ dcl-c PT_HONDO  12;          // grupos sin textura, uno dentro de otro
 dcl-c PT_CARO   8;           // fusiones por punto desde las que un grupo grande tambien se guarda
 dcl-c PT_LOSA   64;          // pixeles de la pagina que se hacen seguidos
 dcl-c PT_TIRA   256;         // puntos de una textura que se hacen seguidos
-dcl-c PT_TOTAL  60000000;    // puntos guardados
+dcl-c PT_TOTAL  134217728;   // puntos guardados: 512 MiB de RGBA, aparte del redondeo a bloques
 dcl-c PT_TRABAJO 8100000000; // fusiones de un punto, entre todo lo de una pagina
 dcl-c PT_PARTE  0.72;        // de lo que quede, lo que puede gastar un grupo, si con eso tiene PT_POCOS: detras puede haber otros
 dcl-c PT_PREPARA 300000000;  // puntos dibujados en hojas, mascaras, piezas y grupos hechos como antes: uno o dos segundos, que puede ser en balde
@@ -37,6 +37,7 @@ dcl-c PT_CAPAS  2684354560;  // bytes de las capas abiertas a la vez dentro de u
 
 dcl-s ptDentro ind;                          // se esta con uno
 dcl-s ptS      int(10);                      // puntos por lado
+dcl-s ptMinimo int(10);                      // resolucion minima del grupo y de las hojas que coloca
 dcl-s ptAhora  int(10);                      // el grupo que se esta apuntando
 dcl-s ptNodos  int(10);
 dcl-s ptN      int(10);                      // colocaciones
@@ -180,7 +181,8 @@ dcl-proc ptCabe;
     endif;
   endfor;
   ptPrep += aEnt64(ancho) * alto;
-  if c <= PT_MASC and n <= PT_MBYTES and ptPrep <= PT_PREPARA;
+  // Los recortes y las texturas ya calculadas del grupo conviven hasta que se compone.
+  if c <= PT_MASC and n + 4 * ptPuntos <= PT_MBYTES and ptPrep <= PT_PREPARA;
     return *on;
   endif;
   falla('no caben las mascaras de un grupo');
@@ -532,6 +534,7 @@ dcl-proc ptLadoHoja;                         // de la textura de una hoja que mi
     px float(8) value;
   end-pi;
   dcl-s w int(10) inz(PT_HOJA);
+  w = %max(w : ptMinimo);
   dow w < PT_MAX and px * 24 > w;            // va suavizada: unos cuantos texeles por pixel bastan
     w *= 2;
   enddo;
@@ -834,7 +837,7 @@ dcl-proc ptSirve;                            // lo hecho para hecho pixeles, val
     px    float(8) value;
   end-pi;
   dcl-s poco float(8);
-  poco = PT_MIN / (2.0 * ptS);               // hasta aqui todo mide lo mismo (ptLadoDe)
+  poco = ptMinimo / (2.0 * ptS);             // hasta aqui todo mide lo mismo (ptLadoDe)
   hecho = %max(hecho : poco);
   px = %max(px : poco);
   return hecho >= 0.9 * px and hecho <= 2.1 * px;
@@ -848,9 +851,9 @@ dcl-proc ptLadoDe;                           // del lienzo de un grupo de px pix
   dcl-s k float(8);
   px = %max(px : 0.001);
   if guarda;                                 // lo pequeno, con el doble de los puntos que se leen: casi no cuesta
-    return cTechoEnt(%max(%max(PT_MIN : %min(PT_MITAD : px * ptS * 2)) : px * ptS));
+    return cTechoEnt(%max(%max(ptMinimo : %min(PT_MITAD : px * ptS * 2)) : px * ptS));
   endif;
-  k = cTecho(%max(%max(PT_MIN : %min(PT_MITAD : px * 4)) : px * 2) / px - 0.25);
+  k = cTecho(%max(%max(ptMinimo : %min(PT_MITAD : px * 4)) : px * 2) / px - 0.25);
   dow k > 1 and px * k > PT_MAX;
     k -= 1;
   enddo;
@@ -878,12 +881,23 @@ dcl-proc ptHaz;                              // los puntos de un grupo ya apunta
   dcl-s n int(20);
   dcl-s c float(8);
   dcl-s escala float(8);
+  dcl-s caben int(20);
+  dcl-s tramo float(8);
   n = w;
   n = n * h;
+  // Un nivel grande puede ahorrar varias fusiones por cada muestra de la pagina.
+  // Dejar al menos un decimo del espacio libre para los grupos que vengan detras.
+  caben = PT_TOTAL - ptPuntos;
+  caben = %si(ptS = PT_FINO : %div(9 * caben : 10) : %div(caben : 3));
   // Si faltan pocos puntos para que quepa, aprovechar los disponibles en los dos ejes.
   // Sin la textura habria que fundir otro nivel en cada punto y bajar el muestreo de toda la pagina.
-  if n > (PT_TOTAL - ptPuntos) / 3 and ptS = PT_FINO;
-    escala = %sqrt((PT_TOTAL - ptPuntos) / (3.0 * n));
+  // Una textura muy grande solo compensa si cabe a la densidad pedida.
+  // Si no, el padre calcula las muestras directamente, sin otra reduccion.
+  if n > caben and %max(w : h) > 8192;
+    return *off;
+  endif;
+  if n > caben and ptS = PT_FINO;
+    escala = %sqrt(caben / (1.0 * n));
     if escala * PT_FINO < PT_LADO;
       return *off;
     endif;
@@ -894,8 +908,14 @@ dcl-proc ptHaz;                              // los puntos de un grupo ya apunta
     endif;
     n = aEnt64(w) * h;
   endif;
-  c = n * (pnCoste(k) + 0.2) + h * cTecho(w / (PT_TIRA + 0.0)) * ptTramo(k : PT_TIRA * pnPx(k) / w);
-  if n > (PT_TOTAL - ptPuntos) / 3 or c > %min(PT_TRABAJO / 8 : PT_TRABAJO - ptGasto);
+  // Una textura muy grande con muchas copias pequenas cuesta mas de
+  // recorrer que de pintar. Dejar que el padre cuente tambien sus tramos.
+  tramo = ptTramo(k : PT_TIRA * pnPx(k) / w);
+  if %max(w : h) > 8192 and tramo > PT_TIRA;
+    return *off;
+  endif;
+  c = n * (pnCoste(k) + 0.2) + h * cTecho(w / (PT_TIRA + 0.0)) * tramo;
+  if n > caben or c > %min(PT_TRABAJO / 8 : PT_TRABAJO - ptGasto);
     return *off;
   endif;
   ptGasto += c;
@@ -1242,7 +1262,7 @@ dcl-proc ptLee;
   dcl-s v   int(20);
   dcl-s du  int(20);
   dcl-s dv  int(20);
-  dcl-s uu  uns(10);                         // la textura no pasa de 8192: 13 bits, y 19 de fraccion
+  dcl-s uu  uns(10);                         // la textura no pasa de 10240: 14 bits, y 18 de fraccion
   dcl-s vv  uns(10);
   dcl-s a   uns(10);
   dcl-s b   uns(10);
@@ -1256,9 +1276,16 @@ dcl-proc ptLee;
   dcl-s i   int(10);
   dcl-s k   int(10);
   dcl-s esc float(4);
+  dcl-s bits int(10) inz(19);
+  dcl-s unidad float(8) inz(524288.0);
+  // Conservar el paso fino en texturas que caben en trece bits.
+  if w > 8192 or h > 8192;
+    bits = 18;
+    unidad = 262144.0;
+  endif;
   esc = alfa / 255;
-  u = ptPaso(x : dx : w : n : 524288.0 : du);
-  v = ptPaso(y : dy : h : n : 524288.0 : dv);
+  u = ptPaso(x : dx : w : n : unidad : du);
+  v = ptPaso(y : dy : h : n : unidad : dv);
   fil = ptBloques(w) * 64;
   for k = 1 to 8;
     ku(k) = du * (k - 1);
@@ -1269,8 +1296,8 @@ dcl-proc ptLee;
     uu = u + du * i;
     vv = v + dv * i;
     for k = 1 to 8 junto;
-      a = %shr(uu + ku(k) : 19);
-      b = %shr(vv + kv(k) : 19);
+      a = %shr(uu + ku(k) : bits);
+      b = %shr(vv + kv(k) : bits);
       o(k) = %shr(b : 3) * fil + %shl(%bitand(b : 7) : 3) + %shl(%shr(a : 3) : 6) + %bitand(a : 7);
     endfor;
     for k = 1 to 8;
@@ -1282,8 +1309,8 @@ dcl-proc ptLee;
     pS += 128;
   endfor;
   for i = n - %bitand(n : 7) to n - 1;
-    a = %shr(u + du * i : 19);
-    b = %shr(v + dv * i : 19);
+    a = %shr(u + du * i : bits);
+    b = %shr(v + dv * i : bits);
     p(1) = t(%shr(b : 3) * fil + %shl(%bitand(b : 7) : 3) + %shl(%shr(a : 3) : 6) + %bitand(a : 7) + 1);
     for k = 1 to 4;
       s(k) = c(k) * esc;
@@ -1402,11 +1429,12 @@ dcl-proc ptGrupo;
   endif;
   area = %min((x1 - x0) * (y1 - y0) : px * py);
   area = %min(area : aEnt64(ptX1 - ptX0) * (fila1 - fila0));
-  ptS = %si(area >= 0.75 * ancho * alto : PT_FINO : PT_LADO);
+  ptS = %si(area >= 65536 or area >= 0.75 * ancho * alto : PT_FINO : PT_LADO);
   cabe = (PT_TRABAJO - ptGasto) * PT_PARTE;
   dow ptS > PT_POCOS and area * ptS * ptS * 3 > cabe;
     ptS -= 1;
   enddo;
+  ptMinimo = %si(ptS = PT_FINO : PT_MITAD : PT_MIN);
   if area * ptS * ptS > PT_TRABAJO - ptGasto;
     return *off;                             // ni con uno por punto: sin gastar en prepararlo
   endif;

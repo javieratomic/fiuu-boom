@@ -30,6 +30,88 @@ def franjas(exes):
     return mal
 
 
+def cruzadas(exes):
+    # Dos familias periódicas, 8x y 8x + 16y. Cada una cubre 1/4 de cada píxel.
+    # En cada columna, la oblicua barre 16 periodos durante la altura de un
+    # píxel. El área que queda blanca es por tanto (3/4)².
+    lado = 48
+    tiras = []
+    for pendiente in (0, 2):
+        for i in range((1 + pendiente) * lado * 8):
+            x0 = i / 8
+            x1 = x0 - pendiente * lado
+            tiras.append(f"{x0} 0 m {x0 + 1/32} 0 l {x1 + 1/32} {lado} l {x1} {lado} l h")
+    ruta = os.path.join(p.TMP, "cruzadas.pdf")
+    with open(ruta, "wb") as f:
+        f.write(p.pdf_libre(" ".join(tiras) + " f", L=lado))
+    for exe in exes:
+        rc, salida, img = p.dibuja(ruta, lado, exe)
+        if rc or img is None or img.shape != (lado, lado, 3) or '"aviso"' in salida:
+            raise RuntimeError(salida)
+        np.testing.assert_allclose(img, 255 * (3/4)**2, atol=1, err_msg=exe)
+        print("bien", os.path.basename(exe), "tramas cruzadas con cobertura conocida")
+
+
+def grupo_grande(exes):
+    # 32 bandas de 32 piezas hacen un grupo aislado de 320 × 32 píxeles.
+    # A 32 muestras por píxel, la franja azul empieza justo en el texel 8192.
+    ruta = os.path.join(p.TMP, "grupo_grande.pdf")
+    for vertical in (False, True):
+        def xy(x, y):
+            return f"{y} {x}" if vertical else f"{x} {y}"
+
+        def grupo(w, h, recurso, contenido):
+            return (f"/Type/XObject/Subtype/Form/BBox[0 0 {xy(w, h)}]"
+                    f"/Group<</S/Transparency/I true/CS/DeviceRGB>>/Resources<<{recurso}>>", contenido)
+
+        def repite(dx, dy):
+            return " ".join(f"q 1 0 0 1 {xy(i * dx, i * dy)} cm /H Do Q" for i in range(32))
+
+        objetos = {
+            5: grupo(320, 32, "/XObject<</H 6 0 R>>/ExtGState<</D<</BM/Difference>>>>",
+                     repite(10, 0) + f" /D gs 0 0 1 rg {xy(256, 0)} {xy(64, 32)} re f"),
+            6: grupo(10, 32, "/XObject<</H 7 0 R>>", repite(0, 1)),
+            7: (f"/Type/XObject/Subtype/Form/BBox[0 0 {xy(10, 1)}]/Resources<<>>",
+                f"1 0 0 rg 0 0 {xy(10, 1)} re f")}
+        with open(ruta, "wb") as f:
+            f.write(p.varios(objetos, "/G Do", "/XObject<</G 5 0 R>>", f"0 0 {xy(320, 32)}"))
+        esperado = np.zeros((32, 320, 3), dtype=np.uint8)
+        esperado[:, :, 0] = 255
+        esperado[:, 256:, 2] = 255
+        if vertical:
+            esperado = esperado.transpose(1, 0, 2)[::-1]
+        for exe in exes:
+            rc, salida, img = p.dibuja(ruta, 320, exe)
+            if rc or img is None or '"aviso"' in salida:
+                raise RuntimeError(salida)
+            np.testing.assert_array_equal(img, esperado, err_msg=exe)
+            print("bien", os.path.basename(exe), "textura de grupo", xy(320, 32))
+
+
+def mitades(exes):
+    # Cada nivel pinta las dos mitades de una celda con el mismo patrón
+    # a menor escala. El verde de la última celda tiene que llenar la página.
+    objetos = {}
+    for i in range(5, 27):
+        escala = "1" if i == 5 else ".25"
+        recursos = f"/Pattern<</H {i+1} 0 R>>"
+        contenido = "/Pattern cs /H scn 0 0 16 32 re f 16 0 16 32 re f"
+        if i == 26:
+            recursos, contenido = "", "0 1 0 rg 0 0 32 32 re f"
+        dic = ("/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 32 32]/XStep 32/YStep 32"
+               f"/Resources<<{recursos}>>/Matrix[{escala} 0 0 {escala} 0 0]")
+        objetos[i] = dic, contenido
+    ruta = os.path.join(p.TMP, "mitades.pdf")
+    with open(ruta, "wb") as f:
+        f.write(p.varios(objetos, "/Pattern cs /P scn 0 0 32 32 re f", "/Pattern<</P 5 0 R>>", "0 0 32 32"))
+    for exe in exes:
+        rc, salida, img = p.dibuja(ruta, 32, exe)
+        if rc or img is None or '"aviso"' in salida:
+            raise RuntimeError(salida)
+        np.testing.assert_array_equal(img, np.broadcast_to([0, 255, 0], (32, 32, 3)), err_msg=exe)
+        print("bien", os.path.basename(exe), "mismo patrón en dos mitades a 22 niveles")
+
+
 def mosaico(exes):
     # Cada celda exterior contiene seis franjas separadas 1,5 px. En cada grupo
     # de tres columnas las dos primeras reciben 3/8 de negro y la tercera nada.
@@ -54,5 +136,8 @@ def mosaico(exes):
 
 if __name__ == "__main__":
     lectores = sys.argv[1:] or [p.EXE, p.UB]
+    grupo_grande(lectores)
+    cruzadas(lectores)
+    mitades(lectores)
     mosaico(lectores)
     sys.exit(franjas(lectores) > 0)

@@ -66,6 +66,11 @@ jobs:
           python prueba_muestreo.py
           python jpeg_bloques.py
           python jpeg_bloques.py --exe bin/fiuuboom_ub
+      - name: PDF reales fijos con las fuentes del Mac
+        if: matrix.mac == 'macos-26'
+        run: |
+          python -m pip install pypdfium2==5.16.0
+          python -u regresiones.py --solo reales --descargar --muestra 0
       - run: python sencillos.py propios
         if: ${{ !cancelled() }}
       - run: python pruebas.py forma

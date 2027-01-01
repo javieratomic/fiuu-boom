@@ -2,20 +2,27 @@
 
 Lector de PDF escrito en **RPG IV**, el lenguaje de los AS/400, para [PDF Arena](https://pdf-arena.com/). Sí, RPG.
 
-**0.11.0 en desarrollo** · [Resultados publicados en PDF Arena](https://pdf-arena.com/lector/fiuuboom/)
+**0.11.0** · [Resultados publicados en PDF Arena](https://pdf-arena.com/lector/fiuuboom/)
 
 En las letras Type 3 con piezas de colores contiguas, el lector reparte el píxel de la junta según el área
-que cubre cada color. En los grupos de transparencia ajusta la textura al espacio disponible y en las
-tramas de líneas muy finas puede promediar dos barridos verticales con el mismo mapa de bits.
+que cubre cada color. En las tramas de líneas muy finas puede promediar hasta cuatro barridos
+verticales con el mismo mapa de bits, según el trabajo que requiere cada uno.
 Las fuentes de sustitución CFF y TrueType conservan el avance del espacio cuando le falta el glifo.
 Las anchuras explícitas del PDF tienen prioridad.
 
+En los grupos de transparencia, el lector ajusta la textura al espacio disponible. Puede guardar hasta
+10.240 texeles por lado si compensa reutilizarlos. El presupuesto de las texturas de grupo es de
+512 MiB de datos de color y transparencia, más el redondeo a bloques. Al reservar máscaras también
+se tienen en cuenta las texturas que esperan.
+
 En los mosaicos anidados, el lector puede usar 16 × 16 muestras por píxel para conservar el detalle
-de las celdas pequeñas. Si el paso es un número entero de píxeles, basta con calcular el dibujo que se
+de las celdas pequeñas. Para decidir cuándo dejar de bajar por los niveles suma el área visible de las
+piezas con patrón. Si el paso es un número entero de píxeles, basta con calcular el dibujo que se
 repite. Por encima de 1,5 millones de píxeles o del límite estimado de trabajo se usan texturas
 con pares de muestras simétricos.
 
-El barrido JPEG secuencial distingue los bloques lisos al leerlos. Las tiras que comparten un parche de
+El barrido JPEG secuencial distingue los bloques lisos al leerlos. Para los píxeles CMYK sin negro,
+el lector usa los ocho coeficientes necesarios de su tabla de color. Las tiras que comparten un parche de
 malla de tipo 6 o 7 pueden reutilizar su retícula. La reserva por lote se limita a 8 MiB y, si un parche
 no cabe, se calcula por filas. Si dos parches consecutivos de un lote tienen exactamente los mismos
 16 puntos, basta con pintar el último.
@@ -219,8 +226,8 @@ python norma.py 1 300               # grupos de transparencia sorteados, contra 
 python ajenos.py                    # lo que otros lectores dibujan mal: la misma página escrita de otra forma, o PDFium
 python reales.py                    # los PDF reales de pdf.js, contra PDFium (pide pypdfium2)
 python regresiones.py --semillas 647351059 1701  # texto y una muestra reproducible de PDF reales
-python prueba_color_malla.py        # juntas de glifos y parches solapados con los dos binarios
-python prueba_muestreo.py           # mosaicos anidados y líneas subpíxel, derechas y reflejadas
+python prueba_color_malla.py        # espacios, CMYK, juntas de glifos y parches solapados
+python prueba_muestreo.py           # texturas grandes, mosaicos anidados y líneas subpíxel
 python jpeg_bloques.py              # bloques uniformes y con detalle, con y sin reinicios
 python -m unittest test_tiempos test_bateria
 python grafica.py                   # el Enigma a medias con la gráfica, contra el procesador solo, y con averías

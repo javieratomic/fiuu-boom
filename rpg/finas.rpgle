@@ -31,7 +31,7 @@ dcl-c FI_LINEA 4294967296;       // una linea, en la coma fija de fiResto
 dcl-c FI_MEDIA 2147483648;       // y media
 dcl-c FI_NUNCA 4611686018427387904;
 dcl-c FI_TOPE  200000;           // cruces de aristas sueltas en una banda
-dcl-c FI_DOBLE 4294967296;       // para dos pasadas, aristas y puntos por linea, sumados en las filas de la tanda
+dcl-c FI_TRABAJO 8589934592;     // aristas y puntos por linea, sumados en todas las filas y pasadas
 dcl-c FI_JUNTAS 131072;          // tiras que se guardan para marcarlas por zonas
 dcl-c FI_LOGZ  3;                // y pixeles de cada una (si no salen mas de 256)
 dcl-c FI_ZONA  %shl(1 : FI_LOGZ);
@@ -1051,18 +1051,22 @@ dcl-proc raFina;
     pSal pointer value;
     pLim pointer value;
   end-pi;
-  // Las tiras casi horizontales cambian mucho entre dos lineas. Si cabe el trabajo,
-  // muestrear en los dos cuartos de cada linea con el mismo mapa, y mezclar una sola vez.
-  if (nAri + aEnt64(xb - xa) * FI_PTS) * (raY1 - raY0) > FI_DOBLE;
-    return fiBanda(ba : pE : y0 : y1 : xa : xb : pB : pK : pSal : pLim : 0);
-  endif;
-  if not fiBanda(ba : pE : y0 : y1 : xa : xb : pB : pK : pSal : pLim : -0.25);
-    return *off;
-  endif;
-  if not fiBanda(ba : pE : y0 : y1 : xa : xb : pB : pK : pSal : pLim : 0.25);
-    llena(pSal : 0 : aEnt64(y1 - y0) * ancho * 4);   // la via general parte de cero
-    return *off;
-  endif;
+  dcl-s coste int(20);
+  dcl-s pasadas int(10);
+  dcl-s paso int(10);
+  dcl-s fase float(8);
+  // Mas lineas para las tiras casi horizontales, sin ampliar el mapa ni el tope de trabajo.
+  coste = (nAri + aEnt64(xb - xa) * FI_PTS) * (raY1 - raY0);
+  pasadas = %int(%min(4 : %max(1 : %div(FI_TRABAJO : %max(1 : coste)))));
+  for paso = 0 to pasadas - 1;
+    fase = (paso + 0.5) / pasadas - 0.5;
+    if not fiBanda(ba : pE : y0 : y1 : xa : xb : pB : pK : pSal : pLim : fase : paso);
+      if paso > 0;
+        llena(pSal : 0 : aEnt64(y1 - y0) * ancho * 4);   // la via general parte de cero
+      endif;
+      return *off;
+    endif;
+  endfor;
   return *on;
 end-proc;
 
@@ -1079,6 +1083,7 @@ dcl-proc fiBanda;
     pSal pointer value;
     pLim pointer value;
     fase float(8) value;
+    paso int(10) value;
   end-pi;
   dcl-s a    float(8) dim(1) based(pAri);
   dcl-s ban  int(5) dim(1) based(pRaBan);
@@ -1328,8 +1333,8 @@ dcl-proc fiBanda;
         u = %max(0 : %min(1 : u + (cre * vf + cs) * 0.000000014901161193847656));
       endif;
       ra(q) = 0;
-      if fase > 0;
-        u = (cob(i) + u) * 0.5;
+      if paso > 0;
+        u = (cob(i) * paso + u) / (paso + 1);
       endif;
       cob(i) = u;
       q += 16;

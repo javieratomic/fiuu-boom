@@ -25,7 +25,7 @@ dcl-c TEXDENTRO 128;         // o si solo sirve para hacer la de otra celda o no
 dcl-c TEXPIDE   115;          // muestras por lado que pide esa textura a lo de dentro
 dcl-c MEDLADO   32;           // lado de la media mas fina, potencia de dos
 dcl-c MEDVALS   4 * MEDLADO * MEDLADO - 1;    // tres colores por trozo, incluidas todas las reducciones
-dcl-c PESOMIN   0.00002;     // lo que pesa menos en el color medio no se mira
+dcl-c PESOMIN   0.00002;     // peso conjunto de los patrones que apenas afectan al color medio
 
 dcl-c MAXCOSTE 2e9;          // lados que se miran punto a punto en un relleno, como mucho
 dcl-c SUBLADO  16;           // en mosaicos anidados, el mismo paso que en los bordes
@@ -597,6 +597,7 @@ dcl-proc mediaDe;
   dcl-s m    int(10);
   dcl-s f    float(8);
   dcl-s total float(8);
+  dcl-s hijos float(8) inz(0);
   if noHecha(n) < 0 or prof > 600;
     return *off;                 // un patron que se contiene a si mismo
   endif;
@@ -623,6 +624,15 @@ dcl-proc mediaDe;
   if prof > 0 and area(1) + total - (noX1(n) - noX0(n)) * (noY1(n) - noY0(n)) > total * 1e-6;
     return *off;                 // por el hueco se veria lo de debajo
   endif;
+  // Lo que se pierde al cortar aqui es la suma de las piezas con patron.
+  // Dos mitades con el mismo dibujo pesan juntas lo mismo que la celda
+  // entera, por muchos niveles que haya. Cada color sigue pesando su area.
+  for i = 1 to noCuantas(n);
+    if pzHijo(noPieza(n) + i - 1) >= 0;
+      hijos += %max(0 : area(i + 1));
+    endif;
+  endfor;
+  hijos = pesa * %min(1 : hijos / total);
   for i = 1 to noCuantas(n);
     f = area(i + 1) / total;
     if f <= 0;
@@ -633,12 +643,12 @@ dcl-proc mediaDe;
       cor(1) = cor(1) + f * pzR(k);
       cor(2) = cor(2) + f * pzG(k);
       cor(3) = cor(3) + f * pzB(k);
-    elseif f * pesa < PESOMIN;
+    elseif hijos < PESOMIN;
       for c = 1 to 3;
         cor(c) = cor(c) + f * 0.5;
       endfor;
     else;
-      if not hijoDe(k : 0) or not mediaDe(pzNodo(k) : f * pesa : prof + 1);
+      if not hijoDe(k : 0) or not mediaDe(pzNodo(k) : hijos : prof + 1);
         return *off;
       endif;
       for c = 1 to 3;
