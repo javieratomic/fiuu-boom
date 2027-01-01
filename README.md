@@ -5,10 +5,15 @@ Lector de PDF escrito en **RPG IV**, el lenguaje de los AS/400, para [PDF Arena]
 **0.11.0 en desarrollo** · [Resultados publicados en PDF Arena](https://pdf-arena.com/lector/fiuuboom/)
 
 En las letras Type 3 con piezas de colores contiguas, el lector reparte el píxel de la junta según el área
-que cubre cada color. En los mosaicos usa pares de muestras simétricos. En los grupos de transparencia
-ajusta la textura al espacio disponible y, en las tramas de líneas muy finas, puede promediar dos barridos
-verticales con el mismo mapa de bits. Si una fuente CFF del sistema sustituye a la del PDF y falta
-el glifo del espacio, el lector conserva su avance. Las anchuras explícitas del PDF tienen prioridad.
+que cubre cada color. En los grupos de transparencia ajusta la textura al espacio disponible y en las
+tramas de líneas muy finas puede promediar dos barridos verticales con el mismo mapa de bits.
+Las fuentes de sustitución CFF y TrueType conservan el avance del espacio cuando le falta el glifo.
+Las anchuras explícitas del PDF tienen prioridad.
+
+En los mosaicos anidados, el lector puede usar 16 × 16 muestras por píxel para conservar el detalle
+de las celdas pequeñas. Si el paso es un número entero de píxeles, basta con calcular el dibujo que se
+repite. Por encima de 1,5 millones de píxeles o del límite estimado de trabajo se usan texturas
+con pares de muestras simétricos.
 
 El barrido JPEG secuencial distingue los bloques lisos al leerlos. Las tiras que comparten un parche de
 malla de tipo 6 o 7 pueden reutilizar su retícula. La reserva por lote se limita a 8 MiB y, si un parche
@@ -215,7 +220,7 @@ python ajenos.py                    # lo que otros lectores dibujan mal: la mism
 python reales.py                    # los PDF reales de pdf.js, contra PDFium (pide pypdfium2)
 python regresiones.py --semillas 647351059 1701  # texto y una muestra reproducible de PDF reales
 python prueba_color_malla.py        # juntas de glifos y parches solapados con los dos binarios
-python prueba_muestreo.py           # cobertura de líneas subpíxel, derecha y reflejada
+python prueba_muestreo.py           # mosaicos anidados y líneas subpíxel, derechas y reflejadas
 python jpeg_bloques.py              # bloques uniformes y con detalle, con y sin reinicios
 python -m unittest test_tiempos test_bateria
 python grafica.py                   # el Enigma a medias con la gráfica, contra el procesador solo, y con averías
@@ -238,8 +243,9 @@ Los informes `salida/texto-rapido.json` y `salida/texto-completo.json` incluyen 
 incluso en las páginas que aprueban. El índice de letra y el de página empiezan en cero.
 
 En `--solo reales` las semillas eligen documentos del corpus de pdf.js, además de seis regresiones fijas.
-Se comparan la tinta, los bloques y, cuando lo pide la arena, el detalle. Un desacuerdo con PDFium merece revisión
-antes de atribuirlo al lector. Usa `--pdfjs RUTA` para indicar la carpeta `test/pdfs` de un corpus local o
+Se comparan la tinta, los bloques y, cuando lo pide la arena, el detalle. Con `--contrastar`, si PDFium
+discrepa, se conserva su resultado y se exige que MuPDF y Poppler coincidan entre sí y con el lector.
+Si falta uno de esos votos, la prueba falla. Usa `--pdfjs RUTA` para indicar la carpeta `test/pdfs` de un corpus local o
 `--descargar` para traer solo los PDF que falten del commit que fija la arena.
 
 ### Comparación de documentos con tres jueces
@@ -255,7 +261,8 @@ python bateria.py completo --base bin/anterior --esperados 800
 python bateria.py extendido --base bin/anterior --esperados 2133
 ```
 
-La selección rápida incluye seis casos fijos, entre ellos `issue4304`, y 44 elegidos por semilla. La completa
+La selección rápida incluye seis casos fijos, entre ellos `issue4304`, y 44 elegidos por semilla.
+Los seis fijos deben aprobar incluso si ya fallaban en la versión anterior. La selección completa
 incluye los 800 PDF de pdf.js juzgados en la revisión fijada de la arena. La extendida recorre los 1.133 PDF
 del repositorio pdf.js y los 1.000 de la lista pública de internet. Se compara la primera página a 800 px.
 Con `--pdfjs` y `--internet` se pueden indicar otras ubicaciones de ambos corpus.

@@ -5,8 +5,8 @@
     python regresiones.py --solo reales --pdfjs /ruta/a/pdf.js/test/pdfs
 
 ARENA apunta a la arena. Texto usa su juez por letra. Para los PDF reales se comparan
-los bloques, la tinta y, donde corresponde, el detalle frente a PDFium. Es una señal
-de regresión local, no la votación de los cuatro jueces. Solo --descargar accede a la red.
+los bloques, la tinta y, donde corresponde, el detalle frente a PDFium. Con --contrastar
+se comprueban las discrepancias con MuPDF y Poppler. Solo --descargar accede a la red.
 """
 import argparse
 import json
@@ -147,6 +147,28 @@ def ruta_real(nombre, args):
     return destino
 
 
+def diferencia(img, ref, detalle):
+    a, b = bloques(img), bloques(ref)
+    if not corpus.coinciden(a, b):
+        return f"bloques {corpus.distintos(a, b):.3%}, tinta {corpus.tinta(a, b):.3%}"
+    if detalle and not fino.se_parecen(fino.gris(img), fino.gris(ref)):
+        return "detalle"
+    return None
+
+
+def contraste_adicional(pdf, img, detalle):
+    # Una fuente de sustitución puede cambiar el espaciado en un solo juez.
+    # Exigir que ambos votos coincidan entre sí y con el lector, también en detalle.
+    from contraste import JUECES
+
+    mu, po = (JUECES[j](pdf, 1, corpus.LADO, p.TMP) for j in ("mupdf", "poppler"))
+    for a, b, par in ((mu, po, "MuPDF y Poppler"), (img, mu, "lector y MuPDF"), (img, po, "lector y Poppler")):
+        motivo = diferencia(a, b, detalle)
+        if motivo:
+            return f"{par}: {motivo}"
+    return None
+
+
 def prueba_reales(args):
     datos = json.loads(Path(corpus.JUZGADAS).read_text(encoding="utf-8"))
     if datos["commit"] != corpus.PDFJS_COMMIT:
@@ -159,26 +181,31 @@ def prueba_reales(args):
         muestra = random.Random(semilla).sample(sorted(candidatos), args.muestra)
         elegidas.update(muestra)
         print(f"PDF reales {semilla}: {', '.join(muestra)}", flush=True)
-    mal = 0
+    mal = confirmados = 0
     for nombre in sorted(elegidas):
         pdf = ruta_real(nombre, args)
         if not pdf.is_file():
             raise FileNotFoundError(f"Falta {pdf}. Indica --pdfjs o usa --descargar.")
         try:
             img = dibuja(pdf, corpus.LADO, args.exe)
-            ref = juez(pdf)
-            a, b = bloques(img), bloques(ref)
-            if not corpus.coinciden(a, b):
-                motivo = f"bloques {corpus.distintos(a, b):.3%}, tinta {corpus.tinta(a, b):.3%}"
-            elif paginas[nombre]["detalle"] and not fino.se_parecen(fino.gris(img), fino.gris(ref)):
-                motivo = "detalle"
-            else:
+            detalle = paginas[nombre]["detalle"]
+            motivo = diferencia(img, juez(pdf), detalle)
+            if not motivo:
                 continue
-        except (RuntimeError, subprocess.TimeoutExpired) as e:
+            if args.contrastar:
+                print("Discrepancia con PDFium", nombre, motivo, flush=True)
+                motivo = contraste_adicional(pdf, img, detalle)
+                if not motivo:
+                    print("Acuerdo del lector con MuPDF y Poppler", nombre, flush=True)
+                    confirmados += 1
+                    continue
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
             motivo = str(e)
         print("MAL PDF real", nombre, motivo, flush=True)
         mal += 1
-    print(f"PDF reales frente a PDFium: {len(elegidas)-mal}/{len(elegidas)}", flush=True)
+    print(f"PDF reales frente a PDFium: {len(elegidas)-mal-confirmados}/{len(elegidas)}", flush=True)
+    if args.contrastar:
+        print(f"PDF reales tras el contraste: {len(elegidas)-mal}/{len(elegidas)}", flush=True)
     return mal
 
 
@@ -186,6 +213,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--semillas", type=int, nargs="+", default=[647351059, 1701])
     parser.add_argument("--solo", choices=["texto", "reales"])
+    parser.add_argument("--contrastar", action="store_true", help="contrastar discrepancias con MuPDF y Poppler")
     parser.add_argument("--completo", action="store_true", help="todas las páginas de texto por semilla")
     parser.add_argument("--informe-texto", type=Path, help="resultados por página y por letra discrepante en JSON")
     parser.add_argument("--muestra", type=int, default=5, help=f"PDF de pdf.js por semilla, además de los {len(REALES)} fijos")

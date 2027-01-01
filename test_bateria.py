@@ -11,6 +11,7 @@ import numpy as np
 
 import bateria
 import contraste
+import regresiones
 
 
 class Seleccion(unittest.TestCase):
@@ -44,6 +45,28 @@ class Seleccion(unittest.TestCase):
 
 
 class Comparacion(unittest.TestCase):
+    def test_contraste_adicional_exige_los_dos_votos(self):
+        blanco = np.full((32, 32, 3), 255, np.uint8)
+        negro = np.zeros_like(blanco)
+        jueces = {j: Mock(return_value=blanco) for j in ("mupdf", "poppler")}
+        with patch.dict(contraste.JUECES, jueces):
+            verifica = regresiones.contraste_adicional
+            self.assertIsNone(verifica("ejemplo.pdf", blanco, False))
+            self.assertIsNotNone(verifica("ejemplo.pdf", negro, False))
+            with patch.object(regresiones.fino, "se_parecen", return_value=False):
+                self.assertIn("detalle", verifica("ejemplo.pdf", blanco, True))
+            jueces["mupdf"].return_value = negro
+            self.assertIsNotNone(verifica("ejemplo.pdf", blanco, False))
+            jueces["poppler"].side_effect = TimeoutError("sin voto")
+            with self.assertRaises(TimeoutError):
+                verifica("ejemplo.pdf", blanco, False)
+
+    def test_fijos_exigen_acierto_incluso_si_fallaba_la_base(self):
+        nombre = "pdfjs/" + bateria.FIJOS[0]
+        for estado in ("mal", "sin consenso", "detalle", "error", "bien"):
+            tabla = bateria.resumen([dict(nombre=nombre, estado=estado, base=estado)])
+            self.assertEqual(tabla["fijos_sin_validar"], [] if estado == "bien" else [nombre])
+
     def test_juez_aislado_que_muere_o_se_agota(self):
         blanco = np.full((16, 16, 3), 255, np.uint8)
         for fallo in (SimpleNamespace(returncode=-5), subprocess.TimeoutExpired("juez", 25)):

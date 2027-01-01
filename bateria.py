@@ -158,6 +158,7 @@ def retrocede(r):
 def resumen(resultados):
     from contraste import JUECES
 
+    fijos = {"pdfjs/" + n for n in FIJOS}
     cuenta = Counter(r["estado"] for r in resultados)
     votos = Counter(j for r in resultados for j in r.get("votos", []))
     fallos = Counter(j for r in resultados for j in r.get("fallos", {}))
@@ -166,6 +167,7 @@ def resumen(resultados):
                 votos={j: votos[j] for j in JUECES}, fallos_jueces={j: fallos[j] for j in JUECES},
                 consenso=dict(tres=acuerdo[3], dos=acuerdo[2], sin=acuerdo[0]),
                 incompletos=[r["nombre"] for r in resultados if r["estado"] == "incompleto"],
+                fijos_sin_validar=[r["nombre"] for r in resultados if r["nombre"] in fijos and r["estado"] != "bien"],
                 cambios_sin_consenso=[r["nombre"] for r in resultados if r["estado"] == "sin consenso"
                                       and r.get("identico") is False and r.get("base") != "error"],
                 identicos=sum(bool(r.get("identico")) for r in resultados),
@@ -232,7 +234,7 @@ def main():
     informe = dict(contexto=contexto, resumen=tablas, casos=resultados)
     salida.write_text(json.dumps(informe, indent=1, ensure_ascii=False), encoding="utf-8")
     print("Informe", salida)
-    return int(any(t["regresiones"] or t["incompletos"] or not all(t["votos"].values())
+    return int(any(t["regresiones"] or t["incompletos"] or t["fijos_sin_validar"] or not all(t["votos"].values())
                    or not t["estados"].get("bien") for t in tablas.values()))
 
 

@@ -722,7 +722,9 @@ dcl-proc cargaSimple;
     endif;
     pE = foT1e(fA);
     if not dentro and foTipo(fA) = FU_TT and clase = 0;
-      blanco = ttAncho(%si(esT1 or dato(dic : '/Encoding') >= 0 : ttCmap(ft(X_C31) : 32) : 0));
+      // Buscar el espacio como cualquier otra letra. Puede haber solo
+      // una tabla Unicode de plataforma 0 o una tabla MacRoman.
+      blanco = ttAncho(%si(esT1 or dato(dic : '/Encoding') >= 0 : gidTrueType(32 : nombreEn(2 : 32) : *on : *off) : 0));
       if dato(dic : '/Widths') >= 0 and ttAncho(ttCmap(ft(X_C31) : 105)) <> ttAncho(ttCmap(ft(X_C31) : 87));
         blanco = 0;                      // en una de paso fijo todo avanza lo mismo
       endif;

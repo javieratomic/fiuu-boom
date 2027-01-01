@@ -28,6 +28,9 @@ dcl-c MEDVALS   4 * MEDLADO * MEDLADO - 1;    // tres colores por trozo, incluid
 dcl-c PESOMIN   0.00002;     // lo que pesa menos en el color medio no se mira
 
 dcl-c MAXCOSTE 2e9;          // lados que se miran punto a punto en un relleno, como mucho
+dcl-c SUBLADO  16;           // en mosaicos anidados, el mismo paso que en los bordes
+dcl-s teDetalle ind;         // se puede mirar cada muestra sin pasar por texturas
+dcl-s teMin float(8);        // umbral de las medias, comun a la preparacion y al dibujo
 
 dcl-c F_TESELAS 7;           // fuente: las celdas, sin pasar por una capa (sigue a F_CAPA...)
 
@@ -1146,10 +1149,10 @@ dcl-proc prepara;
   noFino(n) = noFino(n) or fino;
   noVisto0(n) = %min(noVisto0(n) : s * 0.999999);
   noVisto1(n) = %max(noVisto1(n) : s * 1.000001);
-  if %min(noPx(n) : noPy(n)) < s * CELDAMIN;
+  if %min(noPx(n) : noPy(n)) < s * teMin;
     return *on;                  // la media por trozos se calcula despues
   endif;
-  if %min(noPx(n) : noPy(n)) < s * TEXHASTA;
+  if not teDetalle and %min(noPx(n) : noPy(n)) < s * TEXHASTA;
     s = %min(noPx(n) : noPy(n)) / TEXPIDE;     // lo que piden los trozos de su textura
     fino = *off;
   endif;
@@ -1343,7 +1346,7 @@ dcl-proc miraPunto;
         cor(f) = cor(f) + t(f);
       endfor;
       return;
-    elseif z < s * CELDAMIN;
+    elseif z < s * teMin;
       w = MEDLADO;
       o = nivelTex(z / s * detalle : w);
       z = w / 256.0;
@@ -2481,6 +2484,7 @@ dcl-proc miraPixel;
   dcl-s a    float(8);
   dcl-s b    float(8);
   dcl-s esc  float(4);
+  dcl-s lado int(10);
   q = bajaVista(v : x : y : *off);
   if q <> 0;
     liso(q : pCor);
@@ -2501,10 +2505,12 @@ dcl-proc miraPixel;
   elseif viTipo(v) = V_TEXTURA;
     miraTextura(viNodo(v) : x : y : p(5) : p(1) : p(2) : p(3) : p(4) : pCor);
   else;
-    for j = 0 to MUESTRAS - 1;
-      b = (j + 0.5) / MUESTRAS - 0.5;
-      for i = 0 to MUESTRAS - 1;
-        a = (i + 0.5) / MUESTRAS - 0.5;
+    lado = %si(teDetalle : SUBLADO : MUESTRAS);
+    esc = 1.0 / (lado * lado);
+    for j = 0 to lado - 1;
+      b = (j + 0.5) / lado - 0.5;
+      for i = 0 to lado - 1;
+        a = (i + 0.5) / lado - 0.5;
         miraPunto(viNodo(v) : x + a * p(1) + b * p(3) : y + a * p(2) + b * p(4) : p(5) : 1 : pCor);
       endfor;
     endfor;
@@ -2893,6 +2899,24 @@ dcl-proc preparaTeselas;
   dcl-pi *n ind;
     pat int(20) value;
   end-pi;
+  teDetalle = conPatrones(pat);
+  if preparaVistas(pat);
+    return *on;
+  endif;
+  if not teDetalle or pError <> *null;
+    return *off;
+  endif;
+  // Si el arbol es demasiado costoso, prepararlo de nuevo con texturas.
+  sueltaNodos();
+  teDetalle = *off;
+  return preparaVistas(pat);
+end-proc;
+
+dcl-proc preparaVistas;
+  dcl-pi *n ind;
+    pat int(20) value;
+  end-pi;
+  dcl-s coste float(8) inz(0);
   dcl-s m    float(8) dim(6);
   dcl-s pI   pointer;
   dcl-s inv  float(8) dim(6) based(pI);
@@ -2998,13 +3022,29 @@ dcl-proc preparaTeselas;
   endfor;
   // (sin nada dentro, el doble de trozos apenas se nota, y puede haber cientos de pinturas asi en una pagina)
   teTex = %si(conPatrones(pat) : TEXCELDA : TEXDENTRO);
+  teRepite = periodo(teX1 - teX0 : y1 - y0);
+  // Cuenta solo el periodo que se pinta. Por debajo de medio pixel se
+  // promedian las piezas aun en el camino de mayor detalle.
+  teDetalle = teDetalle and aEnt64(teLx) * teLy <= 1500000;
+  teMin = %si(teDetalle : MUESTRAS * 0.5 : CELDAMIN);
   if not prepara(n : s : 0 : *on);
     return *off;
+  endif;
+  if teDetalle;
+    // Una consulta de mapa y las aristas que haya que mirar en cada nodo.
+    for i = 1 to nNodo;
+      if noMapa(i) <> *null;
+        coste += 1 + noCoste(i);
+      endif;
+    endfor;
+    if coste * teLx * teLy * SUBLADO * SUBLADO > MAXCOSTE;
+      return *off;
+    endif;
   endif;
   // las que se veran por trozos, y que ninguna de dentro tenga huecos, ni la primera si debajo hay otro patron
   q = nNodo;
   for i = 1 to q;
-    if noVisto1(i) > 0 and %min(noPx(i) : noPy(i)) < noVisto1(i) * CELDAMIN;
+    if noVisto1(i) > 0 and %min(noPx(i) : noPy(i)) < noVisto1(i) * teMin;
       if not mediasDe(i);
         return *off;
       endif;
@@ -3018,13 +3058,12 @@ dcl-proc preparaTeselas;
     endif;
   endfor;
   for i = 1 to q;
-    if noMapa(i) <> *null and noK(i * 16) < noVisto1(i) * TEXHASTA;
+    if not teDetalle and noMapa(i) <> *null and noK(i * 16) < noVisto1(i) * TEXHASTA;
       if not texturaCelda(i);
         return *off;
       endif;
     endif;
   endfor;
-  teRepite = periodo(teX1 - teX0 : y1 - y0);
   // punto a punto no se acabaria: tesela a tesela. Si sale de la textura, que ya esta hecha, los lados ni se miran
   if noMapa(n) <> *null and noK(n * 16) >= teS * TEXHASTA and noCoste(n) * teLx * teLy * 256 > MAXCOSTE;
     return *off;
