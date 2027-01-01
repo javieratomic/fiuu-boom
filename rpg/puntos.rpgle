@@ -30,7 +30,7 @@ dcl-c PT_TOTAL  134217728;   // puntos guardados: 512 MiB de RGBA, aparte del re
 dcl-c PT_TRABAJO 8100000000; // fusiones de un punto, entre todo lo de una pagina
 dcl-c PT_PARTE  0.72;        // de lo que quede, lo que puede gastar un grupo, si con eso tiene PT_POCOS: detras puede haber otros
 dcl-c PT_PREPARA 300000000;  // puntos dibujados en hojas, mascaras, piezas y grupos hechos como antes: uno o dos segundos, que puede ser en balde
-dcl-c PT_BALDE  0.25;        // de los dos presupuestos, lo que se puede gastar en grupos que luego no se pueden: despues, ni se prueba
+dcl-c PT_BALDE  0.25;        // de los presupuestos, lo que se puede gastar en grupos que luego no se pueden: despues, ni se prueba
 dcl-c PT_MIRA   1.5;         // lo que cuesta mirar si una colocacion cae en un tramo de recta, en fusiones
 dcl-c PT_CORTA  60;          // y si cae, lo que no depende de cuantos puntos sean
 dcl-c PT_CAPAS  2684354560;  // bytes de las capas abiertas a la vez dentro de un grupo
@@ -163,16 +163,21 @@ dcl-proc ptCabe;
   end-pi;
   dcl-s i int(10);
   dcl-s c int(10);
+  dcl-s recortes int(10) inz(0);
   if not ptDentro;
     return *on;
   endif;
   c = pmN + 1;
   for i = 1 to pmN;
     n += %si(pmTam(i) = 0 : suaveBytes(pmQue(i)) : %abs(pmTam(i)));
+    if pmTam(i) > 0;
+      recortes += 1;
+    endif;
   endfor;
   for i = 1 to nivel;
     if esMio(i);
       c += 1;
+      recortes += 1;
       n += tamMio(i);
     endif;
     if suaveMio(i);
@@ -182,7 +187,8 @@ dcl-proc ptCabe;
   endfor;
   ptPrep += aEnt64(ancho) * alto;
   // Los recortes y las texturas ya calculadas del grupo conviven hasta que se compone.
-  if c <= PT_MASC and n + 4 * ptPuntos <= PT_MBYTES and ptPrep <= PT_PREPARA;
+  // Con varios recortes vivos reservar la otra mitad para las capas de dibujo.
+  if c <= PT_MASC and n + 4 * ptPuntos <= %si(recortes >= 2 : %div(PT_MBYTES : 2) : PT_MBYTES) and ptPrep <= PT_PREPARA;
     return *on;
   endif;
   falla('no caben las mascaras de un grupo');
@@ -1510,10 +1516,15 @@ dcl-proc ptOlvida;                           // xo no se puede: que no se vuelva
   dcl-pi *n;
     xo int(20) value;
   end-pi;
+  dcl-s puntos int(20);
+  puntos = ptPuntos;
   dow ptNodos > ptAnNodos;
     ptFuera(ptNodos);
     ptNodos -= 1;
   enddo;
+  // Los texeles que se han preparado en balde tambien cuentan. Medirlos
+  // antes de ptLimpia, que puede soltar texturas utiles de otros grupos.
+  ptMal += (puntos - ptPuntos) / PT_TOTAL;
   ptN = ptAnN;
   if ptDejo and txTotal > MAXTEXTOT / 4;     // las de otros grupos le quitan sitio al camino de antes
     ptLimpia();

@@ -13,7 +13,9 @@ Las anchuras explícitas del PDF tienen prioridad.
 En los grupos de transparencia, el lector ajusta la textura al espacio disponible. Puede guardar hasta
 10.240 texeles por lado si compensa reutilizarlos. El presupuesto de las texturas de grupo es de
 512 MiB de datos de color y transparencia, más el redondeo a bloques. Al reservar máscaras también
-se tienen en cuenta las texturas que esperan.
+se tienen en cuenta las texturas que esperan. Si ya hay varios recortes en memoria, se reserva la
+mitad del presupuesto para las capas de dibujo. Al descartar un grupo se contabiliza también el
+trabajo de preparar sus texturas.
 
 En los mosaicos anidados, el lector puede usar 16 × 16 muestras por píxel para conservar el detalle
 de las celdas pequeñas. Para decidir cuándo dejar de bajar por los niveles suma el área visible de las
