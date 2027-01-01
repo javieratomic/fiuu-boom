@@ -377,7 +377,7 @@ dcl-proc ptFunde;                            // el patron con que se rellena o s
   if g(base + C_PAT) < 0;
     return *off;
   endif;
-  return usaFusion(dato(aInt(g(base + C_PAT)) : '/Resources') : 0) > UF_NO;
+  return fundePatron(aInt(g(base + C_PAT)));
 end-proc;
 
 dcl-proc ptPintado;                          // y ya ha pintado

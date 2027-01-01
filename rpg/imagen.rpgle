@@ -190,11 +190,14 @@ dcl-proc cargaMascara;
   endif;
   dec(1) = 0;
   dec(2) = 1;
-  numeros(clave2(im : '/Decode' : '/D') : %addr(dec) : 2);
   datos = leeStream(im : tam);
   if datos = *null;
     imSalta();
     return *off;
+  endif;
+  // La excepcion de JPXDecode es la plantilla (/ImageMask), no la imagen de una /SMask.
+  if estampa or not (fJpeg and jxHay);
+    numeros(clave2(im : '/Decode' : '/D') : %addr(dec) : 2);
   endif;
   if estampa and diBitsSi and not fJpeg and tam >= %div(imAW + 7 : 8) * imAH;
     imTablaMascara(1 : %addr(dec) : estampa : %addr(tab));
@@ -599,9 +602,9 @@ dcl-proc imLee;
     dec(6) = 100;
     numeros(dato(elemento(esp : 2) : '/Range') : %addr(dec) + 16 : 4);
   endif;
-  // En un JPEG 2000, la norma no quiere que se mire /Decode; pero Acrobat los escribe, y los demas les hacen caso si el PDF
-  // trae tambien su espacio de color. Con indices que no son de 8 bits no vale: ya no estan en la escala de sus muestras
-  if not (fJpeg and jxHay) or (esp <> E_RGB and dato(im : '/ColorSpace') >= 0 and (jxBits = 8 or not esIndexado(esp)));
+  // ISO 32000-1, 7.4.9: JPXDecode ignora /Decode incluso con espacio de color
+  // explicito. De las plantillas, que si lo usan, se encarga cargaMascara.
+  if not (fJpeg and jxHay);
     k0 = %int(numeros(clave2(im : '/Decode' : '/D') : %addr(dec) : 2 * n));
     if reves and k0 >= 2 and k0 < 2 * n;         // es para los colores que cree el PDF: sobre lo que ya hay que darle la vuelta
       for c = 2 * n downto 1;

@@ -32,7 +32,8 @@ dcl-c Q_HONDO  512;
 dcl-s qIguales int(20) dim(MAXESTADO);      // cuantos mas hay en este nivel, iguales al de debajo
 dcl-s pRecorte pointer dim(MAXESTADO);      // mascara de recorte (uns(3) por pixel) o *null
 dcl-s esMio    ind dim(MAXESTADO);          // la creo este nivel: la puede cambiar y la libera
-dcl-c MAXMASC  512;          // cada una ocupa como la pagina: no tantas como niveles
+dcl-c MAXMASC  512;          // tope habitual: cada una ocupa como la pagina
+dcl-c REC_BYTES 536870912;   // para pasar de ese numero con recortes de un byte por pixel
 dcl-s nMias    int(10);
 dcl-s tamMio   int(20) dim(MAXESTADO);      // bytes de esa mascara, para poder reutilizarla
 dcl-s pSuave   pointer dim(MAXESTADO);      // mascara suave (float(4) por pixel) o *null
@@ -1992,6 +1993,31 @@ dcl-proc recorta;
   czApunta(caja);
 end-proc;
 
+// En paginas pequenas caben mas recortes. Contar una sola vez cada mascara
+// de la pila, incluidas las aplazadas y las de lienzos de otras dimensiones.
+// Si tambien hay mascaras suaves o se prepara un grupo, queda el tope habitual.
+dcl-proc cabenRecortes;
+  dcl-pi *n ind;
+    bytes int(20) value;
+  end-pi;
+  dcl-s i int(10);
+  dcl-s n int(10);
+  if ptDentro or enTextura or nivel > 2 * MAXMASC;
+    return *off;
+  endif;
+  n = apN;
+  for i = 1 to apN;
+    bytes += apTam(i);
+  endfor;
+  for i = 1 to nivel;
+    if esMio(i);
+      bytes += tamMio(i);
+      n += 1;
+    endif;
+  endfor;
+  return n = nMias and bytes <= REC_BYTES;
+end-proc;
+
 dcl-proc recorteSuyo;        // que el nivel tenga una mascara suya, sin nada aun. *off si no puede ser
   dcl-pi *n ind;
   end-pi;
@@ -2006,7 +2032,7 @@ dcl-proc recorteSuyo;        // que el nivel tenga una mascara suya, sin nada au
   endif;
   n = ancho;
   n = n * alto;
-  if nMias >= MAXMASC;
+  if nMias >= MAXMASC and not cabenRecortes(n);
     cortes += 1;
     falla('~demasiados recortes anidados');
     return *off;

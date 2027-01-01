@@ -10,6 +10,15 @@ verticales con el mismo mapa de bits, según el trabajo que requiere cada uno.
 Las fuentes de sustitución CFF y TrueType conservan el avance del espacio cuando le falta el glifo.
 Las anchuras explícitas del PDF tienen prioridad.
 
+La lectura de `/UseCMap` sigue hasta 256 mapas sin recursión y detecta si vuelve a un padre
+ya visitado. En JPEG 2000 se ignora `/Decode` en la imagen y se conserva en las plantillas
+con `/ImageMask`. En páginas pequeñas, si ya hay 512 recortes, el lector comprueba los bytes de
+las máscaras de recorte antes de admitir más niveles.
+
+Los patrones de sombreado y los mosaicos con mezcla se componen con el fondo. En los grupos
+aislados `/DeviceCMYK` de caminos simples con colores `k` y `K`, los modos separables se aplican
+a las cuatro tintas antes de convertir el resultado a RGB.
+
 En los grupos de transparencia, el lector ajusta la textura al espacio disponible. Puede guardar hasta
 10.240 texeles por lado si compensa reutilizarlos. El presupuesto de las texturas de grupo es de
 512 MiB de datos de color y transparencia, más el redondeo a bloques. Al reservar máscaras también
@@ -256,6 +265,10 @@ Se comparan la tinta, los bloques y, cuando lo pide la arena, el detalle. Con `-
 discrepa, se conserva su resultado y se exige que MuPDF y Poppler coincidan entre sí y con el lector.
 Si falta uno de esos votos, la prueba falla. Usa `--pdfjs RUTA` para indicar la carpeta `test/pdfs` de un corpus local o
 `--descargar` para traer solo los PDF que falten del commit que fija la arena.
+
+Las pruebas de ARM y Mac usan la [revisión de PDF Arena con 489 casos de conformidad y 318 de
+estabilidad](https://github.com/devruso-php-caca/pdf-arena/commit/8b7c3f76e7c55c3e73095e5fb6baf08adb587d49).
+Con `python conforme.py 368747421` se puede repetir la semilla usada para los 136 casos añadidos.
 
 ### Comparación de documentos con tres jueces
 

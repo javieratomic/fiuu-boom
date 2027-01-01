@@ -905,10 +905,24 @@ dcl-proc codigoHex;          // la cadena <...> de la ultima pieza, como numero;
   return v;
 end-proc;
 
-dcl-proc leeCmap;
+dcl-proc cmPorNombre;
   dcl-pi *n ind;
-    en   int(20) value;
-    prof int(10) value;
+    en int(20) value;
+  end-pi;
+  if esNombre(en : '/Identity-H') or esNombre(en : '/Identity-V');
+    if esNombre(en : '/Identity-V');
+      foVert(fA) = *on;
+    endif;
+    tramo5(1 : 2 : 0 : 65535 : 0);
+    tramo5(2 : 2 : 0 : 65535 : 0);
+    return *on;
+  endif;
+  return cmPredefinido(en);
+end-proc;
+
+dcl-proc cmFlujo;
+  dcl-pi *n ind;
+    en int(20) value;
   end-pi;
   dcl-s p    pointer;
   dcl-s tam  int(20);
@@ -920,24 +934,6 @@ dcl-proc leeCmap;
   dcl-s n    int(20);
   dcl-s noIni int(20);
   dcl-s noFin int(20) inz(0);
-  if esNombre(en : '/Identity-H') or esNombre(en : '/Identity-V');
-    if esNombre(en : '/Identity-V');
-      foVert(fA) = *on;
-    endif;
-    tramo5(1 : 2 : 0 : 65535 : 0);
-    tramo5(2 : 2 : 0 : 65535 : 0);
-    return *on;
-  endif;
-  if prof > 5;
-    return *off;
-  elseif dato(en : '/Length') < 0;
-    return cmPredefinido(en);
-  endif;
-  if dato(en : '/UseCMap') >= 0;
-    if not leeCmap(dato(en : '/UseCMap') : prof + 1);
-      return *off;
-    endif;
-  endif;
   if dato(en : '/WMode') >= 0;           // manda el suyo, no el del que usa
     foVert(fA) = numero(dato(en : '/WMode') : 0) = 1;
   endif;
@@ -961,7 +957,7 @@ dcl-proc leeCmap;
       elseif esTexto(p : tkIni : tkFin : 'beginnotdefchar');
         modo = -3;
       elseif esTexto(p : tkIni : tkFin : 'usecmap') and noFin > 0 and foCmapN(fA) = 0;
-        leeCmap(anexa(p + noIni : noFin - noIni) : prof + 1);      // si no se conoce, valen los tramos de este
+        cmPorNombre(anexa(p + noIni : noFin - noIni));      // si no se conoce, valen los tramos de este
       elseif esTexto(p : tkIni : tkFin : 'def') and noFin > 0;
         if esTexto(p : noIni : noFin : '/WMode');
           foVert(fA) = tkNum = 1;
@@ -994,6 +990,40 @@ dcl-proc leeCmap;
   enddo;
   libera(p);
   return foCmapN(fA) > 0;
+end-proc;
+
+// /UseCMap forma una cadena. Guardar solo las posiciones resueltas y leer
+// los flujos desde el padre hasta el hijo: las ultimas definiciones mandan.
+dcl-proc leeCmap;
+  dcl-pi *n ind;
+    en int(20) value;
+  end-pi;
+  dcl-c MAXMAPAS 256;
+  dcl-s mapas int(20) dim(MAXMAPAS);
+  dcl-s n int(10) inz(0);
+  dcl-s i int(10);
+  dow en >= 0 and dato(en : '/Length') >= 0;
+    if n >= MAXMAPAS;
+      return *off;
+    endif;
+    for i = 1 to n;
+      if mapas(i) = en;                 // ciclo, aun antes de descomprimir
+        return *off;
+      endif;
+    endfor;
+    n += 1;
+    mapas(n) = en;
+    en = dato(en : '/UseCMap');
+  enddo;
+  if en >= 0 and not cmPorNombre(en);
+    return *off;
+  endif;
+  for i = n downto 1;
+    if not cmFlujo(mapas(i));
+      return *off;
+    endif;
+  endfor;
+  return *on;
 end-proc;
 
 dcl-proc dentroEspacio;      // cada byte del codigo, entre los del tramo
@@ -1306,7 +1336,7 @@ dcl-proc cargaCmap;
       return *on;
     endif;
   endfor;
-  if not leeCmap(en : 0);
+  if not leeCmap(en);
     q = en;
     if not dentro or pieza(pPdf : nPdf : q) <> T_NOMBRE;
       return *off;

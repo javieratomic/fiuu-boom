@@ -1724,6 +1724,17 @@ dcl-proc usaOpacidad;
   return si;
 end-proc;
 
+// Un mosaico puede fundir dentro de sus recursos y un sombreado en el propio patron.
+dcl-proc fundePatron;
+  dcl-pi *n ind;
+    pat int(20) value;
+  end-pi;
+  if numero(dato(pat : '/PatternType') : 0) = 2;
+    return modoFusion(dato(dato(pat : '/ExtGState') : '/BM')) <> 0;
+  endif;
+  return usaFusion(dato(pat : '/Resources') : 0) > UF_NO;
+end-proc;
+
 // Hay algun /BM que no sea /Normal en estos recursos, o en los de los formularios, mosaicos y letras Type3 que llevan? Si hay
 // tantos que no se pueden mirar todos, se dice que si: solo cuesta tiempo. Devuelve UF_NO, UF_MULTI o UF_SI. En hondo, un 0
 // Los recursos que se nombran en circulo quedan en duda hasta que acaba la consulta: se miran una vez, y no una por grupo
@@ -1738,6 +1749,7 @@ dcl-proc usaFusion;
   dcl-s cual int(10);
   dcl-s si int(10) inz(UF_NO);
   dcl-s otra int(10);
+  dcl-s gs ind;
   if re < 0;
     return UF_NO;
   endif;
@@ -1781,9 +1793,14 @@ dcl-proc usaFusion;
       ufN += 1;
       v = valor(q);
       ufCuesta(v);
+      gs = cual = 1;
+      if cual = 3 and numero(dato(v : '/PatternType') : 0) = 2;
+        gs = *on;
+        v = dato(v : '/ExtGState');
+      endif;
       if ufN > UF_NOMBRES;
         si = UF_SI;
-      elseif cual = 1 and ufDesde > 0;
+      elseif gs and ufDesde > 0;
         if numero(dato(v : '/ca') : 1) <> 1 or numero(dato(v : '/CA') : 1) <> 1
            or (dato(v : '/SMask') >= 0 and not esNombre(dato(v : '/SMask') : '/None'));
           si = UF_SI;
@@ -1792,7 +1809,7 @@ dcl-proc usaFusion;
         if imMascaraDe(v : '/SMask') >= 0 or numero(dato(v : '/SMaskInData') : 0) >= 1;
           si = UF_SI;
         endif;
-      elseif cual = 1;
+      elseif gs;
         v = dato(v : '/BM');
         if esNombre(v : '/Multiply');
           si = UF_MULTI;

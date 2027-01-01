@@ -52,6 +52,30 @@ def cruzadas(exes):
         print("bien", os.path.basename(exe), "tramas cruzadas con cobertura conocida")
 
 
+def recortes_profundos(exes):
+    # Tres rombos concéntricos. Los rectángulos que pintamos al salir de cada
+    # nivel tienen que obedecer el recorte restaurado, también tras 560 q.
+    def rombo(r):
+        return f"q {100-r} 100 m 100 {100+r} l {100+r} 100 l 100 {100-r} l h W n "
+
+    cont = (rombo(86) * 560 + rombo(54) * 2 + rombo(26)
+            + "0 0 1 rg 0 0 200 200 re f Q 1 0 0 rg 129 90 60 20 re f Q Q "
+            + "0 1 0 rg 40 95 120 10 re f " + "Q " * 560
+            + "1 0 1 rg 0 0 6 6 re f")
+    ruta = os.path.join(p.TMP, "recortes_profundos.pdf")
+    with open(ruta, "wb") as f:
+        f.write(p.pdf_libre(cont))
+    for exe in exes:
+        rc, salida, img = p.dibuja(ruta, 200, exe)
+        if rc or img is None or '"aviso"' in salida:
+            raise RuntimeError(salida)
+        for x, y, color in [(100, 120, [0, 0, 255]), (135, 108, [255, 0, 0]),
+                            (156, 101, [0, 255, 0]), (180, 130, [255, 255, 255]),
+                            (2, 2, [255, 0, 255])]:
+            np.testing.assert_array_equal(img[199-y, x], color, err_msg=exe)
+        print("bien", os.path.basename(exe), "recortes restaurados tras 563 niveles")
+
+
 def grupo_grande(exes):
     # 32 bandas de 32 piezas hacen un grupo aislado de 320 × 32 píxeles.
     # A 32 muestras por píxel, la franja azul empieza justo en el texel 8192.
@@ -136,6 +160,7 @@ def mosaico(exes):
 
 if __name__ == "__main__":
     lectores = sys.argv[1:] or [p.EXE, p.UB]
+    recortes_profundos(lectores)
     grupo_grande(lectores)
     cruzadas(lectores)
     mitades(lectores)

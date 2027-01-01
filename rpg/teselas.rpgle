@@ -241,9 +241,8 @@ dcl-proc nodoDe;
      or numeros(dato(pat : '/BBox') : %addr(caja) : 4) <> 4 or dato(pat : '/Resources') < 0;
     return 0;
   endif;
-  // celdas que no se solapan; y en los de dentro, tampoco huecos (se mira al calcular la media)
-  if not (caja(3) > caja(1)) or not (caja(4) > caja(2)) or caja(3) - caja(1) > px1 * 1.000000001
-     or caja(4) - caja(2) > py1 * 1.000000001 or px1 > 1e9 or py1 > 1e9 or px1 < 1e-9 or py1 < 1e-9;
+  if not (caja(3) > caja(1)) or not (caja(4) > caja(2))
+     or px1 > 1e9 or py1 > 1e9 or px1 < 1e-9 or py1 < 1e-9;
     return 0;
   endif;
   det = m(1) * m(4) - m(2) * m(3);
@@ -348,7 +347,50 @@ dcl-proc nodoDe;
   if noApto or pError <> *null;
     return 0;
   endif;
+  // Las cajas pueden solaparse aunque las piezas pintadas no lo hagan.
+  if caja(3) - caja(1) > px1 * 1.000000001 or caja(4) - caja(2) > py1 * 1.000000001;
+    if n <> 1 or not ajustaCelda(n);
+      return 0;
+    endif;
+  endif;
   return n;
+end-proc;
+
+// Acotar la celda exterior por las aristas que acabamos de apuntar,
+// sin mover el dibujo ni cambiar el paso. Si se pisan, volver a losas.
+dcl-proc ajustaCelda;
+  dcl-pi *n ind;
+    n int(10) value;
+  end-pi;
+  dcl-s l float(8) dim(1) based(pLad);
+  dcl-s i int(10);
+  dcl-s x0 float(8) inz(1e30);
+  dcl-s x1 float(8) inz(-1e30);
+  dcl-s y0 float(8) inz(1e30);
+  dcl-s y1 float(8) inz(-1e30);
+  for i = noLado(n) * 6 to (noLado(n) + noLados(n)) * 6 - 1 by 6;
+    x0 = %min(x0 : %min(l(i + 1) : l(i + 3)));
+    x1 = %max(x1 : %max(l(i + 1) : l(i + 3)));
+    y0 = %min(y0 : l(i + 2));
+    y1 = %max(y1 : l(i + 4));
+  endfor;
+  x0 = %max(x0 : noX0(n));
+  x1 = %min(x1 : noX1(n));
+  y0 = %max(y0 : noY0(n));
+  y1 = %min(y1 : noY1(n));
+  if not (x1 > x0 and y1 > y0) or x1 - x0 > noPx(n) * 1.000000001 or y1 - y0 > noPy(n) * 1.000000001;
+    return *off;
+  endif;
+  i = (n - 1) * 16;
+  noX0(n) = x0;
+  noY0(n) = y0;
+  noX1(n) = x1;
+  noY1(n) = y1;
+  noK(i + K_X0) = x0;
+  noK(i + K_Y0) = y0;
+  noK(i + K_CX) = LADOM / (x1 - x0);
+  noK(i + K_CY) = LADOM / (y1 - y0);
+  return *on;
 end-proc;
 
 // ------------------------------------------------------------------ color medio
@@ -2894,6 +2936,7 @@ dcl-proc prohibida;          // solo merece la pena si hay patrones dentro o muc
   end-pi;
   dcl-s m   float(8) dim(6);
   dcl-s x   float(8);
+  dcl-s caja float(8) dim(4);
   if conPatrones(pat);
     return *off;
   endif;
@@ -2901,7 +2944,13 @@ dcl-proc prohibida;          // solo merece la pena si hay patrones dentro o muc
   m(4) = 1;
   matrizPatron(pat : %addr(m));
   multiplica(%addr(m) : %addr(matBase) : %addr(m));
-  x = %abs(m(1) * m(4) - m(2) * m(3)) * %abs(numero(dato(pat : '/XStep') : 0) * numero(dato(pat : '/YStep') : 0));
+  x = %abs(numero(dato(pat : '/XStep') : 0) * numero(dato(pat : '/YStep') : 0));
+  if numeros(dato(pat : '/BBox') : %addr(caja) : 4) = 4;
+    if (caja(3) - caja(1)) * (caja(4) - caja(2)) >= x * 5000;
+      return *off;            // tambien cuenta lo que se solapa dentro de un solo paso
+    endif;
+  endif;
+  x *= %abs(m(1) * m(4) - m(2) * m(3));
   return %max((g(G_REC + 3) - g(G_REC + 1)) * (g(G_REC + 4) - g(G_REC + 2)) : zona) < x * 5000;
 end-proc;
 

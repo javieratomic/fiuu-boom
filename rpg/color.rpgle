@@ -1340,6 +1340,10 @@ dcl-proc ponColor;
   lote = TANDA;
 end-proc;
 
+// En un grupo de tintas con modos separables se pintan primero los
+// complementos de C, M, Y, y luego el de K con las mismas coberturas.
+dcl-s paseTintas int(10);
+
 // Los de g, rg y k: el de dispositivo, o el que hace de el
 dcl-proc ponDispositivo;
   dcl-pi *n;
@@ -1349,6 +1353,16 @@ dcl-proc ponDispositivo;
     pC       pointer value;
     n        int(10) value;
   end-pi;
+  dcl-s tintas float(8) dim(4) based(pC);
+  dcl-s i int(10);
+  if paseTintas > 0 and e = E_CMYK and n = 4;
+    g(base + C_ESP) = e;
+    g(base + C_PAT) = -1;
+    for i = 1 to 3;
+      g(base + i) = 1 - entre(tintas(%si(paseTintas = 1 : i : 4)) : 0 : 1);
+    endfor;
+    return;
+  endif;
   e = sustituto(e : recursos);
   if e >= 0;
     if tintaNinguna(e);

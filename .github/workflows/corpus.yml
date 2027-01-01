@@ -16,7 +16,7 @@ permissions:
   contents: read
 env:
   ARENA: ${{ github.workspace }}/pdf-arena
-  ARENA_COMMIT: 5c64ab2d4211a18ae92c4845b1acec825c149710
+  ARENA_COMMIT: 8b7c3f76e7c55c3e73095e5fb6baf08adb587d49
   PERFIL: ${{ inputs.perfil || ((github.event_name == 'schedule' || github.ref_name == 'codex/0.11.0') && 'extendido') || ((github.ref_type == 'tag' || github.ref_name == 'main') && 'completo') || 'rapido' }}
 jobs:
   corpus:

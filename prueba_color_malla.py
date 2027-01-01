@@ -1,11 +1,13 @@
 """Espacios sin glifo, juntas de color en letras y parches que atraviesan varias tiras."""
 from pathlib import Path
+import io
 import os
 import struct
 import subprocess
 import sys
 
 import numpy as np
+from PIL import Image
 
 import pruebas as p
 from pruebas_grandes import hace
@@ -74,6 +76,71 @@ def prueba_cmyk(pinta):
     print("CMYK con y sin negro, orden normal e invertido frente a 16 bits", flush=True)
 
 
+def prueba_fusion_cmyk(pinta):
+    # Dos pinturas que se solapan parcialmente. En el cruce se calculan
+    # las cuatro tintas antes de convertir el color final a RGB.
+    fondo = np.array([.1, .6, .2, .8])
+    tinta = np.array([.75, .3, .25, .6])
+
+    def color(v):
+        return " ".join(f"{n:.8f}" for n in v) + " k "
+
+    def control(v):
+        return pinta(pagina(32, "", color(v) + "0 0 32 32 re f", {}), 32)[16, 16]
+
+    for modo, modo_tintas in (("Normal", tinta), ("Multiply", fondo + tinta - fondo * tinta),
+                              ("Screen", fondo * tinta),
+                              ("Difference", 1 - abs(fondo - tinta)),
+                              ("Lighten", np.minimum(fondo, tinta))):
+        for alfa in (1, .5):
+            forma = (color(fondo) + "0 0 24 32 re f q /M gs " + color(tinta) + "8 0 24 32 re f Q")
+            grupo = ("/Type/XObject/Subtype/Form/BBox[0 0 32 32]/Group<</S/Transparency/I true/CS/DeviceCMYK>>"
+                     f"/Resources<</ExtGState<</M<</BM/{modo}/ca {alfa}>>>>>>")
+            im = pinta(pagina(32, "/XObject<</F 5 0 R>>", "/F Do", {5: (grupo, forma.encode())}), 32)
+            mezcla = (1 - alfa) * fondo + alfa * modo_tintas
+            np.testing.assert_allclose(im[16, 16], control(mezcla), atol=1, err_msg=modo)
+            np.testing.assert_allclose(im[16, 3], control(fondo), atol=1)
+            np.testing.assert_allclose(im[16, 28], (1 - alfa) * 255 + alfa * control(tinta), atol=1)
+    print("Grupos CMYK aislados con cinco modos separables y dos opacidades", flush=True)
+
+
+def prueba_fusion_patrones(pinta):
+    # La misma pintura cruza dos fondos. Una celda ya fundida con el de la
+    # izquierda no sirve para la derecha.
+    fondo = ".25 .5 .75 rg 0 0 32 64 re f .75 .25 .5 rg 32 0 32 64 re f "
+    marca = "/Pattern cs /P scn 0 0 64 64 re f"
+    funcion = "<</FunctionType 2/Domain[0 1]/C0[.5 .8 .2]/C1[.5 .8 .2]/N 1>>"
+    sombreado = f"<</ShadingType 2/ColorSpace/DeviceRGB/Coords[0 0 64 0]/Extend[true true]/Function {funcion}>>"
+    c = np.array([.5, .8, .2])
+    for modo in ("Multiply", "Difference", "Screen"):
+        gs = f"<</BM/{modo}/ca .5>>"
+        patron = f"<</PatternType 2/ExtGState {gs}/Shading {sombreado}>>"
+        celda = ("/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 8 8]/XStep 8/YStep 8"
+                 f"/Resources<</ExtGState<</M {gs}>>>>", "/M gs .5 .8 .2 rg 0 0 8 8 re f")
+        for objeto in (patron, celda):
+            im = pinta(p.varios({5: objeto}, fondo + marca, "/Pattern<</P 5 0 R>>", "0 0 64 64"), 64)
+            for x, b in ((12, np.array([.25, .5, .75])), (44, np.array([.75, .25, .5]))):
+                mezcla = {"Multiply": b*c, "Difference": abs(b-c), "Screen": b+c-b*c}[modo]
+                np.testing.assert_allclose(im[12, x], 255 * (mezcla + b) / 2, atol=1.5, err_msg=modo)
+    print("Sombreados y mosaicos con tres modos de fusión sobre dos fondos", flush=True)
+
+
+def prueba_jpx(pinta):
+    # El /Decode de una plantilla sí determina qué muestras dejan pasar tinta.
+    salida = io.BytesIO()
+    Image.new("L", (16, 16), 0).save(salida, "JPEG2000")
+    for mascara in (False, True):
+        for inversa in (False, True):
+            parametros = "/ImageMask true" if mascara else "/ColorSpace/DeviceGray"
+            dec = "/Decode[1 0]" if inversa else ""
+            dic = f"/Type/XObject/Subtype/Image/Width 16/Height 16/Filter/JPXDecode{parametros}{dec}"
+            im = pinta(pagina(32, "/XObject<</I 5 0 R>>", "1 0 0 rg 32 0 0 32 0 0 cm /I Do",
+                              {5: (dic, salida.getvalue())}), 32)
+            esperado = ([255, 255, 255] if inversa else [255, 0, 0]) if mascara else [0, 0, 0]
+            np.testing.assert_array_equal(im[16, 16], esperado)
+    print("JPXDecode con y sin inversión en imágenes y plantillas", flush=True)
+
+
 def letra(horizontal, al_reves, corte, origen=8, vacia=False):
     a = f"0 0 16 {corte}" if horizontal else f"0 0 {corte} 16"
     b = f"0 {corte} 16 {16-corte}" if horizontal else f"{corte} 0 {16-corte} 16"
@@ -118,6 +185,9 @@ def pruebas(exe):
 
     prueba_espacios(pinta)
     prueba_cmyk(pinta)
+    prueba_fusion_cmyk(pinta)
+    prueba_fusion_patrones(pinta)
+    prueba_jpx(pinta)
     for horizontal in (False, True):
         for al_reves in (False, True):
             # Cuatro posiciones y las quince fracciones de las sublíneas del rasterizador.

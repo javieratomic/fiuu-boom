@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   ARENA: ${{ github.workspace }}/pdf-arena
-  ARENA_COMMIT: 5c64ab2d4211a18ae92c4845b1acec825c149710
+  ARENA_COMMIT: 8b7c3f76e7c55c3e73095e5fb6baf08adb587d49
 jobs:
   regresiones-arm:
     # Dos corpus de letras completos y una muestra de pdf.js con las mismas semillas.
@@ -71,8 +71,19 @@ jobs:
         run: |
           python -m pip install pypdfium2==5.16.0
           python -u regresiones.py --solo reales --descargar --muestra 0
-      - run: python sencillos.py propios
+      - name: Casos propios del lector
+        id: propios
         if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -o pipefail
+          python -u sencillos.py propios 2>&1 | tee propios.txt
+      - uses: actions/upload-artifact@v4
+        if: ${{ failure() && steps.propios.outcome == 'failure' }}
+        with:
+          name: propios-${{ matrix.mac }}
+          path: propios.txt
+          retention-days: 7
       - run: python pruebas.py forma
         if: ${{ !cancelled() }}
       - run: python pruebas.py estado

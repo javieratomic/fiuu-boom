@@ -2640,7 +2640,9 @@ def casos_web():
         from PIL import Image
         g = io.BytesIO()
         Image.new("L", (32, 32), 0 if dec else 255).save(g, "JPEG2000")
-        return img(d, f"/Width 32/Height 32/BitsPerComponent 8/Filter/JPXDecode/ColorSpace[/Separation/X/DeviceRGB {f1}]{dec}", g.getvalue())
+        # Dos colores distintos del papel: una imagen omitida tampoco pasa.
+        tinta = "<</FunctionType 2/Domain[0 1]/C0[1 0 0]/C1[0 1 0]/N 1>>"
+        return img(d, f"/Width 32/Height 32/BitsPerComponent 8/Filter/JPXDecode/ColorSpace[/Separation/X/DeviceRGB {tinta}]{dec}", g.getvalue())
 
     def mueve(d, sigue=False, cuanto=b""):    # unas instrucciones que corren la letra un cuarto de eme, como las de las fuentes que se montan asi
         from fontTools.ttLib import newTable
@@ -2757,7 +2759,7 @@ def casos_web():
             "[/DeviceN[/A/B]/DeviceRGB " + d.flujo("/FunctionType 4/Domain[0 1 0 1]/Range[0 1 0 1 0 1]", "{0}", False) + "]"), jpeg_a_mano(8, 2, bloque_dc(-128), bloque_dc(127))), V),
         ("JPEG con un codigo malo: lo de detras, si", lambda d: img(d, "/Width 8/Height 24/BitsPerComponent 8/ColorSpace/DeviceGray/Filter/DCTDecode",
                                                                    jpeg_a_mano(24, 1, "1110" + "0" * 14, bloque_dc(-100), bloque_dc(0))), (28, 28, 28)),
-        ("JPEG 2000 con /Decode", lambda d: jpx(d, "/Decode[1 0]"), V),
+        ("JPEG 2000 ignora /Decode en una imagen", lambda d: jpx(d, "/Decode[1 0]"), (255, 0, 0)),
         ("JPEG 2000 sin /Decode", lambda d: jpx(d, ""), V),
         ("cifrado con /P sin signo", cifrado, V),
         ("/Count sin sentido", lambda d: tras(d, verde, lambda x: x.replace(b"/Count 1", b"/Count 99999999999")), V),
