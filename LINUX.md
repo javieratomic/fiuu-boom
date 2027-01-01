@@ -77,7 +77,11 @@ python prueba_linux.py linux.pdf bin/fiuuboom bin/fiuuboom_ub
 
 La primera prueba genera sus propios PDF sin dependencias externas. Comprueba 45 resultados de la CPU, la consola, el apagado por SBI, el plazo y la lectura pasiva. Usa adjuntos comprimidos y sin comprimir, con un árbol de nombres de uno o dos niveles. Verifica que el lector rechace ocho documentos con adjuntos ausentes, tamaños inválidos, una suma Adler-32 incorrecta o una cabecera de arranque truncada.
 
-La segunda utiliza el PDF de ejemplo, verifica la portada, arranca Linux dos veces, envía órdenes y comprueba que una escritura en el disco seguida de `sync` no persista ni altere el PDF. La CI incluye la primera prueba y no descarga ningún sistema invitado.
+La segunda utiliza el PDF de ejemplo, verifica la portada, arranca Linux dos veces, envía órdenes y comprueba que una escritura en el disco seguida de `sync` no persista ni altere el PDF.
+
+La CI general usa la primera prueba sin descargar un sistema invitado. El [flujo de arranque y comparación](.github/workflows/contraste-arm.yml) se ejecuta en macOS y Linux ARM64 al subir la rama de desarrollo 0.12.0 o a petición. Descarga la imagen de TinyEMU, comprueba su huella y arranca Linux con el ejecutable optimizado y con UBSan. Solo conserva registros y medidas.
+
+En cada equipo se compila también la 0.11.0 con la misma receta. [La comparación](comparar_versiones.py) genera los 13 PDF de la ronda de control (semilla 815199801) y mide sus 16 sesiones. Descarta un par de calentamiento y alterna el orden de las versiones en seis pares. Registra apertura, dibujo y duración del proceso, exige los mismos píxeles y señala los casos que superen un 5 % de aumento en la mediana de los cocientes de apertura más dibujo y 1 ms de diferencia entre medianas. Ese aviso sirve para decidir qué repetir, no es un umbral oficial de la arena. También se miden por separado Pergamino y Abismo con las reglas de interactividad.
 
 ## Referencias
 

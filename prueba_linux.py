@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import subprocess
 import tempfile
 
@@ -18,7 +19,8 @@ def consola(exe, pdf, ordenes):
                        capture_output=True, timeout=70)
     salida = r.stdout.decode("ascii", "replace")
     if r.returncode:
-        raise RuntimeError(f"El invitado terminó con {r.returncode}\n{salida[-1024:]}")
+        raise RuntimeError(f"El invitado terminó con {r.returncode}\n{salida[-2048:]}\n"
+                           + r.stderr.decode(errors="replace")[-1024:])
     if b"\x1b" in r.stdout:
         raise AssertionError("El terminal del invitado envió un escape al anfitrión")
     return [l.strip() for l in salida.splitlines()]
@@ -26,21 +28,23 @@ def consola(exe, pdf, ordenes):
 
 def prueba(exe, pdf):
     huella = hashlib.sha256(pdf.read_bytes()).digest()
+    print(f"{platform.system()} {platform.machine()} · {exe.name} · PDF {huella.hex()}", flush=True)
     with tempfile.TemporaryDirectory() as d:
         prefijo = Path(d) / "portada"
         r = subprocess.run([exe, pdf, "900", prefijo, "1"], capture_output=True,
                            check=True, timeout=30, stdin=subprocess.DEVNULL)
         lineas = [json.loads(l) for l in r.stdout.splitlines()]
-        assert [x["paso"] for x in lineas] == ["motor", "abrir", "pagina"]
-        assert "error" not in lineas[-1] and "aviso" not in lineas[-1]
+        assert [x["paso"] for x in lineas] == ["motor", "abrir", "pagina"], lineas
+        assert "error" not in lineas[-1] and "aviso" not in lineas[-1], lineas
         assert (Path(d) / "portada_p1.ppm").stat().st_size > 10000
-    primero = consola(exe, pdf, "uname -m\ncat /proc/cpuinfo\n/bin/busybox | head -n 1\n"
+    primero = consola(exe, pdf, "uname -m\nuname -r\ncat /proc/cpuinfo\n/bin/busybox | head -n 1\n"
                       "echo $((137 * 23))\necho temporal > /root/prueba_fiuu\n"
-                      "cat /root/prueba_fiuu\nsync\n")
-    assert "riscv32" in primero and "3151" in primero and "temporal" in primero, primero
-    assert any("rv32imafdc" in l for l in primero)
-    assert any("sv32" in l for l in primero)
-    assert any(l.startswith("BusyBox v") for l in primero)
+                      "cat /root/prueba_fiuu\nsync && echo SINCRONIZADO\n")
+    assert {"riscv32", "3151", "temporal", "SINCRONIZADO"} <= set(primero), primero
+    for texto in ("rv32imafdc", "sv32", "BusyBox v", "4.15.0-"):
+        linea = next((l for l in primero if texto in l), None)
+        assert linea, primero
+        print(linea)
     segundo = consola(exe, pdf, "test ! -f /root/prueba_fiuu && echo LIMPIO\nuname -s\n")
     assert "LIMPIO" in segundo and "Linux" in segundo, segundo
     assert hashlib.sha256(pdf.read_bytes()).digest() == huella

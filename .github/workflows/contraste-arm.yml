@@ -1,0 +1,90 @@
+name: Linux RV32 y rendimiento ARM64
+on:
+  push:
+    branches: ['codex/0.12.0']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  ARENA: ${{ github.workspace }}/pdf-arena
+  ARENA_COMMIT: 8b7c3f76e7c55c3e73095e5fb6baf08adb587d49
+  BASE: f3741624873994372a2a03156960a2608b4156bd
+jobs:
+  comprobar:
+    name: Arranque y comparación en ${{ matrix.equipo }}
+    strategy:
+      fail-fast: false
+      matrix:
+        equipo: [ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.equipo }}
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - name: Compilar en ARM64
+        id: compilar
+        run: |
+          uname -a
+          case "$(uname -m)" in arm64|aarch64) ;; *) exit 1 ;; esac
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            sudo apt-get -q install -y fonts-liberation fonts-urw-base35
+          fi
+          python -m pip install numpy
+          sh compila.sh
+          file bin/fiuuboom bin/fiuuboom_ub
+      - name: Linux y BusyBox desde el PDF con ambos binarios
+        run: |
+          python -m pip install 'pypdf>=6' reportlab
+          python linux_pdf.py --descargar --salida salida/linux.pdf
+          python -u prueba_linux.py salida/linux.pdf bin/fiuuboom bin/fiuuboom_ub | tee salida/arranque.txt
+      - name: Descargar la 0.11.0
+        if: ${{ !cancelled() && steps.compilar.outcome == 'success' }}
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASE }}
+          path: anterior
+          persist-credentials: false
+      - name: Descargar los generadores de la misma revisión que la CI general
+        if: ${{ !cancelled() && steps.compilar.outcome == 'success' }}
+        uses: actions/checkout@v4
+        with:
+          repository: devruso-php-caca/pdf-arena
+          ref: ${{ env.ARENA_COMMIT }}
+          path: pdf-arena
+          persist-credentials: false
+      - name: Compilar la base con la misma receta
+        if: ${{ !cancelled() && steps.compilar.outcome == 'success' }}
+        id: base
+        run: |
+          sh anterior/compila.sh "$PWD/bin/base011"
+          git -C anterior rev-parse HEAD
+          df -h .
+      - name: Alternar las dos versiones en las 16 sesiones de la arena
+        if: ${{ !cancelled() && steps.base.outcome == 'success' }}
+        run: |
+          python -u comparar_versiones.py bin/base011 bin/fiuuboom | tee salida/pares.md
+          cat salida/pares.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Medir interactividad de Pergamino y Abismo
+        if: ${{ !cancelled() && steps.base.outcome == 'success' }}
+        run: |
+          python -u interactivo.py 815199801 6 base=bin/base011 rama=bin/fiuuboom | tee salida/interactividad.txt
+          sed -n '/^### /,$p' salida/interactividad.txt >> "$GITHUB_STEP_SUMMARY"
+          grep -q '^| rama ' salida/interactividad.txt
+          grep -q '^| base ' salida/interactividad.txt
+          if grep -E '^\| (rama|base) .* (MAL|-) ' salida/interactividad.txt; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: comparacion-${{ matrix.equipo }}
+          path: |
+            salida/arranque.txt
+            salida/pares.json
+            salida/pares.md
+            salida/interactividad.txt
+          if-no-files-found: error

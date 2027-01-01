@@ -41,7 +41,7 @@ def ocupa(grupo):
     return kb / 2 ** 20
 
 
-def pasada(orden, pdf, lado, pag, pre):
+def pasada(orden, pdf, lado, pag, pre, detalle=None):
     """(segundos que declara, segundos del proceso, imagen) o (None, motivo, None)."""
     sal = f"{pre}_p{pag}.ppm"
     if os.path.exists(sal):
@@ -84,6 +84,8 @@ def pasada(orden, pdf, lado, pag, pre):
     if proc.returncode or pagina is None or fallo or not os.path.exists(sal):
         motivo = fallo or err.decode("utf-8", "replace").strip()[-120:] or "sin imagen"
         return None, f"error ({proc.returncode}): " + " ".join(motivo.replace("|", "/").split()), None
+    if detalle is not None:
+        detalle.update(abrir=abrir, pagina=pagina, total=abrir + pagina, proceso=t)
     return abrir + pagina, t, p.ppm(sal)
 
 
