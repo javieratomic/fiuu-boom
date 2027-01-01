@@ -59,6 +59,8 @@ jobs:
           "$RUNNER_TEMP/fiuuboom" "$RUNNER_TEMP/singularidad_babel.pdf" 1008 "$RUNNER_TEMP/b" 1 2
           ls -la "$RUNNER_TEMP"/b_p*.ppm
       - run: sh compila.sh
+      - name: RV32 con un programa local sin descargas
+        run: python prueba_rv_cpu.py bin/fiuuboom bin/fiuuboom_ub
       - name: Bordes, tramas, parches y JPEG
         run: |
           python -m unittest test_tiempos
@@ -141,6 +143,8 @@ jobs:
       - name: Clonar la arena
         run: git clone -q https://github.com/devruso-php-caca/pdf-arena "$ARENA" && git -C "$ARENA" checkout -q "$ARENA_COMMIT"
       - run: sh compila.sh
+      - name: RV32 con un programa local sin descargas
+        run: python prueba_rv_cpu.py bin/fiuuboom bin/fiuuboom_ub
       - name: Bordes, tramas, parches y JPEG
         run: |
           python -m unittest test_tiempos

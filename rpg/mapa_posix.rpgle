@@ -1,4 +1,14 @@
 **FREE
+dcl-pr rvEntradaStd int(20) extproc('read');
+  fd int(10) value;
+  p pointer value;
+  n int(20) value;
+end-pr;
+dcl-pr rvSalidaStd int(20) extproc('write');
+  fd int(10) value;
+  p pointer value;
+  n int(20) value;
+end-pr;
 // Fiuu-Boom: ficheros grandes sin copiarlos a memoria (mmap). Lo comparten macOS y Linux.
 dcl-pr mpAbre int(10) extproc('open');
   ruta  pointer value;

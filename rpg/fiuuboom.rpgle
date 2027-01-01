@@ -78,6 +78,7 @@ ctl-opt main(main);
 /copy sinap.rpgle
 /copy enlinea.rpgle
 /copy pagina.rpgle
+/copy rvlinux.rpgle
 
 dcl-s linea char(1) dim(4096);
 
@@ -180,11 +181,14 @@ dcl-proc main;
   dcl-s n       int(10);
   dcl-s mal     int(10) inz(0);
   dcl-s id      int(20);
+  if argc >= 2 and (rvCompara(args(2) : '--linux') = 0 or rvCompara(args(2) : '--linux-ventana') = 0);
+    return rvLinux(argc : argv);
+  endif;
   if argc < 5;
     di('uso: fiuuboom FICHERO.pdf LADO_PX PREFIJO PAGINA [PAGINA...]');
     return 2;
   endif;
-  di('{"paso":"motor","nombre":"Fiuu-Boom","version":"0.11.0"}');
+  di('{"paso":"motor","nombre":"Fiuu-Boom","version":"0.12.0-dev"}');
   vacia(*null);
   lado = aEntero(args(3));
   if lado < 1 or lado > 20000;

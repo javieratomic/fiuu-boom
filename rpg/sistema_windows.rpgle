@@ -1,4 +1,14 @@
 **FREE
+dcl-pr rvEntradaStd int(10) extproc('_read');
+  fd int(10) value;
+  p pointer value;
+  n uns(10) value;
+end-pr;
+dcl-pr rvSalidaStd int(10) extproc('_write');
+  fd int(10) value;
+  p pointer value;
+  n uns(10) value;
+end-pr;
 dcl-c MAPAMIN   4194304;       // los ficheros mas pequenos se leen y ya esta
 dcl-c MAPAEXTRA 17179869184;
 

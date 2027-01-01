@@ -2,7 +2,19 @@
 
 Lector de PDF escrito en **RPG IV**, el lenguaje de los AS/400, para [PDF Arena](https://pdf-arena.com/). Sí, RPG.
 
-**0.11.0** · [Resultados publicados en PDF Arena](https://pdf-arena.com/lector/fiuuboom/)
+**0.12.0 en desarrollo** · [Resultados publicados en PDF Arena](https://pdf-arena.com/lector/fiuuboom/)
+
+### Linux desde un PDF, sin JavaScript
+
+El lector incorpora una máquina RISC-V escrita en RPG IV. Un PDF preparado con el núcleo, el disco
+y el árbol de dispositivos se puede arrancar con `fiuuboom --linux linux.pdf`. En Windows,
+`fiuuboom --linux-ventana linux.pdf` abre una consola gráfica con teclado. La orden habitual
+de la arena sigue dibujando páginas estáticas. Solo el modo explícito de arranque ejecuta las
+instrucciones del invitado. Usa únicamente imágenes de confianza.
+
+[Preparar un PDF y probar la máquina virtual](LINUX.md)
+
+### Cambios de la 0.11.0
 
 En las letras Type 3 con piezas de colores contiguas, el lector reparte el píxel de la junta según el área
 que cubre cada color. En las tramas de líneas muy finas puede promediar hasta cuatro barridos
