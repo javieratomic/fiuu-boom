@@ -14,6 +14,12 @@ instrucciones del invitado. Usa únicamente imágenes de confianza.
 
 [Preparar un PDF y probar la máquina virtual](LINUX.md)
 
+### Mosaicos y tiempo de apertura
+
+Cuando un rectángulo opaco de un solo color cubre la celda completa y las celdas se tocan sin
+huecos, el lector repite un píxel. Así evita preparar una textura por cada relleno del mismo tipo.
+En Windows el ejecutable carga las bibliotecas de la ventana cuando se abre la consola gráfica.
+
 ### Cambios de la 0.11.0
 
 En las letras Type 3 con piezas de colores contiguas, el lector reparte el píxel de la junta según el área

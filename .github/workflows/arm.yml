@@ -40,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mac: [macos-15, macos-26, macos-latest]
+        mac: [macos-26, macos-latest]
     runs-on: ${{ matrix.mac }}
     # La serie completa ya ha empleado 79 min en macOS 26. Cada PDF conserva su propio límite.
     timeout-minutes: 100

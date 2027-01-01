@@ -136,6 +136,37 @@ def mitades(exes):
         print("bien", os.path.basename(exe), "mismo patrón en dos mitades a 22 niveles")
 
 
+def celdas_lisas(exes):
+    # Cuatro franjas. Solo la primera y la última cubren toda la celda.
+    # Las centrales dejan el mismo hueco, una por su paso y otra por su dibujo.
+    objetos = {}
+    recursos = []
+    ordenes = []
+    for i, (ancho, paso, relleno) in enumerate((
+            (2, 2, "0 0 2 2 re f"), (1, 2, "0 0 1 2 re f"),
+            (2, 2, "0 0 1 2 re f"), (2, 2, "2 2 -2 -2 re f*"))):
+        dic = (f"/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 {ancho} 2]"
+               f"/XStep {paso}/YStep 2/Resources<<>>")
+        objetos[i + 5] = dic, "1 0 0 rg " + relleno
+        recursos.append(f"/P{i} {i + 5} 0 R")
+        ordenes.append(f"/P{i} scn 0 {i * 50} 200 50 re f")
+    ruta = os.path.join(p.TMP, "celdas.pdf")
+    with open(ruta, "wb") as f:
+        f.write(p.varios(objetos, "/Pattern cs " + " ".join(ordenes),
+                         "/Pattern<<" + " ".join(recursos) + ">>", "0 0 200 200"))
+    for exe in exes:
+        rc, salida, img = p.dibuja(ruta, 800, exe)
+        if rc or img is None or '"aviso"' in salida:
+            raise RuntimeError(salida)
+        # Centros de las medias celdas, lejos de los bordes suavizados.
+        np.testing.assert_array_equal(img[4::8, 2::8], np.broadcast_to([255, 0, 0], (100, 100, 3)))
+        esperado = np.full((100, 100, 3), 255)
+        esperado[:25, :, 1:] = 0
+        esperado[75:, :, 1:] = 0
+        np.testing.assert_array_equal(img[4::8, 6::8], esperado)
+        print("bien", os.path.basename(exe), "celdas lisas y huecos en la caja o en el paso")
+
+
 def mosaico(exes):
     # Cada celda exterior contiene seis franjas separadas 1,5 px. En cada grupo
     # de tres columnas las dos primeras reciben 3/8 de negro y la tercera nada.
@@ -164,5 +195,6 @@ if __name__ == "__main__":
     grupo_grande(lectores)
     cruzadas(lectores)
     mitades(lectores)
+    celdas_lisas(lectores)
     mosaico(lectores)
     sys.exit(franjas(lectores) > 0)

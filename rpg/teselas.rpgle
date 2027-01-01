@@ -1256,6 +1256,7 @@ dcl-s teLosaB pointer;           // y en bytes, si es opaco
 dcl-s teLx    int(10);
 dcl-s teLy    int(10);
 dcl-s teRepite ind;              // cada celda mide pixeles justos
+dcl-s teLisa ind;                // una pieza opaca cubre la celda entera, sin huecos al repetirla
 dcl-s teOpaca ind;               // y es opaco del todo
 dcl-s teHayFondo ind;            // se empieza en un patron de dentro, y por sus huecos se ve este color
 dcl-s teFondo float(4) dim(3);
@@ -2971,6 +2972,23 @@ dcl-proc preparaTeselas;
   return preparaVistas(pat);
 end-proc;
 
+// Las aristas horizontales no se guardan. Dos verticales opuestas de alto
+// completo, en los extremos de la caja, encierran un rectangulo sin huecos.
+// En la raiz no hay que combinarlo con el color de un patron exterior.
+dcl-proc celdaLisa;
+  dcl-pi *n ind;
+    n int(10) value;
+  end-pi;
+  dcl-s a float(8) dim(12) based(pLad);
+  if n <> 1 or noPieza(1) <> 1 or noLado(1) <> 0 or noCuantas(1) <> 1 or noLados(1) <> 2
+     or pzHijo(1) >= 0 or noX1(1) - noX0(1) <> noPx(1) or noY1(1) - noY0(1) <> noPy(1);
+    return *off;
+  endif;
+  return a(1) = a(3) and a(7) = a(9) and %abs(a(5)) = 1 and a(5) = -a(11)
+     and a(2) = noY0(1) and a(8) = noY0(1) and a(4) = noY1(1) and a(10) = noY1(1)
+     and %min(a(1) : a(7)) = noX0(1) and %max(a(1) : a(7)) = noX1(1);
+end-proc;
+
 dcl-proc preparaVistas;
   dcl-pi *n ind;
     pat int(20) value;
@@ -3015,6 +3033,15 @@ dcl-proc preparaVistas;
   teY = (teRx + 0.5 - m(5)) * teUy + (teRy + 0.5 - m(6)) * teVy;
   s = %sqrt(%abs(teUx * teVy - teUy * teVx));
   n = nodoDe(pat : %abs(numero(dato(pat : '/XStep') : 0)) / s : 0);
+  teLisa = celdaLisa(n);
+  if teLisa;
+    // Basta repetir un pixel. No hace falta construir mapas ni texturas.
+    teNodo = n;
+    teLx = 1;
+    teLy = 1;
+    teRepite = *on;
+    return *on;
+  endif;
   // mientras toda la zona caiga dentro de una pieza llena de otro patron, se empieza en ese. Si tiene huecos, por ellos se
   // ve la pieza de debajo; y si no la hay, lo que se viera por los de fuera
   dow n > 0;
@@ -3176,6 +3203,10 @@ dcl-proc miraCeldas;
   end-pi;
   dcl-s fin int(10);
   dcl-s y   int(10);
+  if teLisa;
+    liso(1 : teCapa + (aEnt64(y0 - teOy) * tePaso + teX0 - teOx) * 16);
+    return;
+  endif;
   fin = teX1;
   teX1 = x1;
   lanzaObreros(%paddr(mirador) : y0 : y1 : 4 : %int(%min(aEnt64(y1 - y0) * (x1 - teX0) / 5000 + 1 : MAXREPARTO)));

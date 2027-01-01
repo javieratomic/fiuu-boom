@@ -1,5 +1,4 @@
-# El Enigma con la grafica del Mac, contra el procesador solo, y con averias. Se lanza a mano: los Mac de GitHub son maquinas
-# virtuales con tres nucleos de un M1 y su grafica.
+# El Enigma con la grafica del Mac, contra el procesador solo, y con averias. Se lanza a mano.
 name: Grafica en Mac
 on:
   workflow_dispatch:
@@ -13,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mac: [macos-15, macos-26, macos-latest]   # el que tenga hueco
+        mac: [macos-26, macos-latest]
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 60
     steps:

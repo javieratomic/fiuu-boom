@@ -38,10 +38,10 @@ jobs:
     if: needs.hace-falta.outputs.medir == 'si'
     strategy:
       fail-fast: false
-      # Dejar sitio a los tres Mac de las pruebas ARM cuando coinciden ambos flujos.
+      # Dejar sitio a los Mac de las pruebas ARM cuando coinciden ambos flujos.
       max-parallel: 1
       matrix:
-        mac: [macos-15, macos-26, macos-latest]   # el que tenga hueco
+        mac: [macos-26, macos-latest]
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 90
     steps:
