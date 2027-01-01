@@ -42,9 +42,12 @@ else
   Z="${ZIG:-zig}"
   SO=windows "$PY" rpgc.py rpg/fiuuboom.rpgle bin/fiuuboom.c || exit 1
   SO=macos "$PY" rpgc.py rpg/fiuuboom.rpgle bin/fiuuboom_mac.c || exit 1
+  # lld-link de Zig carga las DLL de la ventana solo si se entra en --linux-ventana.
+  # Pasar las opciones solo a los enlaces de Windows, sin afectar a la compilacion cruzada.
+  VENTANA="${_LINK_:+$_LINK_ }-delayload:user32.dll -delayload:gdi32.dll"
   # zig cc rebaja -O3 a -O2 si no se le insiste
-  "$Z" cc -O3 -Xclang -O3 -fomit-frame-pointer $O -fno-sanitize=all -march=native bin/fiuuboom.c -o bin/fiuuboom.exe -lpthread -luser32 -lgdi32 & a=$!
-  "$Z" cc $UB $O -march=native bin/fiuuboom.c -o bin/fiuuboom_ub.exe -lpthread -luser32 -lgdi32 & b=$!
+  _LINK_="$VENTANA" "$Z" cc -O3 -Xclang -O3 -fomit-frame-pointer $O -fno-sanitize=all -march=native bin/fiuuboom.c -o bin/fiuuboom.exe -lpthread -luser32 -lgdi32 & a=$!
+  _LINK_="$VENTANA" "$Z" cc $UB $O -march=native bin/fiuuboom.c -o bin/fiuuboom_ub.exe -lpthread -luser32 -lgdi32 & b=$!
   "$Z" cc -O3 -Xclang -O3 $O -fno-sanitize=all -target aarch64-macos -mcpu=apple_m1 bin/fiuuboom_mac.c -o bin/fiuuboom_m1 & c=$!
   # con CLANG_ASAN=ruta/clang de llvm-mingw, otro mas que caza accesos fuera de sitio (su carpeta, en el PATH)
   if [ -n "$CLANG_ASAN" ]; then

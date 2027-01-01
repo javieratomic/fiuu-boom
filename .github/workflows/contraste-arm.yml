@@ -62,6 +62,7 @@ jobs:
         if: ${{ !cancelled() && steps.compilar.outcome == 'success' }}
         id: base
         run: |
+          python -m unittest -v test_comparar_versiones
           sh anterior/compila.sh "$PWD/bin/base011"
           git -C anterior rev-parse HEAD
           df -h .
