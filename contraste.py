@@ -5,6 +5,7 @@ Solo se abren PDF locales. La arena oficial cuenta además con PDFKit y un testi
 para el detalle. Aquí se usa el acuerdo de los jueces disponibles.
 """
 from contextlib import closing
+from functools import partial
 from itertools import combinations
 import math
 import os
@@ -26,6 +27,8 @@ if os.name == "nt":
 import arena
 import fino
 import reales
+
+LIMITE_JUEZ = 25
 
 
 def _mayor(w, h):
@@ -73,7 +76,7 @@ def _poppler(pdf, pagina, lado, temporal):
         destino = Path(carpeta) / "hoja"
         cmd = [os.environ.get("PDFTOPPM", "pdftoppm"), "-q", "-f", str(pagina), "-l", str(pagina),
                "-singlefile", "-cropbox", "-scale-to", str(lado), str(pdf), str(destino)]
-        subprocess.run(cmd, check=True, timeout=25, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        subprocess.run(cmd, check=True, timeout=LIMITE_JUEZ, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         ppm = destino.with_suffix(".ppm")
         if ppm.stat().st_size > 3 * (lado + 1) ** 2 + 1024:
@@ -123,7 +126,30 @@ def _juzgar(propio, votos, grupo, detalle):
     return "bien"
 
 
-JUECES = {"mupdf": _mupdf, "pdfium": _pdfium, "poppler": _poppler}
+_BIBLIOTECAS = {"mupdf": _mupdf, "pdfium": _pdfium}
+
+
+def _externo(nombre, pdf, pagina, lado, temporal):
+    """Un bloqueo o cierre de una biblioteca nativa solo invalida su propio voto."""
+    with tempfile.TemporaryDirectory(dir=temporal, prefix=nombre + "_") as carpeta:
+        destino = Path(carpeta).resolve() / "rgb.npy"
+        cmd = [sys.executable, str(Path(__file__).resolve()), "--juez", nombre, str(pdf),
+               str(pagina), str(lado), str(destino)]
+        try:
+            res = subprocess.run(cmd, cwd=carpeta, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, timeout=LIMITE_JUEZ,
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except subprocess.TimeoutExpired as e:
+            raise TimeoutError(f"{nombre} superó {LIMITE_JUEZ} s") from e
+        if res.returncode:
+            raise RuntimeError(f"{nombre} terminó con código {res.returncode}")
+        if destino.stat().st_size > 3 * (lado + 1) ** 2 + 1024:
+            raise ValueError(f"{nombre} produjo una imagen mayor de lo solicitado")
+        return np.load(destino, allow_pickle=False)
+
+
+JUECES = {nombre: partial(_externo, nombre) for nombre in _BIBLIOTECAS}
+JUECES["poppler"] = _poppler  # pdftoppm ya tiene su propio proceso y límite
 
 
 class Panel:
@@ -164,3 +190,11 @@ def contrastar(pdf, pagina, lado, imagen, temporal, detalle=True):
     if imagen is None:
         return dict(estado="error", jueces=[], votos=[], fallos={})
     return Panel(pdf, pagina, lado, temporal, detalle).resultado(imagen)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 7 or sys.argv[1] != "--juez":
+        raise SystemExit("Usa bateria.py para comparar documentos")
+    _, _, nombre, pdf, pagina, lado, destino = sys.argv
+    rgb = _BIBLIOTECAS[nombre](Path(pdf), int(pagina), int(lado), Path(destino).parent)
+    np.save(destino, rgb, allow_pickle=False)

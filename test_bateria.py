@@ -1,6 +1,7 @@
 """Pruebas de la batería con ARENA y numpy, sin ejecutar lectores ni descargar PDF."""
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -43,6 +44,18 @@ class Seleccion(unittest.TestCase):
 
 
 class Comparacion(unittest.TestCase):
+    def test_juez_aislado_que_muere_o_se_agota(self):
+        blanco = np.full((16, 16, 3), 255, np.uint8)
+        for fallo in (SimpleNamespace(returncode=-5), subprocess.TimeoutExpired("juez", 25)):
+            otros = {n: Mock(return_value=blanco) for n in ("mupdf", "poppler")}
+            with self.subTest(fallo=fallo), tempfile.TemporaryDirectory() as carpeta, \
+                    patch.dict(contraste.JUECES, otros), patch.object(subprocess, "run", side_effect=[fallo]):
+                panel = contraste.Panel(Path("prueba.pdf"), 1, 16, Path(carpeta))
+                r = panel.resultado(blanco)
+                self.assertEqual(r["estado"], "bien")
+                self.assertEqual(r["jueces"], ["mupdf", "poppler"])
+                self.assertEqual(list(r["fallos"]), ["pdfium"])
+
     def test_grupo(self):
         with patch.object(contraste.reales, "coinciden", side_effect=lambda a, b: abs(a - b) <= 1):
             grupo = lambda *xs: contraste._grupo({str(i): (x, None) for i, x in enumerate(xs)})
