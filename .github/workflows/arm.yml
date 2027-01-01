@@ -77,7 +77,8 @@ jobs:
         if: ${{ !cancelled() }}
       - run: python hostiles.py corpus
         if: ${{ !cancelled() }}
-      - run: python pruebas.py roto
+      # Cada lector ya reparte el trabajo entre los núcleos del ejecutor.
+      - run: HILOS=2 python pruebas.py roto
         if: ${{ !cancelled() }}
       - run: python pruebas.py recortes
         if: ${{ !cancelled() }}
@@ -138,7 +139,7 @@ jobs:
         if: ${{ !cancelled() }}
       - run: python pruebas.py lectura
         if: ${{ !cancelled() }}
-      - run: python pruebas.py roto
+      - run: HILOS=2 python pruebas.py roto
         if: ${{ !cancelled() }}
       - run: python pruebas.py recortes
         if: ${{ !cancelled() }}

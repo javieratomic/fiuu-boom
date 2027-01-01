@@ -623,6 +623,7 @@ dcl-proc mParcheGuarda;
     pC pointer value;
   end-pi;
   dcl-s p  float(8) dim(32) based(pP);
+  dcl-s previo pointer;
   dcl-s x0 float(8);
   dcl-s x1 float(8);
   dcl-s y0 float(8);
@@ -634,6 +635,15 @@ dcl-proc mParcheGuarda;
   if pMq = *null;
     mParche(pP : pC : mY0 : mY1 : 0);
     return;
+  endif;
+  // La malla se compone al final. Con los mismos 16 puntos, el parche
+  // siguiente sobrescribe exactamente los mismos pixeles de la capa.
+  if mqN > 0;
+    previo = pMq + aEnt64(mqN - 1) * MQ_BYTES;
+    if compara(previo : pP : 256) = 0;
+      copia(previo + 256 : pC : 96);
+      return;
+    endif;
   endif;
   x0 = p(1);
   x1 = p(1);

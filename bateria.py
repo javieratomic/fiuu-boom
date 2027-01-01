@@ -26,7 +26,7 @@ AQUI = Path(__file__).resolve().parent
 ARENA = Path(os.environ.get("ARENA", AQUI / "pdf-arena")).resolve()
 PERFILES = ("rapido", "completo", "extendido")
 TIEMPO = 2 * 30 + 3 * 25 + 15  # dos lectores, tres jueces y el coste de arrancar y comparar
-FIJOS = ("issue11403_reduced", "issue5421", "perf_shadings_mesh_patches", "standard_fonts", "type3_advance")
+FIJOS = ("issue11403_reduced", "issue4304", "issue5421", "perf_shadings_mesh_patches", "standard_fonts", "type3_advance")
 
 
 def seleccion(args):

@@ -1,4 +1,4 @@
-"""Juntas entre colores en glifos y parches que atraviesan varias tiras."""
+"""Espacios sin glifo, juntas de color en letras y parches que atraviesan varias tiras."""
 from pathlib import Path
 import os
 import struct
@@ -18,6 +18,35 @@ def pagina(lado, recursos, contenido, objetos):
                  4: ("", contenido.encode()), **objetos})
 
 
+def prueba_espacios(pinta):
+    # Dos letras iguales. La fuente del sistema decide cuánto mide un espacio
+    # cuando el PDF no lo dice, incluso si /Differences le quita el glifo.
+    for fuente in ("Times-Roman", "Helvetica"):
+        def linea(texto, glifo, ancho=None):
+            metrica = "" if ancho is None else f"/FirstChar 32/LastChar 65/Widths[{ancho} {'0 ' * 32}750]"
+            pdf = pagina(128, "/Font<</F 5 0 R>>", f"BT /F 32 Tf 8 50 Td {texto} ET", {
+                5: (f"/Type/Font/Subtype/Type1/BaseFont/{fuente}/Encoding 6 0 R{metrica}", None),
+                6: (f"/Type/Encoding/Differences[32 /{glifo}]", None)})
+            return pinta(pdf, 128)
+
+        normal = linea("(A   A) Tj", "space")
+        juntas = linea("(AA) Tj", "space")
+        if not (normal[:, :30] < 128).any() or not (normal[:, 45:] < 128).any() or np.array_equal(normal, juntas):
+            raise AssertionError(f"{fuente} sin las dos letras o sin separación")
+        np.testing.assert_array_equal(linea("(A   A) Tj", ".notdef"), normal, err_msg=fuente)
+
+        # TJ desplaza la segunda A en milésimas de em, sin usar el ancho del espacio.
+        control = []
+        for ancho in (0, 500):
+            esperado = linea(f"[(A) {-3 * ancho} (A)] TJ", ".notdef", ancho)
+            control.append(esperado)
+            np.testing.assert_array_equal(linea("(A   A) Tj", ".notdef", ancho), esperado,
+                                          err_msg=f"{fuente}, espacio explícito {ancho}")
+        if np.array_equal(*control) or any(not (im < 128).any() for im in control):
+            raise AssertionError(f"{fuente} sin desplazamiento de la segunda letra en el control")
+    print("Espacios sin glifo en Times y Helvetica, con y sin anchuras explícitas", flush=True)
+
+
 def letra(horizontal, al_reves, corte, origen=8, vacia=False):
     a = f"0 0 16 {corte}" if horizontal else f"0 0 {corte} 16"
     b = f"0 {corte} 16 {16-corte}" if horizontal else f"{corte} 0 {16-corte} 16"
@@ -33,7 +62,7 @@ def letra(horizontal, al_reves, corte, origen=8, vacia=False):
             "/CharProcs<</a 6 0 R>>/Resources<<>>", None), 6: ("", programa.encode())})
 
 
-def malla(tipo, repeticiones):
+def malla(tipo, repeticiones, alterna=False):
     # La misma superficie con distinto color. En las zonas solapadas manda el último parche.
     puntos = [(0, 0), (1, 0), (2, 0), (3, 0), (3, 1), (3, 2), (3, 3), (2, 3),
               (1, 3), (0, 3), (0, 2), (0, 1)]
@@ -41,10 +70,13 @@ def malla(tipo, repeticiones):
         puntos.extend([(1, 1), (2, 1), (2, 2), (1, 2)])
     posiciones = b"".join(struct.pack(">HH", x * 21845, y * 21845) for x, y in puntos)
     primera = b"\x00" + posiciones + bytes((255, 0, 0)) * 4
+    # Mover un control del borde horizontal sin cambiar sus extremos ni la zona cubierta.
+    otra = primera[:5] + struct.pack(">H", 21846) + primera[7:]
+    anteriores = b"".join(otra if alterna and i % 2 == 0 else primera for i in range(repeticiones - 1))
     ultima = b"\x00" + posiciones + bytes((0, 10, 80, 0, 230, 80, 0, 230, 200, 0, 10, 200))
     return pagina(400, "/Shading<</M 5 0 R>>", "/M sh", {
         5: (f"/ShadingType {tipo}/ColorSpace/DeviceRGB/BitsPerFlag 8/BitsPerCoordinate 16"
-            "/BitsPerComponent 8/Decode[0 400 0 400 0 1 0 1 0 1]", primera * (repeticiones - 1) + ultima)})
+            "/BitsPerComponent 8/Decode[0 400 0 400 0 1 0 1 0 1]", anteriores + ultima)})
 
 
 def pruebas(exe):
@@ -57,6 +89,7 @@ def pruebas(exe):
             raise RuntimeError(sal)
         return im
 
+    prueba_espacios(pinta)
     for horizontal in (False, True):
         for al_reves in (False, True):
             # Cuatro posiciones y las quince fracciones de las sublíneas del rasterizador.
@@ -82,9 +115,11 @@ def pruebas(exe):
             referencia = pinta(malla(tipo, 1), lado)
             if referencia[:, :, 0].max() != 0 or np.ptp(referencia[:, :, 1]) < 200:
                 raise AssertionError(f"malla {tipo} sin gradiente o con huecos")
-            # A 180 px el parche suelto va en una única tira y los 56 comparten
-            # retículas entre tiras. A 400 px la reserva no alcanza para todos.
-            im = pinta(malla(tipo, 56), lado)
+            # Si coinciden todos los puntos basta con los colores del último.
+            np.testing.assert_array_equal(pinta(malla(tipo, 56), lado), referencia)
+            # Con los controles alternados se conservan los 56 parches. A 180 px
+            # comparten retículas entre tiras y a 400 px no caben todas.
+            im = pinta(malla(tipo, 56, alterna=True), lado)
             np.testing.assert_array_equal(im, referencia)
         if hasattr(os, "sched_getaffinity"):
             cmd = ["taskset", "-c", str(min(os.sched_getaffinity(0))), exe, str(ruta), "400", str(ruta), "1"]

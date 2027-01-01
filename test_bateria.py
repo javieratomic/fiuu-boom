@@ -19,7 +19,7 @@ class Seleccion(unittest.TestCase):
             ruta = Path(carpeta)
             medir = ruta / "medir"
             medir.mkdir()
-            nombres = list(bateria.FIJOS) + [f"caso{i}" for i in range(46)]
+            nombres = list(bateria.FIJOS) + [f"caso{i}" for i in range(51 - len(bateria.FIJOS))]
             datos = {"paginas": {n: {} for n in nombres}}
             (medir / "reales_corpus.json").write_text(json.dumps(datos), encoding="utf-8")
             (ruta / "extra.pdf").touch()

@@ -2231,6 +2231,7 @@ def prueba_roto(sem):
     bases += [pdf(texto(rondas(r)), (0, 1000, 0, 1000), cont="/S sh") for _ in range(2)]
     bases += [pdf(texto(bucles(r)), (-2, 1, -1.5, 1.5), cont="/S sh", flate=False) for _ in range(12)]
     n = mal = 0
+    peor = (0, -1, "")
     for i in range(110):
         d = bytearray(r.choice(bases))
         for _ in range(r.choice([1, 1, 2, 5, 20])):
@@ -2248,16 +2249,22 @@ def prueba_roto(sem):
         ruta = os.path.join(TMP, f"r{sem}.pdf")
         open(ruta, "wb").write(d)
         n += 1
+        inicio = time.perf_counter()
         try:
             rc = dibuja(ruta, 64, UB, f"r{sem}", 25)[0]
         except subprocess.TimeoutExpired:
             rc = "cuelgue"
         except (ValueError, IndexError):
             rc = "ppm roto"
+        segundos = time.perf_counter() - inicio
+        if segundos > peor[0]:
+            peor = (segundos, i, hashlib.sha256(d).hexdigest())
         if rc not in (0, 1):
             mal += 1
-            print("MAL", sem, i, rc if isinstance(rc, str) else hex(rc & 0xffffffff))
+            print("MAL", sem, i, rc if isinstance(rc, str) else hex(rc & 0xffffffff),
+                  f"{segundos:.3f} s", hashlib.sha256(d).hexdigest(), flush=True)
             open(os.path.join(AQUI, "salida", f"cae_{sem}_{i}.pdf"), "wb").write(d)
+    print(f"roto semilla {sem}, más lento {peor[1]} en {peor[0]:.3f} s, sha256 {peor[2]}", flush=True)
     return n, mal, 0
 
 

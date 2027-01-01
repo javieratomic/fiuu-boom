@@ -36,7 +36,7 @@ import reales as corpus  # pruebas.py pone ARENA y ARENA/medir delante de este d
 
 
 TEXTO = {"Symbol", "Type 3", "Type 3 de mapas de bits", "Type 3 de colores", "vertical con sus medidas"}
-REALES = {"issue11403_reduced", "issue5421", "perf_shadings_mesh_patches", "standard_fonts", "type3_advance"}
+REALES = {"issue11403_reduced", "issue4304", "issue5421", "perf_shadings_mesh_patches", "standard_fonts", "type3_advance"}
 
 
 def dibuja(pdf, lado, exe):
@@ -188,7 +188,7 @@ def main():
     parser.add_argument("--solo", choices=["texto", "reales"])
     parser.add_argument("--completo", action="store_true", help="todas las páginas de texto por semilla")
     parser.add_argument("--informe-texto", type=Path, help="resultados por página y por letra discrepante en JSON")
-    parser.add_argument("--muestra", type=int, default=5, help="PDF de pdf.js por semilla, además de los cinco fijos")
+    parser.add_argument("--muestra", type=int, default=5, help=f"PDF de pdf.js por semilla, además de los {len(REALES)} fijos")
     parser.add_argument("--pdfjs", type=Path, default=Path(corpus.CORPUS) / "test" / "pdfs")
     parser.add_argument("--descargar", action="store_true", help="descargar de pdf.js solo los PDF que falten")
     parser.add_argument("--exe", default=p.EXE)
