@@ -69,7 +69,7 @@ jobs:
       - name: Alternar las dos versiones en las 16 sesiones de la arena
         if: ${{ !cancelled() && steps.base.outcome == 'success' }}
         run: |
-          python -u comparar_versiones.py bin/base011 bin/fiuuboom | tee salida/pares.md
+          python -u comparar_versiones.py bin/base011 bin/fiuuboom --controles .github/controles-rgb.json | tee salida/pares.md
           cat salida/pares.md >> "$GITHUB_STEP_SUMMARY"
       - name: Medir interactividad de Pergamino y Abismo
         if: ${{ !cancelled() && steps.base.outcome == 'success' }}

@@ -35,6 +35,7 @@ class RangoRGB:
         # Solo puede variar un nivel, en el mismo canal, y ambos valores han de
         # haberse visto en la base. Si la base es estable se exige igualdad exacta.
         ancho = self.alto - self.bajo
+        conjunto = np.maximum(self.alto, rama.alto) - np.minimum(self.bajo, rama.bajo)
         fuera = (rama.bajo < self.bajo) | (rama.alto > self.alto)
         ejemplos = []
         for i in np.flatnonzero(fuera if fuera.any() else ancho)[:12]:
@@ -44,11 +45,32 @@ class RangoRGB:
                                  rama=[int(rama.bajo.flat[i]), int(rama.alto.flat[i])]))
         return dict(canales_base=int(np.count_nonzero(ancho)),
                     canales_rama=int(np.count_nonzero(rama.alto - rama.bajo)),
-                    salto_base=int(ancho.max()), fuera=int(np.count_nonzero(fuera)), ejemplos=ejemplos,
+                    salto_base=int(ancho.max()), salto_conjunto=int(conjunto.max()),
+                    fuera=int(np.count_nonzero(fuera)), ejemplos=ejemplos,
                     valido=bool(not fuera.any() and ancho.max() <= 1))
 
 
-def medir(lectores, pdf, m, pag, lado, semilla, vueltas, testigo=None):
+def controles(archivo, datos):
+    """Solo huellas de la referencia, del mismo entorno y la misma ronda."""
+    registro = json.loads(archivo.read_text(encoding="utf-8"))
+    if (registro["base"], registro["arena"]) != (os.environ.get("BASE"), os.environ.get("ARENA_COMMIT")):
+        return {}
+    firmas = {}
+    for muestra in registro["muestras"]:
+        if all(datos[k] == muestra[k] for k in ("equipo", "cpu", "nucleos", "semilla", "lado")):
+            for caso, lista in muestra["huellas"].items():
+                firmas.setdefault(caso, set()).update(lista)
+    return firmas
+
+
+def reproducida(rgb, huellas, conocidas):
+    """Exigir una imagen común en vivo y todas las imágenes de la rama en la base."""
+    base, rama = set(huellas["base"]), set(huellas["rama"])
+    return (not rgb["valido"] and rgb["salto_base"] == 1 and rgb["salto_conjunto"] == 1 and
+            bool(base & rama) and bool(base & conocidas) and rama <= base | conocidas)
+
+
+def medir(lectores, pdf, m, pag, lado, semilla, vueltas, testigo=None, conocidas=frozenset()):
     pares = []
     referencia = None
     rangos = {n: RangoRGB() for n in lectores}
@@ -92,12 +114,14 @@ def medir(lectores, pdf, m, pag, lado, semilla, vueltas, testigo=None):
     # reparto entre hilos puede cambiar el último bit del redondeo en la base.
     rgb = rangos["base"].contraste(rangos["rama"])
     controles = 0
-    while rgb["fuera"] and rgb["salto_base"] <= 1 and controles < 24 and controles * r["base"] < 45:
+    while (rgb["fuera"] and rgb["salto_base"] <= 1 and controles < 24 and controles * r["base"] < 45
+           and not reproducida(rgb, huellas, conocidas)):
         muestra("base")
         controles += 1
         rgb = rangos["base"].contraste(rangos["rama"])
     return dict(pdf=m, pagina=pag, testigo=bool(testigo), medianas=resumen,
                 razon_pareada=median(cocientes), revisar=aviso, pares=pares,
+                historica=reproducida(rgb, huellas, conocidas),
                 iguales=rgb["valido"] and not rgb["canales_base"], rgb=rgb, controles=controles,
                 sha256={n: sorted(h) for n, h in huellas.items()})
 
@@ -113,6 +137,7 @@ def main():
     parser.add_argument("--vueltas", type=int, default=6)
     parser.add_argument("--solo", nargs="+", choices=arena.PDFS)
     parser.add_argument("--salida", type=Path, default=Path("salida/pares.json"))
+    parser.add_argument("--controles", type=Path, help="Huellas completas de la base en otras ejecuciones")
     args = parser.parse_args()
     if args.vueltas < 2 or args.vueltas % 2:
         parser.error("Las vueltas deben ser positivas y pares")
@@ -120,6 +145,7 @@ def main():
     lado = generar.lado_de(args.semilla)
     datos = dict(lado=lado, semilla=args.semilla, vueltas=args.vueltas, equipo=platform.platform(),
                  cpu=platform.machine(), nucleos=os.cpu_count(), commit=os.environ.get("GITHUB_SHA"), casos=[])
+    historico = controles(args.controles, datos) if args.controles else {}
     args.salida.parent.mkdir(exist_ok=True, parents=True)
     print(f"### {datos['equipo']} · {lado} px · semilla {args.semilla} · {args.vueltas} pares")
     print("\n| Caso | Base (s) | Rama (s) | Variación por pares | RGB |")
@@ -136,11 +162,13 @@ def main():
                     continue
                 for pag in paginas:
                     testigo = arena.TESTIGOS.get(m) if pag == 1 else None
-                    caso = medir(lectores, pdf, m, pag, lado, args.semilla, args.vueltas, testigo)
+                    caso = medir(lectores, pdf, m, pag, lado, args.semilla, args.vueltas,
+                                 testigo, historico.get(f"{m}:{pag}", set()))
                     datos["casos"].append(caso)
                     t = caso["medianas"]["total"]
                     rgb = caso["rgb"]
                     estado = ("idéntico" if caso["iguales"] else
+                              "reproducido en la base histórica (SHA-256)" if caso["historica"] else
                               f"variación ya presente en {rgb['canales_base']} canales" if rgb["valido"]
                               else f"revisar ({rgb['fuera']} canales nuevos, salto base {rgb['salto_base']})")
                     print(f"| {m} p{pag} | {t['base']:.6f} | {t['rama']:.6f} | "
@@ -153,7 +181,7 @@ def main():
     for caso in datos["casos"]:
         if caso["revisar"]:
             print(f"::warning::Revisar tiempo de {caso['pdf']} p{caso['pagina']} (más de 5 % y 1 ms)")
-    if any(not c["rgb"]["valido"] for c in datos["casos"]):
+    if any(not c["rgb"]["valido"] and not c["historica"] for c in datos["casos"]):
         raise SystemExit("Hay píxeles nuevos o la base varía más de un nivel por canal")
 
 

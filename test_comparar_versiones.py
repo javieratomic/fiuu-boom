@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from comparar_versiones import medir
+from comparar_versiones import controles, medir, reproducida
 
 
 class Comparacion(unittest.TestCase):
@@ -61,6 +61,33 @@ class Comparacion(unittest.TestCase):
     def test_testigo_obligatorio(self):
         with self.assertRaisesRegex(RuntimeError, "mal trazo"):
             self.simular([(0, 0, 0)], [(0, 0, 0)], lambda img, semilla: "mal trazo")
+
+    def test_control_historico_solo_para_imagenes_completas(self):
+        rgb = {"valido": False, "salto_base": 1, "salto_conjunto": 1}
+        huellas = {"base": ["a", "b"], "rama": ["b", "c"]}
+        self.assertTrue(reproducida(rgb, huellas, {"a", "c"}))
+        self.assertFalse(reproducida(rgb, huellas, {"a", "x"}))
+        self.assertFalse(reproducida(rgb, huellas, {"c"}))
+        self.assertFalse(reproducida(dict(rgb, salto_base=2), huellas, {"a", "c"}))
+        self.assertFalse(reproducida(dict(rgb, salto_conjunto=2), huellas, {"a", "c"}))
+        self.assertFalse(reproducida(dict(rgb, salto_base=0), huellas, {"a", "c"}))
+        self.assertFalse(reproducida(rgb, dict(huellas, rama=["c"]), {"a", "c"}))
+
+    @patch.dict("os.environ", {"BASE": "v", "ARENA_COMMIT": "r"})
+    def test_no_mezclar_equipos_ni_versiones(self):
+        import json
+        from unittest.mock import Mock
+
+        datos = dict(equipo="a", cpu="b", nucleos=2, semilla=4, lado=10)
+        archivo = Mock()
+        registro = dict(base="v", arena="r", muestras=[dict(datos, huellas={"pdf:1": ["x", "y"]})])
+        archivo.read_text.return_value = json.dumps(registro)
+        self.assertEqual(controles(archivo, datos), {"pdf:1": {"x", "y"}})
+        for campo in datos:
+            self.assertEqual(controles(archivo, dict(datos, **{campo: None})), {})
+        for version in ("base", "arena"):
+            archivo.read_text.return_value = json.dumps(dict(registro, **{version: "otra"}))
+            self.assertEqual(controles(archivo, datos), {})
 
 
 if __name__ == "__main__":

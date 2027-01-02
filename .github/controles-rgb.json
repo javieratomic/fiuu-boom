@@ -1,0 +1,40 @@
+{
+  "base": "f3741624873994372a2a03156960a2608b4156bd",
+  "arena": "8b7c3f76e7c55c3e73095e5fb6baf08adb587d49",
+  "fuente": "https://github.com/javieratomic/fiuu-boom/actions/runs/53200029214",
+  "muestras": [
+    {
+      "equipo": "macOS-26.7.3-arm64-arm-64bit-Mach-O",
+      "cpu": "arm64",
+      "nucleos": 3,
+      "semilla": 815199801,
+      "lado": 992,
+      "artefacto": 18429592338,
+      "sha256_zip": "2e10b14132b77be75157f58945a0db7efeb70070f033a9c2aa8514894ad6a111",
+      "huellas": {
+        "abismo:1": [
+          "0766b3c6520427c30846dd32c2bfda681ff88bec1c09b219ab743bb6a8d923c5",
+          "43e5159b207f1621b291274f235f31e252fc020a2b722ce3706da6d9b6faeff6",
+          "5beddc6bbec342a3e5a19232fe1ad6727b7615c4d5c26e877684851ab30fd348",
+          "a721e662f2babb75589cdf89586e6ffdae6273c757548d775f15d9ab555ef77c"
+        ]
+      }
+    },
+    {
+      "equipo": "macOS-26.7.3-arm64-arm-64bit-Mach-O",
+      "cpu": "arm64",
+      "nucleos": 3,
+      "semilla": 815199801,
+      "lado": 992,
+      "artefacto": 18430094157,
+      "sha256_zip": "2e40df8282f0993e9e5e0c95daa54d76b0d6775434b9823440fa01b5245a95e1",
+      "huellas": {
+        "abismo:1": [
+          "5beddc6bbec342a3e5a19232fe1ad6727b7615c4d5c26e877684851ab30fd348",
+          "a05b45052848d15dfa170e9422ccd6ca1dea42f06698092a46d32182852824ce",
+          "a721e662f2babb75589cdf89586e6ffdae6273c757548d775f15d9ab555ef77c"
+        ]
+      }
+    }
+  ]
+}
